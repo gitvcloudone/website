@@ -57,7 +57,7 @@ test("VMC report: every section, numbers from the engine, Word file and printabl
     const docx = hldDocx(rep);
     assert.equal(String.fromCharCode(docx[0], docx[1]), "PK"); assert.ok(docx.length > 5000);
     const page = reportPage(hldHtml(rep), "x");
-    assert.match(page, /<dt>AWS region<\/dt><dd>us-east-1<\/dd>/); assert.match(reportPage(hldHtml(vmcReport({ ...st, ranked: rk, today: "2026-11-30", region: "US East (N. Virginia), us-east-1" })), "x"), /<dt>AWS region<\/dt><dd>US East \(N\. Virginia\), us-east-1<\/dd>/); assert.match(page, /Options compared/); assert.match(page, /@page/);
+    assert.match(page, /<dt>AWS region<\/dt><dd>us-east-1<\/dd>/); assert.match(reportPage(hldHtml(vmcReport({ ...st, ranked: rk, today: "2026-11-30", region: "US East (N. Virginia), us-east-1" }) as any), "x"), /<dt>AWS region<\/dt><dd>US East \(N\. Virginia\), us-east-1<\/dd>/); assert.match(page, /Options compared/); assert.match(page, /@page/);
   }
   const html = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
   assert.match(html, /id="rptdocx">Report \(Word\)/); assert.match(html, /id="rptpdf">Report \(PDF\)/);
