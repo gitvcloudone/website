@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { loadLegacy } from "./legacy.mjs";
 import { runCase, units } from "./harness.mjs";
 import { CASES } from "../fixtures/cases.mjs";
-import { fakeFiles, privateCases } from "./rvtools-files.mjs";
+import { fakeFiles, privateCases, sanitizedCases } from "./rvtools-files.mjs";
 
 const dir = (p) => fileURLToPath(new URL(p, import.meta.url));
 const write = (d, name, data) => writeFileSync(`${d}/${name}.json`, JSON.stringify(data, null, 1) + "\n");
@@ -18,6 +18,11 @@ const fake = fakeFiles();
 for (const c of CASES) write(GOLD, c.name, runCase(api, c, fake));
 write(GOLD, "_units", units(api));
 console.log(`golden: ${CASES.length} cases + units → engine/golden/`);
+
+const san = await sanitizedCases(), SG = dir("../fixtures/_rvtools/golden");
+rmSync(SG, { recursive: true, force: true }); mkdirSync(SG, { recursive: true });
+for (const c of san.cases) write(SG, c.name, runCase(api, c, san.files));
+console.log(`sanitized RVTools: ${Object.keys(san.files).length} files, ${san.cases.length} cases → engine/fixtures/_rvtools/golden/`);
 
 let priv = null;
 try { priv = await privateCases(); } catch (e) { console.log(`private: skipped (${e.message})`); priv = false; }

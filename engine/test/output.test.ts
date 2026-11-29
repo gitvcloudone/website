@@ -298,10 +298,139 @@ test("NICs per host are set on Host types (step 7), shown read-only on Host netw
   assert.match(hosts, /<span class="lbl">NICs per host/); assert.match(hosts, new RegExp(`· ${nicsOf(d0, ht.id)} NICs</p>`));
   const net = stepHtml(d0, r0, ui, "hostnet");
   assert.doesNotMatch(net, /&quot;t&quot;:&quot;nics&quot;/, "not editable on Host networking any more");
-  assert.match(net, /Set with each host type in <a href="#\/step\/hosts">Host types<\/a>/);
+  assert.match(net, /Set with each host type in <a href="#\/step\/hosts">Hardware<\/a>/);
   const d4 = must(d0, nicsOps(d0, ht.id, 4));
   const vsan = allClusters(d4).find(x => x.c.hostType === ht.id && engine.isVsan(x.c));
   if (vsan) assert.equal(effective(d4, vsan.c).vds, "storage", "4 NICs: storage separation on vSAN");
   assert.match(stepHtml(d4, store.sizeDesign(d4), ui, "hostnet"), new RegExp(`<td>${ht.name}</td><td class="num">4 NICs</td>`));
   for (const ops of [skipOps(d4, "hostnet"), recommendOps(d4, "hostnet")]) assert.equal(nicsOf(must(d4, ops), ht.id), 4, "skipping or recommending Host networking keeps the host's NICs");
+});
+
+// ---------- external storage systems ----------
+const nfsfc = () => caseDesign("ha-small-nfs-fc");
+const cluIds = (d: engine.Design) => d.topology.instances.flatMap(i => [i.mgmt, ...i.wlds]).flatMap(dm => dm.clusters);
+
+test("storage format: a format 10 design gets an array for its NFS and FC clusters, sized exactly as before; bad storage data is cleaned", async () => {
+  const { readFileSync } = await import("node:fs");
+  const raw = JSON.parse(readFileSync(new URL("../fixtures/designs/format-10.vcf-design.json", import.meta.url), "utf8"));
+  assert.equal(raw.formatVersion, 10);
+  const l = engine.loadDesign(raw); if (l.kind !== "design") throw new Error();
+  const d = l.design; assert.equal(d.formatVersion, engine.FORMAT_VERSION);
+  assert.deepStrictEqual(d.storage.arrays.map(a => [a.name, a.protocol]), [["NFS array 1", "nfs3"], ["FC array 1", "fc"]]);
+  for (const c of cluIds(d)) if (c.storage !== "esa") assert.equal(d.storage.arrays.find(a => a.id === c.array)!.protocol, c.storage === "nfs" ? "nfs3" : "fc", c.name);
+  const before = store.sizeDesign(nfsfc()), after = store.sizeDesign(d);
+  assert.deepStrictEqual([after.hosts, after.licCores, after.clusters.map(x => x.total)], [before.hosts, before.licCores, before.clusters.map(x => x.total)], "same numbers");
+  assert.ok(!JSON.stringify(engine.designToEngine(d).topo).includes('"array"'), "the engine never sees arrays");
+  // junk is dropped or repaired
+  const j = JSON.parse(engine.serializeDesign(d)) as any;
+  j.storage.arrays.push({ id: "x", protocol: "smb" }, "junk", { id: "s1", name: "dup id", protocol: "iscsi", usableTiB: -5, reduction: 99 });
+  const ci = cluIds(j) as any[]; const nfs = ci.find(c => c.storage === "nfs");
+  nfs.array = "nope"; nfs.datastores = [{ array: "nope" }, { array: nfs.array }, { array: "s2", purpose: "backups", tib: 50 }, { array: "s2", tib: -1 }];
+  const vs = ci.find(c => c.storage === "esa"); if (vs) vs.array = "s1";
+  const l2 = engine.loadDesign(j); if (l2.kind !== "design") throw new Error();
+  const a2 = l2.design.storage.arrays;
+  assert.equal(a2.length, 3, "unknown protocol and junk dropped; the duplicate id renamed"); assert.notEqual(a2[2].id, "s1");
+  assert.equal(a2[2].usableTiB, 0); assert.equal(a2[2].reduction, 1);
+  const n2 = cluIds(l2.design).find(c => c.name === nfs.name)!;
+  assert.equal(l2.design.storage.arrays.find(a => a.id === n2.array)!.protocol, "nfs3", "a missing array is replaced by one of the cluster's kind");
+  assert.deepStrictEqual(n2.datastores, [{ array: "s2", purpose: "backups", tib: 50 }, { array: "s2", purpose: "", tib: 0 }].filter(z => z.array !== n2.array));
+  if (vs) assert.equal(cluIds(l2.design).find(c => c.name === vs.name)!.array, undefined, "a vSAN cluster has no principal array");
+});
+
+test("Hardware step: storage systems added, edited and removed; principal storage and datastores set per cluster on Cluster storage", async () => {
+  const { actionOps, fieldOps } = await import("../../studio/src/edit.ts");
+  const { arrayOps, datastoreOps, arrayLoad } = await import("../../studio/src/storage.ts");
+  let d = caseDesign("simple-basic");
+  const r0 = store.sizeDesign(d), c = cluIds(d).find(x => x.storage === "esa" && d.topology.instances[0].wlds[0].clusters.includes(x))!;
+  let r = store.sizeDesign(d);
+  let html = stepHtml(d, r, ui, "hosts");
+  assert.match(html, /<h4>Host types<\/h4>/); assert.match(html, /<h4>Storage systems<\/h4>/); assert.match(html, /Add storage system/);
+  d = must(d, actionOps(d, { act: "addArr" }).ops); const s = d.storage.arrays[0];
+  d = must(d, arrayOps(d, s.id, "name", "PowerStore-01")); d = must(d, arrayOps(d, s.id, "usableTiB", 100)); d = must(d, arrayOps(d, s.id, "reduction", 2));
+  assert.deepStrictEqual(store.sizeDesign(d).hosts, r0.hosts, "defining an array changes nothing");
+  // principal storage on the cluster: the select offers vSAN and the array
+  r = store.sizeDesign(d);
+  const st = stepHtml(d, r, ui, "storage");
+  assert.match(st, new RegExp(`<option value="arr:${s.id}"[^>]*>PowerStore-01 \\(NFS v3\\)</option>`));
+  assert.doesNotMatch(stepHtml(d, r, ui, "topology"), /<span class="lbl">Principal storage/, "Topology no longer has it");
+  d = must(d, fieldOps(d, c.id, "storage", `arr:${s.id}`));
+  let cc = cluIds(d).find(x => x.id === c.id)!; assert.equal(cc.storage, "nfs"); assert.equal(cc.array, s.id);
+  r = store.sizeDesign(d); const need = r.clusters.filter(x => x.c.id.split("+")[0] === c.id).reduce((a, x) => a + x.extTiB, 0);
+  assert.ok(need > 0); assert.equal(Math.round(arrayLoad(d, r)[0].need * 100), Math.round(need * 100));
+  // a block protocol: the cluster sizes as block (FC kind), and VCF can't create it: the rule says import
+  d = must(d, arrayOps(d, s.id, "protocol", "iscsi")); cc = cluIds(d).find(x => x.id === c.id)!; assert.equal(cc.storage, "fc");
+  const { evaluate } = await import("../../studio/src/rules.ts");
+  r = store.sizeDesign(d); const vcf = evaluate(d, r).find(x => x.rule.id === "MG-STORAGE-VCF-CREATES")!;
+  assert.equal(vcf.status, "open"); assert.match(vcf.findings[0].where, /PowerStore-01 \(VMFS on iSCSI\): build in vSphere, then import into VCF/);
+  // capacity: short when what's needed beats usable × reduction
+  const capOf = (x: engine.Design) => evaluate(x, store.sizeDesign(x)).find(y => y.rule.id === "AV-ARRAY-CAPACITY")!;
+  const tiny = must(d, arrayOps(d, s.id, "usableTiB", 1));
+  assert.equal(capOf(tiny).status, "open"); assert.match(capOf(tiny).findings[0].where, /PowerStore-01: needs [\d.,]+ TiB, has 2 TiB effective/);
+  assert.equal(capOf(must(d, arrayOps(d, s.id, "usableTiB", 1e5))).status, "met");
+  // a second array as a datastore, counted in its load
+  d = must(d, actionOps(d, { act: "addArr" }).ops); const s2 = d.storage.arrays[1];
+  d = must(d, actionOps(d, { act: "addDs", id: c.id }).ops);
+  d = must(d, datastoreOps(d, c.id, 0, "purpose", "backups")); d = must(d, datastoreOps(d, c.id, 0, "tib", 40));
+  cc = cluIds(d).find(x => x.id === c.id)!; assert.deepStrictEqual(cc.datastores, [{ array: s2.id, purpose: "backups", tib: 40 }]);
+  r = store.sizeDesign(d); assert.equal(arrayLoad(d, r)[1].need, 40);
+  assert.match(stepHtml(d, r, ui, "storage"), /placeholder="e.g. backups, templates, archive"/);
+  // removing: blocked while principal; a datastore's array goes with it
+  assert.throws(() => actionOps(d, { act: "delArr", id: s.id }), /uses it as principal storage/);
+  d = must(d, actionOps(d, { act: "delArr", id: s2.id }).ops); assert.equal(cluIds(d).find(x => x.id === c.id)!.datastores, undefined);
+  // back to vSAN: the array is unused and the numbers are the original ones
+  d = must(d, fieldOps(d, c.id, "storage", "esa")); assert.equal(cluIds(d).find(x => x.id === c.id)!.array, undefined);
+  assert.equal(store.sizeDesign(d).hosts, r0.hosts);
+});
+
+test("storage outputs: the HLD's storage systems and datastores, prerequisites per protocol, labels with the array's name", async () => {
+  const { actionOps, fieldOps } = await import("../../studio/src/edit.ts");
+  const { arrayOps } = await import("../../studio/src/storage.ts");
+  let d = nfsfc(); const nfsArr = d.storage.arrays.find(a => a.protocol === "nfs3")!;
+  d = must(d, arrayOps(d, nfsArr.id, "name", "NetApp-01")); d = must(d, arrayOps(d, nfsArr.id, "usableTiB", 500)); d = must(d, arrayOps(d, nfsArr.id, "model", "NetApp AFF A400"));
+  d = must(d, actionOps(d, { act: "addArr" }).ops); const nv = d.storage.arrays.at(-1)!; d = must(d, arrayOps(d, nv.id, "protocol", "nvmetcp"));
+  const fcClu = cluIds(d).find(c => c.storage === "fc")!;
+  d = must(d, actionOps(d, { act: "addDs", id: fcClu.id }).ops);
+  const { datastoreOps } = await import("../../studio/src/storage.ts");
+  d = must(d, datastoreOps(d, fcClu.id, 0, "array", nv.id));
+  const r = store.sizeDesign(d), h = buildHld(d, r, "x"), arr = walk(h).find(({ s }) => s.id === "hosts-arrays")!.s, txt = JSON.stringify(arr.blocks);
+  assert.match(txt, /NetApp-01","NFS v3","NetApp AFF A400"/); assert.match(txt, /Supplemental datastores/); assert.match(txt, /NVMe over TCP/);
+  const stor = JSON.stringify(walk(h).find(({ s }) => s.id === "hosts-storage")!.s.blocks); assert.match(stor, /NetApp-01 \(NFS v3\)/);
+  const pre = prerequisites(d, r).map(p => `${p.team}: ${p.item}`).join("\n");
+  assert.match(pre, /Storage: NFS v3 export for .* on NetApp-01/); assert.match(pre, /Storage: NFS access for NetApp-01/);
+  assert.match(pre, /Storage: Fibre Channel zoning and masking for FC array 1/);
+  assert.match(pre, /Network: Storage network for NetApp-01/); assert.match(pre, /Network: Storage network for Storage system 3/, "a datastore's IP storage needs a network too");
+  assert.match(pre, /Storage: NVMe\/TCP namespace for .* on Storage system 3/);
+  assert.ok(hldDocx(h).length > 1000);
+  // a cluster moved to NVMe/TCP as principal: the VCF team builds it in vSphere first
+  const p2 = prerequisites(must(d, fieldOps(d, fcClu.id, "storage", `arr:${nv.id}`)), r).map(p => `${p.team}: ${p.item}`).join("\n");
+  assert.match(p2, /VCF team: Build .* in vSphere on NVMe over TCP/);
+});
+
+test("IP storage networks: NFS, iSCSI and NVMe/TCP (principal or datastore) give each cluster a storage network; FC doesn't; arrays drawn", async () => {
+  const { actionOps } = await import("../../studio/src/edit.ts");
+  const { arrayOps, datastoreOps } = await import("../../studio/src/storage.ts");
+  const { networksOf } = await import("../../studio/src/hostnet.ts");
+  const { planNets } = await import("../../studio/src/ip.ts");
+  let d = nfsfc();
+  const nfsC = cluIds(d).find(c => c.storage === "nfs")!, fcC = cluIds(d).find(c => c.storage === "fc")!;
+  let r = store.sizeDesign(d), nets = planNets(d, r);
+  const own = (id: string) => r.clusters.find(x => x.c.id === id)!.total;
+  assert.equal(nets.find(n => n.key === `${nfsC.id}:ipstor`)?.need, own(nfsC.id)); assert.match(nets.find(n => n.key === `${nfsC.id}:ipstor`)!.name, /IP storage \(NFS v3\)/);
+  assert.ok(!nets.some(n => n.key === `${fcC.id}:ipstor`), "Fibre Channel needs no IP storage network");
+  assert.ok(networksOf(d, nfsC, 4).some(n => n.net === "IP storage (NFS v3)"));
+  // an NVMe/TCP datastore on the FC cluster adds one
+  d = must(d, actionOps(d, { act: "addArr" }).ops); const nv = d.storage.arrays.at(-1)!; d = must(d, arrayOps(d, nv.id, "protocol", "nvmetcp"));
+  d = must(d, actionOps(d, { act: "addDs", id: fcC.id }).ops); d = must(d, datastoreOps(d, fcC.id, 0, "array", nv.id));
+  r = store.sizeDesign(d); nets = planNets(d, r);
+  assert.match(nets.find(n => n.key === `${fcC.id}:ipstor`)!.name, /IP storage \(NVMe over TCP\)/);
+  // diagrams: arrays drawn with what uses them; the cluster box names its storage; the network diagram shows the VLAN line
+  const top = topologyDiagram(d, r), st = top.nodes.filter(n => n.kind === "storage");
+  assert.equal(st.length, d.storage.arrays.length);
+  assert.ok(st.find(n => n.title === "NFS array 1")!.lines.some(l => l.startsWith("Principal for:") && l.includes(nfsC.name)));
+  assert.ok(top.nodes.find(n => n.id === `cl-${fcC.id}`)!.lines.some(l => /^Datastores: Storage system 3/.test(l)));
+  assert.ok(top.h >= Math.max(...st.map(n => n.y + n.h)), "the diagram is tall enough for them");
+  assert.ok(networkDiagram(d, r).nodes.find(n => n.id === `nc-${nfsC.id}`)!.lines.some(l => /^IP storage \(NFS v3\): VLAN to enter/.test(l)));
+  // clusters sizing adds on an NFS array get their own storage network too
+  const big = scaled("ha-small-nfs-fc", 8), rb = store.sizeDesign(big), added = rb.clusters.filter(x => x.c.clone && x.c.storage === "nfs");
+  if (added.length) assert.ok(planNets(big, rb).some(n => n.key === `${added[0].c.id}:ipstor`), "an added NFS cluster has its own storage network");
 });

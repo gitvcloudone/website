@@ -2,10 +2,11 @@
 // writes this. Sections follow the guided flow; inside them the engine's own field names are used,
 // so the mapping to the engine (designToEngine) is direct.
 import { DEFAULTS } from "../knowledge.ts";
+import type { StorageProtocol } from "../knowledge.ts";
 import type { Settings, HostType, Topology, Group } from "../types.ts";
 
 export const FORMAT = "vcf-design";
-export const FORMAT_VERSION = 10;
+export const FORMAT_VERSION = 11;
 
 // Which sizing setting lives in which section. Together they are exactly the page's settings (DEFAULTS + project text).
 export const SECTION_KEYS = {
@@ -75,6 +76,12 @@ export interface PlanRow { vlan?: number; cidr?: string; gw?: string }
 export interface Plan { base: string; vlanStart: number; rows: Record<string, PlanRow> }
 export const newPlan = (): Plan => ({ base: "", vlanStart: 0, rows: {} });
 
+/** An external storage system (array) defined with the hardware. Clusters use it as principal storage
+ *  (Cluster.array, with Cluster.storage set to the protocol's sizing kind) or as supplemental datastores. */
+export interface StorageArray { id: string; name: string; protocol: StorageProtocol; usableTiB: number; reduction: number; model: string }
+export interface StorageDesign { arrays: StorageArray[] }
+export const newStorage = (): StorageDesign => ({ arrays: [] });
+
 export interface Design {
   format: typeof FORMAT;
   formatVersion: number;
@@ -83,6 +90,7 @@ export interface Design {
   policy: Section<"policy">;
   fleet: Section<"fleet">;
   hostTypes: HostType[];
+  storage: StorageDesign;
   topology: Topology;
   addons: Section<"addons">;
   identity: Identity;
@@ -111,7 +119,7 @@ export function newDesign(): Design {
     format: FORMAT, formatVersion: FORMAT_VERSION,
     ...sectionsFromSettings({ ...DEFAULTS, customer: "", site: "", notes: "" }),
     workload: { groups: [], rvtoolsScope: { ...DEFAULT_SCOPE } },
-    hostTypes: [], topology: { instances: [] },
+    hostTypes: [], storage: newStorage(), topology: { instances: [] },
     identity: newIdentity(),
     network: newNetwork(),
     plan: newPlan(),
@@ -121,12 +129,14 @@ export function newDesign(): Design {
 }
 
 /** Engine inputs for a design: exactly what the page passes to size(). A deep copy, so sizing never touches the design. */
+const strip = <D extends { clusters: object[] }>(dm: D): D => ({ ...dm, clusters: dm.clusters.map(c => { const { array: _a, datastores: _d, ...rest } = c as Record<string, unknown>; return rest; }) });
 export function designToEngine(d: Design) {
   const c = structuredClone(d);
   return {
     s: { ...settingsFromDesign(c) },
     hostTypes: c.hostTypes,
-    topo: c.topology,
+    // the engine sizes from the same inputs as the live page: storage arrays and datastores are studio-only (outputs read them from the design)
+    topo: { instances: c.topology.instances.map(i => ({ ...i, mgmt: strip(i.mgmt), wlds: i.wlds.map(strip) })) },
     groups: c.workload.groups.map(g => ({ ...g })) as Group[],
     scope: c.workload.rvtoolsScope,
   };

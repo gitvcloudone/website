@@ -54,13 +54,17 @@ the decisions, explains them and documents them — it doesn't just validate a f
 
 1 Start (blueprint or load design; guided or expert view) → 2 Project → 3 Workload →
 **Easy button** branch (auto-fills 4–12 with recommended choices, jumps to Review) →
-4 Sizing policy → 5 Fleet management → 6 Identity & access → 7 Host types → 8 Topology →
+4 Sizing policy → 5 Fleet management → 6 Identity & access → 7 Hardware → 8 Topology →
 9 Cluster storage → 10 Host networking → 11 NSX & connectivity → 12 Add-ons → 13 Review → 14 Design output
 
 - **Skippable** (Skip for now / Use recommended): 4, 5, 6, 9, 10, 11, 12. "Use recommended" records
   a decision ("default accepted"); "Skip for now" leaves it open — Review lists it, the scorecard shows
   that pillar as incomplete, the HLD marks the section "To be defined" and adds an open item.
-- Required: Project, Workload, Host types, Topology.
+- Required: Project, Workload, Hardware, Topology.
+- **Hardware** (step 7) defines host types and external storage systems (arrays: protocol, usable capacity, data
+  reduction). **Cluster storage** (step 9) picks each cluster's principal storage (vSAN ESA or an array) and adds or
+  removes supplemental datastores. The engine sizes external principal storage by kind and never sees arrays
+  (`designToEngine` strips them); `studio/src/storage.ts` and `engine/knowledge/storage.json` hold the rest.
 - On every screen: step rail, live summary (hosts, deciding factor, licensing), one-line "why" for
   each default, autosave, best-practice badges (Required / Recommended / Consider, each with its source).
 - Keep today's one-page layout as an **Expert view** on the same engine and design file.
@@ -127,6 +131,8 @@ Diagrams redraw live from the design and export to SVG, PNG and draw.io.
 
 - TypeScript engine with unit tests per rule and **golden tests** (saved designs, including RVTools
   ones, with locked outputs). CI runs tests on every push; a failing test blocks deploy.
+  Five sanitized real RVTools exports are committed in `engine/fixtures/_rvtools/` (off the published site; the
+  repo is public) and run through all three engines; unsanitized ones stay local (`private.local.json`).
 - The built files in `vcf-design-studio/app/` are committed because the site has no build step. A test
   rebuilds and fails if the committed build differs from the source; CI installs with `npm ci` from the
   committed `package-lock.json`.

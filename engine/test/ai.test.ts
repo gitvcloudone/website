@@ -340,7 +340,7 @@ test("design format 10: a format 9 file opens with no AI record and no drafts; b
   const raw = JSON.parse(readFileSync(new URL("../fixtures/designs/format-9.vcf-design.json", import.meta.url), "utf8"));
   assert.equal(raw.formatVersion, 9);
   const r = engine.loadDesign(raw); if (r.kind !== "design") throw new Error();
-  assert.equal(r.design.formatVersion, 10); assert.deepStrictEqual(r.design.decisions.ai, []); assert.deepStrictEqual(r.design.narrative, {});
+  assert.equal(r.design.formatVersion, engine.FORMAT_VERSION); assert.deepStrictEqual(r.design.decisions.ai, []); assert.deepStrictEqual(r.design.narrative, {});
   const bad = engine.loadDesign({ ...JSON.parse(engine.serializeDesign(r.design)), narrative: { summary: { text: "ok", edited: "yes" }, bogus: { text: "x" }, rationale: { text: "  " } },
     decisions: { ...r.design.decisions, ai: [{ summary: "  kept  ", paths: ["a", 3] }, { summary: "" }, "junk"] } });
   if (bad.kind !== "design") throw new Error();

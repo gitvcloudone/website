@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { loadLegacy } from "../baseline/legacy.mjs";
 import { runCase, units } from "../baseline/harness.mjs";
 import { CASES } from "../fixtures/cases.mjs";
-import { fakeFiles, privateCases } from "../baseline/rvtools-files.mjs";
+import { fakeFiles, privateCases, sanitizedCases } from "../baseline/rvtools-files.mjs";
 import * as engine from "../src/index.ts";
 const built = await import("../../vcf-design-studio/app/engine/src/index.js");
 
@@ -24,6 +24,19 @@ for (const [label, load] of Object.entries(ENGINES)) {
   test(`${label}: units`, () => assert.deepStrictEqual(units(api), gold("golden", "_units")));
   for (const c of CASES) test(`${label}: ${c.name}`, () => assert.deepStrictEqual(runCase(api, c, fake), gold("golden", c.name)));
 }
+
+// Real RVTools exports, sanitized and committed (engine/fixtures/_rvtools/): read through a real .xlsm with SheetJS,
+// each file alone and all together, through each test design; every engine must match the live page's outputs
+const san = await sanitizedCases();
+for (const [label, load] of Object.entries(ENGINES)) {
+  const api = load();
+  for (const c of san.cases) test(`${label}: ${c.name}`, () => assert.deepStrictEqual(runCase(api, c, san.files), gold("fixtures/_rvtools/golden", c.name)));
+}
+test("sanitized RVTools files: all five read, with VMs and hosts in each", () => {
+  const labels = Object.keys(san.files);
+  assert.deepStrictEqual(labels, ["vc01", "vc02", "vc03", "vc04", "vc05"]);
+  for (const l of labels) { const f = san.files[l] as Record<string, unknown[] | null>; assert.ok(f.vInfo?.length && f.vHost?.length, `${l}: vInfo and vHost read`); }
+});
 
 // Real RVTools exports: only where engine/test/private.local.json and SheetJS are present
 test("private RVTools cases", async (t) => {

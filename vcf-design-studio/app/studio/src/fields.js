@@ -17,6 +17,8 @@ const cap = (k        ) => (k === "xlarge" ? "Extra Large" : k[0].toUpperCase() 
 const nf = (n        ) => n.toLocaleString("en-US");
 export const STORAGE                         = { esa: "vSAN ESA", nfs: "NFS", fc: "VMFS on Fibre Channel" };
 
+import { principalChoices } from "./storage.js";
+
 export const POLICY_WHY                         = {
   cpuRatio: "Default 4:1, a common middle ground for general server workloads. VCF design guidance keeps workload domains at or below 8:1; use 2–3:1 for busy or latency-sensitive apps. A group's Peak CPU % overrides it for that group.",
   mgmtRatio: "Default 2:1. VCF design guidance keeps the management domain at or below 2:1 because its appliances are busy. NSX Edges and Avi Service Engines are always 1:1.",
@@ -136,7 +138,7 @@ export function clusterFields(c         , hw          , d        , maxHosts     
   const out          = [
     { key: "name", label: "Cluster name", type: "text" },
     { key: "hostType", label: "Host type", type: "select", choices: d.hostTypes.map(h => [h.id, h.name]), why: "The server this cluster is built from. Changing a host type updates every cluster that uses it." },
-    { key: "storage", label: "Principal storage", type: "select", choices: Object.entries(STORAGE), def: D.storage, why: "vSAN ESA uses the host type's NVMe drives (at least 3 hosts). NFS or Fibre Channel use an external array (at least 2 hosts); the result is the capacity the array must provide." },
+    { key: "storage", label: "Principal storage", type: "select", choices: principalChoices(d), def: "esa", why: "vSAN ESA uses the hosts' NVMe drives (at least 3 hosts). An external storage system from Hardware (at least 2 hosts) makes the result the capacity that array must present to this cluster." },
     { key: "topo", label: "Topology", type: "select", choices: [["standard", "Single site"], ["stretched", "Stretched (two sites)"]], def: D.topo, why: "Stretched: hosts split across two sites and each site can run everything, so compute doubles. vSAN needs a witness at a third site." },
     { key: "nPlus", label: `Spare hosts (N+#)${st ? " per site" : ""}`, type: "select", choices: [0, 1, 2, 3, 4].map(n => [n, `N+${n}`]), def: D.nPlus, why: "Default N+1, so one host can fail or be in maintenance without overloading the rest. Consider N+2 for large clusters or strict SLAs." },
   ];
@@ -144,8 +146,9 @@ export function clusterFields(c         , hw          , d        , maxHosts     
     choices: [["auto", "Auto (by host count)"], ...Object.entries(P).map(([k, p]) => [k, `${p[1]} · ${p[2]}+ hosts`, fixed && c.fixedHosts < p[2]]          )] });
   if (vs && st) out.push({ key: "local", label: "Local protection per site", type: "select", def: D.local, why: "Protection inside each site, on top of mirroring between sites; survives a host failure while one site is down.",
     choices: [["auto", "Auto (by hosts per site)"], ["none", "None (site mirroring only)"], ...Object.entries(P).filter(([k]) => k !== "r1f2").map(([k, p]) => [k, `${p[1]} · ${p[2]}+ per site`, fixed && c.fixedHosts / 2 < p[2]]          )] });
-  out.push({ key: "comp", label: vs ? "vSAN compression ratio" : "Array data reduction", type: "number", min: 1, max: 8, step: 0.05, def: D.comp,
-    why: vs ? "Default 1.25, a conservative planning value; the real ratio depends on the data. Use the customer's measured ratio if known." : "The array's data reduction (compression and dedupe). Leave at the default without the vendor's estimate." });
+  // vSAN only: for external storage the sizing doesn't use it; the storage system's own data reduction (Hardware) counts in its capacity check
+  if (vs) out.push({ key: "comp", label: "vSAN compression ratio", type: "number", min: 1, max: 8, step: 0.05, def: D.comp,
+    why: "Default 1.25, a conservative planning value; the real ratio depends on the data. Use the customer's measured ratio if known." });
   if (vs) out.push({ key: "dedupe", label: "Dedupe ratio", type: "number", min: 1, max: 8, step: 0.05, on: dedOk, def: D.dedupe,
     why: dedOk ? "Default 1.0 (none). vSAN ESA global dedupe (VCF 9.1, 3–64 hosts, not stretched); no published typical ratio, so use measured data or stay conservative." : "Needs vSAN ESA on VCF 9.1, not stretched." });
   out.push({ key: "opsRes", label: vs ? "Operations reserve (%)" : "Free-space reserve (%)", type: "number", min: 0, max: 50, step: 1, def: D.opsRes,

@@ -6,11 +6,12 @@ import { NETWORK, NSX, isVsan } from "../../engine/src/index.js";
                                                                       
 import { STORAGE } from "./fields.js";
 import { effective, networksOf, nicsOf, sizedClusters } from "./hostnet.js";
+import { storageLabel, datastoresOf, arrayLoad, protocolLabel } from "./storage.js";
 import { allDomains, effectiveNsx, asns } from "./nsx.js";
 import { xml } from "./export/zip.js";
 import { productName } from "./flags.js";
 
-                                                                                                     
+                                                                                                                 
                                                                                                                                                                
                                                                                     
                                                                                                                           
@@ -40,7 +41,8 @@ export function topologyDiagram(d        , r              )          {
         const ht = d.hostTypes.find(h => h.id === c.hostType) || d.hostTypes[0];
         const rc = r.clusters.find(z => z.c.id === c.id);
         const lines = [`${hosts} hosts${ht ? ` · ${ht.name}` : ""}`,
-          `${STORAGE[c.storage] || c.storage}${isVsan(c) && rc?.pol ? ` · ${rc.pol.label.replace(/ \(auto\)$/, "")}` : ""}`,
+          `${storageLabel(d, c)}${isVsan(c) && rc?.pol ? ` · ${rc.pol.label.replace(/ \(auto\)$/, "")}` : ""}`,
+          ...(z => z.length ? [`Datastores: ${z.map(x => x.a.name).join(", ")}`] : [])(datastoresOf(d, c)),
           ...(c.topo === "stretched" ? ["Stretched across two sites"] : []),
           ...(c.tierOn ? [`Memory tiering ${c.tierPct}%`] : []),
           ...(c.supOn ? ["vSphere Supervisor"] : []),
@@ -67,7 +69,16 @@ export function topologyDiagram(d        , r              )          {
     nodes.unshift({ id: `in-${inst.id}`, kind: "instance", x: ix, y: iy, w: iw, h: instH, title: `${inst.name} · ${inst.profile || d.fleet.profile}`, lines: [] });
     x += iw + 2 * GAP; maxH = Math.max(maxH, instH);
   }
-  return { id: "topology", title: "Fleet topology", w: Math.max(x - 2 * GAP, 200), h: Math.max(maxH, 60), nodes: order(nodes), links };
+  // storage systems: a row under the fleet, each with what uses it
+  let sx = 0; const sy = maxH + 2 * GAP, SW = 290;
+  for (const l of arrayLoad(d, r)) {
+    const lines = [`${protocolLabel(l.a.protocol)}${l.a.model ? ` · ${l.a.model}` : ""}`,
+      l.a.usableTiB ? `${nf(l.need)} of ${nf(l.effective)} TiB effective used${l.short ? " · SHORT" : ""}` : `${nf(l.need)} TiB needed`,
+      `Principal for: ${l.principal.map(p => p.name).join(", ") || "none"}`, ...(l.ds.length ? [`Datastores for: ${[...new Set(l.ds.map(z => z.name))].join(", ")}`] : [])];
+    nodes.push({ id: `st-${l.a.id}`, kind: "storage", x: sx, y: sy, w: SW, h: boxH(lines.length), title: l.a.name, lines }); sx += SW + GAP;
+  }
+  const sh = d.storage.arrays.length ? Math.max(...nodes.filter(n => n.kind === "storage").map(n => n.h)) + 2 * GAP : 0;
+  return { id: "topology", title: "Fleet topology", w: Math.max(x - 2 * GAP, sx - GAP, 200), h: Math.max(maxH, 60) + sh, nodes: order(nodes), links };
 }
 
 /** One band per domain: its clusters (switches and VMkernel networks), the top-of-rack switches, NSX connectivity and the upstream routers. */
@@ -83,9 +94,9 @@ export function networkDiagram(d        , r              )          {
     const cls         = [];
     for (const { c, hosts, added } of sized.filter(z => z.dm === dm)) {   // each cluster with its own networks, those sizing added too
       const ev = effective(d, c), m = NETWORK.vdsModels[ev.vds], row = (k        ) => d.plan.rows[`${c.id}:${k}`] || {};
-      const keyOf                         = { "ESX management": "esx", vMotion: "vmotion", vSAN: "vsan", "Host TEP (NSX overlay)": "tep" };
+      const keyOf                         = { "ESX management": "esx", vMotion: "vmotion", vSAN: "vsan", "Host TEP (NSX overlay)": "tep" }, keyFor = (net        ) => keyOf[net] || (net.startsWith("IP storage") ? "ipstor" : "");
       const lines = [`${nicsOf(d, c.hostType)} × ${ev.nicGbps} Gb/s · ${m.vds === 2 ? "2 switches" : "1 switch"} · MTU ${ev.mtu}`,
-        ...networksOf(d, c, hosts).map(n => { const p = row(keyOf[n.net] || ""); return `${n.net.replace(" (NSX overlay)", "")}: ${p.vlan ? `VLAN ${p.vlan}` : "VLAN to enter"}${p.cidr ? ` · ${p.cidr}` : ""}`; })];
+        ...networksOf(d, c, hosts).map(n => { const p = row(keyFor(n.net)); return `${n.net.replace(" (NSX overlay)", "")}: ${p.vlan ? `VLAN ${p.vlan}` : "VLAN to enter"}${p.cidr ? ` · ${p.cidr}` : ""}`; })];
       const n       = { id: `nc-${c.id}`, kind: "cluster", x: COL.cl, y: cy, w: CW, h: boxH(lines.length), title: `${c.name} (${hosts} hosts${added ? ", added by sizing" : ""})`, lines, parent: band, ...(added ? { dashed: true } : {}) };
       cls.push(n); cy += n.h + GAP;
     }
@@ -106,13 +117,13 @@ export function networkDiagram(d        , r              )          {
 }
 
 // containers first, so they draw behind what they hold
-const RANK                       = { instance: 0, domain: 1, cluster: 2, edge: 2, nsx: 2, switch: 2, router: 2, note: 3 };
+const RANK                       = { instance: 0, domain: 1, cluster: 2, edge: 2, nsx: 2, switch: 2, router: 2, storage: 2, note: 3 };
 const order = (ns        ) => [...ns].sort((a, b) => RANK[a.kind] - RANK[b.kind]);
 
 // ---------- SVG ----------
 const FILL                                               = {
   instance: ["#f4f7fb", "#9fb3c8"], domain: ["#ffffff", "#7a93ad"], cluster: ["#e8f1fb", "#3b78b5"], edge: ["#fff4e5", "#c77d1a"],
-  nsx: ["#eef7ee", "#3f8f4a"], switch: ["#f1eefa", "#6b55b3"], router: ["#f1eefa", "#6b55b3"], note: ["#ffffff", "#bbbbbb"],
+  nsx: ["#eef7ee", "#3f8f4a"], switch: ["#f1eefa", "#6b55b3"], router: ["#f1eefa", "#6b55b3"], storage: ["#fdf2f8", "#b0447e"], note: ["#ffffff", "#bbbbbb"],
 };
 const clamp = (v        , lo        , hi        ) => Math.max(lo, Math.min(hi, v));
 /** Where a link leaves a box: the side facing the other box, level with it where the two overlap. */

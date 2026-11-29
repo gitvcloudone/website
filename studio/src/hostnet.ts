@@ -1,7 +1,7 @@
 // Host networking (VCF 9.1+), design level: each cluster's switch model, NIC speed, MTU and host TEP
 // addressing, and the VMkernel networks that follow from them with the addresses each needs.
 // Only values that differ from the recommendation are stored (design.network.clusters). No DOM; tested.
-import { NETWORK, isVsan } from "../../engine/src/index.ts";
+import { NETWORK, STORAGE_PROTOCOLS, isVsan } from "../../engine/src/index.ts";
 import type { Design, Cluster, ClusterNet, SizingResult, Instance, Domain } from "../../engine/src/index.ts";
 
 export type NetValues = Required<ClusterNet>;
@@ -22,6 +22,15 @@ export const effective = (d: Design, c: Cluster): NetValues => ({ ...recommended
 /** Every cluster in the design, with where it sits. */
 export function allClusters(d: Design) {
   return d.topology.instances.flatMap(inst => [inst.mgmt, ...inst.wlds].flatMap(dm => dm.clusters.map(c => ({ inst, dm, c }))));
+}
+
+/** The IP storage protocols a cluster's hosts reach (principal storage and datastores): each needs a storage VMkernel network.
+ *  A cluster sizing added uses its source cluster's storage. */
+export function ipStorage(d: Design, c: Pick<Cluster, "id" | "storage">): string[] {
+  const dc = allClusters(d).find(x => x.c.id === srcId(c.id))?.c; if (!dc) return [];
+  const ids = [...(c.storage !== "esa" && dc.array ? [dc.array] : []), ...(dc.datastores || []).map(z => z.array)];
+  const labels = ids.map(id => d.storage.arrays.find(a => a.id === id)).filter(a => a && STORAGE_PROTOCOLS[a.protocol].ip).map(a => STORAGE_PROTOCOLS[a!.protocol].label);
+  return [...new Set(labels)];
 }
 
 /** Every cluster the engine sized, in design order: each design cluster, then the clusters sizing added after it
@@ -45,6 +54,8 @@ export function networksOf(d: Design, c: Cluster, hosts: number) {
   ];
   if (isVsan(c)) rows.push({ net: "vSAN", vds: m.storageVds, mtu: v.mtu, addr: M.pool, ips: hosts });
   rows.push({ net: "Host TEP (NSX overlay)", vds: 1, mtu: v.mtu, addr: M[v.tep], ips: hosts * NETWORK.tepPerHost });
+  const ip = ipStorage(d, c);
+  if (ip.length) rows.push({ net: `IP storage (${ip.join(", ")})`, vds: m.storageVds, mtu: v.mtu, addr: M.pool, ips: hosts });
   return rows;
 }
 

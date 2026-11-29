@@ -2,7 +2,8 @@
 // Prerequisites by owning team: what has to be ready before deployment, worked out from this design
 // (its networks, DNS records, host types, identity choices and licences). `done` when the design already
 // holds what's needed. A pure function of the design (no DOM); tested.
-import { IDENTITY, isVsan } from "../../engine/src/index.js";
+import { arrayOf, datastoresOf, usersOf } from "./storage.js";
+import { IDENTITY, STORAGE_PROTOCOLS, isVsan } from "../../engine/src/index.js";
                                                                       
 import { allClusters, effective, nicsOf } from "./hostnet.js";
 import { allDomains, effectiveNsx, asns } from "./nsx.js";
@@ -59,7 +60,19 @@ export function prerequisites(d        , r              )           {
   }
 
   // Storage
-  for (const x of r.clusters.filter(c => !isVsan(c.c))) add("Storage", `${x.c.storage === "fc" ? "Fibre Channel LUNs" : "NFS exports"} for ${x.c.name}`, `${nf(x.extTiB)} TiB presented to all ${plural(x.total, "host")}, multipathed`);
+  // external storage: per cluster, what its array presents (principal), then each datastore; and per array, protocol set-up
+  const what = (p        ) => ({ nfs3: "NFS v3 export", nfs41: "NFS v4.1 export", fc: "Fibre Channel LUN", iscsi: "iSCSI LUN", nvmetcp: "NVMe/TCP namespace", nvmefc: "NVMe/FC namespace" }                          )[p] || "Datastore";
+  for (const x of r.clusters.filter(c => !isVsan(c.c))) { const a = arrayOf(d, x.c);
+    add("Storage", `${what(a?.protocol || (x.c.storage === "fc" ? "fc" : "nfs3"))} for ${x.c.name}${a ? ` on ${a.name}` : ""}`, `${nf(x.extTiB)} TiB presented to all ${plural(x.total, "host")}${a && STORAGE_PROTOCOLS[a.protocol].ip ? "" : ", multipathed"}`); }
+  for (const { c } of allClusters(d)) for (const z of datastoresOf(d, c)) add("Storage", `${what(z.a.protocol)} for ${c.name} on ${z.a.name}${z.purpose ? ` (${z.purpose})` : ""}`, z.tib ? `${nf(z.tib)} TiB, supplemental datastore` : "Supplemental datastore, capacity to confirm");
+  for (const a of d.storage.arrays.filter(a => usersOf(d, a.id).principal.length || usersOf(d, a.id).datastore.length)) {
+    const p = STORAGE_PROTOCOLS[a.protocol];
+    if (a.protocol === "fc" || a.protocol === "nvmefc") add("Storage", `Fibre Channel zoning and masking for ${a.name}`, "Every host's HBAs zoned to the array and the LUNs or namespaces masked to them");
+    if (a.protocol === "nfs3" || a.protocol === "nfs41") add("Storage", `NFS access for ${a.name}`, "Exports allow the hosts' storage network addresses with root access (no_root_squash)");
+    if (a.protocol === "iscsi") add("Storage", `iSCSI targets for ${a.name}`, "Targets and any CHAP credentials for every host's storage adapter, with port binding");
+    if (p.ip) add("Network", `Storage network for ${a.name}`, `VLAN and subnet for ${p.label} traffic, reachable from every host that uses it (MTU agreed with the storage team)`);
+    if (!p.vcfCreates && usersOf(d, a.id).principal.length) add("VCF team", `Build ${usersOf(d, a.id).principal.map(c => c.name).join(", ")} in vSphere on ${p.label}`, "Then converge (management domain) or import (workload domain) into VCF: VCF can't create clusters on this storage (Broadcom KB 416270)");
+  }
 
   // Identity and security
   const id = d.identity;

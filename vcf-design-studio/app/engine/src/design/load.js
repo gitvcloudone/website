@@ -3,12 +3,13 @@
 // VCF Sizing page (v1, also what its autosave keeps in localStorage "vcfSizer.session"), and
 // host-types files. Settings are normalised exactly as the page's applySettings/loadTopo do, except
 // that ids from the file are kept (a new id is given only when one is missing or already used).
-import { DEFAULTS, CLUSTER_DEFAULTS, PROFILES, IDENTITY, NETWORK, NSX } from "../knowledge.js";
+import { DEFAULTS, CLUSTER_DEFAULTS, PROFILES, IDENTITY, NETWORK, NSX, STORAGE_PROTOCOLS, STORAGE_DEFAULTS } from "../knowledge.js";
+                                                       
 import { fixHw } from "../hardware.js";
                                                                                        
 import { FORMAT, FORMAT_VERSION, DEFAULT_SCOPE, sectionsFromSettings, settingsFromDesign } from "./document.js";
-                                                                                   
-import { STEP_CHOICES, newIdentity, newNetwork, newPlan, NARRATIVE_TARGETS } from "./document.js";
+                                                                                                                
+import { STEP_CHOICES, newIdentity, newNetwork, newPlan, NARRATIVE_TARGETS, newStorage } from "./document.js";
                                                                                                                            
 import { migrateDesign } from "./migrations.js";
 
@@ -77,6 +78,7 @@ function normalize(o     , opt                                       )          
     parsed: opt.keepSource && g.source === "rvtools" && g.parsed && typeof g.parsed === "object" ? { ...g.parsed } : null,
     opts: { ...newOpts(), ...(g.opts || {}), place: (g.opts && g.opts.place && tid.remap.get(g.opts.place)) || "auto", drTo: (g.opts && g.opts.drTo && tid.remap.get(g.opts.drTo)) || "" }, meta: g.meta || null }));
 
+  const storage = storageFrom(o.storage, instances);
   const clusterIds = new Set(instances.flatMap(i => [i.mgmt, ...i.wlds].flatMap(d => d.clusters.map(c => c.id))));
   const domainIds = new Set(instances.flatMap(i => [i.mgmt.id, ...i.wlds.map(w => w.id)]));
   const scopes = new Set(instances.flatMap(i => [i.id, i.mgmt.id, ...i.wlds.map(w => w.id)]));
@@ -86,6 +88,7 @@ function normalize(o     , opt                                       )          
   const design         = { format: FORMAT, formatVersion: FORMAT_VERSION, ...sectionsFromSettings(S),
     workload: { groups, rvtoolsScope }, hostTypes, topology: { instances },
     identity: identityFrom(o.identity, (id         ) => { const n = tid.remap.get(id); return n && scopes.has(n) ? n : undefined; }),
+    storage,
     network: networkFrom(o.network, id => { const n = tid.remap.get(id); return n && clusterIds.has(n) ? n : undefined; }, id => { const n = hid.remap.get(id); return n && hostTypes.some(h => h.id === n) ? n : undefined; },
       id => { const n = tid.remap.get(id); return n && domainIds.has(n) ? n : undefined; }),
     plan: planFrom(o.plan, id => { const n = tid.remap.get(id); return n && (scopes.has(n) || clusterIds.has(n)) ? n : undefined; }),
@@ -126,6 +129,44 @@ function identityFrom(x                 , remap                                 
     access: (["admin", "operator", "readonly"].includes(r.access) ? r.access : "readonly")           }));
   const b = x.breakGlass || {};
   out.breakGlass = { holder: str(b.holder), vault: str(b.vault), rotationDays: Number.isFinite(b.rotationDays) && b.rotationDays > 0 ? Math.round(b.rotationDays) : 0, notes: str(b.notes) };
+  return out;
+}
+
+/** External arrays, keeping known protocols and sane numbers; then every cluster's storage made consistent with them:
+ *  an NFS or FC cluster without a valid array of its kind gets one (one array per protocol, made once), a vSAN cluster
+ *  has no array, and datastores point only at arrays that exist (never the cluster's own principal array). */
+function storageFrom(x                 , instances            )                {
+  const out = newStorage(), seen = new Set        ();
+  for (const a of (x && Array.isArray(x.arrays) ? x.arrays : [])) {
+    if (!a || typeof a !== "object" || !(a.protocol in STORAGE_PROTOCOLS)) continue;
+    let id = typeof a.id === "string" && /^[A-Za-z0-9_-]{1,32}$/.test(a.id) ? a.id : ""; if (!id || seen.has(id)) { let n = 1; while (seen.has(`s${n}`)) n++; id = `s${n}`; }
+    seen.add(id);
+    const num = (v         , lo        , hi        , def        ) => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : def);
+    out.arrays.push({ id, name: str(a.name).trim() || `${STORAGE_PROTOCOLS[a.protocol                   ].label} array`, protocol: a.protocol,
+      usableTiB: num(a.usableTiB, 0, 1e6, STORAGE_DEFAULTS.usableTiB), reduction: num(a.reduction, 1, 10, STORAGE_DEFAULTS.reduction), model: str(a.model) });
+  }
+  const byId = new Map(out.arrays.map(a => [a.id, a]));
+  const made = new Map                ();
+  const arrayFor = (kind        ) => {
+    const proto = STORAGE_DEFAULTS.fromKind[kind]; if (made.has(proto)) return made.get(proto) ;
+    const have = out.arrays.find(a => a.protocol === proto) || out.arrays.find(a => STORAGE_PROTOCOLS[a.protocol].kind === kind);   // reuse one of that kind
+    if (have) { made.set(proto, have.id); return have.id; }
+    let n = 1; while (seen.has(`s${n}`)) n++; const id = `s${n}`; seen.add(id);
+    const a               = { id, name: `${kind === "nfs" ? "NFS" : "FC"} array 1`, protocol: proto, usableTiB: STORAGE_DEFAULTS.usableTiB, reduction: STORAGE_DEFAULTS.reduction, model: "" };
+    out.arrays.push(a); byId.set(id, a); made.set(proto, id); return id;
+  };
+  for (const i of instances) for (const dm of [i.mgmt, ...i.wlds]) for (const c of dm.clusters) {
+    if (c.storage === "esa") delete c.array;
+    else {
+      if (c.storage !== "nfs" && c.storage !== "fc") c.storage = "nfs";
+      const a = c.array && byId.get(c.array);
+      if (!a || STORAGE_PROTOCOLS[a.protocol].kind !== c.storage) c.array = arrayFor(c.storage);
+    }
+    const ds = Array.isArray(c.datastores) ? c.datastores : [];
+    c.datastores = ds.filter(z => z && typeof z === "object" && byId.has(z.array) && z.array !== c.array)
+      .map(z => ({ array: z.array, purpose: str(z.purpose), tib: typeof z.tib === "number" && Number.isFinite(z.tib) && z.tib >= 0 && z.tib <= 1e6 ? z.tib : 0 }));
+    if (!c.datastores.length) delete c.datastores;
+  }
   return out;
 }
 
@@ -212,7 +253,7 @@ export function loadDesign(input         , opt              = {})             {
   if (Array.isArray(x) || x.tool === "vcf-host-types" || (Array.isArray(x.presets) && !x.settings && !x.topo)) return { kind: "hostTypes", hostTypes: parseHostTypesFile(x) };
   if (x.format === FORMAT) {
     const d = migrateDesign(x);
-    const flat = { settings: settingsFromDesign(d          ), hostTypes: d.hostTypes, topo: d.topology, scope: d.workload && d.workload.rvtoolsScope, groups: d.workload && d.workload.groups, decisions: d.decisions, identity: d.identity, network: d.network, plan: d.plan, narrative: d.narrative };
+    const flat = { settings: settingsFromDesign(d          ), hostTypes: d.hostTypes, storage: d.storage, topo: d.topology, scope: d.workload && d.workload.rvtoolsScope, groups: d.workload && d.workload.groups, decisions: d.decisions, identity: d.identity, network: d.network, plan: d.plan, narrative: d.narrative };
     return { kind: "design", from: "design", ...normalize(flat, { ...opt, browserHostTypes: [], keepSource: true }) };
   }
   if (x.tool !== undefined && x.tool !== "vcf") throw new Error(`This is a ${String(x.tool).toUpperCase()} file, not a VCF design.`);
