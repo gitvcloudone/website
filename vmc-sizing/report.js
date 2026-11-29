@@ -45,11 +45,12 @@ const plain = (t) => String(t).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").r
  * The sizing report as a document content model (the same shape VCF Design Studio's HLD uses), for Word and PDF.
  * @param {object} x { S, groups, r, ranked, scope, files, sources, today, tool }
  */
-export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], sources = [], today, tool = "vCloudOne VMC Sizing" }) {
+export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], sources = [], today, tool = "vCloudOne VMC Sizing", set = "" }) {
   const h = r.host, inc = groups.filter(g => g.include), w = r.workload;
   const lim = LIMIT[r.limiter] || r.limiter;
   const sddcType = (x) => (x.stretched ? "stretched (two AZs, vSAN OSA)" : "single AZ (vSAN ESA)");
-  const role = (c, i) => (c.role === "mgmt" ? "Cluster-1 (management only)" : c.role === "shared" ? "Cluster-1 (management + workloads)" : `Cluster-${i + 1}`) + (c.dr ? " · DR replica" : "") + (c.stretched ? " · stretched" : "");
+  const role = (c, i) => (c.role === "mgmt" ? "Cluster-1 (management only)" : c.role === "shared" ? "Cluster-1 (management + workloads)" : `Cluster-${i + 1}`) + (c.dr ? " · DR replica" : "") + (c.stretched ? " · stretched" : S.stOn ? " · single AZ" : "");
+  const stretchedGroups = (groups || []).filter(g => g.include && (g.values.vcpu > 0 || g.values.vramGiB > 0) && g.opts && g.opts.stretch !== false).map(g => g.name);
   const summary = `${nf(r.hosts)} × ${h.id} hosts in ${r.n === 1 ? "1 SDDC" : `${nf(r.n)} SDDCs`} (${nf(r.clusters)} cluster${r.clusters === 1 ? "" : "s"}), limited by ${lim}, for ${nf(w.vms)} VMs with ${nf(w.vcpu)} vCPU and ${nf(w.vramGiB)} GiB of memory.`;
 
   const best = ranked.find(o => o.best);
@@ -59,7 +60,8 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
     `Workload: ${nf(w.vms)} VMs, ${nf(w.vcpu)} vCPU (${nf(r.vcpuPerCore, 2)} per physical core), ${nf(w.vramGiB)} GiB vRAM, ${nf(S.storageBasis === "allocated" ? w.allocTiB : w.usedTiB, 1)} TiB ${S.storageBasis === "allocated" ? "allocated" : "used"} storage${S.growth ? `, plus ${S.growth}% growth` : ""}.`,
     `Storage: vSAN ${r.vsanPct === null ? "not used for workloads" : `${pct(r.vsanPct)} used (${nf(r.vsanDemand, 1)} of ${nf(r.vsanUsable, 1)} TiB usable)`}${r.fsxTiB ? `; ${nf(r.fsxTiB, 1)} TiB on FSx for NetApp ONTAP` : ""}.`,
     ...(best ? [rankSummary(ranked)] : []),
-    ...(S.stOn ? [`Stretched clusters across two availability zones: ${r.sddcs.map((x, i) => `SDDC ${i + 1} ${sddcType(x)}`).join("; ")}.`] : []),
+    ...(S.stOn ? [`Stretched clusters across two availability zones: ${r.sddcs.map((x, i) => `SDDC ${i + 1} ${sddcType(x)}`).join("; ")}. Runs stretched: Cluster-1${stretchedGroups.length ? ", " + stretchedGroups.join(", ") : " only (management); the workload runs on single-AZ clusters"}.`] : []),
+    ...(set ? [`Sizing assumptions: ${set}.`] : []),
   ];
 
   const groupsTable = table(["Workload group", "VMs", "vCPU", "vRAM GiB", "Used TiB", "Allocated TiB"],
@@ -67,7 +69,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
       ["Total", nf(w.vms), nf(w.vcpu), nf(w.vramGiB), nf(w.usedTiB, 1), nf(w.allocTiB, 1)]], [1, 2, 3, 4, 5]);
 
   const assumptions = table(["Setting", "Value", "Setting", "Value"], (() => {
-    const kv = [["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Target RAM ratio", `${S.ramRatio}:1`], ["Host memory reserve", `${S.memReserve}%`], ["Memory fill target", `${S.memFill}%`],
+    const kv = [...(set ? [["Assumption set", set]] : []), ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["vSAN memory per host", `${S.vsanMemGiB || 0} GiB`], ["Target RAM ratio", `${S.ramRatio}:1`], ["Host memory reserve", `${S.memReserve}%`], ["Memory fill target", `${S.memFill}%`],
       ["VM memory overhead", `${S.vmOverhead}%`], ["Growth over the term", `${S.growth}%`], ["Size storage on", S.storageBasis === "allocated" ? "allocated" : "used"], ["vSAN free-space reserve", `${S.vsanSlack}%`],
       ["Compression ratio", `${S.compression}:1`], ["Max hosts per cluster", nf(S.maxCluster)], ["Clusters per SDDC (max)", nf(S.maxClusters)], ["Management cluster", S.mgmtCluster === "separate" ? `separate (${S.mgmtHosts} hosts)` : "shared with workloads"],
       ["SDDC appliance size", S.appliance], ["Stretched clusters", S.stOn ? "on" : "off"], ["FSx for NetApp ONTAP", S.extOn ? `${S.extPct}% of workload storage` : "off"], ["Memory tiering", S.tierOn ? `on (${S.tierRatio}% of DRAM, active ${S.activePct}%)` : "off"],
@@ -75,7 +77,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
     const rows = []; for (let i = 0; i < kv.length; i += 2) rows.push([...kv[i], ...(kv[i + 1] || ["", ""])]); return rows;
   })());
 
-  const sddcRows = r.sddcs.flatMap((x, i) => x.clusters.map((c, ci) => [ci === 0 ? `SDDC ${i + 1}` : "", role(c, ci), nf(c.total), nf(c.total * c.hostCores), nf(c.total * c.effRamGiB),
+  const sddcRows = r.sddcs.flatMap((x, i) => x.clusters.map((c, ci) => [ci === 0 ? `SDDC ${i + 1}` : "", role(c, ci), c.stretched ? `${nf(c.total)} (${nf(c.total / 2)} per AZ)` : nf(c.total), nf(c.total * c.hostCores), nf(c.total * c.effRamGiB),
     nf(c.vsanUsable, 1), c.atMin ? `minimum (${c.floor})` : (LIMIT[c.limiter] || c.limiter), c.prot]));
   const sddcBlocks = [
     p(`${r.n === 1 ? "One SDDC" : `${nf(r.n)} SDDCs`}${r.n > 1 && r.splitWhy ? ` (split by ${r.splitWhy === "hosts" ? "the hosts-per-SDDC limit" : r.splitWhy})` : ""}. ${r.sddcs.map((x, i) => `SDDC ${i + 1}: ${sddcType(x)}, ${x.appliance === "large" ? "Large" : "Medium"} appliances, management CIDR ${x.cidr.label}`).join("; ")}.`),

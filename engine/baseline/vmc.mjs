@@ -23,7 +23,7 @@ export function loadVmc(html) {
 }
 
 // what the page's UI adds (vmc-sizing/index.html: newOpts, the rvtools scope, rebuildRV)
-const newOpts = () => ({ cpuPeak: 0, ramPeak: 0, cores: 0, stretch: true, tier: false, place: "auto", drTo: "", drMode: "storage" });
+const newOpts = () => ({ cpuPeak: 0, ramPeak: 0, cores: 0, stretch: false, tier: false, place: "auto", drTo: "", drMode: "storage" });
 const SCOPE = { includeOff: true, templatesStorage: true, exVcls: true, patterns: "", groupBy: "file" };
 
 export const VMC_SETTINGS = {
@@ -34,12 +34,18 @@ export const VMC_SETTINGS = {
   tiering: { tierOn: true, tierRatio: 100, activePct: 20 },
   addons: { hcxOn: true, hcxNe: 2, hcxNeHa: true, vlrOn: true, afwOn: true, multiEdge: true, edgePairs: 2 },
   tight: { cpuRatio: 4, growth: 20, memFill: 85, maxCluster: 8, mgmtCluster: "separate", storageBasis: "allocated" },
+  "stretched-c1": { stOn: true },
+  broadcom: { cpuRatio: 4, htWeight: 25, cpuHeadroom: 15, vsanMemGiB: 18, memReserve: 0, memFill: 100, ramRatio: 1.25, vsanSlack: 20, compression: 1.25 },
 };
+// the page's BROADCOM_SIZER preset (a test checks the two match)
+export const BROADCOM_SIZER = VMC_SETTINGS.broadcom;
+// workload group options per case: "stretched" ticks every group (the page's default before Nov 2026); "stretched-c1" leaves them unticked
+const GROUP_OPTS = { stretched: { stretch: true } };
 
 export function vmcCases(files) {
   const labels = Object.keys(files), sets = [...labels.map(l => [l]), labels];
   const cases = [];
-  for (const set of sets) for (const [k, s] of Object.entries(VMC_SETTINGS)) if (set.length > 1 || k === "default" || k === "tight") cases.push({ name: `vmc-${set.join("+")}-${k}`, files: set, settings: s, groupBy: set.length > 1 && k === "default" ? "cluster" : "file" });
+  for (const set of sets) for (const [k, s] of Object.entries(VMC_SETTINGS)) if (set.length > 1 || k === "default" || k === "tight") cases.push({ name: `vmc-${set.join("+")}-${k}`, files: set, settings: s, opts: GROUP_OPTS[k] || {}, groupBy: set.length > 1 && k === "default" ? "cluster" : "file" });
   return cases;
 }
 
@@ -51,7 +57,7 @@ export function runVmc(api, kase, files) {
   const b = api.buildGroups(recs.filter(f => f.status === "ok"), scope, scope.groupBy);
   let gid = 1;
   const groups = b.groups.map(x => { const parsed = { vms: x.vms, vcpu: x.vcpu, vramGiB: x.vramGiB, usedTiB: x.usedTiB, allocTiB: x.allocTiB, templTiB: x.templTiB };
-    return { id: gid++, name: x.key, source: "rvtools", include: true, parsed, values: { ...parsed }, over: new Set(), opts: newOpts(), meta: { big: x.big, snap: x.snap, vc: scope.groupBy === "cluster" ? x.key.split(" / ")[0] : x.key } }; });
+    return { id: gid++, name: x.key, source: "rvtools", include: true, parsed, values: { ...parsed }, over: new Set(), opts: { ...newOpts(), ...(kase.opts || {}) }, meta: { big: x.big, snap: x.snap, vc: scope.groupBy === "cluster" ? x.key.split(" / ")[0] : x.key } }; });
   const r = api.size(S, groups);
   const byHost = api.HOSTS.map(h => { const rr = api.size(S, groups, { hostId: h.id }); return [h.id, rr.hosts, rr.n, rr.clusters, rr.cores, rr.limiter]; });
   return canonical({ totals: api.workloadTotals(groups), groups: groups.map(g => [g.name, g.values]), result: r, byHost });
