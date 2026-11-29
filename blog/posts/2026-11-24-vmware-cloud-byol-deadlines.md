@@ -21,7 +21,7 @@ The idea is the same everywhere. The details aren't: the deadlines, what you cou
 
 ## The dates, cloud by cloud
 
-**Oracle Cloud VMware Solution (OCVS)** moved first and fastest:
+**Oracle Cloud VMware Solution (OCVS)** published its plan on January 21, 2026, then moved the fastest:
 
 - **January 21, 2026:** transition plan published.
 - **March 17, 2026:** BYOL generally available. From March 22, monthly, 1-year and 3-year license-included terms ended and new SDDCs needed BYOL.
@@ -30,7 +30,7 @@ The idea is the same everywhere. The details aren't: the deadlines, what you cou
 **Azure VMware Solution (AVS):**
 
 - **November 1, 2025:** new deployments must use portable VCF (Azure's name for BYOL).
-- **October 31, 2026:** pay-as-you-go deployments still on included licenses must move to portable VCF.
+- **October 31, 2026 (passed):** pay-as-you-go deployments on included licenses had to move to portable VCF.
 - **August 30, 2027:** reserved instances for license-included hosts must be exchanged for BYOL reservations, or the workloads moved off. A reservation that expires sooner loses the benefit on its own expiry.
 
 **Google Cloud VMware Engine (GCVE):**
@@ -49,7 +49,7 @@ On **GCVE** the requirement is worked out per Cloud Billing account and covers s
 
 On **OCVS** licenses are bought by OCPU or TiB. You register them in the tenancy's home region and create allocations in each region where you deploy. Once an SDDC is created on BYOL, every host added to it after that must be BYOL too.
 
-On AVS and GCVE, a shortfall makes the environment noncompliant and can end in suspension. On OCVS, keeping your registrations accurate and within Broadcom's terms is your job.
+On AVS and GCVE, a shortfall makes the environment noncompliant and can end in suspension. On OCVS, keeping your registrations accurate is your job, and a compliance violation restricts service limits and management capabilities.
 
 ## The date behind the dates
 
@@ -64,9 +64,9 @@ So even where the license deadline looks comfortable, the version deadline pulls
 ## What I'd do now
 
 1. List every host or node, per cloud, with its licensing model and commitment end date. That list is your purchasing schedule.
-2. Convert the list into the unit each cloud uses: cores per private cloud on AVS, cores plus vSAN per billing account on GCVE, OCPUs per region on OCVS.
+2. Convert the list into the unit each cloud uses: cores per private cloud on AVS, cores plus vSAN per billing account on GCVE, OCPUs or TiB registered in the tenancy's home region and allocated per region on OCVS.
 3. Compare the total with your Broadcom entitlement, including add-ons like vDefend.
-4. Tackle pay-as-you-go capacity first, since commitments and reservations generally buy you time.
+4. Tackle pay-as-you-go capacity first (on AVS it should already have moved), since commitments and reservations generally buy you time.
 5. Line the licensing work up with the VCF 9 plan for each cloud, so you only go through a renewal and an upgrade window once.
 
 None of this changes how the services run day to day. What changes is who holds the license, and that's now you.
