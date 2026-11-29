@@ -16,7 +16,7 @@ Oracle Cloud VMware Solution has a new ESXi host shape, BM.Optimized3.36. It add
 - **Local storage:** 3.84 TB NVMe
 - **Network:** 2 x 50 Gbps, plus 1 x 100 Gbps RDMA
 
-It fills a gap in the lineup. The DenseIO shapes provide local NVMe for vSAN, and the Standard shapes have no local NVMe and use OCI Block Volumes. Optimized3.36 is for workloads limited by CPU rather than storage or memory: application and middleware tiers, Java and web servers, dev/test, Kubernetes worker nodes, and VDI management components. It's a poor fit for clusters that need a lot of local vSAN capacity or very large memory per host. Despite the 3.84 TB of local NVMe, OCVS runs this shape on OCI Block Volumes–backed VMFS datastores, not vSAN, so size Block Volumes for its storage.
+It fills a gap in the lineup. The DenseIO shapes provide local NVMe for vSAN, and the Standard shapes have no local NVMe and use OCI Block Volumes. Optimized3.36 is for workloads limited by CPU rather than storage or memory: application and middleware tiers, Java and web servers, dev/test, Kubernetes worker nodes, and VDI management components. It's a poor fit for clusters that need a lot of local vSAN capacity or very large memory per host. Despite the 3.84 TB of local NVMe, OCVS runs this shape on VMFS datastores backed by OCI Block Volumes, not vSAN, so size Block Volumes for its storage.
 
 You can mix host shapes in a cluster if they share a processor vendor, so this one goes alongside the other Intel shapes, not the AMD ones. At launch it's available in São Paulo, Frankfurt, Osaka, Tokyo, London, Ashburn and Phoenix, depending on regional capacity. It's BYOL only, and you can run it with fewer enabled OCPUs, such as 18 or 26. Pricing is on the OCVS price list and in the OCI cost estimator.
 
