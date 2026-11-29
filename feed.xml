@@ -161,6 +161,14 @@
     <description>Amazon EVS is now in Asia Pacific (Seoul), Europe (Zurich) and Europe (Stockholm), with every existing feature, VCF 9.0 and 9.1 included. All three matter for data residency. Korea, Switzerland and Sweden each have customers, often in financial services and the public sector, whose data has to stay…</description>
   </item>
   <item>
+    <title>Oracle Cloud VMware Solution adds a 36-core compute host</title>
+    <link>https://vcloudone.com/updates/#ocvs-bm-optimized3-36</link>
+    <guid isPermaLink="true">https://vcloudone.com/updates/#ocvs-bm-optimized3-36</guid>
+    <pubDate>Tue, 21 Jul 2026 12:00:00 +0000</pubDate>
+    <category>Hyperscalers</category><category>VMware</category>
+    <description>Oracle Cloud VMware Solution has a new ESXi host shape, BM.Optimized3.36. It adds to the existing shapes rather than replacing any of them. The specs: CPU: 36 OCPUs, Intel Xeon 6354 Memory: 512 GB Local storage: 3.84 TB NVMe Network: 2 x 50 Gbps, plus 1 x 100 Gbps RDMA It fills a gap in the lineup…</description>
+  </item>
+  <item>
     <title>Google Cloud VMware Engine lets you manage your own vSAN encryption keys</title>
     <link>https://vcloudone.com/updates/#gcve-cmek-self-service</link>
     <guid isPermaLink="true">https://vcloudone.com/updates/#gcve-cmek-self-service</guid>
@@ -239,14 +247,6 @@
     <pubDate>Mon, 20 Apr 2026 12:00:00 +0000</pubDate>
     <category>Hyperscalers</category><category>VMware</category>
     <description>You can now license Windows Server through AWS for VMs running on Amazon EVS, and pay per vCPU-hour while each VM runs. Why it&#x27;s needed. Running Windows Server on dedicated hosts in the cloud depends on license portability. Licenses with portability rights can be brought to EVS (BYOL), and AWS…</description>
-  </item>
-  <item>
-    <title>Usage Report APIs for VMware Cloud on AWS</title>
-    <link>https://vcloudone.com/updates/#vmc-usage-report-apis</link>
-    <guid isPermaLink="true">https://vcloudone.com/updates/#vmc-usage-report-apis</guid>
-    <pubDate>Thu, 16 Apr 2026 12:00:00 +0000</pubDate>
-    <category>Hyperscalers</category><category>VMware</category>
-    <description>VMware Cloud on AWS now has three usage report APIs, so you can pull consumption data into your own tools instead of waiting for the invoice. They all follow the same pattern, GET /activityanalytic/{org_id}/&lt;type/{freq}/usage-report, return daily data, and accept up to 31 days per call: Host usage…</description>
   </item>
 </channel>
 </rss>
