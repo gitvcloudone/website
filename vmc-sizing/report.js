@@ -50,6 +50,8 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
   const lim = LIMIT[r.limiter] || r.limiter;
   const sddcType = (x) => (x.stretched ? "stretched (two AZs, vSAN OSA)" : "single AZ (vSAN ESA)");
   const role = (c, i) => (c.role === "mgmt" ? "Cluster-1 (management only)" : c.role === "shared" ? "Cluster-1 (management + workloads)" : `Cluster-${i + 1}`) + (c.dr ? " · DR replica" : "") + (c.stretched ? " · stretched" : S.stOn ? " · single AZ" : "") + (c.setHosts ? " · set hosts" : "");
+  const storPct = S.storPct !== undefined && isFinite(+S.storPct) ? Math.min(100, Math.max(0, +S.storPct)) : (S.storageBasis === "allocated" ? 100 : 0);
+  const stor = (x) => x.usedTiB + (x.allocTiB - x.usedTiB) * storPct / 100;
   const stList = r.sddcs.map((x, i) => x.stretched ? `SDDC ${i + 1} ${x.clusters.map((c, ci) => c.stretched ? `Cluster-${ci + 1}${ci === 0 ? (c.role === "mgmt" ? " (management)" : " (management + workloads)") : ""}${c.setHosts ? ` (set ${c.setHosts} hosts)` : ""}` : "").filter(Boolean).join(", ")}` : "").filter(Boolean).join("; ");
   const summary = `${nf(r.hosts)} × ${h.id} hosts in ${r.n === 1 ? "1 SDDC" : `${nf(r.n)} SDDCs`} (${nf(r.clusters)} cluster${r.clusters === 1 ? "" : "s"}), limited by ${lim}, for ${nf(w.vms)} VMs with ${nf(w.vcpu)} vCPU and ${nf(w.vramGiB)} GiB of memory.`;
 
@@ -57,7 +59,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
   const execItems = [
     `Recommended: ${nf(r.hosts)} × ${h.id}${h.future ? " (not yet offered on VMC: estimate only)" : ""}, ${r.n === 1 ? "one SDDC" : `${nf(r.n)} SDDCs`}, ${nf(r.clusters)} clusters, ${nf(r.cores)} physical cores.`,
     `The host count is set by ${lim}: CPU needs ${nf(r.need.cpu)} hosts, memory ${nf(r.need.ram)}, storage ${nf(r.need.stor)}.`,
-    `Workload: ${nf(w.vms)} VMs, ${nf(w.vcpu)} vCPU (${nf(r.vcpuPerCore, 2)} per physical core), ${nf(w.vramGiB)} GiB vRAM, ${nf(S.storageBasis === "allocated" ? w.allocTiB : w.usedTiB, 1)} TiB ${S.storageBasis === "allocated" ? "allocated" : "used"} storage${S.growth ? `, plus ${S.growth}% growth` : ""}.`,
+    `Workload: ${nf(w.vms)} VMs, ${nf(w.vcpu)} vCPU (${nf(r.vcpuPerCore, 2)} per physical core), ${nf(w.vramGiB)} GiB vRAM, ${nf(stor(w), 1)} TiB of storage (${storPct >= 100 ? "allocated" : storPct <= 0 ? "guest used" : `guest used + ${storPct}% of the gap to allocated`})${S.growth ? `, plus ${S.growth}% growth` : ""}.`,
     `Storage: vSAN ${r.vsanPct === null ? "not used for workloads" : `${pct(r.vsanPct)} used (${nf(r.vsanDemand, 1)} of ${nf(r.vsanUsable, 1)} TiB usable)`}${r.fsxTiB ? `; ${nf(r.fsxTiB, 1)} TiB on FSx for NetApp ONTAP` : ""}.`,
     ...(best ? [rankSummary(ranked)] : []),
     ...(S.stOn ? [`Stretched clusters across two availability zones: ${r.sddcs.map((x, i) => `SDDC ${i + 1} ${sddcType(x)}`).join("; ")}. Stretched clusters: ${stList || "none"}; the other clusters run in one AZ.`] : []),
@@ -70,7 +72,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
 
   const assumptions = table(["Setting", "Value", "Setting", "Value"], (() => {
     const kv = [...(set ? [["Assumption set", set]] : []), ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["vSAN memory per host", `${S.vsanMemGiB || 0} GiB`], ["Spare hosts per cluster", `N+${S.haSpare || 0}${S.haSpare ? "" : " (VMC HA, auto-remediation)"}`], ["Target RAM ratio", `${S.ramRatio}:1`], ["Host memory reserve", `${S.memReserve}%`], ["Memory fill target", `${S.memFill}%`],
-      ["VM memory overhead", `${S.vmOverhead}%`], ["Growth over the term", `${S.growth}%`], ["Size storage on", S.storageBasis === "allocated" ? "allocated" : "used"], ["vSAN free-space reserve", `${S.vsanSlack}%`],
+      ["VM memory overhead", `${S.vmOverhead}%`], ["Growth over the term", `${S.growth}%`], ["Size storage on", storPct >= 100 ? "allocated" : storPct <= 0 ? "guest used" : `guest used + ${storPct}% of the gap to allocated`], ["vSAN free-space reserve", `${S.vsanSlack}%`],
       ["Compression ratio", `${S.compression}:1`], ["Max hosts per cluster", nf(S.maxCluster)], ["Clusters per SDDC (max)", nf(S.maxClusters)], ["Management cluster", S.mgmtCluster === "separate" ? `separate (${S.mgmtHosts} hosts)` : "shared with workloads"],
       ["SDDC appliance size", S.appliance], ["Stretched clusters", S.stOn ? "on" : "off"], ["FSx for NetApp ONTAP", S.extOn ? `${S.extPct}% of workload storage` : "off"], ["Memory tiering", S.tierOn ? `on (${S.tierRatio}% of DRAM, active ${S.activePct}%)` : "off"],
       ["HCX", S.hcxOn ? `on (${S.hcxNe} Network Extension${S.hcxNe === 1 ? "" : "s"}${S.hcxNeHa ? ", HA" : ""})` : "off"], ["VMware Live Recovery", S.vlrOn ? `on (${nf(r.drVms || S.vlrVms)} protected VMs)` : "off"], ["vDefend distributed IDS/IPS", S.afwOn ? "on" : "off"], ["Extra NSX Edge pairs", S.multiEdge ? nf(S.edgePairs) : "none"]];

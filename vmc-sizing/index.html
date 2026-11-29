@@ -374,8 +374,12 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
 .tpop label small { color: var(--muted); }
 </style>
 <header class="top">
-  <h1>VMware Cloud on AWS Sizing Calculator</h1>
-  <p>Hosts, SDDCs and clusters from RVTools or manual totals · single-AZ or stretched</p>
+  <div class="row" style="justify-content:space-between;align-items:flex-start;gap:12px">
+    <div><h1>VMware Cloud on AWS Sizing Calculator</h1>
+    <p>Hosts, SDDCs and clusters from RVTools or manual totals · single-AZ or stretched</p></div>
+    <button type="button" class="ghost startnew" id="startnewtop" title="Clear the workload, files and settings and start again">Start new sizing</button>
+  </div>
+  <p class="hint" id="startmsg" role="status" style="margin:4px 0 0"></p>
 </header>
 
 <div class="wrap">
@@ -476,7 +480,7 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
   </section>
 
   <section class="card">
-    <header><h2>Sizing policy</h2><span class="row" style="gap:14px"><button class="link" type="button" id="conspol">Use conservative assumptions</button><button class="link" type="button" id="resetpol">Reset to defaults (Broadcom VMC Sizer)</button></span></header>
+    <header><h2>Sizing policy</h2><button class="link" type="button" id="resetpol">Reset to defaults</button></header>
     <div class="grid">
       <label class="f">CPU ratio (vCPU : physical core)<input type="number" id="cpuRatio" data-k="cpuRatio" step="0.1" min="0.5"></label>
       <label class="f">Target RAM ratio (vRAM : host RAM)<input type="number" id="ramRatio" data-k="ramRatio" step="0.05" min="1" max="2"></label>
@@ -497,8 +501,10 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
   <section class="card">
     <header><h2>Storage</h2></header>
     <div class="grid">
-      <label class="f">Size storage on
-        <select id="storageBasis" data-k="storageBasis"><option value="used">Guest used</option><option value="allocated">Allocated</option></select></label>
+      <label class="f" style="grid-column:1/-1">Size storage on: <b class="num" id="storPctV"></b>
+        <input type="range" id="storPct" data-k="storPct" min="0" max="100" step="5" aria-describedby="storPctT">
+        <span class="row" style="justify-content:space-between"><span class="hint">Guest used</span><span class="hint">Allocated</span></span>
+        <span class="hint" id="storPctT"></span></label>
       <label class="f">Space efficiency ratio<input type="number" id="compression" data-k="compression" step="0.05" min="1" max="3"></label>
       <label class="f">Free-space reserve (%)<input type="number" id="vsanSlack" data-k="vsanSlack" step="1" min="0" max="50"></label>
       <label class="f">Mgmt storage per SDDC (TiB)<input type="number" id="mgmtStorTiB" data-k="mgmtStorTiB" step="0.1" min="0"></label>
@@ -532,7 +538,7 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
     <div class="row">
       <button type="button" class="ghost" id="copyset">Copy settings</button>
       <button type="button" class="ghost" id="loadset">Load settings</button>
-      <button type="button" class="ghost" id="startnew">Start new sizing</button>
+      <button type="button" class="ghost startnew" id="startnew">Start new sizing</button>
       <span class="hint" id="setmsg">Your sizing is kept in this browser. Copy settings to save it as text or send it to someone.</span>
     </div>
   </section>
@@ -547,7 +553,7 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
       <li>vSAN policy follows the VMC Managed Storage Policy: single-AZ RAID-1 at 2 hosts (mirrored across both hosts with a VMware-managed witness), RAID-5 2+1 (ESA) or RAID-1 (OSA) at 3–5, RAID-6 4+2 at 6+; stretched: dual site mirroring, adding local RAID-1 at 6+ hosts. Usable = raw × (1 − reserve) × compression ÷ policy factor, on all hosts in the cluster. Free-space reserve 20% by default (the Broadcom VMC Sizer's slack); Elastic DRS adds hosts at 80% used.</li>
       <li>Management-only Cluster-1: a fixed host count (default 4, no extra HA host on top), raised only if the management load or the Large-appliance minimum needs more. Management vCPU is counted at the workload CPU ratio and RAM 1:1 (reservations are a GHz/GB pool, not a core per vCPU). Add-ons (per SDDC, Cluster-1): HCX Cloud Manager 4 vCPU / 12 GB / 64 GB (MON scale-up 8 / 24; large migration 16 / 48), Interconnect 8 / 6 GB, Network Extension 8 / 3 GB each (HA doubles; WAN Optimization retired Jan 2026). VMware Live Recovery: SRM 2 / 8 GB (light, under 1,000 VMs) or 4 / 12 GB, vSphere Replication 4 / 12 GB, plus one server (2 / 1 GB) per additional 400 replications. Multi-Edge: Large appliances and 2 Large edges (8 / 32 GB) per extra pair. vDefend Firewall is included with VMC (Broadcom techdocs: Layer 7 Context Profile, Identity Firewall, Distributed FQDN Filtering; Distributed IDS/IPS included). IDS/IPS has no appliances: 2 GB RAM per host is deducted (KB 313654); its CPU (up to 5 cores per host, in proportion to inspected traffic) isn't deducted because it uses the headroom the CPU ratio already leaves. vDefend Advanced Threat Prevention isn't included or sized.</li>
       <li>Utilization: peak CPU/RAM % per group replaces the ratios for that group; RVTools snapshot values (vCPU "Overall", vMemory "Active"/"Consumed") are shown for reference only. Large VMs: flagged when vCPU exceeds a host's threads (or physical cores, as a warning) or vRAM exceeds a host's usable RAM.</li>
-      <li>Sizing policy: the Broadcom VMC Sizer's default assumptions – 4 vCPU per core, 25% hyper-threading weight and 15% CPU headroom (each host counts cores × 1.25 × 0.85 × 4 = 4.25 vCPU per physical core; Broadcom doesn't publish how it combines them), 18 GiB vSAN memory per host (its i4i figure, applied to every host type), RAM ratio 1.25, 20% slack, 1.25 storage efficiency. <i>Use conservative assumptions</i> restores this calculator's earlier policy (3:1 on physical cores, 8% host memory reserve, 90% memory fill, 1.0 RAM ratio, 25% slack).</li>
+      <li>Sizing policy: the Broadcom VMC Sizer's default assumptions – 4 vCPU per core, 25% hyper-threading weight and 15% CPU headroom (each host counts cores × 1.25 × 0.85 × 4 = 4.25 vCPU per physical core; Broadcom doesn't publish how it combines them), 18 GiB vSAN memory per host (its i4i figure, applied to every host type), RAM ratio 1.25, 20% slack, 1.25 storage efficiency. Reset to defaults restores these values.</li>
       <li>HA: VMC manages vSphere HA (percentage-based admission control, which applies to reservations) and auto-remediation adds a replacement host when one fails, so single-AZ clusters have no spare host: the CPU ratio and RAM are applied across all hosts. Stretched clusters are 2 × (each AZ holds the full workload). Memory tiering* isn't available on VMC yet: the clusters you pick are sized with on-premises vSphere memory tiering limits (one NVMe device per host, or two mirrored; tier up to 400% of DRAM and 4 TB per host; tier drives leave vSAN; no memory overcommit). Workload is spread evenly across SDDCs and clusters unless Place in pins it. Growth is one uplift for the contract term. Data last verified 23 Nov 2026.</li>
       <li>DR: Protect to adds a group's replica storage (and, with Recovery = Full, its CPU and RAM) to the target SDDC; protected VMs set the VMware Live Recovery appliance count.</li>
     </ul>
@@ -629,7 +635,8 @@ const DEFAULTS = {
   htWeight: 25, cpuHeadroom: 15, vsanMemGiB: 18,
   haSpare: 0,   // spare hosts per cluster on top of CPU and RAM (N+#); stretched clusters get them in each AZ. 0 = VMC HA with auto-remediation
   sddcCount: 0, mgmtCluster: "shared", mgmtHosts: 4, wlClusters: 0, maxCluster: 16, maxClusters: 20, mgmtStorTiB: 10.1,
-  storageBasis: "used", vsanSlack: 20, compression: 1.25, extOn: false, extPct: 100,
+  // storPct: size storage on guest used + this % of the gap to allocated (0 = guest used, 100 = allocated)
+  storPct: 0, vsanSlack: 20, compression: 1.25, extOn: false, extPct: 100,
   tierOn: false, tierSel: {}, tierRatio: 100, tierDrives: 1, activePct: 20,   // tierSel: { "<SDDC number>": [cluster numbers] }
   hcxOn: false, hcxMgr: "default", hcxNe: 1, hcxNeHa: false,
   vlrOn: false, vlrVms: 500,
@@ -773,7 +780,7 @@ function buildPools(s, groups, h, cfgs, maxPin) {
     const cores = o.cpuPeak > 0 ? vcpu * (o.cpuPeak / 100) / CPU_PEAK_TARGET : vcpu / s.cpuRatio;
     const ram = o.ramPeak > 0 ? vram * (o.ramPeak / 100) : vram / ramRatio;
     const ramT = o.ramPeak > 0 ? vram * (o.ramPeak / 100) : vram;          // on tiered clusters memory isn't overcommitted
-    const stor = ((s.storageBasis === "allocated" ? Number(v.allocTiB) : Number(v.usedTiB)) || 0) * g + (Number(v.templTiB) || 0);
+    const stor = storBasis(s, Number(v.usedTiB) || 0, Number(v.allocTiB) || 0) * g + (Number(v.templTiB) || 0);
     const vms = (Number(v.vms) || 0) * g;
     p.cores += cores; p.ram += ram; p.ramT += ramT; p.vram += vram; p.stor += stor; p.vms += vms; p.vcpu += vcpu; p.groups.push(gr.name);
     const dr = pinOf(o.drTo);
@@ -805,6 +812,9 @@ function ctxOf(p, cfgs, tier, stS, s, here) {
 }
 // compute hosts (per AZ for stretched) a demand needs, before HA and rounding
 const realHosts = (d, ctx) => Math.max(d.cores / ctx.perHostCores, d.ram / ctx.cfg.memUsable);
+// Storage sized on guest used plus storPct% of the gap to allocated (older settings: storageBasis "allocated" = 100%).
+function storPctOf(s) { const v = Number(s.storPct); return isFinite(v) && s.storPct !== undefined ? Math.min(100, Math.max(0, v)) : (s.storageBasis === "allocated" ? 100 : 0); }
+function storBasis(s, used, alloc) { const f = storPctOf(s) / 100; return f >= 1 ? alloc : f <= 0 ? used : used + (alloc - used) * f; }
 // Effective cores per physical core: hyper-threading credit less CPU headroom (both 0 by default, so 1).
 function coreEff(s) { return s ? (1 + (Number(s.htWeight) || 0) / 100) * (1 - (Number(s.cpuHeadroom) || 0) / 100) : 1; }
 // stC: this cluster is stretched (its pool needs AZ resilience, or its position was picked to be stretched)
@@ -1025,7 +1035,7 @@ function size(s, groups, opts = {}) {
   for (const k of pinsUsed) if (k <= pinMax + 1) pinMax = Math.max(pinMax, k);
   const maxPin = pinMax + 1;   // choices offered: every valid SDDC plus one new one
   const pools = buildPools(s, groups, h, cfg, pinMax);
-  const storWork = (s.storageBasis === "allocated" ? w.allocTiB : w.usedTiB) * g;
+  const storWork = storBasis(s, w.usedTiB, w.allocTiB) * g;
   const W = { vcpu: w.vcpu * g, ram: w.vramGiB * (1 + s.vmOverhead / 100) * g, stor: storWork + w.templTiB, vms: w.vms * g };
   const cap = sddcCap();
   const want = Math.max(0, Math.round(s.sddcCount) || 0);
@@ -1385,7 +1395,7 @@ const CONSERVATIVE = { cpuRatio: 3, htWeight: 0, cpuHeadroom: 0, vsanMemGiB: 0, 
 const POLICY_KEYS = ["cpuRatio", "ramRatio", "memReserve", "memFill", "vmOverhead", "growth", "htWeight", "cpuHeadroom", "vsanMemGiB", "haSpare"];
 function assumptionSet() {
   const same = (o) => Object.keys(BROADCOM_SIZER).every(k => Math.abs((+S[k] || 0) - (+o[k] || 0)) < 1e-9);
-  return same(BROADCOM_SIZER) ? "Broadcom VMC Sizer assumptions" : same(CONSERVATIVE) ? "conservative assumptions" : "custom";
+  return same(BROADCOM_SIZER) ? "Default sizing policy" : same(CONSERVATIVE) ? "Conservative policy (this calculator's defaults until Nov 2026)" : "Custom sizing policy";
 }
 let groups = [];
 let files = [];
@@ -1433,19 +1443,19 @@ const TIPS = {
   hcxNe: () => "One Network Extension appliance stretches up to 8 networks. Count the networks you'll extend during migration and divide by 8; HA doubles the appliances.",
   vlrVms: () => "Protected VMs set the SRM size (light below 1,000) and the number of vSphere Replication servers (one per extra 400). When groups have Protect to set, this comes from those groups.",
   edgePairs: () => "Each extra pair adds two Large NSX Edges (8 vCPU, 32 GB each) for more north-south throughput. Needs Large appliances.",
-  cpuRatio: () => "vCPU per physical core, before the hyper-threading weight and CPU headroom. 4:1 is the Broadcom VMC Sizer's default (with 25% hyper-threading and 15% headroom, about 4.25 vCPU per physical core); the conservative set uses 3:1 on physical cores only, which also leaves headroom for IDS/IPS inspection. Use 1–2:1 for latency-sensitive or busy workloads (databases, VDI), 4–5:1 for lightly used estates; groups with a peak CPU % ignore it.",
-  ramRatio: () => "vRAM per GiB of host RAM. 1.25 is the Broadcom VMC Sizer's default; 1.0 (no overcommit, the conservative set) is safer because VMC hosts run without a spare host. Go above 1 only when active memory is well below allocated. Ignored on tiered clusters.",
-  memReserve: () => "Host RAM set aside for ESXi and host services before VMs, on top of vSAN memory per host. 0% by default, as in the Broadcom VMC Sizer; the conservative set uses 8% (and no vSAN memory figure).",
+  cpuRatio: () => "vCPU per physical core, before the hyper-threading weight and CPU headroom. 4:1 is the Broadcom VMC Sizer's default (with 25% hyper-threading and 15% headroom, about 4.25 vCPU per physical core); 3:1 on physical cores only is more conservative and also leaves headroom for IDS/IPS inspection. Use 1–2:1 for latency-sensitive or busy workloads (databases, VDI), 4–5:1 for lightly used estates; groups with a peak CPU % ignore it.",
+  ramRatio: () => "vRAM per GiB of host RAM. 1.25 is the Broadcom VMC Sizer's default; 1.0 (no overcommit) is safer because VMC hosts run without a spare host. Go above 1 only when active memory is well below allocated. Ignored on tiered clusters.",
+  memReserve: () => "Host RAM set aside for ESXi and host services before VMs, on top of vSAN memory per host. 0% by default, as in the Broadcom VMC Sizer; raise it for hosts running many small VMs.",
   haSpare: () => "Hosts added to every cluster on top of what CPU and RAM need, so the workload still fits with that many hosts down (maintenance, or until a replacement host joins and vSAN resyncs). N+0 is VMC's own model: HA admission control is percentage-based and auto-remediation adds a host when one fails. Stretched clusters get the spares in each AZ (N+1 adds 2 hosts). Spares count toward the 16-host limit.",
-  htWeight: () => "Extra CPU capacity credited to hyper-threading, as a % of physical cores. 25% by default, as in the Broadcom VMC Sizer; 0 counts physical cores only (the conservative set). Each host's capacity is cores × (1 + weight) × (1 − headroom) × CPU ratio.",
-  cpuHeadroom: () => "CPU capacity held back on every host, as a % of cores. 15% by default, as in the Broadcom VMC Sizer (with 4 vCPU per core); the conservative set uses 0 because its 3:1 ratio already leaves headroom.",
-  vsanMemGiB: () => "Host RAM taken by vSAN on each host, in GiB. 18 GiB by default: the Broadcom VMC Sizer's figure for i4i hosts, applied to every host type here because Broadcom doesn't publish one for i7i. The conservative set uses 0 (its 8% reserve covers vSAN).",
-  memFill: () => "How full host RAM may get. 100% by default, as in the Broadcom VMC Sizer; the conservative set uses 90%, which leaves room for spikes and for DRS to balance.",
+  htWeight: () => "Extra CPU capacity credited to hyper-threading, as a % of physical cores. 25% by default, as in the Broadcom VMC Sizer; 0 counts physical cores only. Each host's capacity is cores × (1 + weight) × (1 − headroom) × CPU ratio.",
+  cpuHeadroom: () => "CPU capacity held back on every host, as a % of cores. 15% by default, as in the Broadcom VMC Sizer (with 4 vCPU per core); use 0 with a lower CPU ratio such as 3:1, which already leaves headroom.",
+  vsanMemGiB: () => "Host RAM taken by vSAN on each host, in GiB. 18 GiB by default: the Broadcom VMC Sizer's figure for i4i hosts, applied to every host type here because Broadcom doesn't publish one for i7i. Use 0 if the host memory reserve already covers vSAN.",
+  memFill: () => "How full host RAM may get. 100% by default, as in the Broadcom VMC Sizer; 90% leaves room for spikes and for DRS to balance.",
   vmOverhead: () => "Extra memory ESXi uses per VM (video, page tables). 3% is typical for mid-size VMs; raise it for many small VMs.",
   growth: () => "One uplift for the contract term, applied to workload but not management. Use the growth you expect over a 1- or 3-year commitment.",
-  storageBasis: () => "<b>Guest used</b> (default) is what's actually written inside the VMs and is what vSAN stores with thin provisioning. <b>Allocated</b> is the provisioned disk size: use it if disks will fill or thick provisioning is required.",
+  storPct: () => "Slide from <b>Guest used</b> (default: what's written inside the VMs, what vSAN stores with thin provisioning) towards <b>Allocated</b> (the provisioned disk size). Each step adds that share of the gap between the two, as headroom for thin disks filling up; go all the way to Allocated if disks will fill or thick provisioning is required.",
   compression: () => "vSAN compression on VMC (no deduplication). 1.25 is a conservative default for mixed workloads; already-compressed data (media, backups, encrypted) gets close to 1.0.",
-  vsanSlack: () => "Free space kept on vSAN. 20% by default, as in the Broadcom VMC Sizer: Elastic DRS adds hosts once vSAN reaches 80% used, so going lower adds hosts automatically later. The conservative set keeps 25%, vSAN's recommended slack.",
+  vsanSlack: () => "Free space kept on vSAN. 20% by default, as in the Broadcom VMC Sizer: Elastic DRS adds hosts once vSAN reaches 80% used, so going lower adds hosts automatically later. 25% is vSAN's recommended slack.",
   mgmtStorTiB: () => "Storage for vCenter, NSX and the management VMs per SDDC. 10.1 TiB is the 11.12 TB management reservation in the VMC validated design.",
   tierOn: () => SOON_TIER + " Turn it on, then pick the clusters to tier in each SDDC. A cluster's number can hold different groups after the sizing changes, so check the groups shown next to it.",
   tierDrives: () => "vSphere memory tiering uses one NVMe device, or exactly two mirrored (software RAID-1) for protection. Two drives don't double the tier; they keep it if a drive fails. Each tier drive leaves vSAN.",
@@ -1478,6 +1488,12 @@ function renderHosts() {
 $("sddcCount").innerHTML = `<option value="0">Auto (fewest that fit)</option>` + Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join("");
 $("wlClusters").innerHTML = `<option value="0">Auto (fill each to max hosts)</option>` + Array.from({ length: 20 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join("");
 
+function storLabel() { const p = storPctOf(S); return p >= 100 ? "allocated" : p <= 0 ? "guest used" : `guest used + ${p}% of the gap to allocated`; }
+function renderStorPct() {
+  const p = storPctOf(S), w = workloadTotals(groups), g = 1 + S.growth / 100;
+  $("storPctV").textContent = p >= 100 ? "Allocated" : p <= 0 ? "Guest used" : `${p}% towards allocated`;
+  $("storPctT").textContent = w.usedTiB > 0 || w.allocTiB > 0 ? `Guest used ${nf(w.usedTiB * g, 1)} TiB · Allocated ${nf(w.allocTiB * g, 1)} TiB → sizing on ${nf(storBasis(S, w.usedTiB, w.allocTiB) * g, 1)} TiB${g > 1 ? " (with growth)" : ""}, plus templates.` : "";
+}
 function renderRegions() {
   const el = $("p_region"); if (!el) return;
   const geos = [...new Set(VMC_REGIONS.map(r => r.geo))];
@@ -1498,7 +1514,8 @@ function refreshForm() {
   }
   const h = hostById(S.hostType), st = !!S.stOn, arch = archFor(S);
   const set = assumptionSet(), ce = coreEff(S);
-  $("polset").innerHTML = `Assumptions: <b>${set}</b>${ce !== 1 ? ` · each physical core counts as ${nf(ce, 3)} cores, so ${nf(S.cpuRatio * ce, 2)} vCPU per physical core` : ""}${set === "Broadcom VMC Sizer assumptions" && S.vmOverhead ? ` · VM memory overhead (${S.vmOverhead}%) is this calculator's own allowance and stays on` : ""}${set === "conservative assumptions" ? " (this calculator's defaults until Nov 2026)" : ""}.`;
+  $("polset").innerHTML = `<b>${set}</b> · ${nf(S.cpuRatio * ce, 2)} vCPU per physical core${ce !== 1 ? ` (each core counts as ${nf(ce, 3)}: hyper-threading less headroom)` : ""}.`;
+  renderStorPct();
   $("extPctV").textContent = S.extPct + "%";
   $("extPct").disabled = !S.extOn;
   $("extPctWrap").style.opacity = S.extOn ? 1 : .5;
@@ -1549,7 +1566,6 @@ $("resetpol").addEventListener("click", () => {
   for (const k of new Set([...POLICY_KEYS, ...Object.keys(BROADCOM_SIZER)])) S[k] = DEFAULTS[k];   // also the slack and storage efficiency the presets set
   refreshForm(); recalc();
 });
-$("conspol").addEventListener("click", () => { Object.assign(S, CONSERVATIVE); refreshForm(); recalc(); });
 $("resetsddc").addEventListener("click", () => {
   for (const k of ["stOn", "azSel", "stSel", "stHosts", "appliance", "sddcCount", "mgmtCluster", "mgmtHosts", "wlClusters", "maxCluster"]) S[k] = JSON.parse(JSON.stringify(DEFAULTS[k]));
   refreshForm(); recalc();
@@ -2102,7 +2118,7 @@ window.addEventListener("resize", () => { clearTimeout(rsz); rsz = setTimeout(()
 function renderStorageNeed(r) {
   const out = [];
   const gtxt = r.growthFactor > 1 ? `, +${nf((r.growthFactor - 1) * 100)}% growth` : "";
-  const basis = S.storageBasis === "allocated" ? "allocated" : "guest used";
+  const basis = storLabel();
   if (r.cfg.extPct > 0) {
     const f = r.cfg.extPct / 100;
     const per = r.sddcs.map(x => x.fsx);
@@ -2273,6 +2289,8 @@ function applySettings(o) {
   S.stHosts = Object.fromEntries(Object.entries(src.stHosts && typeof src.stHosts === "object" ? src.stHosts : {}).filter(([k, v]) => +k > 0 && v && typeof v === "object")
     .map(([k, v]) => [k, Object.fromEntries(Object.entries(v).filter(([c, n]) => +c > 0 && +n > 0).map(([c, n]) => [c, Math.round(+n)]))]));
   S.azSel = Object.fromEntries(Object.entries(src.azSel && typeof src.azSel === "object" ? src.azSel : {}).filter(([k, v]) => +k > 0 && v === "single"));
+  if (src.storPct === undefined) S.storPct = src.storageBasis === "allocated" ? 100 : 0;   // before the slider: Guest used / Allocated
+  delete S.storageBasis;
   if (src.tierMirror) S.tierDrives = 2;
   if (S.tierDrives !== 2) S.tierDrives = 1;
   for (const k of ["connLink", "connVpn", "connGroup", "connVpc", "connAws", "connAwsN", "tierC1", "deploy"]) delete S[k];
@@ -2296,18 +2314,24 @@ $("dlgok").addEventListener("click", () => {
 const SESSION_KEY = "vmcSizer.session";
 let saveT = 0, booting = true;
 function saveSession() { if (booting) return; clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(SESSION_KEY, settingsJSON()); } catch (e) { /* storage full or unavailable */ } }, 400); }
-let armed = 0;
-$("startnew").addEventListener("click", () => {
-  const b = $("startnew");
-  if (!armed) { b.textContent = "Click again to clear the sizing"; armed = setTimeout(() => { armed = 0; b.textContent = "Start new sizing"; }, 4000); return; }
-  clearTimeout(armed); armed = 0; b.textContent = "Start new sizing";
+let armed = null, armT = 0;
+// Start new sizing (top of the page and under Settings): click twice to clear the workload, files and settings.
+function startNew(b) {
+  if (armed !== b) {
+    for (const x of document.querySelectorAll(".startnew")) x.textContent = "Start new sizing";
+    clearTimeout(armT); armed = b; b.textContent = "Click again to clear everything";
+    armT = setTimeout(() => { armed = null; b.textContent = "Start new sizing"; }, 4000); return;
+  }
+  clearTimeout(armT); armed = null; b.textContent = "Start new sizing";
   try { localStorage.removeItem(SESSION_KEY); } catch (e) { /* ignore */ }
   for (const k of Object.keys(S)) delete S[k];
-  Object.assign(S, DEFAULTS, { customer: "", region: "", notes: "" }); S.tierSel = {};
+  Object.assign(S, JSON.parse(JSON.stringify(DEFAULTS)), { customer: "", region: "", notes: "" }); S.tierSel = {};
   groups = []; files = [];
   renderFiles(); renderHosts(); refreshForm(); renderGroups(); recalc();
-  $("setmsg").textContent = "Started a new sizing.";
-});
+  $("setmsg").textContent = $("startmsg").textContent = "Started a new sizing.";
+  setTimeout(() => { $("startmsg").textContent = ""; }, 4000);
+}
+for (const b of document.querySelectorAll(".startnew")) b.addEventListener("click", () => startNew(b));
 
 // ---------- start ----------
 placeTips();
