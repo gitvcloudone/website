@@ -151,3 +151,19 @@ test("VMC: every cluster in every locked case has enough vSAN at its final size 
   const st = stateOf({ files: ["vc03"], groupBy: "file", settings: { stOn: true, stSel: { 1: [3] }, stHosts: { 1: { 3: 10 } } } });
   for (const x of st.r.sddcs[0].clusters) assert.ok(x.vsanUsable >= x.d.vsan - 1e-6, `${x.total} hosts: ${x.d.vsan.toFixed(1)} TiB on ${x.vsanUsable.toFixed(1)}`);
 });
+
+test("VMC N+#: spare hosts per cluster on top of CPU and RAM, in each AZ when stretched; N+0 by default", () => {
+  assert.equal(api.DEFAULTS.haSpare, 0);
+  const g = [manual(2000, 8000, false)], d = { mgmtCluster: "dedicated", mgmtHosts: 2 };
+  const n0 = api.size(S0(d), g), n1 = api.size(S0({ ...d, haSpare: 1 }), g), n2 = api.size(S0({ ...d, haSpare: 2 }), g);
+  const w0 = n0.sddcs[0].clusters.filter((c: any) => c.role === "work"), w1 = n1.sddcs[0].clusters.filter((c: any) => c.role === "work");
+  assert.equal(w1.length, w0.length); for (let i = 0; i < w0.length; i++) assert.equal(w1[i].total, w0[i].total + 1, "N+1 adds one host per cluster");
+  assert.ok(n2.hosts > n1.hosts);
+  // every cluster set by CPU or RAM is compute + spare hosts (stretched: in each AZ)
+  const s1 = api.size(S0({ ...d, stOn: true, stSel: { 1: [2] }, haSpare: 1 }), g);
+  assert.ok(s1.sddcs[0].clusters[1].stretched);
+  for (const r of [n1, s1]) for (const c of r.sddcs[0].clusters) if (c.limiter === "CPU" || c.limiter === "RAM") assert.equal(c.total, (c.stretched ? 2 : 1) * (c.compute + 1), `${c.total} hosts, compute ${c.compute}`);
+  for (const x of api.size(S0({ ...d, haSpare: 4 }), [manual(20000, 80000, false)]).sddcs[0].clusters) assert.ok(x.total <= 16, "spares count toward 16");
+  assert.ok(api.size(S0({ ...d, haSpare: 1 }), g).warnings.some((w: any) => /^N\+1: every cluster has 1 spare host/.test(w.t)));
+  assert.match(page, /id="haSpare" data-k="haSpare"/);
+});

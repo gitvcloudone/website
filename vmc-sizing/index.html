@@ -486,6 +486,7 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
       <label class="f">Hyper-threading weight (%)<input type="number" id="htWeight" data-k="htWeight" step="1" min="0" max="100"></label>
       <label class="f">CPU headroom (%)<input type="number" id="cpuHeadroom" data-k="cpuHeadroom" step="1" min="0" max="90"></label>
       <label class="f">vSAN memory per host (GiB)<input type="number" id="vsanMemGiB" data-k="vsanMemGiB" step="1" min="0" max="256"></label>
+      <label class="f">Spare hosts per cluster (N+#)<select id="haSpare" data-k="haSpare" data-num="1"><option value="0">N+0 (VMC HA, auto-remediation)</option><option value="1">N+1</option><option value="2">N+2</option><option value="3">N+3</option><option value="4">N+4</option></select></label>
     </div>
     <p class="hint" style="margin:0" id="polset"></p>
     <p class="hint" style="margin:0" id="growthhint"></p>
@@ -625,6 +626,7 @@ const DEFAULTS = {
   // memory per host, RAM ratio 1.25, 20% slack, 1.25 storage efficiency); this calculator's own reserve and fill are then 0% and 100%.
   cpuRatio: 4, memReserve: 0, memFill: 100, ramRatio: 1.25, vmOverhead: 3, growth: 0,
   htWeight: 25, cpuHeadroom: 15, vsanMemGiB: 18,
+  haSpare: 0,   // spare hosts per cluster on top of CPU and RAM (N+#); stretched clusters get them in each AZ. 0 = VMC HA with auto-remediation
   sddcCount: 0, mgmtCluster: "shared", mgmtHosts: 4, wlClusters: 0, maxCluster: 16, maxClusters: 20, mgmtStorTiB: 10.1,
   storageBasis: "used", vsanSlack: 20, compression: 1.25, extOn: false, extPct: 100,
   tierOn: false, tierSel: {}, tierRatio: 100, tierDrives: 1, activePct: 20,   // tierSel: { "<SDDC number>": [cluster numbers] }
@@ -716,8 +718,8 @@ function sizeCluster(d, ctx, s, floor) {
   const step = st ? 2 : 1;
   const cpuH = Math.ceil(d.cores / ctx.perHostCores - 1e-9);
   const ramH = Math.ceil(d.ram / cfg.memUsable - 1e-9);
-  const compute = Math.max(cpuH, ramH, 1);
-  const crTotal = st ? 2 * compute : compute;              // stretched: each AZ holds everything; single AZ: no spare host (VMC auto-remediation replaces failed hosts)
+  const compute = Math.max(cpuH, ramH, 1), spare = Math.max(0, Math.round(Number(s.haSpare) || 0));
+  const crTotal = st ? 2 * (compute + spare) : compute + spare;   // stretched: each AZ holds everything; spare hosts (N+#) on top, in each AZ when stretched (0 by default: VMC auto-remediation replaces failed hosts)
   const perHost = (n) => cfg.rawVsanTiB * (1 - s.vsanSlack / 100) * s.compression / policy(cfg.arch, st, n).f;
   let storH = 0, storOK = true;
   if (d.vsan > 0) {
@@ -1132,6 +1134,7 @@ function warnings(r, s, groups) {
   if (r.tierMiss.length) w.unshift({ lvl: "warn", t: `Memory tiering picks not in the current plan: ${r.tierMiss.map(m => `SDDC ${m.sddc} Cluster-${m.cl}`).join(", ")}. They're kept and apply again when those clusters exist.` });
   if (r.tierAny && T.tierShort) w.push({ lvl: "warn", t: `One ${r.host.driveTB} TB drive holds ${Math.round(T.tierGiB)} GiB, less than the ${Math.round(T.wantGiB)} GiB the tier ratio asks for. Memory tiering uses one device (or two mirrored), so the tier is capped at one drive.` });
   const c1m = r.sddcs.map((x, i) => x.c1Why && x.c1Why !== "empty" ? { i: i + 1, why: x.c1Why } : null).filter(Boolean);
+  if (s.haSpare > 0) w.push({ lvl: "info", t: `N+${s.haSpare}: every cluster has ${s.haSpare} spare host${s.haSpare > 1 ? "s" : ""} on top of CPU and RAM${r.stAny ? " (stretched clusters: in each AZ)" : ""}.` });
   for (const [i, x] of r.sddcs.entries()) { const c = x.clusters[0]; if (c && c.spare) w.push({ lvl: "info", t: `Cluster-1 in SDDC ${i + 1} (${c.total} hosts, ${c.total / 2} per AZ${c.setHosts ? ", set" : ""}) runs management and ${Math.max(1, Math.round(c.share * 100))}% of ${c.groups.join(", ")}, stretched: each AZ holds all of it. Set Cluster-1's hosts under SDDC design to keep it smaller, or set Cluster-1 to Management only.` }); }
   if (s.wlClusters > 0 && r.sddcs.some((x, i) => x.stretched && (((s.stSel || {})[i + 1] || []).length || Object.keys((s.stHosts || {})[i + 1] || {}).length || (x.clusters[0] && x.clusters[0].spare))))
     w.push({ lvl: "info", t: "Clusters per SDDC is set, but stretched SDDCs with picked or set-size clusters fill their clusters in order instead of spreading the workload evenly." });
@@ -1375,7 +1378,7 @@ const S = { ...DEFAULTS, tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, custome
 const BROADCOM_SIZER = { cpuRatio: 4, htWeight: 25, cpuHeadroom: 15, vsanMemGiB: 18, memReserve: 0, memFill: 100, ramRatio: 1.25, vsanSlack: 20, compression: 1.25 };
 // This calculator's earlier defaults (until Nov 2026): physical cores only at 3:1, 8% host memory reserve, RAM filled to 90%, no overcommit, 25% slack.
 const CONSERVATIVE = { cpuRatio: 3, htWeight: 0, cpuHeadroom: 0, vsanMemGiB: 0, memReserve: 8, memFill: 90, ramRatio: 1, vsanSlack: 25, compression: 1.25 };
-const POLICY_KEYS = ["cpuRatio", "ramRatio", "memReserve", "memFill", "vmOverhead", "growth", "htWeight", "cpuHeadroom", "vsanMemGiB"];
+const POLICY_KEYS = ["cpuRatio", "ramRatio", "memReserve", "memFill", "vmOverhead", "growth", "htWeight", "cpuHeadroom", "vsanMemGiB", "haSpare"];
 function assumptionSet() {
   const same = (o) => Object.keys(BROADCOM_SIZER).every(k => Math.abs((+S[k] || 0) - (+o[k] || 0)) < 1e-9);
   return same(BROADCOM_SIZER) ? "Broadcom VMC Sizer assumptions" : same(CONSERVATIVE) ? "conservative assumptions" : "custom";
@@ -1429,6 +1432,7 @@ const TIPS = {
   cpuRatio: () => "vCPU per physical core, before the hyper-threading weight and CPU headroom. 4:1 is the Broadcom VMC Sizer's default (with 25% hyper-threading and 15% headroom, about 4.25 vCPU per physical core); the conservative set uses 3:1 on physical cores only, which also leaves headroom for IDS/IPS inspection. Use 1–2:1 for latency-sensitive or busy workloads (databases, VDI), 4–5:1 for lightly used estates; groups with a peak CPU % ignore it.",
   ramRatio: () => "vRAM per GiB of host RAM. 1.25 is the Broadcom VMC Sizer's default; 1.0 (no overcommit, the conservative set) is safer because VMC hosts run without a spare host. Go above 1 only when active memory is well below allocated. Ignored on tiered clusters.",
   memReserve: () => "Host RAM set aside for ESXi and host services before VMs, on top of vSAN memory per host. 0% by default, as in the Broadcom VMC Sizer; the conservative set uses 8% (and no vSAN memory figure).",
+  haSpare: () => "Hosts added to every cluster on top of what CPU and RAM need, so the workload still fits with that many hosts down (maintenance, or until a replacement host joins and vSAN resyncs). N+0 is VMC's own model: HA admission control is percentage-based and auto-remediation adds a host when one fails. Stretched clusters get the spares in each AZ (N+1 adds 2 hosts). Spares count toward the 16-host limit.",
   htWeight: () => "Extra CPU capacity credited to hyper-threading, as a % of physical cores. 25% by default, as in the Broadcom VMC Sizer; 0 counts physical cores only (the conservative set). Each host's capacity is cores × (1 + weight) × (1 − headroom) × CPU ratio.",
   cpuHeadroom: () => "CPU capacity held back on every host, as a % of cores. 15% by default, as in the Broadcom VMC Sizer (with 4 vCPU per core); the conservative set uses 0 because its 3:1 ratio already leaves headroom.",
   vsanMemGiB: () => "Host RAM taken by vSAN on each host, in GiB. 18 GiB by default: the Broadcom VMC Sizer's figure for i4i hosts, applied to every host type here because Broadcom doesn't publish one for i7i. The conservative set uses 0 (its 8% reserve covers vSAN).",
@@ -1956,7 +1960,7 @@ function diagramSvg(r, width) {
   r.sddcs.forEach((sd, ii) => {
     const startY = y, rows = Math.ceil(sd.clusters.length / perRow);
     const nS = sd.clusters.filter(c => c.stretched).length, nA = sd.clusters.length - nS;
-    const info = `${sd.total} hosts · ${S.stOn && sd.stretched ? [nS ? `${nS} stretched` : "", nA ? `${nA} single-AZ` : ""].filter(Boolean).join(" + ") + ` cluster${sd.clusters.length > 1 ? "s" : ""}` : `${sd.clusters.length} cluster${sd.clusters.length > 1 ? "s" : ""}`} · mgmt CIDR ${sd.cidr.rec}`;
+    const info = `${sd.total} hosts · ${S.stOn && sd.stretched ? [nS ? `${nS} stretched` : "", nA ? `${nA} single-AZ` : ""].filter(Boolean).join(" + ") + ` cluster${sd.clusters.length > 1 ? "s" : ""}` : `${sd.clusters.length} cluster${sd.clusters.length > 1 ? "s" : ""}`}${S.haSpare > 0 ? ` · N+${S.haSpare}` : ""} · mgmt CIDR ${sd.cidr.rec}`;
     const hh = 40, sh = hh + rows * (TH + GAP) + 6;
     const body = [];
     sd.clusters.forEach((c, k) => {
