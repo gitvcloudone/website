@@ -49,8 +49,8 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
   const h = r.host, inc = groups.filter(g => g.include), w = r.workload;
   const lim = LIMIT[r.limiter] || r.limiter;
   const sddcType = (x) => (x.stretched ? "stretched (two AZs, vSAN OSA)" : "single AZ (vSAN ESA)");
-  const role = (c, i) => (c.role === "mgmt" ? "Cluster-1 (management only)" : c.role === "shared" ? "Cluster-1 (management + workloads)" : `Cluster-${i + 1}`) + (c.dr ? " · DR replica" : "") + (c.stretched ? " · stretched" : S.stOn ? " · single AZ" : "");
-  const stretchedGroups = (groups || []).filter(g => g.include && (g.values.vcpu > 0 || g.values.vramGiB > 0) && g.opts && g.opts.stretch !== false).map(g => g.name);
+  const role = (c, i) => (c.role === "mgmt" ? "Cluster-1 (management only)" : c.role === "shared" ? "Cluster-1 (management + workloads)" : `Cluster-${i + 1}`) + (c.dr ? " · DR replica" : "") + (c.stretched ? " · stretched" : S.stOn ? " · single AZ" : "") + (c.setHosts ? " · set hosts" : "");
+  const stList = r.sddcs.map((x, i) => x.stretched ? `SDDC ${i + 1} ${x.clusters.map((c, ci) => c.stretched ? `Cluster-${ci + 1}${ci === 0 ? (c.role === "mgmt" ? " (management)" : c.spare ? " (management + workload in its spare room)" : " (management + workloads)") : ""}${c.setHosts ? ` (set ${c.setHosts} hosts)` : ""}` : "").filter(Boolean).join(", ")}` : "").filter(Boolean).join("; ");
   const summary = `${nf(r.hosts)} × ${h.id} hosts in ${r.n === 1 ? "1 SDDC" : `${nf(r.n)} SDDCs`} (${nf(r.clusters)} cluster${r.clusters === 1 ? "" : "s"}), limited by ${lim}, for ${nf(w.vms)} VMs with ${nf(w.vcpu)} vCPU and ${nf(w.vramGiB)} GiB of memory.`;
 
   const best = ranked.find(o => o.best);
@@ -60,7 +60,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
     `Workload: ${nf(w.vms)} VMs, ${nf(w.vcpu)} vCPU (${nf(r.vcpuPerCore, 2)} per physical core), ${nf(w.vramGiB)} GiB vRAM, ${nf(S.storageBasis === "allocated" ? w.allocTiB : w.usedTiB, 1)} TiB ${S.storageBasis === "allocated" ? "allocated" : "used"} storage${S.growth ? `, plus ${S.growth}% growth` : ""}.`,
     `Storage: vSAN ${r.vsanPct === null ? "not used for workloads" : `${pct(r.vsanPct)} used (${nf(r.vsanDemand, 1)} of ${nf(r.vsanUsable, 1)} TiB usable)`}${r.fsxTiB ? `; ${nf(r.fsxTiB, 1)} TiB on FSx for NetApp ONTAP` : ""}.`,
     ...(best ? [rankSummary(ranked)] : []),
-    ...(S.stOn ? [`Stretched clusters across two availability zones: ${r.sddcs.map((x, i) => `SDDC ${i + 1} ${sddcType(x)}`).join("; ")}. Runs stretched: Cluster-1${stretchedGroups.length ? ", " + stretchedGroups.join(", ") : " only (management); the workload runs on single-AZ clusters"}.`] : []),
+    ...(S.stOn ? [`Stretched clusters across two availability zones: ${r.sddcs.map((x, i) => `SDDC ${i + 1} ${sddcType(x)}`).join("; ")}. Stretched clusters: ${stList || "none"}; the other clusters run in one AZ.`] : []),
     ...(set ? [`Sizing assumptions: ${set}.`] : []),
   ];
 
