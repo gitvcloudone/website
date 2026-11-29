@@ -57,7 +57,7 @@ test("VMC report: every section, numbers from the engine, Word file and printabl
     const docx = hldDocx(rep);
     assert.equal(String.fromCharCode(docx[0], docx[1]), "PK"); assert.ok(docx.length > 5000);
     const page = reportPage(hldHtml(rep), "x");
-    assert.match(page, /<dt>AWS region<\/dt><dd>us-east-1<\/dd>/); assert.match(page, /Options compared/); assert.match(page, /@page/);
+    assert.match(page, /<dt>AWS region<\/dt><dd>us-east-1<\/dd>/); assert.match(reportPage(hldHtml(vmcReport({ ...st, ranked: rk, today: "2026-11-30", region: "US East (N. Virginia), us-east-1" })), "x"), /<dt>AWS region<\/dt><dd>US East \(N\. Virginia\), us-east-1<\/dd>/); assert.match(page, /Options compared/); assert.match(page, /@page/);
   }
   const html = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
   assert.match(html, /id="rptdocx">Report \(Word\)/); assert.match(html, /id="rptpdf">Report \(PDF\)/);
@@ -166,4 +166,19 @@ test("VMC N+#: spare hosts per cluster on top of CPU and RAM, in each AZ when st
   for (const x of api.size(S0({ ...d, haSpare: 4 }), [manual(20000, 80000, false)]).sddcs[0].clusters) assert.ok(x.total <= 16, "spares count toward 16");
   assert.ok(api.size(S0({ ...d, haSpare: 1 }), g).warnings.some((w: any) => /^N\+1: every cluster has 1 spare host/.test(w.t)));
   assert.match(page, /id="haSpare" data-k="haSpare"/);
+});
+
+test("VMC regions: one data file; every entry well formed; the page loads it and offers them grouped; the label goes into Excel and the report", () => {
+  const src = readFileSync(new URL("../../vmc-sizing/regions.js", import.meta.url), "utf8");
+  const ctx: any = {}; Function("ctx", src + "; ctx.R = VMC_REGIONS; ctx.L = regionLabel; ctx.V = VMC_REGIONS_VERIFIED;")(ctx);
+  assert.ok(ctx.R.length >= 20); assert.match(ctx.V, /^\d{1,2} \w{3} \d{4}$/);
+  const codes = new Set();
+  for (const r of ctx.R) {
+    assert.match(r.code, /^[a-z]{2}(-gov)?-[a-z]+-\d$/, r.code); assert.ok(!codes.has(r.code), `duplicate ${r.code}`); codes.add(r.code);
+    assert.ok(r.name && r.geo, r.code); for (const k of Object.keys(r)) assert.ok(["code", "name", "geo", "i7i", "gov"].includes(k), `${r.code}: unknown field ${k}`);
+  }
+  assert.equal(ctx.L("us-east-1"), "US East (N. Virginia), us-east-1"); assert.equal(ctx.L("my-dc"), "my-dc"); assert.equal(ctx.L(""), "");
+  assert.match(page, /<script src="regions\.js"><\/script>/); assert.match(page, /<select id="p_region" data-k="region"><\/select>/);
+  assert.match(page, /\["Region", regionLabel\(S\.region\)\]/); assert.match(page, /region: regionLabel\(S\.region\) \}\)/);
+  assert.match(page, /Other: \$\{esc\(S\.region\)\}/, "a free-text region from older saved settings is kept");
 });

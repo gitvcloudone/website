@@ -45,7 +45,7 @@ const plain = (t) => String(t).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").r
  * The sizing report as a document content model (the same shape VCF Design Studio's HLD uses), for Word and PDF.
  * @param {object} x { S, groups, r, ranked, scope, files, sources, today, tool }
  */
-export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], sources = [], today, tool = "vCloudOne VMC Sizing", set = "" }) {
+export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], sources = [], today, tool = "vCloudOne VMC Sizing", set = "", region = "" }) {
   const h = r.host, inc = groups.filter(g => g.include), w = r.workload;
   const lim = LIMIT[r.limiter] || r.limiter;
   const sddcType = (x) => (x.stretched ? "stretched (two AZs, vSAN OSA)" : "single AZ (vSAN ESA)");
@@ -117,8 +117,8 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
   ];
 
   return {
-    tool, title: "VMware Cloud on AWS sizing report", customer: S.customer || "Customer", site: S.region || "", version: "VMware Cloud on AWS", date: today, status: "Draft for review",
-    cover: [["AWS region", S.region || "–"], ["Service", "VMware Cloud on AWS"], ["Date", today], ["Status", "Draft for review"]],
+    tool, title: "VMware Cloud on AWS sizing report", customer: S.customer || "Customer", site: region || S.region || "", version: "VMware Cloud on AWS", date: today, status: "Draft for review",
+    cover: [["AWS region", region || S.region || "–"], ["Service", "VMware Cloud on AWS"], ["Date", today], ["Status", "Draft for review"]],
     summary,
     sections: [
       sec("summary", "Executive summary", [p(summary), list(execItems), ...(S.notes ? [p(`Notes: ${S.notes}`)] : [])]),
