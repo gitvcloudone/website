@@ -7,6 +7,8 @@ type Doc = Record<string, any>;
 export type Migration = (d: Doc) => Doc;
 
 export const MIGRATIONS: Record<number, Migration> = {
+  // 10 → 11: external storage systems. None yet; loading gives each NFS or FC cluster an array of that protocol.
+  10: d => ({ ...d, storage: { arrays: [] } }),
   // 9 → 10: applied AI suggestions and AI-drafted HLD text; none yet.
   9: d => ({ ...d, decisions: { ...d.decisions, ai: [] }, narrative: {} }),
   // 8 → 9: the easy button's record; not used yet.

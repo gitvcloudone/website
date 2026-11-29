@@ -27,6 +27,7 @@ import { stepState, recommendOps, skipOps, reopenOps } from "./steps.ts";
 import type { LoadedFile } from "./rvimport.ts";
 import type { Action } from "./edit.ts";
 import { slots } from "./slots.ts";
+import { arrayOps, datastoreOps } from "./storage.ts";
 import { addedClusters, addedText } from "./hostnet.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -219,7 +220,7 @@ async function runExport(id: string, b: HTMLElement) {
   finally { b.removeAttribute("aria-busy"); b.textContent = label; }
 }
 // ---------- Expert view edits ----------
-type Edit = { t: "scope"; key: string } | { t: "role"; i: number; key: string } | { t: "net"; cid: string; key: "vds" | "nicGbps" | "mtu" | "tep" } | { t: "nics"; ht: string } | { t: "dev"; key: string } | { t: "plan"; key: string; f: "vlan" | "cidr" | "gw" } | { t: "nsx"; did: string; key: "model" | "t0Ha" | "tgwHa" | "bfd" | "edgeTep" | "extPrefix" | "privPrefix" | "localAsn" | "peerAsn" } | { t: "sec"; sec: "project" | "policy" | "fleet" | "addons" | "identity" | "identity.breakGlass" | "network" | "plan"; key: string } | { t: "node"; id: string; key: string } | { t: "ht"; id: string; key: string } | { t: "grp"; i: number; sub?: "values" | "opts"; key: string };
+type Edit = { t: "scope"; key: string } | { t: "role"; i: number; key: string } | { t: "net"; cid: string; key: "vds" | "nicGbps" | "mtu" | "tep" } | { t: "nics"; ht: string } | { t: "dev"; key: string } | { t: "plan"; key: string; f: "vlan" | "cidr" | "gw" } | { t: "nsx"; did: string; key: "model" | "t0Ha" | "tgwHa" | "bfd" | "edgeTep" | "extPrefix" | "privPrefix" | "localAsn" | "peerAsn" } | { t: "sec"; sec: "project" | "policy" | "fleet" | "addons" | "identity" | "identity.breakGlass" | "network" | "plan"; key: string } | { t: "node"; id: string; key: string } | { t: "ht"; id: string; key: string } | { t: "arr"; id: string; key: string } | { t: "ds"; cid: string; i: number; key: "array" | "purpose" | "tib" } | { t: "grp"; i: number; sub?: "values" | "opts"; key: string };
 function editOps(e: Edit, v: unknown) {
   if (e.t === "scope") {   // a scope change rebuilds the RVTools groups in the same proposal
     const scope = { ...design.workload.rvtoolsScope, [e.key]: v }, rb = rebuild(design, rv.files, scope);
@@ -236,6 +237,8 @@ function editOps(e: Edit, v: unknown) {
   if (e.t === "role") return [{ op: "set" as const, path: ["identity", "roles", e.i, e.key], value: v }];
   if (e.t === "node") return fieldOps(design, e.id, e.key, v);
   if (e.t === "ht") return hostTypeOps(design, e.id, e.key, v);
+  if (e.t === "arr") return arrayOps(design, e.id, e.key, v);
+  if (e.t === "ds") return datastoreOps(design, e.cid, e.i, e.key, v);
   return [{ op: "set" as const, path: ["workload", "groups", e.i, ...(e.sub ? [e.sub] : []), e.key], value: v }];
 }
 document.addEventListener("change", ev => {

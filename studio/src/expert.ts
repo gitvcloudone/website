@@ -10,6 +10,8 @@ import { locate, moveTo91, actionOps } from "./edit.ts";
 import { sizeDesign, propose } from "./store.ts";
 import { allClusters, recommended, effective, networksOf, nicsOf, addedClusters, addedNames, addedEach, addedText, sizedClusters } from "./hostnet.ts";
 import type { Added } from "./hostnet.ts";
+import { PROTOCOL_CHOICES, protocolLabel, storageLabel, principalValue, usersOf, arrayLoad, datastoreChoices } from "./storage.ts";
+import { STORAGE_PROTOCOLS } from "../../engine/src/index.ts";
 import { allDomains, recommendedNsx, effectiveNsx, asns, nsxNetworks } from "./nsx.ts";
 import { planNets, planIssues, dnsRecords } from "./ip.ts";
 import { evaluate, devKey } from "./rules.ts";
@@ -138,6 +140,45 @@ export function keepHtml(d: Design, r: SizingResult, a: Added) {
     <div class="row"><button type="button" class="ghost" data-xact="${attr({ act: "keepClus", id: a.src, names: a.names })}">Add ${a.names.length === 1 ? "it" : `these ${a.names.length}`} to the design</button></div></div>`;
 }
 
+/** A cluster's supplemental datastores: external arrays presented besides its principal storage (no effect on host counts). */
+export function datastoresHtml(d: Design, c: Cluster) {
+  const list = c.datastores || [], free = datastoreChoices(d, c);
+  const rows = list.map((z, i) => { const a = d.storage.arrays.find(x => x.id === z.array), ed = (key: string) => attr({ t: "ds", cid: c.id, i, key });
+    return `<tr><td><select data-edit="${ed("array")}" data-type="select" aria-label="Storage system">${[[z.array, a ? `${a.name} (${protocolLabel(a.protocol)})` : z.array], ...free].map(([k, l]) => `<option value="${esc(String(k))}" ${k === z.array ? "selected" : ""}>${esc(String(l))}</option>`).join("")}</select></td>
+      <td><input type="text" value="${esc(z.purpose)}" placeholder="e.g. backups, templates, archive" data-edit="${ed("purpose")}" data-type="text" aria-label="Purpose"></td>
+      <td><input type="number" min="0" step="1" value="${z.tib || ""}" placeholder="TiB" data-edit="${ed("tib")}" data-type="number" data-blank="0" aria-label="Capacity (TiB)"></td>
+      <td>${btn("delDs", "Remove", { id: c.id, index: i })}</td></tr>`; }).join("");
+  return `<div class="datastores"><h5>Datastores <span class="hint">supplemental storage besides the principal storage; no effect on host counts</span></h5>
+    ${list.length ? `<div class="tablewrap"><table class="ds"><thead><tr><th>Storage system</th><th>Purpose</th><th class="n">TiB</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
+    <div class="row">${free.length ? btn("addDs", "Add datastore", { id: c.id }, "ghost") : `<span class="hint">${d.storage.arrays.length ? "Every storage system is in use here." : `Define a storage system in <a href="#/step/hosts">Hardware</a> to add one.`}</span>`}</div></div>`;
+}
+
+/** Storage systems (external arrays) on the Hardware step: protocol, capacity, what uses each and whether it fits. */
+export function storageSystemsHtml(d: Design, r: SizingResult) {
+  const load = arrayLoad(d, r);
+  const cards = d.storage.arrays.map(a => {
+    const u = usersOf(d, a.id), l = load.find(x => x.a.id === a.id)!, ed = (key: string) => ({ t: "arr", id: a.id, key }), p = STORAGE_PROTOCOLS[a.protocol];
+    const flds = `${fieldHtml({ key: "name", label: "Name", type: "text" }, a.name, { t: "arr", id: a.id })}
+      ${fieldHtml({ key: "protocol", label: "Protocol", type: "select", choices: PROTOCOL_CHOICES, why: "As principal storage, VCF creates clusters on NFS v3 or VMFS on Fibre Channel. iSCSI, NFS v4.1 and NVMe over Fabrics clusters are built in vSphere and converged or imported into VCF (Broadcom KB 416270). Any can be a supplemental datastore." }, a.protocol, { t: "arr", id: a.id })}
+      ${fieldHtml({ key: "usableTiB", label: "Usable capacity (TiB)", type: "number", min: 0, why: "The array's usable capacity before data reduction. Leave 0 if not known yet: the capacity check then has nothing to compare against." }, a.usableTiB, { t: "arr", id: a.id })}
+      ${fieldHtml({ key: "reduction", label: "Data reduction (x:1)", type: "number", min: 1, max: 10, step: 0.1, why: "Expected compression and dedupe on the array; 1 assumes none. Effective capacity = usable × this." }, a.reduction, { t: "arr", id: a.id })}
+      ${fieldHtml({ key: "model", label: "Vendor and model", type: "text" }, a.model, { t: "arr", id: a.id })}`;
+    void ed;
+    const used = [...u.principal.map(c => `${c.name} (principal)`), ...u.datastore.map(c => `${c.name} (datastore)`)];
+    const fit = l.a.usableTiB > 0 ? `${nf(l.need, 1)} of ${nf(l.effective, 1)} TiB effective needed${l.short ? ` <span class="pill crit">short by ${nf(l.need - l.effective, 1)} TiB</span>` : ""}` : l.need ? `${nf(l.need, 1)} TiB needed · enter its usable capacity to check it fits` : "";
+    return `<div class="ht arr"><div class="dh"><b>${esc(a.name)}</b><span class="hint">${esc(p.label)}${a.model ? " · " + esc(a.model) : ""}</span>
+      ${u.principal.length ? `<span class="hint">principal storage for ${esc(u.principal.map(c => c.name).join(", "))}</span>` : btn("delArr", "Remove", { id: a.id })}</div>
+      <div class="grid">${flds}</div>
+      <p class="hint">${used.length ? `Used by ${esc(used.join(", "))}` : "Not used by a cluster yet: choose it as principal storage or add it as a datastore in Cluster storage."}${fit ? ` · ${fit}` : ""}${!p.vcfCreates && u.principal.length ? ` · <span class="pill warn">VCF can't create clusters on ${esc(p.label)}: build them in vSphere and converge or import them</span>` : ""}</p></div>`;
+  }).join("");
+  return `${cards}<div class="row">${btn("addArr", "Add storage system", {}, "ghost")}<span class="hint">External arrays (NFS, Fibre Channel, iSCSI, NVMe over Fabrics), used as a cluster's principal storage or as extra datastores.</span></div>`;
+}
+
+/** The Hardware step: the servers (host types) and the external storage systems. */
+export function hardwareHtml(d: Design, r: SizingResult) {
+  return `<h4>Host types</h4>${hostTypesHtml(d)}<h4>Storage systems</h4>${storageSystemsHtml(d, r)}`;
+}
+
 /** NICs per host for VCF traffic: part of the host's spec, so it's set with the host type (Host networking uses it). */
 const NIC_FIELD: Field = { key: "nics", label: "NICs per host", type: "select", choices: NIC_COUNTS,
   why: "Physical NICs for VCF traffic. 4 or more let vSAN traffic have its own distributed switch (storage separation, recommended on vSAN clusters); 2 share one switch." };
@@ -204,8 +245,9 @@ function cluPanel(d: Design, c: Cluster, dm: Domain, r: SizingResult, omit: read
   const isMgmtDefault = dm.kind === "mgmt" && dm.clusters[0] === c;
   return `<h3>${esc(c.name)} <span class="hint">cluster in ${esc(dm.name)}</span>${isMgmtDefault ? ' <span class="pill warn">management appliances</span>' : ""}</h3>
     ${res.length ? `<p class="reason">${res.map(x => esc((x.c.name !== c.name ? x.c.name + ": " : "") + clusterReason(x))).join("<br>")}</p>` : ""}
-    <div class="grid">${fields(clusterFields(c, hw, d, maxFor(c), tMax).filter(f => !omit.includes(f.key)), c as unknown as Record<string, unknown>, { t: "node", id: c.id })}</div>
-    <p class="hint">${esc(hw.name)} · ${esc(STORAGE[c.storage] || c.storage)} · per host: ${hc.cores} cores · ${nf(hc.licCores)} licensed · ${vs ? `${nf(hc.rawTiB, 2)} TiB raw vSAN · ` : ""}${nf(hc.ramUsable)} GiB usable RAM after reserves${hc.tiering ? ` · ${nf(hc.tierGiB)} GiB memory tier` : ""}</p>
+    <div class="grid">${fields(clusterFields(c, hw, d, maxFor(c), tMax).filter(f => !omit.includes(f.key)), { ...c, storage: principalValue(c) } as unknown as Record<string, unknown>, { t: "node", id: c.id })}</div>
+    ${omit.includes("storage") ? "" : datastoresHtml(d, c)}
+    <p class="hint">${esc(hw.name)} · ${esc(storageLabel(d, c))} · per host: ${hc.cores} cores · ${nf(hc.licCores)} licensed · ${vs ? `${nf(hc.rawTiB, 2)} TiB raw vSAN · ` : ""}${nf(hc.ramUsable)} GiB usable RAM after reserves${hc.tiering ? ` · ${nf(hc.tierGiB)} GiB memory tier` : ""}</p>
     <div class="row">${btn("dupClu", "Duplicate cluster", { id: c.id })}${btn("delClu", "Remove cluster", { id: c.id })}</div>`;
 }
 
@@ -270,7 +312,7 @@ export function hostnetHtml(d: Design, r: SizingResult) {
   }).join("");
   return `<h4>DNS and NTP</h4><div class="grid">${fields(fleetNetFields(), d.network as unknown as Record<string, unknown>, { t: "sec", sec: "network" })}</div>
     <h4>NICs per host for VCF traffic</h4>
-    <p class="hint">Set with each host type in <a href="#/step/hosts">Host types</a>. Hosts with 4 or more NICs get storage separation recommended on vSAN clusters (two distributed switches).</p>
+    <p class="hint">Set with each host type in <a href="#/step/hosts">Hardware</a>. Hosts with 4 or more NICs get storage separation recommended on vSAN clusters (two distributed switches).</p>
     ${d.hostTypes.length ? `<div class="tablewrap"><table class="nics"><tbody>${nics}</tbody></table></div>` : `<p class="hint">Add host types first.</p>`}
     <h4>Clusters</h4>
     ${cards ? `<div class="addons">${cards}</div>` : `<p class="hint">No clusters yet. Add them in Topology.</p>`}
@@ -352,7 +394,7 @@ export function expertHtml(d: Design, r: SizingResult, ui: ExpertUi): string {
     section("policy", "Sizing policy", `${d.policy.cpuRatio}:1 CPU · RAM ${d.policy.ramRatio}:1 · fill ${d.policy.memFill}%`, `<div class="grid">${fields(policyFields(), d.policy as unknown as Record<string, unknown>, { t: "sec", sec: "policy" })}</div>`, ui, "policy"),
     section("fleet", "Fleet management", d.fleet.profile, `<div class="grid">${fields(fleetFields(d.fleet), d.fleet as unknown as Record<string, unknown>, { t: "sec", sec: "fleet" })}</div>`, ui, "fleet"),
     section("identity", "Identity & access", d.identity.mode ? (d.identity.mode === "instance" ? "Instance mode" : "Embedded mode") + (d.identity.idp ? " · " + IDENTITY.providers[d.identity.idp].label : "") : "not decided", identityHtml(d) + rulesBox(d, r, ["identity"]), ui, "identity"),
-    section("hosts", "Host types", plural(d.hostTypes.length, "host type"), hostTypesHtml(d), ui, "hosts"),
+    section("hosts", "Hardware", `${plural(d.hostTypes.length, "host type")}${d.storage.arrays.length ? `, ${plural(d.storage.arrays.length, "storage system")}` : ""}`, hardwareHtml(d, r), ui, "hosts"),
     section("topology", "Topology", `${plural(d.topology.instances.length, "instance")} · ${plural(nClu, "cluster")}`, topologyHtml(d, r, ui) + rulesBox(d, r, ["topology", "storage"]), ui, "topology"),
     section("hostnet", "Host networking", d.network.domain || "DNS domain not set", hostnetHtml(d, r) + rulesBox(d, r, ["hostnet"]), ui, "hostnet"),
     section("nsx", "NSX & connectivity", plural(Object.values(d.network.domains).filter(x => x.model === "distributed").length, "distributed domain"), nsxHtml(d) + rulesBox(d, r, ["nsx"]), ui, "nsx"),

@@ -1,7 +1,7 @@
 // The high-level design (HLD) as content: sections of paragraphs, lists, tables and diagram slots, built
 // from the design and its sizing. Every output format (the page preview, Word, PDF via print) renders this
 // same model, so they always say the same thing. A pure function of the design → data (no DOM); tested.
-import { IDENTITY, NETWORK, NSX, PILLARS, RULES, SOURCES, isVsan, clusterReason, summaryLine, workloadTotals } from "../../engine/src/index.ts";
+import { IDENTITY, STORAGE_PROTOCOLS, NETWORK, NSX, PILLARS, RULES, SOURCES, isVsan, clusterReason, summaryLine, workloadTotals } from "../../engine/src/index.ts";
 import type { Design, SizingResult, NarrativeTarget } from "../../engine/src/index.ts";
 import { snapOf } from "./snap.ts";
 import { productName } from "./flags.ts";
@@ -10,6 +10,7 @@ import { stepState, changes, show } from "./steps.ts";
 import { STEPS } from "./flow.ts";
 import { policyFields, fleetFields, addonFields, clusterNetFields, nsxFields, STORAGE } from "./fields.ts";
 import { allClusters, effective, networksOf, nicsOf, sizedClusters } from "./hostnet.ts";
+import { storageLabel, protocolLabel, arrayLoad, datastoresOf, usersOf } from "./storage.ts";
 import { allDomains, effectiveNsx, asns } from "./nsx.ts";
 import { planNets, dnsRecords, planIssues } from "./ip.ts";
 import { prerequisites } from "./prereqs.ts";
@@ -154,9 +155,21 @@ export function buildHld(d: Design, r: SizingResult, date: string): Hld {
     : [tbd("To be defined: no host types yet.")];
   const storBlocks: Block[] = [...skipNote(d, "storage")];
   if (r.clusters.length) storBlocks.push(table(["Cluster", "Storage", "Protection", "Hosts", "Needed (TiB)", "Usable (TiB)", "Raw (TiB)", "Memory tiering"],
-    r.clusters.map(x => [x.c.name, STORAGE[x.c.storage] || x.c.storage, isVsan(x.c) ? x.pol?.label || "–" : "array", x.total, x.stor, isVsan(x.c) ? x.usable : x.extTiB, isVsan(x.c) ? x.rawTiB : 0,
+    r.clusters.map(x => [x.c.name, storageLabel(d, x.c), isVsan(x.c) ? x.pol?.label || "–" : "array", x.total, x.stor, isVsan(x.c) ? x.usable : x.extTiB, isVsan(x.c) ? x.rawTiB : 0,
       x.c.tierOn ? `${x.c.tierPct}% of DRAM, ${x.c.tierDrives} drive${x.c.tierDrives > 1 ? "s" : ""}` : "off"]), [3, 4, 5, 6]),
-    p("For NFS and Fibre Channel clusters, Usable is the capacity the array must present, after its free-space reserve."));
+    p("For clusters on an external storage system, Usable is the capacity the array must present, after its free-space reserve."));
+  // external storage systems: what each holds, and the supplemental datastores
+  const loads = arrayLoad(d, r);
+  const arrBlocks: Block[] = d.storage.arrays.length ? [
+    table(["Storage system", "Protocol", "Vendor and model", "Principal storage for", "Datastores for", "Needed (TiB)", "Usable (TiB)", "Data reduction", "Effective (TiB)"],
+      loads.map(l => [l.a.name, protocolLabel(l.a.protocol), l.a.model || "–", l.principal.map(x => x.name).join(", ") || "–", [...new Set(l.ds.map(x => x.name))].join(", ") || "–",
+        Math.round(l.need * 10) / 10, l.a.usableTiB || "not entered", `${l.a.reduction}:1`, l.a.usableTiB ? Math.round(l.effective * 10) / 10 : "–"]), [5, 6, 8]),
+    ...(loads.some(l => l.short) ? [{ t: "list" as const, items: loads.filter(l => l.short).map(l => `${l.a.name} is short by ${Math.round((l.need - l.effective) * 10) / 10} TiB: add capacity or move clusters or datastores to another storage system.`) }] : []),
+    ...(allClusters(d).some(x => x.c.datastores?.length) ? [p("Supplemental datastores (no effect on host counts):"),
+      table(["Cluster", "Storage system", "Protocol", "Purpose", "Capacity (TiB)"], allClusters(d).flatMap(x => datastoresOf(d, x.c).map(z => [x.c.name, z.a.name, protocolLabel(z.a.protocol), z.purpose || "–", z.tib || "not entered"])), [4])] : []),
+    ...(d.storage.arrays.some(a => !STORAGE_PROTOCOLS[a.protocol].vcfCreates && usersOf(d, a.id).principal.length)
+      ? [p("VCF creates clusters on vSAN, NFS v3 and VMFS on Fibre Channel. Clusters whose principal storage is iSCSI, NFS v4.1 or NVMe over Fabrics are built in vSphere and then converged (management domain) or imported (workload domain) into VCF (Broadcom KB 416270).")] : []),
+  ] : [p("No external storage systems: every cluster uses vSAN.")];
 
   // ----- 5. Identity and access -----
   const id = d.identity, idBlocks: Block[] = [...skipNote(d, "identity")];
@@ -279,7 +292,7 @@ export function buildHld(d: Design, r: SizingResult, date: string): Hld {
       sec("req-risks", "Risks and open items", riskBlocks),
     ]),
     sec("fleet", "Fleet, instance, domain and cluster design", [], [sec("fleet-mgmt", "Fleet management", fleetBlocks), sec("fleet-topology", "Topology", topoBlocks)]),
-    sec("hosts", "Host and storage design", [], [sec("hosts-types", "Host types", hostBlocks), sec("hosts-storage", "Cluster storage", storBlocks)]),
+    sec("hosts", "Host and storage design", [], [sec("hosts-types", "Host types", hostBlocks), sec("hosts-arrays", "Storage systems", arrBlocks), sec("hosts-storage", "Cluster storage", storBlocks)]),
     sec("identity", "Identity and access", idBlocks),
     sec("network", "Network design", [], netSub),
     sec("addons", "Add-ons", addBlocks),

@@ -8,6 +8,7 @@ import vsan from "../knowledge/vsan.json" with { type: "json" };
 import defaults from "../knowledge/defaults.json" with { type: "json" };
 import identity from "../knowledge/identity.json" with { type: "json" };
 import network from "../knowledge/network.json" with { type: "json" };
+import storage from "../knowledge/storage.json" with { type: "json" };
 import nsx from "../knowledge/nsx.json" with { type: "json" };
 import ipplan from "../knowledge/ipplan.json" with { type: "json" };
 import rules from "../knowledge/rules.json" with { type: "json" };
@@ -104,6 +105,11 @@ export const RULES = rules.rules as Rule[];
 /** Every knowledge table with its source, link and last-verified date (the HLD appendix lists them). */
 export interface SourceEntry { file: string; table: string; source: string; url: string | null; verified: string }
 type Tables = { tables: Record<string, { source?: string; url?: string | null; verified?: string }> };
-export const SOURCES: SourceEntry[] = Object.entries({ hardware, management, addons, vsan, defaults, identity, network, nsx, ipplan } as unknown as Record<string, Tables>)
+export const SOURCES: SourceEntry[] = Object.entries({ hardware, management, addons, vsan, defaults, identity, network, nsx, ipplan, storage } as unknown as Record<string, Tables>)
   .flatMap(([file, j]) => Object.entries(j.tables).filter(([, t]) => t.source).map(([table, t]) => ({ file, table, source: t.source!, url: t.url ?? null, verified: t.verified || "" })));
 export const PILLARS = rules.pillars as Record<Pillar, string>;
+
+/** External storage protocols (principal storage or supplemental datastores) and array defaults. */
+export type StorageProtocol = keyof typeof storage.tables.protocols.data;
+export const STORAGE_PROTOCOLS = storage.tables.protocols.data as Record<StorageProtocol, { label: string; kind: "nfs" | "fc"; ip: boolean; vcfCreates: boolean }>;
+export const STORAGE_DEFAULTS = storage.tables.defaults.data as { reduction: number; usableTiB: number; fromKind: Record<string, StorageProtocol> };

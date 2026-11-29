@@ -5,7 +5,7 @@ import { maxFor, tierMax, hwText, clusterReason as clusterReasonText } from "../
 import type { Design, SizingResult } from "../../engine/src/index.ts";
 import { STEPS, stepById } from "./flow.ts";
 import { policyFields, fleetFields, clusterFields } from "./fields.ts";
-import { keepHtml, fields, btn, projectHtml, workloadHtml, hostTypesHtml, topologyHtml, addonsHtml, identityHtml, hostnetHtml, nsxHtml, planHtml, rulesBox } from "./expert.ts";
+import { keepHtml, hardwareHtml, datastoresHtml, fields, btn, projectHtml, workloadHtml, hostTypesHtml, topologyHtml, addonsHtml, identityHtml, hostnetHtml, nsxHtml, planHtml, rulesBox } from "./expert.ts";
 import { evaluate, scorecard, decisionRegister, riskRegister, scorable } from "./rules.ts";
 import type { EasyInputs, EasyOption } from "./easy.ts";
 import { enabled } from "./flags.ts";
@@ -15,6 +15,7 @@ import { hldHtml } from "./export/html.ts";
 import { EXPORTERS } from "./export/index.ts";
 import { slots } from "./slots.ts";
 import { addedClusters } from "./hostnet.ts";
+import { principalValue } from "./storage.ts";
 import type { ExpertUi } from "./expert.ts";
 import { stepState, changes, STORAGE_KEYS } from "./steps.ts";
 import type { StepState } from "./steps.ts";
@@ -30,9 +31,9 @@ function storageHtml(d: Design, r: SizingResult) {
   const out: string[] = [];
   for (const inst of d.topology.instances) for (const dm of [inst.mgmt, ...inst.wlds]) for (const c of dm.clusters) {
     const hw = d.hostTypes.find(h => h.id === c.hostType) || d.hostTypes[0]; if (!hw) continue;
-    const fs = clusterFields(c, hw, d, maxFor(c), tierMax(c, hw)).filter(f => (STORAGE_KEYS as readonly string[]).includes(f.key));
+    const fs = clusterFields(c, hw, d, maxFor(c), tierMax(c, hw)).filter(f => f.key === "storage" || (STORAGE_KEYS as readonly string[]).includes(f.key));
     out.push(`<div class="addon"><h4>${esc(c.name)} <span class="hint">${esc((d.topology.instances.length > 1 ? inst.name + " / " : "") + dm.name)} · ${esc(hw.name)}</span></h4>
-      <div class="grid">${fields(fs, c as unknown as Record<string, unknown>, { t: "node", id: c.id })}</div></div>${(a => a ? keepHtml(d, r, a) : "")(added.find(x => x.src === c.id))}`);
+      <div class="grid">${fields(fs, { ...c, storage: principalValue(c) } as unknown as Record<string, unknown>, { t: "node", id: c.id })}</div>${datastoresHtml(d, c)}</div>${(a => a ? keepHtml(d, r, a) : "")(added.find(x => x.src === c.id))}`);
   }
   return out.length ? `<div class="addons">${out.join("")}</div>` : `<p class="hint">No clusters yet. Add them in Topology; each then gets its storage settings here.</p>`;
 }
@@ -57,8 +58,8 @@ function body(d: Design, r: SizingResult, ui: ExpertUi, id: string): string {
     case "policy": return `<div class="grid">${fields(policyFields(), d.policy as unknown as Record<string, unknown>, { t: "sec", sec: "policy" })}</div>`;
     case "fleet": return `<div class="grid">${fields(fleetFields(d.fleet), d.fleet as unknown as Record<string, unknown>, { t: "sec", sec: "fleet" })}</div>`;
     case "identity": return identityHtml(d) + rulesBox(d, r, ["identity"]);
-    case "hosts": return hostTypesHtml(d);
-    case "topology": return topologyHtml(d, r, ui, STORAGE_KEYS) + `<p class="hint">vSAN policy, reserves and memory tiering for each cluster are in the next step, Cluster storage.</p>` + rulesBox(d, r, ["topology"]);
+    case "hosts": return hardwareHtml(d, r) + rulesBox(d, r, ["hosts"]);
+    case "topology": return topologyHtml(d, r, ui, [...STORAGE_KEYS, "storage"]) + `<p class="hint">Principal storage, vSAN policy, reserves, memory tiering and datastores for each cluster are in the next step, Cluster storage.</p>` + rulesBox(d, r, ["topology"]);
     case "storage": return storageHtml(d, r) + rulesBox(d, r, ["storage"]);
     case "hostnet": return hostnetHtml(d, r) + rulesBox(d, r, ["hostnet"]);
     case "nsx": return nsxHtml(d) + rulesBox(d, r, ["nsx"]);

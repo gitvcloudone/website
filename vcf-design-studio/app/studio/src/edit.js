@@ -5,6 +5,8 @@
 import { CLUSTER_DEFAULTS, POL, IDENTITY, fixHw, maxFor, isVsan } from "../../engine/src/index.js";
                                                                                          
                                            
+import { principalFrom, newArray, usersOf, datastoreChoices } from "./storage.js";
+import { allClusters as allOf } from "./hostnet.js";
 
                                    
 
@@ -37,6 +39,7 @@ export function locate(d        , id        )                 {
 export function fieldOps(d        , id        , key        , value         )       {
   const at = locate(d, id); if (!at) throw new Error(`nothing with id ${id}`);
   const o = { ...at.obj, [key]: value }       ;
+  if (at.kind === "clu" && key === "storage") Object.assign(o, principalFrom(d, value));   // "esa" or "arr:<id>": sizing kind and array
   if (at.kind === "clu") {
     const c = o                      ;
     if (key === "name") c.name = String(value).trim() || (at.obj                      ).name;
@@ -49,6 +52,8 @@ export function fieldOps(d        , id        , key        , value         )    
     }
     if (c.comp < 1) c.comp = 1; if (c.dedupe < 1) c.dedupe = 1;
   }
+  // principal storage adds or drops the cluster's array: set the whole cluster (a set can't add a key)
+  if (at.kind === "clu" && key === "storage") { if (o.storage === "esa") delete o.array; return JSON.stringify(o) === JSON.stringify(at.obj) ? [] : [{ op: "set", path: at.path, value: o }]; }
   if (at.kind === "edge" && key === "nodes") o.nodes = Math.max(1, Math.round(value          ));
   if ((at.kind === "inst" || at.kind === "dom") && key === "name") o.name = String(value).trim() || at.obj.name;
   return Object.keys(o).filter(k => o[k] !== at.obj[k]).map(k => ({ op: "set", path: [...at.path, k], value: o[k] }));
@@ -89,6 +94,7 @@ export const newDomain = (id        , name        , kind        , o             
                                                                                         
                                                                  
                                                                                                                                                     
+                                                                                                                                  
                                                                    
                                                                                   
                                                                                                    
@@ -180,6 +186,16 @@ export function actionOps(d0        , a        )                                
     }
     case "delGroup": d.workload.groups.splice(a.index, 1); break;
     case "moveTo91": d.project.version = "9.1"; break;
+    case "addArr": { let n = 1; while (d.storage.arrays.some(a => a.id === `s${n}`)) n++; d.storage.arrays.push(newArray(d, `s${n}`)); break; }
+    case "delArr": {
+      const u = usersOf(d, a.id);
+      if (u.principal.length) throw new Error(`${u.principal.map(c => c.name).join(", ")} use${u.principal.length === 1 ? "s" : ""} it as principal storage. Choose other storage for ${u.principal.length === 1 ? "that cluster" : "those clusters"} first.`);
+      d.storage.arrays = d.storage.arrays.filter(x => x.id !== a.id);
+      for (const { c } of allOf(d)) if (c.datastores) c.datastores = c.datastores.filter(z => z.array !== a.id);
+      break;
+    }
+    case "addDs": { const c = at .obj                      , pick = datastoreChoices(d, c)[0]; if (!pick) throw new Error("Every storage system is already used by this cluster. Add another under Hardware."); c.datastores = [...(c.datastores || []), { array: String(pick[0]), purpose: "", tib: 0 }]; break; }
+    case "delDs": { const c = at .obj                      ; c.datastores = (c.datastores || []).filter((_, k) => k !== a.index); break; }
     case "addRole": d.identity.roles.push({ group: "", scope: "fleet", access: "readonly" }); break;
     case "delRole": d.identity.roles.splice(a.index, 1); break;
     case "suggestRoles": d.identity.roles.push(...SUGGESTED_ROLES.map(r => ({ ...r }))); break;
@@ -191,6 +207,6 @@ export function actionOps(d0        , a        )                                
   // a role scoped to a removed instance or domain loses its scope (chosen again), never widens to the fleet
   for (const r of d.identity.roles) if (r.scope && r.scope !== "fleet") { const at = locate(d, r.scope); if (!at || (at.kind !== "inst" && at.kind !== "dom")) r.scope = ""; }
   const ops       = [];
-  for (const k of ["project", "topology", "hostTypes", "workload", "identity", "network"]         ) if (JSON.stringify(d[k]) !== JSON.stringify(d0[k])) ops.push({ op: "set", path: [k], value: d[k] });
+  for (const k of ["project", "topology", "hostTypes", "storage", "workload", "identity", "network"]         ) if (JSON.stringify(d[k]) !== JSON.stringify(d0[k])) ops.push({ op: "set", path: [k], value: d[k] });
   return { ops, select };
 }

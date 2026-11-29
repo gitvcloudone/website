@@ -822,7 +822,7 @@ test("easy button: applying an option gives exactly the numbers on its card, rec
     assert.equal(x.decisions.auto!.option, o.key);
     for (const s of easy.AUTO_STEPS) assert.equal(x.decisions.steps[s], "recommended", s);
     const reg = rules.decisionRegister(x, rules.evaluate(x, r));
-    assert.ok(reg.some(e => e.step === "Host types" && e.kind === "auto" && /licensed cores/.test(e.reason || "")));
+    assert.ok(reg.some(e => e.step === "Hardware" && e.kind === "auto" && /licensed cores/.test(e.reason || "")));
     assert.ok(reg.some(e => e.step === "Topology" && e.kind === "auto"));
     const back = engine.loadDesign(engine.serializeDesign(x)); if (back.kind !== "design") throw new Error();
     assert.deepStrictEqual(back.design.decisions.auto, x.decisions.auto, "the record survives a save");
@@ -830,7 +830,7 @@ test("easy button: applying an option gives exactly the numbers on its card, rec
   const o = easy.easyOptions(d, GEN)[2], x = must(d, easy.applyOptionOps(d, GEN, o));
   const y = must(x, [{ op: "set", path: ["hostTypes", 0, "ramGB"], value: x.hostTypes[0].ramGB === 1024 ? 2048 : 1024 }]);
   const reg = rules.decisionRegister(y, rules.evaluate(y, store.sizeDesign(y)));
-  assert.ok(reg.some(e => e.step === "Host types" && e.kind === "changed" && /after the easy button/.test(e.text)), "an override shows as your decision");
+  assert.ok(reg.some(e => e.step === "Hardware" && e.kind === "changed" && /after the easy button/.test(e.text)), "an override shows as your decision");
   assert.ok(reg.some(e => e.step === "Topology" && e.kind === "auto"));
 });
 

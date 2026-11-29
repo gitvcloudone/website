@@ -48,6 +48,8 @@ date with the source, so always run `npm run build` and commit its output with y
 | Update the spreadsheet reader (SheetJS) | Put the new official file in `assets/vendor/` (named with its version), update the five pages' script tags, `SHEETJS` in `engine/test/security.test.ts`, the URL in `.github/workflows/test.yml`, and the `xlsx` devDependency to the same version | CI downloads the official file and fails unless it matches; the tests read every sample RVTools row back through a real .xlsx file. No page may load a script from another site |
 | Change how AI drafts are checked | `unmatchedNumbers` / `hldNumbers` in `studio/src/hld.ts` (numbers a draft may quote; hosts and cores against the engine's figures) | Tests flag a wrong host count and pass names like wld01-cl01 |
 | Add an output that lists clusters (a table, export, diagram, network or DNS row) | Use `sizedClusters(d, r)` from `studio/src/hostnet.ts`: every cluster the engine sized, including those sizing adds past a cluster's max (they copy that cluster's settings) | The "every output accounts for every cluster" test sizes large workloads and checks each output |
+| Add or change a storage protocol (label, sizing kind, IP or FC, whether VCF can create clusters on it) | `engine/knowledge/storage.json` (`protocols`, with its source and date) | Tests: protocols, prerequisites and the VCF-deployable rule |
+| Change storage systems or datastores on screen | `studio/src/storage.ts` (arrays, principal storage, datastores, capacity), Hardware step in `studio/src/expert.ts` (`storageSystemsHtml`, `datastoresHtml`) | Tests |
 | Change the page layout or styles | `vcf-design-studio/index.html`, `vcf-design-studio/studio.css` | Look at it on desktop and phone width |
 
 ## Golden tests

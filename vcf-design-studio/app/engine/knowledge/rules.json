@@ -94,6 +94,17 @@
       "verified": "2026-11-27"
     },
     {
+      "id": "AV-ARRAY-CAPACITY",
+      "pillar": "availability",
+      "level": "required",
+      "step": "hosts",
+      "title": "Each storage system holds what its clusters need",
+      "why": "An external array must present the principal capacity of every cluster on it, plus its datastores. Checked once the array's usable capacity is entered, after its data reduction.",
+      "risk": "Clusters run out of datastore space: VMs can't be created, grown or powered on.",
+      "source": "Studio rule",
+      "verified": "2026-11-29"
+    },
+    {
       "id": "RC-VSAN-4",
       "pillar": "recoverability",
       "level": "recommended",
@@ -217,6 +228,18 @@
       "source": "vCloudOne standard",
       "url": null,
       "verified": "2026-11-26"
+    },
+    {
+      "id": "MG-STORAGE-VCF-CREATES",
+      "pillar": "manageability",
+      "level": "recommended",
+      "step": "storage",
+      "title": "Principal storage that VCF can deploy",
+      "why": "VCF creates domains and clusters on vSAN, NFS v3 or VMFS on Fibre Channel. Clusters whose principal storage is iSCSI, NFS v4.1 or NVMe over Fabrics must be built in vSphere first, then converged (management domain) or imported (workload domain) into VCF.",
+      "risk": "A manual build outside VCF's workflows: more steps, and lifecycle work in vCenter first for some changes (VCF 9.0 needs Sync Inventory after adding hosts or clusters).",
+      "source": "Broadcom KB 416270: Supporting all Principal Storage Options in VMware Cloud Foundation 9",
+      "url": "https://knowledge.broadcom.com/external/article/416270/supporting-all-principal-storage-options.html",
+      "verified": "2026-11-29"
     },
     {
       "id": "SC-IDENTITY",

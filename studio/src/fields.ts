@@ -16,6 +16,8 @@ const cap = (k: string) => (k === "xlarge" ? "Extra Large" : k[0].toUpperCase() 
 const nf = (n: number) => n.toLocaleString("en-US");
 export const STORAGE: Record<string, string> = { esa: "vSAN ESA", nfs: "NFS", fc: "VMFS on Fibre Channel" };
 
+import { principalChoices } from "./storage.ts";
+
 export const POLICY_WHY: Record<string, string> = {
   cpuRatio: "Default 4:1, a common middle ground for general server workloads. VCF design guidance keeps workload domains at or below 8:1; use 2–3:1 for busy or latency-sensitive apps. A group's Peak CPU % overrides it for that group.",
   mgmtRatio: "Default 2:1. VCF design guidance keeps the management domain at or below 2:1 because its appliances are busy. NSX Edges and Avi Service Engines are always 1:1.",
@@ -135,7 +137,7 @@ export function clusterFields(c: Cluster, hw: HostType, d: Design, maxHosts: num
   const out: Field[] = [
     { key: "name", label: "Cluster name", type: "text" },
     { key: "hostType", label: "Host type", type: "select", choices: d.hostTypes.map(h => [h.id, h.name]), why: "The server this cluster is built from. Changing a host type updates every cluster that uses it." },
-    { key: "storage", label: "Principal storage", type: "select", choices: Object.entries(STORAGE), def: D.storage, why: "vSAN ESA uses the host type's NVMe drives (at least 3 hosts). NFS or Fibre Channel use an external array (at least 2 hosts); the result is the capacity the array must provide." },
+    { key: "storage", label: "Principal storage", type: "select", choices: principalChoices(d), def: "esa", why: "vSAN ESA uses the hosts' NVMe drives (at least 3 hosts). An external storage system from Hardware (at least 2 hosts) makes the result the capacity that array must present to this cluster." },
     { key: "topo", label: "Topology", type: "select", choices: [["standard", "Single site"], ["stretched", "Stretched (two sites)"]], def: D.topo, why: "Stretched: hosts split across two sites and each site can run everything, so compute doubles. vSAN needs a witness at a third site." },
     { key: "nPlus", label: `Spare hosts (N+#)${st ? " per site" : ""}`, type: "select", choices: [0, 1, 2, 3, 4].map(n => [n, `N+${n}`]), def: D.nPlus, why: "Default N+1, so one host can fail or be in maintenance without overloading the rest. Consider N+2 for large clusters or strict SLAs." },
   ];

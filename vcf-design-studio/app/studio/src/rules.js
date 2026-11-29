@@ -2,7 +2,9 @@
 // Best-practice rules: the checks behind engine/knowledge/rules.json (one function per rule id), the
 // scorecard per pillar, accepted deviations (a reason each; never required to fix), and the decision and
 // risk registers that Review shows and the HLD will use. Reads the design and sizing only. No DOM; tested.
-import { RULES, PILLARS, PROFILES, isVsan } from "../../engine/src/index.js";
+import { RULES, PILLARS, PROFILES, STORAGE_PROTOCOLS, isVsan } from "../../engine/src/index.js";
+import { arrayLoad, arrayOf } from "./storage.js";
+const nf1 = (n        ) => n.toLocaleString("en-US", { maximumFractionDigits: 1 });
                                                                                     
 import { allClusters, effective } from "./hostnet.js";
 import { allDomains, effectiveNsx, asns, isPrivateAsn, tgwNeedsStandby } from "./nsx.js";
@@ -45,6 +47,11 @@ export const CHECKS                        = {
   "RC-BREAKGLASS": d => ({ applies: true, findings: [
     ...(d.identity.breakGlass.holder.trim() ? [] : [{ target: "holder", where: "No holder named" }]),
     ...(d.identity.breakGlass.rotationDays > 0 ? [] : [{ target: "rotation", where: "No password rotation set" }])] }),
+  "AV-ARRAY-CAPACITY": (d, r) => { const l = arrayLoad(d, r).filter(x => x.need > 0 || x.a.usableTiB > 0);
+    return { applies: l.some(x => x.a.usableTiB > 0), findings: l.filter(x => x.short).map(x => ({ target: x.a.id, where: `${x.a.name}: needs ${nf1(x.need)} TiB, has ${nf1(x.effective)} TiB effective` })) }; },
+  "MG-STORAGE-VCF-CREATES": d => { const ext = allClusters(d).filter(x => x.c.storage !== "esa");
+    return { applies: ext.length > 0, findings: ext.map(x => ({ x, a: arrayOf(d, x.c) })).filter(z => z.a && !STORAGE_PROTOCOLS[z.a.protocol].vcfCreates)
+      .map(z => ({ target: z.x.c.id, where: `${z.x.c.name} on ${z.a .name} (${STORAGE_PROTOCOLS[z.a .protocol].label}): build in vSphere, then ${z.x.dm.kind === "mgmt" ? "converge" : "import"} into VCF` })) }; },
   "AV-FLEET-HA": d => ({ applies: true, findings: PROFILES[d.fleet.profile]?.ha === false ? [{ target: "fleet", where: `${d.fleet.profile} deployment model: one node each` }] : [] }),
   "PF-MTU-9000": d => { const cs = allClusters(d);
     return { applies: cs.length > 0, findings: cs.filter(({ c }) => effective(d, c).mtu < 9000).map(({ dm, c }) => ({ target: c.id, where: `${dm.name} / ${c.name}: MTU ${effective(d, c).mtu}` })) }; },
@@ -127,7 +134,7 @@ export function decisionRegister(d        , res              )                  
   const out                  = [], a = d.decisions.auto;
   if (a) {   // the easy button's host type and topology, until they're changed
     const still = { hostTypes: snapOf(d.hostTypes) === a.snap.hostTypes, topology: snapOf(d.topology) === a.snap.topology };
-    for (const [k, step] of [["hostTypes", "Host types"], ["topology", "Topology"]]         ) out.push(still[k]
+    for (const [k, step] of [["hostTypes", "Hardware"], ["topology", "Topology"]]         ) out.push(still[k]
       ? { step, kind: "auto", text: "Auto-selected by the easy button", reason: a.reasons[k === "hostTypes" ? "hosts" : "topology"] }
       : { step, kind: "changed", text: "Changed after the easy button set it" });
   }

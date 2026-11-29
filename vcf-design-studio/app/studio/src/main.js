@@ -28,6 +28,7 @@ import { stepState, recommendOps, skipOps, reopenOps } from "./steps.js";
                                                 
                                         
 import { slots } from "./slots.js";
+import { arrayOps, datastoreOps } from "./storage.js";
 import { addedClusters, addedText } from "./hostnet.js";
 
 const $ = (id        ) => document.getElementById(id) ;
@@ -220,7 +221,7 @@ async function runExport(id        , b             ) {
   finally { b.removeAttribute("aria-busy"); b.textContent = label; }
 }
 // ---------- Expert view edits ----------
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 
 function editOps(e      , v         ) {
   if (e.t === "scope") {   // a scope change rebuilds the RVTools groups in the same proposal
     const scope = { ...design.workload.rvtoolsScope, [e.key]: v }, rb = rebuild(design, rv.files, scope);
@@ -237,6 +238,8 @@ function editOps(e      , v         ) {
   if (e.t === "role") return [{ op: "set"         , path: ["identity", "roles", e.i, e.key], value: v }];
   if (e.t === "node") return fieldOps(design, e.id, e.key, v);
   if (e.t === "ht") return hostTypeOps(design, e.id, e.key, v);
+  if (e.t === "arr") return arrayOps(design, e.id, e.key, v);
+  if (e.t === "ds") return datastoreOps(design, e.cid, e.i, e.key, v);
   return [{ op: "set"         , path: ["workload", "groups", e.i, ...(e.sub ? [e.sub] : []), e.key], value: v }];
 }
 document.addEventListener("change", ev => {
