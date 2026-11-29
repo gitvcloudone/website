@@ -57,7 +57,7 @@ test("VMC report: every section, numbers from the engine, Word file and printabl
     const docx = hldDocx(rep);
     assert.equal(String.fromCharCode(docx[0], docx[1]), "PK"); assert.ok(docx.length > 5000);
     const page = reportPage(hldHtml(rep), "x");
-    assert.match(page, /<dt>AWS region<\/dt><dd>us-east-1<\/dd>/); assert.match(page, /Options compared/); assert.match(page, /@page/);
+    assert.match(page, /<dt>AWS region<\/dt><dd>us-east-1<\/dd>/); assert.match(reportPage(hldHtml(vmcReport({ ...st, ranked: rk, today: "2026-11-30", region: "US East (N. Virginia), us-east-1" }) as any), "x"), /<dt>AWS region<\/dt><dd>US East \(N\. Virginia\), us-east-1<\/dd>/); assert.match(page, /Options compared/); assert.match(page, /@page/);
   }
   const html = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
   assert.match(html, /id="rptdocx">Report \(Word\)/); assert.match(html, /id="rptpdf">Report \(PDF\)/);
@@ -88,14 +88,17 @@ test("VMC stretched: Cluster-1 stretched; single-AZ clusters in a stretched SDDC
   }
 });
 
-test("VMC stretched: Cluster-1's spare room runs workload at no extra hosts (Management + workloads); Management only keeps it empty", () => {
+test("VMC stretched: with Management + workloads, Cluster-1 is a stretched workload cluster filled to the max hosts (8 | 8); Management only keeps it to management", () => {
   const g = [manual(3000, 12000, false)];
   const shared = api.size(S0({ stOn: true }), g), ded = api.size(S0({ stOn: true, mgmtCluster: "dedicated", mgmtHosts: 2 }), g);
   const c1 = shared.sddcs[0].clusters[0], d1 = ded.sddcs[0].clusters[0];
-  assert.ok(c1.spare && c1.share > 0 && c1.stretched, "Cluster-1 takes workload"); assert.equal(d1.role, "mgmt");
-  assert.equal(c1.total, d1.total, "at its minimum size: no hosts added to Cluster-1");
-  assert.ok(shared.hosts <= ded.hosts, `${shared.hosts} ≤ ${ded.hosts}`);
-  assert.ok(shared.warnings.some((w: any) => /spare room: stretched, at no extra hosts/.test(w.t)));
+  assert.ok(c1.spare && c1.share > 0 && c1.stretched, "Cluster-1 runs workload, stretched"); assert.equal(d1.role, "mgmt");
+  assert.equal(c1.total, 16, "filled to 16 hosts (8 per AZ)");
+  assert.equal(api.size(S0({ stOn: true, maxCluster: 12 }), g).sddcs[0].clusters[0].total, 12, "follows max hosts per cluster");
+  assert.equal(api.size(S0({ stOn: true, stHosts: { 1: { 1: 6 } } }), g).sddcs[0].clusters[0].total, 6, "a set host count keeps it smaller");
+  const small = api.size(S0({ stOn: true }), [manual(40, 200, false)]);
+  assert.equal(small.sddcs[0].clusters.length, 1, "a small workload all fits on Cluster-1");
+  assert.ok(shared.warnings.some((w: any) => /runs management and \d+% of .*, stretched: each AZ holds all of it/.test(w.t)));
 });
 
 test("VMC stretched: pick clusters per SDDC and set their hosts; picks follow the cluster number; the page has the controls", () => {
@@ -136,7 +139,7 @@ test("VMC report and Excel name the assumption set and the stretched clusters", 
   const c = vmcCases(san.files).find(k => k.name.endsWith("stretched-c1"))!, st = stateOf(c);
   const rep: any = vmcReport({ ...st, ranked: rankOptions(api.size, api.HOSTS, st.S, st.groups), today: "2026-11-30", set: "Broadcom VMC Sizer assumptions" });
   const text = JSON.stringify(rep);
-  assert.match(text, /Stretched clusters: SDDC 1 Cluster-1 \(management \+ workload in its spare room\)/); assert.match(text, /Assumption set/); assert.match(text, /· single AZ/); assert.match(text, /\(\d+ per AZ\)/);
+  assert.match(text, /Stretched clusters: SDDC 1 Cluster-1 \(management \+ workloads\)/); assert.match(text, /Assumption set/); assert.match(text, /· single AZ/); assert.match(text, /\(\d+ per AZ\)/);
   assert.match(page, /\["Sizing assumptions", assumptionSet\(\)\]/); assert.match(page, /\["Stretched clusters", S\.stOn \? r\.sddcs\.map/);
 });
 
@@ -147,4 +150,45 @@ test("VMC: every cluster in every locked case has enough vSAN at its final size 
   // adds local RAID-1, so it holds less than at 4 – it was 125% full before storage was re-checked at the final size
   const st = stateOf({ files: ["vc03"], groupBy: "file", settings: { stOn: true, stSel: { 1: [3] }, stHosts: { 1: { 3: 10 } } } });
   for (const x of st.r.sddcs[0].clusters) assert.ok(x.vsanUsable >= x.d.vsan - 1e-6, `${x.total} hosts: ${x.d.vsan.toFixed(1)} TiB on ${x.vsanUsable.toFixed(1)}`);
+});
+
+test("VMC N+#: spare hosts per cluster on top of CPU and RAM, in each AZ when stretched; N+0 by default", () => {
+  assert.equal(api.DEFAULTS.haSpare, 0);
+  const g = [manual(2000, 8000, false)], d = { mgmtCluster: "dedicated", mgmtHosts: 2 };
+  const n0 = api.size(S0(d), g), n1 = api.size(S0({ ...d, haSpare: 1 }), g), n2 = api.size(S0({ ...d, haSpare: 2 }), g);
+  const w0 = n0.sddcs[0].clusters.filter((c: any) => c.role === "work"), w1 = n1.sddcs[0].clusters.filter((c: any) => c.role === "work");
+  assert.equal(w1.length, w0.length); for (let i = 0; i < w0.length; i++) assert.equal(w1[i].total, w0[i].total + 1, "N+1 adds one host per cluster");
+  assert.ok(n2.hosts > n1.hosts);
+  // every cluster set by CPU or RAM is compute + spare hosts (stretched: in each AZ)
+  const s1 = api.size(S0({ ...d, stOn: true, stSel: { 1: [2] }, haSpare: 1 }), g);
+  assert.ok(s1.sddcs[0].clusters[1].stretched);
+  for (const r of [n1, s1]) for (const c of r.sddcs[0].clusters) if (c.limiter === "CPU" || c.limiter === "RAM") assert.equal(c.total, (c.stretched ? 2 : 1) * (c.compute + 1), `${c.total} hosts, compute ${c.compute}`);
+  for (const x of api.size(S0({ ...d, haSpare: 4 }), [manual(20000, 80000, false)]).sddcs[0].clusters) assert.ok(x.total <= 16, "spares count toward 16");
+  assert.ok(api.size(S0({ ...d, haSpare: 1 }), g).warnings.some((w: any) => /^N\+1: every cluster has 1 spare host/.test(w.t)));
+  assert.match(page, /id="haSpare" data-k="haSpare"/);
+});
+
+test("VMC regions: one data file; every entry well formed; the page loads it and offers them grouped; the label goes into Excel and the report", () => {
+  const src = readFileSync(new URL("../../vmc-sizing/regions.js", import.meta.url), "utf8");
+  const ctx: any = {}; Function("ctx", src + "; ctx.R = VMC_REGIONS; ctx.L = regionLabel; ctx.V = VMC_REGIONS_VERIFIED;")(ctx);
+  assert.ok(ctx.R.length >= 20); assert.match(ctx.V, /^\d{1,2} \w{3} \d{4}$/);
+  const codes = new Set();
+  for (const r of ctx.R) {
+    assert.match(r.code, /^[a-z]{2}(-gov)?-[a-z]+-\d$/, r.code); assert.ok(!codes.has(r.code), `duplicate ${r.code}`); codes.add(r.code);
+    assert.ok(r.name && r.geo, r.code); for (const k of Object.keys(r)) assert.ok(["code", "name", "geo", "i7i", "gov"].includes(k), `${r.code}: unknown field ${k}`);
+  }
+  assert.equal(ctx.L("us-east-1"), "US East (N. Virginia), us-east-1"); assert.equal(ctx.L("my-dc"), "my-dc"); assert.equal(ctx.L(""), "");
+  assert.match(page, /<script src="regions\.js"><\/script>/); assert.match(page, /<select id="p_region" data-k="region"><\/select>/);
+  assert.match(page, /\["Region", regionLabel\(S\.region\)\]/); assert.match(page, /region: regionLabel\(S\.region\) \}\)/);
+  assert.match(page, /Other: \$\{esc\(S\.region\)\}/, "a free-text region from older saved settings is kept");
+});
+
+test("VMC stretched: single-AZ SDDCs get their share of the workload alongside stretched SDDCs; always-stretched workload stays in stretched SDDCs", () => {
+  const g = [manual(8000, 32000, false)], S = S0({ stOn: true, sddcCount: 4, azSel: { 3: "single", 4: "single" } });
+  const r = api.size(S, g);
+  assert.equal(JSON.stringify(r.sddcs.map((x: any) => x.stretched)), "[true,true,false,false]");
+  for (const x of r.sddcs.slice(2)) assert.ok(x.clusters.length > 1 || x.clusters[0].role !== "mgmt", `single-AZ SDDC runs workload: ${shape({ sddcs: [x] })}`);
+  const placed = r.sddcs.map((x: any) => x.placed); assert.ok(Math.max(...placed) - Math.min(...placed) < 0.05, `spread evenly: ${placed.map((p: number) => p.toFixed(2))}`);
+  const st = api.size(S, [manual(8000, 32000, true)]);
+  for (const x of st.sddcs.slice(2)) assert.equal(x.placed, 0, "always-stretched workload never runs in a single-AZ SDDC");
 });

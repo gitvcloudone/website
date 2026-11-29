@@ -45,12 +45,12 @@ const plain = (t) => String(t).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").r
  * The sizing report as a document content model (the same shape VCF Design Studio's HLD uses), for Word and PDF.
  * @param {object} x { S, groups, r, ranked, scope, files, sources, today, tool }
  */
-export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], sources = [], today, tool = "vCloudOne VMC Sizing", set = "" }) {
+export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], sources = [], today, tool = "vCloudOne VMC Sizing", set = "", region = "" }) {
   const h = r.host, inc = groups.filter(g => g.include), w = r.workload;
   const lim = LIMIT[r.limiter] || r.limiter;
   const sddcType = (x) => (x.stretched ? "stretched (two AZs, vSAN OSA)" : "single AZ (vSAN ESA)");
   const role = (c, i) => (c.role === "mgmt" ? "Cluster-1 (management only)" : c.role === "shared" ? "Cluster-1 (management + workloads)" : `Cluster-${i + 1}`) + (c.dr ? " · DR replica" : "") + (c.stretched ? " · stretched" : S.stOn ? " · single AZ" : "") + (c.setHosts ? " · set hosts" : "");
-  const stList = r.sddcs.map((x, i) => x.stretched ? `SDDC ${i + 1} ${x.clusters.map((c, ci) => c.stretched ? `Cluster-${ci + 1}${ci === 0 ? (c.role === "mgmt" ? " (management)" : c.spare ? " (management + workload in its spare room)" : " (management + workloads)") : ""}${c.setHosts ? ` (set ${c.setHosts} hosts)` : ""}` : "").filter(Boolean).join(", ")}` : "").filter(Boolean).join("; ");
+  const stList = r.sddcs.map((x, i) => x.stretched ? `SDDC ${i + 1} ${x.clusters.map((c, ci) => c.stretched ? `Cluster-${ci + 1}${ci === 0 ? (c.role === "mgmt" ? " (management)" : " (management + workloads)") : ""}${c.setHosts ? ` (set ${c.setHosts} hosts)` : ""}` : "").filter(Boolean).join(", ")}` : "").filter(Boolean).join("; ");
   const summary = `${nf(r.hosts)} × ${h.id} hosts in ${r.n === 1 ? "1 SDDC" : `${nf(r.n)} SDDCs`} (${nf(r.clusters)} cluster${r.clusters === 1 ? "" : "s"}), limited by ${lim}, for ${nf(w.vms)} VMs with ${nf(w.vcpu)} vCPU and ${nf(w.vramGiB)} GiB of memory.`;
 
   const best = ranked.find(o => o.best);
@@ -69,7 +69,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
       ["Total", nf(w.vms), nf(w.vcpu), nf(w.vramGiB), nf(w.usedTiB, 1), nf(w.allocTiB, 1)]], [1, 2, 3, 4, 5]);
 
   const assumptions = table(["Setting", "Value", "Setting", "Value"], (() => {
-    const kv = [...(set ? [["Assumption set", set]] : []), ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["vSAN memory per host", `${S.vsanMemGiB || 0} GiB`], ["Target RAM ratio", `${S.ramRatio}:1`], ["Host memory reserve", `${S.memReserve}%`], ["Memory fill target", `${S.memFill}%`],
+    const kv = [...(set ? [["Assumption set", set]] : []), ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["vSAN memory per host", `${S.vsanMemGiB || 0} GiB`], ["Spare hosts per cluster", `N+${S.haSpare || 0}${S.haSpare ? "" : " (VMC HA, auto-remediation)"}`], ["Target RAM ratio", `${S.ramRatio}:1`], ["Host memory reserve", `${S.memReserve}%`], ["Memory fill target", `${S.memFill}%`],
       ["VM memory overhead", `${S.vmOverhead}%`], ["Growth over the term", `${S.growth}%`], ["Size storage on", S.storageBasis === "allocated" ? "allocated" : "used"], ["vSAN free-space reserve", `${S.vsanSlack}%`],
       ["Compression ratio", `${S.compression}:1`], ["Max hosts per cluster", nf(S.maxCluster)], ["Clusters per SDDC (max)", nf(S.maxClusters)], ["Management cluster", S.mgmtCluster === "separate" ? `separate (${S.mgmtHosts} hosts)` : "shared with workloads"],
       ["SDDC appliance size", S.appliance], ["Stretched clusters", S.stOn ? "on" : "off"], ["FSx for NetApp ONTAP", S.extOn ? `${S.extPct}% of workload storage` : "off"], ["Memory tiering", S.tierOn ? `on (${S.tierRatio}% of DRAM, active ${S.activePct}%)` : "off"],
@@ -117,8 +117,8 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
   ];
 
   return {
-    tool, title: "VMware Cloud on AWS sizing report", customer: S.customer || "Customer", site: S.region || "", version: "VMware Cloud on AWS", date: today, status: "Draft for review",
-    cover: [["AWS region", S.region || "–"], ["Service", "VMware Cloud on AWS"], ["Date", today], ["Status", "Draft for review"]],
+    tool, title: "VMware Cloud on AWS sizing report", customer: S.customer || "Customer", site: region || S.region || "", version: "VMware Cloud on AWS", date: today, status: "Draft for review",
+    cover: [["AWS region", region || S.region || "–"], ["Service", "VMware Cloud on AWS"], ["Date", today], ["Status", "Draft for review"]],
     summary,
     sections: [
       sec("summary", "Executive summary", [p(summary), list(execItems), ...(S.notes ? [p(`Notes: ${S.notes}`)] : [])]),
