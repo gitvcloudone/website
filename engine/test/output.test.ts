@@ -217,7 +217,7 @@ test("NICs per host are set on Host types (step 7), shown read-only on Host netw
   const d0 = caseDesign("simple-basic"), r0 = store.sizeDesign(d0), ht = d0.hostTypes[0];
   const hosts = stepHtml(d0, r0, ui, "hosts");
   assert.match(hosts, new RegExp(`data-edit="[^"]*&quot;t&quot;:&quot;nics&quot;,&quot;ht&quot;:&quot;${ht.id}&quot;[^"]*" data-type="select"`), "a NICs field on the host type card");
-  assert.match(hosts, /Network cards \(NICs\) per host/); assert.match(hosts, new RegExp(`· ${nicsOf(d0, ht.id)} NICs</p>`));
+  assert.match(hosts, /<span class="lbl">NICs per host/); assert.match(hosts, new RegExp(`· ${nicsOf(d0, ht.id)} NICs</p>`));
   const net = stepHtml(d0, r0, ui, "hostnet");
   assert.doesNotMatch(net, /&quot;t&quot;:&quot;nics&quot;/, "not editable on Host networking any more");
   assert.match(net, /Set with each host type in <a href="#\/step\/hosts">Host types<\/a>/);

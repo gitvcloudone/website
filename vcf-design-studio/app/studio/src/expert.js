@@ -119,7 +119,7 @@ export function workloadHtml(d        , ui          ) {
 }
 
 /** NICs per host for VCF traffic: part of the host's spec, so it's set with the host type (Host networking uses it). */
-const NIC_FIELD        = { key: "nics", label: "Network cards (NICs) per host", type: "select", choices: NIC_COUNTS,
+const NIC_FIELD        = { key: "nics", label: "NICs per host", type: "select", choices: NIC_COUNTS,
   why: "Physical NICs for VCF traffic. 4 or more let vSAN traffic have its own distributed switch (storage separation, recommended on vSAN clusters); 2 share one switch." };
 
 export function hostTypesHtml(d        ) {

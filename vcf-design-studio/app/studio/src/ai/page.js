@@ -88,7 +88,6 @@ function autoLoad() { const id = editId(); if (provider(id)?.local && !aiView.mo
 async function aiLoadModels() {
   const id = editId(); aiView.status = { kind: "busy", text: "Loading models…" }; ctx.render();
   try { const m = await listModels(aiView.edit, id); aiView.models[id] = m;
-    if (!aiView.edit.cfg[id]?.model && !provider(id) .models.length) aiField("ai-model", m[0][0]);   // pick the first if none chosen yet
     aiView.status = { kind: "ok", text: `Found ${m.length} model${m.length === 1 ? "" : "s"}.` }; }
   catch (e) { aiView.status = { kind: "err", text: (e         ).message }; }
   ctx.render();
