@@ -9,6 +9,14 @@
   <lastBuildDate>Tue, 24 Nov 2026 12:00:00 +0000</lastBuildDate>
   <image><url>https://vcloudone.com/vcloudone_button.png</url><title>vCloudOne</title><link>https://vcloudone.com/</link></image>
   <item>
+    <title>VMware on Azure, Google Cloud and Oracle Cloud is now bring-your-own-license</title>
+    <link>https://vcloudone.com/articles/vmware-cloud-byol-deadlines/</link>
+    <guid isPermaLink="true">https://vcloudone.com/articles/vmware-cloud-byol-deadlines/</guid>
+    <pubDate>Tue, 24 Nov 2026 12:00:00 +0000</pubDate>
+    <category>Hyperscalers</category><category>VMware</category>
+    <description>Azure VMware Solution, Google Cloud VMware Engine and Oracle Cloud VMware Solution have all moved to customer-bought VCF licenses. Here are the dates, how each one counts what you owe, and what I&#x27;d check first.</description>
+  </item>
+  <item>
     <title>VCF 9.1.2 is out</title>
     <link>https://vcloudone.com/updates/#vcf-9-1-2</link>
     <guid isPermaLink="true">https://vcloudone.com/updates/#vcf-9-1-2</guid>
@@ -239,14 +247,6 @@
     <pubDate>Mon, 27 Apr 2026 12:00:00 +0000</pubDate>
     <category>Hyperscalers</category><category>VMware</category>
     <description>Amazon EVS now supports i7i.metal-24xl, a smaller host than the i4i.metal it launched with, on a newer CPU. How they compare: i4i.metal: 3rd Gen Intel Xeon (Ice Lake), 64 physical cores, 1,024 GiB of memory and eight 3.75 TB NVMe drives. i7i.metal-24xl: 5th Gen Xeon (Emerald Rapids), 48 physical…</description>
-  </item>
-  <item>
-    <title>Windows Server licenses on Amazon EVS</title>
-    <link>https://vcloudone.com/updates/#evs-windows-licensing</link>
-    <guid isPermaLink="true">https://vcloudone.com/updates/#evs-windows-licensing</guid>
-    <pubDate>Mon, 20 Apr 2026 12:00:00 +0000</pubDate>
-    <category>Hyperscalers</category><category>VMware</category>
-    <description>You can now license Windows Server through AWS for VMs running on Amazon EVS, and pay per vCPU-hour while each VM runs. Why it&#x27;s needed. Running Windows Server on dedicated hosts in the cloud depends on license portability. Licenses with portability rights can be brought to EVS (BYOL), and AWS…</description>
   </item>
 </channel>
 </rss>
