@@ -189,3 +189,24 @@ test("Design output page: downloads, diagrams, the IP plan and the HLD preview; 
   const html = hldHtml(buildHld(d, r, "2026-11-27"), { topology: "<svg></svg>" });
   assert.doesNotMatch(html, /href="#hld-/, "no in-page links that the hash router would catch");
 });
+
+test("clusters the sizing added show on Topology, in the diagram and the summary, and follow the cluster's max hosts", async () => {
+  const { addedClusters, addedText } = await import("../../studio/src/hostnet.ts");
+  const d0 = caseDesign("simple-basic"), g = d0.workload.groups[0];
+  const big = (max: number) => must(d0, [{ op: "set", path: ["workload", "groups", 0, "values"], value: { ...g.values, vms: 8000, vcpu: 40000, vramGiB: 320000, usedTiB: 2000, allocTiB: 3000 } },
+    { op: "set", path: ["topology", "instances", 0, "wlds", 0, "clusters", 0, "maxHosts"], value: max }]);
+  for (const [max, n] of [[32, 12], [20, 21]] as const) {
+    const d = big(max), r = store.sizeDesign(d), a = addedClusters(r);
+    assert.equal(a.length, 1); assert.equal(a[0].names.length, n, `max ${max}`);
+    assert.equal(addedText(a[0]), `Sizing added ${n} clusters to WLD-01 (${max} hosts each; c1's max is ${max})`);
+    const t = stepHtml(d, r, ui, "topology");
+    assert.match(t, new RegExp(`c1-02 … c1-${String(n + 1).padStart(2, "0")}</span><span class="hint">${n} clusters, ${max} hosts each · added by sizing`));
+    const top = topologyDiagram(d, r), src = top.nodes.find(x => x.id === "cl-c1")!, add = top.nodes.find(x => x.id === "cl-c1-added")!;
+    assert.equal(src.lines[0].split(" ")[0], String(max), "the cluster's own hosts, not all the added ones too");
+    assert.equal(add.title, `c1-02 … c1-${String(n + 1).padStart(2, "0")}`); assert.match(add.lines[0], new RegExp(`^${n} clusters, ${max} hosts each`));
+    assert.match(toSvg(top), /added by sizing/i);
+  }
+  const small = caseDesign("simple-basic"), rs = store.sizeDesign(small);
+  assert.deepStrictEqual(addedClusters(rs), [], "nothing added when the clusters hold the workload");
+  assert.doesNotMatch(stepHtml(small, rs, ui, "topology"), /added by sizing/);
+});

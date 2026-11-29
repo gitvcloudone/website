@@ -28,6 +28,7 @@ import { stepState, recommendOps, skipOps, reopenOps } from "./steps.js";
                                                 
                                         
 import { slots } from "./slots.js";
+import { addedClusters, addedText } from "./hostnet.js";
 
 const $ = (id        ) => document.getElementById(id) ;
 const esc = (s         ) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ));
@@ -94,6 +95,7 @@ function summaryHtml() {
   return `<section class="card summary" aria-live="polite">
     <header><h2>Live summary</h2></header>
     <p class="line">${esc(summaryLine(r))}</p>
+    ${addedClusters(r).map(a => `<p class="hint added">${esc(addedText(a))}. <a href="#/step/topology">Topology</a></p>`).join("")}
     <div class="tiles">${tiles.map(([k, v]) => `<div class="tile"><span class="k">${k}</span><span class="big num">${v}</span></div>`).join("")}</div>
     ${r.clusters.length ? `<ul class="reasons">${r.clusters.slice(0, 8).map(c => `<li><b>${esc(c.c.name)}</b> ${esc(clusterReason(c))}</li>`).join("")}${r.clusters.length > 8 ? `<li class="hint">…and ${r.clusters.length - 8} more clusters</li>` : ""}</ul>` : ""}
     ${!scorable(design, r) ? "" : (sc => `<p class="hint bp">Best practices: ${sc.reduce((a, p) => a + p.open, 0)} not met, ${sc.reduce((a, p) => a + p.accepted, 0)} accepted as deviations${sc.some(p => p.atRisk) ? ` · <span class="pill crit">At risk: ${esc(sc.filter(p => p.atRisk).map(p => p.label).join(", "))}</span>` : ""}. <a href="#/step/review">Scorecard</a></p>`)(scorecard(design, evaluate(design, r)))}

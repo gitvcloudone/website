@@ -8,7 +8,7 @@ import { projectFields, policyFields, fleetFields, addonFields, identityFields, 
 import type { Field, Choice } from "./fields.ts";
 import { locate, moveTo91 } from "./edit.ts";
 import { sizeDesign } from "./store.ts";
-import { allClusters, recommended, effective, networksOf, hostsByCluster, nicsOf } from "./hostnet.ts";
+import { allClusters, recommended, effective, networksOf, hostsByCluster, nicsOf, addedClusters, addedNames, addedEach, addedText } from "./hostnet.ts";
 import { allDomains, recommendedNsx, effectiveNsx, asns, nsxNetworks } from "./nsx.ts";
 import { planNets, planIssues, dnsRecords } from "./ip.ts";
 import { evaluate, devKey } from "./rules.ts";
@@ -129,11 +129,11 @@ export function hostTypesHtml(d: Design) {
 }
 
 function treeHtml(d: Design, r: SizingResult, sel: string) {
-  const hosts = new Map<string, number>();
+  const hosts = new Map<string, number>(), added = addedClusters(r);
   for (const c of r.clusters) hosts.set(c.c.id, (hosts.get(c.c.id) || 0) + c.total);
   const node = (id: string, label: string, hint: string, cls: string) => `<button type="button" class="ghost node ${cls} ${id === sel ? "on" : ""}" data-sel="${esc(id)}" ${id === sel ? 'aria-current="true"' : ""}><span>${esc(label)}</span><span class="hint">${esc(hint)}</span></button>`;
   const dom = (dm: Domain) => `<li>${node(dm.id, dm.name, dm.kind === "mgmt" ? "management" : "workload domain", "dom")}
-    <ul>${dm.clusters.map(c => `<li>${node(c.id, c.name, hosts.has(c.id) ? plural(hosts.get(c.id)!, "host") : "", "clu")}</li>`).join("")}</ul></li>`;
+    <ul>${dm.clusters.map(c => `<li>${node(c.id, c.name, hosts.has(c.id) ? plural(hosts.get(c.id)!, "host") : "", "clu")}</li>${(a => a ? `<li class="added" title="${esc(addedText(a))}. Change the cluster's max hosts to change how many are added."><span class="node clu added"><span>${esc(addedNames(a))}</span><span class="hint">${a.names.length > 1 ? `${a.names.length} clusters, ` : ""}${esc(addedEach(a))} · added by sizing</span></span></li>` : "")(added.find(x => x.src === c.id))}`).join("")}</ul></li>`;
   return `<ul class="tree">${d.topology.instances.map(i => `<li>${node(i.id, i.name, plural(1 + i.wlds.length, "domain"), "inst")}<ul>${[i.mgmt, ...i.wlds].map(dom).join("")}</ul></li>`).join("")}</ul>
     <div class="row">${btn("addInst", "Add instance", {}, "ghost")}</div>`;
 }
