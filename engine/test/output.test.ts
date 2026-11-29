@@ -405,3 +405,32 @@ test("storage outputs: the HLD's storage systems and datastores, prerequisites p
   const p2 = prerequisites(must(d, fieldOps(d, fcClu.id, "storage", `arr:${nv.id}`)), r).map(p => `${p.team}: ${p.item}`).join("\n");
   assert.match(p2, /VCF team: Build .* in vSphere on NVMe over TCP/);
 });
+
+test("IP storage networks: NFS, iSCSI and NVMe/TCP (principal or datastore) give each cluster a storage network; FC doesn't; arrays drawn", async () => {
+  const { actionOps } = await import("../../studio/src/edit.ts");
+  const { arrayOps, datastoreOps } = await import("../../studio/src/storage.ts");
+  const { networksOf } = await import("../../studio/src/hostnet.ts");
+  const { planNets } = await import("../../studio/src/ip.ts");
+  let d = nfsfc();
+  const nfsC = cluIds(d).find(c => c.storage === "nfs")!, fcC = cluIds(d).find(c => c.storage === "fc")!;
+  let r = store.sizeDesign(d), nets = planNets(d, r);
+  const own = (id: string) => r.clusters.find(x => x.c.id === id)!.total;
+  assert.equal(nets.find(n => n.key === `${nfsC.id}:ipstor`)?.need, own(nfsC.id)); assert.match(nets.find(n => n.key === `${nfsC.id}:ipstor`)!.name, /IP storage \(NFS v3\)/);
+  assert.ok(!nets.some(n => n.key === `${fcC.id}:ipstor`), "Fibre Channel needs no IP storage network");
+  assert.ok(networksOf(d, nfsC, 4).some(n => n.net === "IP storage (NFS v3)"));
+  // an NVMe/TCP datastore on the FC cluster adds one
+  d = must(d, actionOps(d, { act: "addArr" }).ops); const nv = d.storage.arrays.at(-1)!; d = must(d, arrayOps(d, nv.id, "protocol", "nvmetcp"));
+  d = must(d, actionOps(d, { act: "addDs", id: fcC.id }).ops); d = must(d, datastoreOps(d, fcC.id, 0, "array", nv.id));
+  r = store.sizeDesign(d); nets = planNets(d, r);
+  assert.match(nets.find(n => n.key === `${fcC.id}:ipstor`)!.name, /IP storage \(NVMe over TCP\)/);
+  // diagrams: arrays drawn with what uses them; the cluster box names its storage; the network diagram shows the VLAN line
+  const top = topologyDiagram(d, r), st = top.nodes.filter(n => n.kind === "storage");
+  assert.equal(st.length, d.storage.arrays.length);
+  assert.ok(st.find(n => n.title === "NFS array 1")!.lines.some(l => l.startsWith("Principal for:") && l.includes(nfsC.name)));
+  assert.ok(top.nodes.find(n => n.id === `cl-${fcC.id}`)!.lines.some(l => /^Datastores: Storage system 3/.test(l)));
+  assert.ok(top.h >= Math.max(...st.map(n => n.y + n.h)), "the diagram is tall enough for them");
+  assert.ok(networkDiagram(d, r).nodes.find(n => n.id === `nc-${nfsC.id}`)!.lines.some(l => /^IP storage \(NFS v3\): VLAN to enter/.test(l)));
+  // clusters sizing adds on an NFS array get their own storage network too
+  const big = scaled("ha-small-nfs-fc", 8), rb = store.sizeDesign(big), added = rb.clusters.filter(x => x.c.clone && x.c.storage === "nfs");
+  if (added.length) assert.ok(planNets(big, rb).some(n => n.key === `${added[0].c.id}:ipstor`), "an added NFS cluster has its own storage network");
+});

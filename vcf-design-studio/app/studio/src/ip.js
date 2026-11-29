@@ -5,7 +5,7 @@
 // empty rows from a base block. Stored: only what's entered or proposed (design.plan). No DOM; tested.
 import { IPPLAN, PROFILES, isVsan } from "../../engine/src/index.js";
                                                                                 
-import { sizedClusters } from "./hostnet.js";
+import { sizedClusters, ipStorage } from "./hostnet.js";
 import { effectiveNsx } from "./nsx.js";
                                      
 
@@ -77,6 +77,7 @@ export function planNets(d        , r              )            {
         vlan(`${c.id}:esx`, inst, "ESX management", where, n);
         vlan(`${c.id}:vmotion`, inst, "vMotion", where, n);
         if (isVsan(c)) vlan(`${c.id}:vsan`, inst, "vSAN", where, n);
+        const ips = ipStorage(d, c); if (ips.length) vlan(`${c.id}:ipstor`, inst, `IP storage (${ips.join(", ")})`, where, n);
         vlan(`${c.id}:tep`, inst, v.edgeTep === "shared" && nodes && c === edgeOn ? "Host and edge TEP" : "Host TEP", where, n * 2 + (v.edgeTep === "shared" && c === edgeOn ? nodes * 2 : 0));
       }
       if (nodes && v.edgeTep === "separate") vlan(`${dm.id}:edgetep`, inst, "Edge TEP", at(dm.name), nodes * 2);

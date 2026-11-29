@@ -166,7 +166,7 @@ export function storageSystemsHtml(d        , r              ) {
       ${fieldHtml({ key: "model", label: "Vendor and model", type: "text" }, a.model, { t: "arr", id: a.id })}`;
     void ed;
     const used = [...u.principal.map(c => `${c.name} (principal)`), ...u.datastore.map(c => `${c.name} (datastore)`)];
-    const fit = l.a.usableTiB > 0 ? `${nf(l.need, 1)} of ${nf(l.effective, 1)} TiB effective needed${l.short ? ` <span class="pill crit">short by ${nf(l.need - l.effective, 1)} TiB</span>` : ""}` : l.need ? `${nf(l.need, 1)} TiB needed · enter its usable capacity to check it fits` : "";
+    const fit = !l.need ? "" : l.a.usableTiB > 0 ? `needs ${nf(l.need, 1)} of ${nf(l.effective, 1)} TiB effective${l.short ? ` <span class="pill crit">short by ${nf(l.need - l.effective, 1)} TiB</span>` : ""}` : `needs ${nf(l.need, 1)} TiB · enter its usable capacity to check it fits`;
     return `<div class="ht arr"><div class="dh"><b>${esc(a.name)}</b><span class="hint">${esc(p.label)}${a.model ? " · " + esc(a.model) : ""}</span>
       ${u.principal.length ? `<span class="hint">principal storage for ${esc(u.principal.map(c => c.name).join(", "))}</span>` : btn("delArr", "Remove", { id: a.id })}</div>
       <div class="grid">${flds}</div>

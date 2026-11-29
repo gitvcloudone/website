@@ -145,8 +145,9 @@ export function clusterFields(c: Cluster, hw: HostType, d: Design, maxHosts: num
     choices: [["auto", "Auto (by host count)"], ...Object.entries(P).map(([k, p]) => [k, `${p[1]} · ${p[2]}+ hosts`, fixed && c.fixedHosts < p[2]] as Choice)] });
   if (vs && st) out.push({ key: "local", label: "Local protection per site", type: "select", def: D.local, why: "Protection inside each site, on top of mirroring between sites; survives a host failure while one site is down.",
     choices: [["auto", "Auto (by hosts per site)"], ["none", "None (site mirroring only)"], ...Object.entries(P).filter(([k]) => k !== "r1f2").map(([k, p]) => [k, `${p[1]} · ${p[2]}+ per site`, fixed && c.fixedHosts / 2 < p[2]] as Choice)] });
-  out.push({ key: "comp", label: vs ? "vSAN compression ratio" : "Array data reduction", type: "number", min: 1, max: 8, step: 0.05, def: D.comp,
-    why: vs ? "Default 1.25, a conservative planning value; the real ratio depends on the data. Use the customer's measured ratio if known." : "The array's data reduction (compression and dedupe). Leave at the default without the vendor's estimate." });
+  // vSAN only: for external storage the sizing doesn't use it; the storage system's own data reduction (Hardware) counts in its capacity check
+  if (vs) out.push({ key: "comp", label: "vSAN compression ratio", type: "number", min: 1, max: 8, step: 0.05, def: D.comp,
+    why: "Default 1.25, a conservative planning value; the real ratio depends on the data. Use the customer's measured ratio if known." });
   if (vs) out.push({ key: "dedupe", label: "Dedupe ratio", type: "number", min: 1, max: 8, step: 0.05, on: dedOk, def: D.dedupe,
     why: dedOk ? "Default 1.0 (none). vSAN ESA global dedupe (VCF 9.1, 3–64 hosts, not stretched); no published typical ratio, so use measured data or stay conservative." : "Needs vSAN ESA on VCF 9.1, not stretched." });
   out.push({ key: "opsRes", label: vs ? "Operations reserve (%)" : "Free-space reserve (%)", type: "number", min: 0, max: 50, step: 1, def: D.opsRes,
