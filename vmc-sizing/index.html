@@ -374,19 +374,15 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
 .tpop label small { color: var(--muted); }
 </style>
 <header class="top">
-  <div class="row" style="justify-content:space-between;align-items:flex-start;gap:12px">
-    <div><h1>VMware Cloud on AWS Sizing Calculator</h1>
-    <p>Hosts, SDDCs and clusters from RVTools or manual totals · single-AZ or stretched</p></div>
-    <button type="button" class="ghost startnew" id="startnewtop" title="Clear the workload, files and settings and start again">Start new sizing</button>
-  </div>
-  <p class="hint" id="startmsg" role="status" style="margin:4px 0 0"></p>
+  <h1>VMware Cloud on AWS Sizing Calculator</h1>
+  <p>Hosts, SDDCs and clusters from RVTools or manual totals · single-AZ or stretched</p>
 </header>
 
 <div class="wrap">
 <main class="col" id="form">
 
   <section class="card">
-    <header><h2>Project</h2></header>
+    <header><h2>Project</h2><span class="row" style="gap:10px;align-items:center"><span class="hint" id="startmsg" role="status"></span><button type="button" class="ghost startnew" id="startnewtop" title="Clear the workload, files and settings and start again">Start new sizing</button></span></header>
     <div class="grid">
       <label class="f">Customer <input type="text" id="p_customer" data-k="customer" placeholder="Customer name"></label>
       <label class="f">AWS region <select id="p_region" data-k="region"></select><span class="hint" id="regionhint"></span></label>
