@@ -1900,7 +1900,7 @@ function stretchPicks(r, k, x, budget) {
   };
   const c1Cost = () => {
     if (budget.n-- <= 0) return "always stretched";
-    const n = size({ ...S, mgmtCluster: "dedicated", mgmtHosts: 2 }, groups).hosts, d = r.hosts - n;
+    const n = size({ ...S, mgmtCluster: "dedicated" }, groups).hosts, d = r.hosts - n;
     return d > 0 ? `always stretched · +${nf(d)} host${d === 1 ? "" : "s"} vs management only` : "always stretched";
   };
   const field = (c) => `<input type="number" class="sth" data-sth="${k}:${c}" min="2" max="16" step="2" placeholder="Auto" value="${hs[c] || ""}" aria-label="SDDC ${k} Cluster-${c} hosts" title="Hosts (even, 2–16). Empty: sized automatically.">`;
