@@ -145,6 +145,14 @@
     <description>Amazon EVS is now in Asia Pacific (Seoul), Europe (Zurich) and Europe (Stockholm), with every existing feature, VCF 9.0 and 9.1 included. All three matter for data residency. Korea, Switzerland and Sweden each have customers, often in financial services and the public sector, whose data has to stay…</description>
   </item>
   <item>
+    <title>Google Cloud VMware Engine lets you manage your own vSAN encryption keys</title>
+    <link>https://vcloudone.com/updates/#gcve-cmek-self-service</link>
+    <guid isPermaLink="true">https://vcloudone.com/updates/#gcve-cmek-self-service</guid>
+    <pubDate>Wed, 08 Jul 2026 12:00:00 +0000</pubDate>
+    <category>Hyperscalers</category><category>VMware</category>
+    <description>vSAN data at rest on Google Cloud VMware Engine is encrypted by default, in two layers. Each cluster&#x27;s ESXi hosts generate an AES-256 data encryption key (DEK). That DEK is then wrapped by a key encryption key (KEK) held in a key management system. Out of the box, the KEK is a Google-owned and…</description>
+  </item>
+  <item>
     <title>Amazon EVS now runs VCF 9.0 and 9.1</title>
     <link>https://vcloudone.com/updates/#evs-vcf-9</link>
     <guid isPermaLink="true">https://vcloudone.com/updates/#evs-vcf-9</guid>
@@ -239,14 +247,6 @@
     <pubDate>Wed, 25 Mar 2026 12:00:00 +0000</pubDate>
     <category>Hyperscalers</category><category>VMware</category>
     <description>I wrote up everything Amazon EVS checks before it will deploy VCF 5.x, in the order you&#x27;ll need it. EVS validates a lot before it builds anything: the account and support plan, IAM permissions, the VPC and its subnets, the service access subnet, Route 53 zones and records for every host and…</description>
-  </item>
-  <item>
-    <title>Azure VMware Solution can use Entra ID for vCenter sign-in</title>
-    <link>https://vcloudone.com/updates/#avs-entra-id-vcenter</link>
-    <guid isPermaLink="true">https://vcloudone.com/updates/#avs-entra-id-vcenter</guid>
-    <pubDate>Mon, 09 Mar 2026 12:00:00 +0000</pubDate>
-    <category>Hyperscalers</category><category>VMware</category>
-    <description>Microsoft Entra ID is now generally available as an external identity source for vCenter on Azure VMware Solution. Until now, named admin accounts in vCenter meant Windows Server Active Directory over LDAPS. That required domain controllers the private cloud could reach, DNS forwarding, and LDAPS…</description>
   </item>
 </channel>
 </rss>
