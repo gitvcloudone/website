@@ -97,6 +97,14 @@
     <description>Standalone VMware Telco Cloud Platform (TCP) licensing SKUs reached end of availability on November 2, 2026. Telco deployments are now licensed under the standard VMware Cloud Foundation (VCF) SKU, using the name VCF Telco. TCP was a separate, telecom-focused bundle with its own standalone SKU…</description>
   </item>
   <item>
+    <title>Google Cloud adds a self-managed VCF 9 option next to VMware Engine</title>
+    <link>https://vcloudone.com/updates/#gcve-vmware-solution-ga</link>
+    <guid isPermaLink="true">https://vcloudone.com/updates/#gcve-vmware-solution-ga</guid>
+    <pubDate>Tue, 27 Oct 2026 12:00:00 +0000</pubDate>
+    <category>Hyperscalers</category><category>VMware</category>
+    <description>Google Cloud now has two separate ways to run VMware, and it&#x27;s worth keeping them apart. Google Cloud VMware Engine (GCVE) is the managed service. Google runs and patches it on ve1 and ve2 nodes, it runs VCF 5.2, and you get role-based vCenter admin rights. The new one, VMware solution on Google…</description>
+  </item>
+  <item>
     <title>Amazon EVS adds Osaka, Taipei, Spain and Tel Aviv</title>
     <link>https://vcloudone.com/updates/#evs-regions-sep</link>
     <guid isPermaLink="true">https://vcloudone.com/updates/#evs-regions-sep</guid>
@@ -239,14 +247,6 @@
     <pubDate>Thu, 16 Apr 2026 12:00:00 +0000</pubDate>
     <category>Hyperscalers</category><category>VMware</category>
     <description>VMware Cloud on AWS now has three usage report APIs, so you can pull consumption data into your own tools instead of waiting for the invoice. They all follow the same pattern, GET /activityanalytic/{org_id}/&lt;type/{freq}/usage-report, return daily data, and accept up to 31 days per call: Host usage…</description>
-  </item>
-  <item>
-    <title>HCX 4.11.4 for VMware Cloud on AWS</title>
-    <link>https://vcloudone.com/updates/#vmc-hcx-4-11-4</link>
-    <guid isPermaLink="true">https://vcloudone.com/updates/#vmc-hcx-4-11-4</guid>
-    <pubDate>Thu, 09 Apr 2026 12:00:00 +0000</pubDate>
-    <category>Hyperscalers</category><category>VMware</category>
-    <description>HCX 4.11.4 is a maintenance release for VMware Cloud on AWS. Like 4.11.3, it ships without the WAN optimization appliance. WAN-OPT used to sit in an HCX service mesh and compress and dedupe migration traffic, which mattered on slow or expensive links. On a fast Direct Connect link it added little…</description>
   </item>
 </channel>
 </rss>
