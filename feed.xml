@@ -113,6 +113,14 @@
     <description>In one week in August, AWS published three design posts for Amazon EVS. Together they cover the questions that come up once a migration is done. NSX Federation (Aug 18). Federation joins several NSX deployments under one Global Manager. You define segments, gateways and distributed firewall rules…</description>
   </item>
   <item>
+    <title>Azure VMware Solution license dates and core counts for portable VCF</title>
+    <link>https://vcloudone.com/updates/#avs-portable-vcf-licensing</link>
+    <guid isPermaLink="true">https://vcloudone.com/updates/#avs-portable-vcf-licensing</guid>
+    <pubDate>Mon, 17 Aug 2026 12:00:00 +0000</pubDate>
+    <category>Hyperscalers</category><category>VMware</category>
+    <description>Since November 1, 2025, new Azure VMware Solution nodes come without a VCF license. You buy the VCF subscription from Broadcom and register it on the private cloud. That model is portable VCF, also known as BYOL. On August 17 a single licensing reference was published that puts the rules, dates and…</description>
+  </item>
+  <item>
     <title>SDDC 1.26v4 is the new default build</title>
     <link>https://vcloudone.com/updates/#vmc-1-26v4</link>
     <guid isPermaLink="true">https://vcloudone.com/updates/#vmc-1-26v4</guid>
@@ -239,14 +247,6 @@
     <pubDate>Fri, 23 Jan 2026 12:00:00 +0000</pubDate>
     <category>Hyperscalers</category><category>VMware</category>
     <description>Amazon EVS now supports more than one NSX Tier-0 gateway in an environment, each on its own NSX Edge cluster. Some background first. In NSX, VMs connect to overlay segments, and segments attach to Tier-1 gateways, which handle routing between those segments. The Tier-0 gateway sits above them and…</description>
-  </item>
-  <item>
-    <title>VCF 9.0.2 maintenance release</title>
-    <link>https://vcloudone.com/updates/#vcf-9-0-2</link>
-    <guid isPermaLink="true">https://vcloudone.com/updates/#vcf-9-0-2</guid>
-    <pubDate>Tue, 20 Jan 2026 12:00:00 +0000</pubDate>
-    <category>VMware</category>
-    <description>VCF 9.0.2 is mostly a fix release, but two changes in vCenter 9.0.2 remove common causes of trouble. Certificates renew themselves. vCenter and ESX use TLS certificates that the built-in VMware Certificate Authority (VMCA) issues. When they expire, things break: hosts disconnect, logins fail, and…</description>
   </item>
 </channel>
 </rss>
