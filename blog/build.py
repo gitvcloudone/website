@@ -22,7 +22,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SITE = "https://vcloudone.com"
 
-PRODUCTS = {"evs": "Amazon EVS", "vmc": "VMware Cloud on AWS", "vcf": "VCF", "site": "vCloudOne"}
+PRODUCTS = {"evs": "Amazon EVS", "vmc": "VMware Cloud on AWS", "vcf": "VCF",
+            "avs": "Azure VMware Solution", "gcve": "Google Cloud VMware Engine", "ocvs": "Oracle Cloud VMware Solution",
+            "site": "vCloudOne"}
 TOPICS = {
     "hyperscalers": ("Hyperscalers", "AWS, Azure, Google Cloud and the VMware services that run on them."),
     "vmware": ("VMware", "VMware Cloud Foundation, vSphere, NSX, vSAN and the services built on them."),
@@ -464,11 +466,11 @@ def build_updates(posts):
 })();
 </script>"""
     top = band('<p class="eyebrow">Updates</p><h1>What shipped, and why it matters</h1>'
-               '<p class="lede">Short notes on Amazon EVS, VMware Cloud on AWS and VCF releases, each with a link to the source.</p>'
+               '<p class="lede">Short notes on VCF and the VMware services on AWS, Azure, Google Cloud and Oracle Cloud, each with a link to the source.</p>'
                f'<div class="tabs">{btns}</div>', "slim")
     main = top + f'<main class="wrap main"><div class="col">{feed}</div>{SIDEBAR}</main>'
     write("updates/index.html", page(posts, "/updates/", "Updates | vCloudOne",
-                                     "Amazon EVS, VMware Cloud on AWS and VCF updates, explained, with sources.", main, "updates", script=script))
+                                     "VCF and VMware cloud service updates on AWS, Azure, Google Cloud and Oracle Cloud, explained, with sources.", main, "updates", script=script))
 
 
 def build_articles(posts):
