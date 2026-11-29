@@ -658,7 +658,10 @@ function singleNums(s) { return s.stOn ? Object.entries(s.azSel || {}).filter(([
 function eligAt(s, p, pin, k, relax) {
   if (pin) return pin === k;
   if (p.dr || !s.stOn) return true;
-  return sddcStretched(s, k) ? (p.stretched || relax || !singleNums(s).length) : !p.stretched;
+  // Workload set to always run stretched goes only to stretched SDDCs; everything else may go to any SDDC (in a stretched SDDC it runs
+  // on single-AZ clusters unless its cluster is picked to be stretched). Before stretched clusters were picked per cluster, unticked
+  // groups were kept for single-AZ SDDCs, which could leave those SDDCs empty.
+  return sddcStretched(s, k) || !p.stretched;
 }
 // New single-AZ SDDCs deploy on vSAN ESA; stretched SDDCs deploy on OSA (also for their single-AZ secondary clusters).
 function archFor(s, k = 1) { return sddcStretched(s, k) ? "osa" : "esa"; }

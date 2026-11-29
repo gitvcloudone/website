@@ -182,3 +182,13 @@ test("VMC regions: one data file; every entry well formed; the page loads it and
   assert.match(page, /\["Region", regionLabel\(S\.region\)\]/); assert.match(page, /region: regionLabel\(S\.region\) \}\)/);
   assert.match(page, /Other: \$\{esc\(S\.region\)\}/, "a free-text region from older saved settings is kept");
 });
+
+test("VMC stretched: single-AZ SDDCs get their share of the workload alongside stretched SDDCs; always-stretched workload stays in stretched SDDCs", () => {
+  const g = [manual(8000, 32000, false)], S = S0({ stOn: true, sddcCount: 4, azSel: { 3: "single", 4: "single" } });
+  const r = api.size(S, g);
+  assert.equal(JSON.stringify(r.sddcs.map((x: any) => x.stretched)), "[true,true,false,false]");
+  for (const x of r.sddcs.slice(2)) assert.ok(x.clusters.length > 1 || x.clusters[0].role !== "mgmt", `single-AZ SDDC runs workload: ${shape({ sddcs: [x] })}`);
+  const placed = r.sddcs.map((x: any) => x.placed); assert.ok(Math.max(...placed) - Math.min(...placed) < 0.05, `spread evenly: ${placed.map((p: number) => p.toFixed(2))}`);
+  const st = api.size(S, [manual(8000, 32000, true)]);
+  for (const x of st.sddcs.slice(2)) assert.equal(x.placed, 0, "always-stretched workload never runs in a single-AZ SDDC");
+});
