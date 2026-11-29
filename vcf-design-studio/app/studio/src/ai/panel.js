@@ -15,11 +15,11 @@ import { enabled } from "../flags.js";
                                                                                                                                                
                                                                  
                                                                            
-                                                                                                                                                         
+                                                                                                                                                                             
 /** What the screens show; set by the page. */
 export const aiView         = { settings: structuredClone(DEFAULT_AI), ready: false, open: false, showSettings: false,
   turns: [], suggestions: [], busy: "", input: "", preview: "", drafting: "",
-  edit: structuredClone(DEFAULT_AI), models: {}, status: { kind: "", text: "" }, origin: "https://vcloudone.com" };
+  edit: structuredClone(DEFAULT_AI), models: {}, typeModel: false, status: { kind: "", text: "" }, origin: "https://vcloudone.com" };
 /** The provider in use, for labels. */
 export const providerName = (s            ) => (s.provider === "hosted" ? "the vCloudOne AI service" : provider(s.provider)?.name || "AI");
 
@@ -43,6 +43,18 @@ function guideHtml(id            , origin        , open         ) {
     ${g.links.length ? `<p class="ai-links">${g.links.map(([l, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(l)}</a>`).join(" · ")}</p>` : ""}</details>`;
 }
 
+/** The model: a dropdown of every model the provider has (always the full list, whatever is selected), or a text box
+ *  when nothing is loaded yet or the architect chose "Type a model name…". */
+function modelField(v        , opts                    , model        ) {
+  const refresh = `<button type="button" class="ghost" data-act="ai-models">${opts.length ? "Reload" : "Load models"}</button>`;
+  if (opts.length && !v.typeModel) {
+    const list = model && !opts.some(([m]) => m === model) ? [[model, `${model} (not in the list)`]                    , ...opts] : opts;
+    return `<label class="field"><span>Model</span><span class="ai-model-row"><select id="ai-model-pick">${model ? "" : `<option value="" selected>Choose a model</option>`}${list.map(([m, l]) => `<option value="${esc(m)}" ${m === model ? "selected" : ""}>${esc(l === m ? m : `${l} (${m})`)}</option>`).join("")}<option value="__type__">Type a model name…</option></select>${refresh}</span></label>`;
+  }
+  return `<label class="field"><span>Model</span><span class="ai-model-row"><input id="ai-model" autocomplete="off" spellcheck="false" placeholder="${opts.length ? "Model name" : "Load models, or type a model name"}" value="${esc(model)}">${refresh}</span></label>
+    ${opts.length ? `<p class="hint"><button type="button" class="link" data-act="ai-model-list">Pick from the list</button></p>` : ""}`;
+}
+
 function settingsHtml(v        ) {
   const s = v.edit, id = (s.provider === "hosted" ? "anthropic" : s.provider)              , p = provider(id) , c = cfgOf(s, id);
   const loaded = v.models[id] || [], opts = [...p.models, ...loaded.filter(m => !p.models.some(x => x[0] === m[0]))];
@@ -55,8 +67,7 @@ function settingsHtml(v        ) {
     ${p.local || !p.base ? baseField : ""}
     ${p.key === "none" ? "" : `<label class="field"><span>${p.key === "optional" ? "API key (if the service needs one)" : `${esc(p.name)} API key`}</span><input type="password" id="ai-key" autocomplete="off" placeholder="${esc(p.keyHint || "")}" value="${esc(c.key)}"></label>
     <label class="check"><input type="checkbox" id="ai-remember" ${s.remember ? "checked" : ""}> Remember keys on this device</label>`}
-    <label class="field"><span>Model</span><span class="ai-model-row"><input id="ai-model" list="ai-model-list" autocomplete="off" spellcheck="false" placeholder="${opts.length ? "" : "Load models, or type a model name"}" value="${esc(c.model)}"><button type="button" class="ghost" data-act="ai-models">Load models</button></span>
-      <datalist id="ai-model-list">${opts.map(([m, l]) => `<option value="${esc(m)}">${esc(l === m ? "" : l)}</option>`).join("")}</datalist></label>
+    ${modelField(v, opts, c.model)}
     ${loaded.length ? `<p class="hint">${loaded.length} model${loaded.length === 1 ? "" : "s"} found${id === "openrouter" ? " that support tools" : ""}. Start typing to filter.</p>` : ""}
     ${!p.local && p.base ? `<details class="ai-adv"><summary>API address</summary>${baseField}</details>` : ""}
     <label class="check"><input type="checkbox" id="ai-standins" ${s.standIns ? "checked" : ""}> Use stand-in names (recommended): customer, site, workload group and VM names, DNS domain, identity groups</label>

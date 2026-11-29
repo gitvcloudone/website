@@ -388,6 +388,28 @@ test("settings panel: every provider shows its setup steps, cost and where the d
   } finally { flags.setEdition("classic"); Object.assign(aiView, keep); }
 });
 
+test("model picker: once models are loaded it's a dropdown with every model, whatever is selected; 'Type a model name…' gives a text box", () => {
+  const keep = structuredClone(aiView);
+  flags.setEdition("ai");
+  try {
+    const models: [string, string][] = [["qwen3.6:27b", "qwen3.6:27b"], ["qwen3:30b", "qwen3:30b"], ["llama3.1:8b", "llama3.1:8b"]];
+    const edit = (model: string) => ({ ...DEFAULT_AI, provider: "ollama" as const, cfg: { ollama: { key: "", base: "", model } } });
+    Object.assign(aiView, { open: true, ready: false, showSettings: true, status: { kind: "", text: "" }, settings: structuredClone(DEFAULT_AI), models: { ollama: models }, typeModel: false, edit: edit("qwen3.6:27b") });
+    let html = copilotHtml();
+    const pick = html.match(/<select id="ai-model-pick">([\s\S]*?)<\/select>/)![1];
+    assert.deepStrictEqual([...pick.matchAll(/<option value="([^"]*)"/g)].map(m => m[1]), ["qwen3.6:27b", "qwen3:30b", "llama3.1:8b", "__type__"], "all three listed with one selected");
+    assert.match(pick, /<option value="qwen3.6:27b" selected>/);
+    assert.doesNotMatch(html, /<datalist/);
+    Object.assign(aiView, { edit: edit("my-finetune:latest") });
+    assert.match(copilotHtml(), /<option value="my-finetune:latest" selected>my-finetune:latest \(not in the list\)/, "a typed model stays selected");
+    Object.assign(aiView, { typeModel: true });
+    html = copilotHtml();
+    assert.match(html, /<input id="ai-model"[^>]*value="my-finetune:latest"/); assert.match(html, /data-act="ai-model-list">Pick from the list/);
+    Object.assign(aiView, { typeModel: false, models: {}, edit: edit("") });
+    assert.match(copilotHtml(), /<input id="ai-model"[^>]*placeholder="Load models, or type a model name"/, "nothing loaded yet: a text box and Load models");
+  } finally { flags.setEdition("classic"); Object.assign(aiView, keep); }
+});
+
 test("editions: classic has no AI anywhere; AI-powered has it; each names itself in its documents", () => {
   const d = acme(), r = store.sizeDesign(d), ui = { sel: "", closed: new Set() } as never, keep = structuredClone(aiView);
   try {

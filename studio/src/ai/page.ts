@@ -82,6 +82,8 @@ function aiSaveSettings() {
   aiView.status = why ? { kind: "err", text: `Saved, but not ready yet: ${why}` } : { kind: "", text: "" };
   aiView.showSettings = !aiView.ready; aiView.preview = ""; ctx.render();
 }
+/** Local providers (Ollama, LM Studio) list their models as soon as they're chosen; cloud ones wait for a key and the button. */
+function autoLoad() { const id = editId(); if (provider(id)?.local && !aiView.models[id]) void aiLoadModels(); }
 async function aiLoadModels() {
   const id = editId(); aiView.status = { kind: "busy", text: "Loading models…" }; ctx.render();
   try { const m = await listModels(aiView.edit, id); aiView.models[id] = m;
@@ -100,10 +102,11 @@ async function aiTest() {
 document.addEventListener("click", ev => {
   const b = (ev.target as HTMLElement).closest<HTMLElement>("[data-act^='ai-']"); if (!b) return;
   const act = b.dataset.act;
-  if (act === "ai-toggle") { aiView.open = !aiView.open; aiView.showSettings = aiView.open && !aiView.ready; if (aiView.showSettings) aiView.edit = structuredClone(aiView.settings); }
-  else if (act === "ai-settings") { aiView.showSettings = !aiView.showSettings; aiView.edit = structuredClone(aiView.settings); aiView.status = { kind: "", text: "" }; }
+  if (act === "ai-toggle") { aiView.open = !aiView.open; aiView.showSettings = aiView.open && !aiView.ready; if (aiView.showSettings) { aiView.edit = structuredClone(aiView.settings); autoLoad(); } }
+  else if (act === "ai-settings") { aiView.showSettings = !aiView.showSettings; aiView.edit = structuredClone(aiView.settings); aiView.status = { kind: "", text: "" }; if (aiView.showSettings) autoLoad(); }
   else if (act === "ai-save") { aiSaveSettings(); return; }
   else if (act === "ai-models") { void aiLoadModels(); return; }
+  else if (act === "ai-model-list") aiView.typeModel = false;
   else if (act === "ai-test") { void aiTest(); return; }
   else if (act === "ai-forget") {
     for (const s of [aiView.settings, aiView.edit]) { for (const c of Object.values(s.cfg)) if (c) c.key = ""; s.remember = false; }
@@ -132,7 +135,8 @@ document.addEventListener("keydown", ev => {
 });
 document.addEventListener("change", ev => {
   const x = ev.target as HTMLInputElement;
-  if (x.id === "ai-provider") { aiView.edit.provider = x.value as ProviderId; aiView.status = { kind: "", text: "" }; aiView.preview = ""; ctx.render(); return; }
+  if (x.id === "ai-provider") { aiView.edit.provider = x.value as ProviderId; aiView.status = { kind: "", text: "" }; aiView.preview = ""; aiView.typeModel = false; ctx.render(); autoLoad(); return; }
+  if (x.id === "ai-model-pick") { if (x.value === "__type__") aiView.typeModel = true; else aiField("ai-model", x.value); ctx.render(); return; }
   if (x.id === "ai-remember" || x.id === "ai-standins") { aiField(x.id, x.checked); return; }
   const el = ev.target as HTMLTextAreaElement, t = el.dataset?.narr as NarrativeTarget | undefined;
   if (!t || !D().narrative[t]) return;
