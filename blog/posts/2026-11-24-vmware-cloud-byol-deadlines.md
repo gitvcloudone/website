@@ -15,7 +15,7 @@ sources:
   - Oracle blog: Bring Your Own License (BYOL) for Oracle Cloud VMware Solution is Now Generally Available | https://blogs.oracle.com/cloud-infrastructure/byol-for-ocvs-is-ga
   - Oracle Cloud VMware Solution FAQ | https://www.oracle.com/cloud/compute/vmware/faq/
 ---
-For years, the managed VMware services on Azure, Google Cloud and Oracle Cloud sold you hosts with the VMware licenses built in. That model is ending on all three. You now buy a VCF subscription from Broadcom and register it with the cloud, and the cloud bills you for the infrastructure. With the Google Cloud VMware Engine announcement on November 24, all three now have firm end dates. I'm dating this article to that announcement, since it's the one that completed the set.
+For years, the VMware services on Azure, Google Cloud and Oracle Cloud sold you hosts with the VMware licenses built in. That model is ending on all three. You now buy a VCF subscription from Broadcom and register it with the cloud, and the cloud bills you for the infrastructure. With the Google Cloud VMware Engine announcement on November 24, all three now have firm end dates. I'm dating this article to that announcement, since it's the one that completed the set.
 
 The idea is the same everywhere. The details aren't: the deadlines, what you count and where you register all differ. If you run VMware on more than one of these clouds, or you're choosing between them, those details decide your licensing bill and your calendar for the next year.
 
