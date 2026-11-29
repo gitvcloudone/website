@@ -35,17 +35,19 @@ export const VMC_SETTINGS = {
   addons: { hcxOn: true, hcxNe: 2, hcxNeHa: true, vlrOn: true, afwOn: true, multiEdge: true, edgePairs: 2 },
   tight: { cpuRatio: 4, growth: 20, memFill: 85, maxCluster: 8, mgmtCluster: "separate", storageBasis: "allocated" },
   "stretched-c1": { stOn: true },
-  broadcom: { cpuRatio: 4, htWeight: 25, cpuHeadroom: 15, vsanMemGiB: 18, memReserve: 0, memFill: 100, ramRatio: 1.25, vsanSlack: 20, compression: 1.25 },
+  // this calculator's defaults until Nov 2026 (the page's CONSERVATIVE preset); the defaults are now the Broadcom VMC Sizer's
+  conservative: { cpuRatio: 3, htWeight: 0, cpuHeadroom: 0, vsanMemGiB: 0, memReserve: 8, memFill: 90, ramRatio: 1, vsanSlack: 25, compression: 1.25 },
 };
-// the page's BROADCOM_SIZER preset (a test checks the two match)
-export const BROADCOM_SIZER = VMC_SETTINGS.broadcom;
+// the page's presets (a test checks they match the page)
+export const BROADCOM_SIZER = { cpuRatio: 4, htWeight: 25, cpuHeadroom: 15, vsanMemGiB: 18, memReserve: 0, memFill: 100, ramRatio: 1.25, vsanSlack: 20, compression: 1.25 };
+export const CONSERVATIVE = VMC_SETTINGS.conservative;
 // workload group options per case: "stretched" ticks every group (the page's default before Nov 2026); "stretched-c1" leaves them unticked
 const GROUP_OPTS = { stretched: { stretch: true } };
 
 export function vmcCases(files) {
   const labels = Object.keys(files), sets = [...labels.map(l => [l]), labels];
   const cases = [];
-  for (const set of sets) for (const [k, s] of Object.entries(VMC_SETTINGS)) if (set.length > 1 || k === "default" || k === "tight") cases.push({ name: `vmc-${set.join("+")}-${k}`, files: set, settings: s, opts: GROUP_OPTS[k] || {}, groupBy: set.length > 1 && k === "default" ? "cluster" : "file" });
+  for (const set of sets) for (const [k, s] of Object.entries(VMC_SETTINGS)) if (set.length > 1 || k === "default" || k === "tight" || k === "conservative") cases.push({ name: `vmc-${set.join("+")}-${k}`, files: set, settings: s, opts: GROUP_OPTS[k] || {}, groupBy: set.length > 1 && k === "default" ? "cluster" : "file" });
   return cases;
 }
 

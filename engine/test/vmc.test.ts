@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { sanitizedCases } from "../baseline/rvtools-files.mjs";
-import { loadVmc, vmcCases, runVmc, BROADCOM_SIZER } from "../baseline/vmc.mjs";
+import { loadVmc, vmcCases, runVmc, BROADCOM_SIZER, CONSERVATIVE } from "../baseline/vmc.mjs";
 
 const san = await sanitizedCases(), api = loadVmc();
 const gold = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/_rvtools/golden-vmc/${name}.json`, import.meta.url), "utf8"));
@@ -69,54 +69,82 @@ const page = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url
 const manual = (vcpu: number, vramGiB: number, stretch: boolean, name = "g") => ({ id: 1, name, source: "manual", include: true, values: { vms: 10, vcpu, vramGiB, usedTiB: 1, allocTiB: 2, templTiB: 0 }, over: new Set(),
   opts: { cpuPeak: 0, ramPeak: 0, cores: 0, stretch, tier: false, place: "auto", drTo: "", drMode: "storage" }, meta: null });
 
-test("VMC stretched: single-AZ clusters in a stretched SDDC have 3+ hosts; stretched clusters hold up to 16 (8 per AZ); Cluster-1 is stretched", () => {
-  const S = { ...api.DEFAULTS, tierSel: {}, azSel: {}, stOn: true };
-  const r = api.size(S, [manual(40, 200, false)]);   // a tiny workload that would fit on 2 hosts
+const S0 = (x: object = {}) => ({ ...api.DEFAULTS, tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, ...x });
+const shape = (r: any) => r.sddcs.map((x: any) => x.clusters.map((c: any) => `${c.total}${c.stretched ? "S" : ""}${c.setHosts ? "set" : ""}`).join(","));
+
+test("VMC stretched: Cluster-1 stretched; single-AZ clusters in a stretched SDDC have 3+ hosts; stretched clusters hold up to 16 (8 per AZ)", () => {
+  const r = api.size(S0({ stOn: true, mgmtCluster: "dedicated" }), [manual(40, 200, false)]);   // a tiny workload that would fit on 2 hosts
   const c = r.sddcs[0].clusters;
-  assert.ok(c[0].stretched, "Cluster-1 is stretched");
-  assert.equal(c.length, 2, "Cluster-1 plus one single-AZ workload cluster");
-  for (const x of c.slice(1)) { assert.ok(!x.stretched); assert.ok(x.total >= 3, `single-AZ cluster has ${x.total} hosts`); }
-  const off = api.size({ ...S, stOn: false }, [manual(40, 200, false)]);
-  assert.equal(off.sddcs[0].clusters[0].total, 2, "single-AZ SDDCs still allow 2-host clusters");
+  assert.equal(c.length, 2, "management Cluster-1 plus one single-AZ workload cluster"); assert.ok(c[0].stretched); assert.ok(!c[1].stretched);
+  assert.ok(c[1].total >= 3, `single-AZ cluster has ${c[1].total} hosts`);
+  assert.equal(api.size(S0({ stOn: false, mgmtCluster: "dedicated" }), [manual(40, 200, false)]).sddcs[0].clusters[1].total, 2, "single-AZ SDDCs still allow 2-host clusters");
   for (const name of ["stretched", "stretched-c1"]) {
     const g = JSON.parse(readFileSync(new URL(`../fixtures/_rvtools/golden-vmc/vmc-vc01+vc02+vc03+vc04+vc05-${name}.json`, import.meta.url), "utf8"));
     for (const sd of g.result.sddcs) for (const x of sd.clusters) {
-      if (x.stretched) { assert.ok(x.total <= 16 && x.total % 2 === 0, `${name}: stretched ${x.total}`); }
+      if (x.stretched) assert.ok(x.total <= 16 && x.total % 2 === 0, `${name}: stretched ${x.total}`);
       else if (sd.stretched) assert.ok(x.total >= 3 && x.total <= 16, `${name}: single-AZ ${x.total}`);
     }
     assert.ok(g.result.sddcs.every((sd: any) => sd.clusters[0].stretched), `${name}: Cluster-1 stretched in every SDDC`);
   }
 });
 
-test("VMC stretched: workload starts single-AZ (only Cluster-1 stretched); saved settings without the tick keep the old stretched behaviour; the SDDC panel lists what runs stretched", () => {
-  assert.match(page, /const newOpts = \(\) => \(\{[^}]*stretch: false/);
-  assert.match(page, /\(\{ \.\.\.newOpts\(\), stretch: true, \.\.\.rest \}\)/);
-  assert.match(page, /function stretchList\(r\)/); assert.match(page, /What runs stretched/); assert.match(page, /data-stbycl/);
-  const S = { ...api.DEFAULTS, tierSel: {}, azSel: {}, stOn: true };
-  const one = api.size(S, [manual(4000, 16000, false)]), all = api.size(S, [manual(4000, 16000, true)]);
-  assert.ok(one.sddcs[0].clusters.slice(1).every((c: any) => !c.stretched) && all.sddcs[0].clusters.every((c: any) => c.stretched));
-  assert.ok(all.hosts > one.hosts * 1.7, `stretching everything roughly doubles: ${one.hosts} → ${all.hosts}`);
+test("VMC stretched: Cluster-1's spare room runs workload at no extra hosts (Management + workloads); Management only keeps it empty", () => {
+  const g = [manual(3000, 12000, false)];
+  const shared = api.size(S0({ stOn: true }), g), ded = api.size(S0({ stOn: true, mgmtCluster: "dedicated", mgmtHosts: 2 }), g);
+  const c1 = shared.sddcs[0].clusters[0], d1 = ded.sddcs[0].clusters[0];
+  assert.ok(c1.spare && c1.share > 0 && c1.stretched, "Cluster-1 takes workload"); assert.equal(d1.role, "mgmt");
+  assert.equal(c1.total, d1.total, "at its minimum size: no hosts added to Cluster-1");
+  assert.ok(shared.hosts <= ded.hosts, `${shared.hosts} ≤ ${ded.hosts}`);
+  assert.ok(shared.warnings.some((w: any) => /spare room: stretched, at no extra hosts/.test(w.t)));
 });
 
-test("VMC Broadcom assumptions: new settings default to no change; the page's preset matches the locked case; hosts count cores × (1 + HT) × (1 − headroom)", () => {
-  for (const k of ["htWeight", "cpuHeadroom", "vsanMemGiB"]) assert.equal(api.DEFAULTS[k], 0, k);
-  const m = page.match(/const BROADCOM_SIZER = (\{[^}]+\})/); assert.ok(m);
-  assert.deepStrictEqual(Function(`return ${m![1]}`)(), BROADCOM_SIZER);
-  assert.deepStrictEqual(Object.fromEntries(Object.entries(BROADCOM_SIZER).filter(([k]) => ["cpuRatio", "htWeight", "cpuHeadroom", "vsanMemGiB", "ramRatio", "vsanSlack", "compression"].includes(k))),
+test("VMC stretched: pick clusters per SDDC and set their hosts; picks follow the cluster number; the page has the controls", () => {
+  const g = [manual(6000, 24000, false)], base = api.size(S0({ stOn: true }), g);
+  const n = base.sddcs[0].clusters.length; assert.ok(n >= 3, shape(base));
+  const picked = api.size(S0({ stOn: true, stSel: { 1: [2] } }), g);
+  assert.ok(picked.sddcs[0].clusters[1].stretched, "Cluster-2 is stretched"); assert.ok(!picked.sddcs[0].clusters[2].stretched, "Cluster-3 isn't");
+  assert.ok(picked.hosts > base.hosts, `stretching a cluster adds hosts: ${base.hosts} → ${picked.hosts}`);
+  const set = api.size(S0({ stOn: true, stSel: { 1: [2] }, stHosts: { 1: { 2: 9 } } }), g), c2 = set.sddcs[0].clusters[1];
+  assert.equal(c2.total, 10, "odd counts round up to even"); assert.equal(c2.setHosts, 10); assert.ok(c2.stretched);
+  const c1set = api.size(S0({ stOn: true, appliance: "large", stHosts: { 1: { 1: 4 } } }), g);
+  assert.equal(c1set.sddcs[0].clusters[0].total, 6, "Large appliances need 6 in a stretched Cluster-1");
+  assert.equal(api.size(S0({ stOn: false, stSel: { 1: [2] } }), g).hosts, api.size(S0({ stOn: false }), g).hosts, "picks do nothing when stretched clusters are off");
+  assert.match(page, /function stretchPicks\(r, k, x, budget\)/); assert.match(page, /data-stp="\$\{k\}:\$\{c\}"/); assert.match(page, /data-sth="\$\{k\}:\$\{c\}"/);
+  assert.match(page, /const newOpts = \(\) => \(\{[^}]*stretch: false/);
+  assert.match(page, /\(\{ \.\.\.newOpts\(\), stretch: true, \.\.\.rest \}\)/, "settings saved before the group tick existed keep stretched groups");
+});
+
+test("VMC defaults are the Broadcom VMC Sizer's assumptions; conservative preset = this calculator's earlier defaults; saves before v6 keep their numbers", () => {
+  for (const [k, v] of Object.entries(BROADCOM_SIZER)) assert.equal(api.DEFAULTS[k], v, k);
+  const pre = (name: string) => { const m = page.match(new RegExp(`const ${name} = (\\{[^}]+\\})`)); assert.ok(m, name); return Function(`return ${m![1]}`)(); };
+  assert.deepStrictEqual(pre("BROADCOM_SIZER"), BROADCOM_SIZER); assert.deepStrictEqual(pre("CONSERVATIVE"), CONSERVATIVE);
+  assert.deepStrictEqual(Object.fromEntries(["cpuRatio", "htWeight", "cpuHeadroom", "vsanMemGiB", "ramRatio", "vsanSlack", "compression"].map(k => [k, (BROADCOM_SIZER as any)[k]])),
     { cpuRatio: 4, htWeight: 25, cpuHeadroom: 15, vsanMemGiB: 18, ramRatio: 1.25, vsanSlack: 20, compression: 1.25 }, "Broadcom's seven values");
-  // CPU-bound: hosts = vCPU ÷ (cores × 1.25 × 0.85 × 4), RAM and storage tiny
-  const S = { ...api.DEFAULTS, tierSel: {}, azSel: {}, ...BROADCOM_SIZER, mgmtCluster: "dedicated" };
-  const h = api.HOSTS.find((x: any) => x.id === S.hostType), r = api.size(S, [manual(20000, 1000, false)]);
+  assert.match(page, /\(o\.v \|\| 0\) < 6 \? CONSERVATIVE : \{\}/, "settings saved before v6 load with the conservative values they were sized with");
+  assert.match(page, /JSON\.stringify\(\{ v: 6, tool: "vmc"/);
+  // the conservative case reproduces the earlier default results (proved file by file when the defaults changed; locked here for vc01–vc05)
+  for (const l of ["vc01", "vc02", "vc03", "vc04", "vc05"]) assert.ok(gold(`vmc-${l}-conservative`).result.hosts > gold(`vmc-${l}-default`).result.hosts, l);
+  // CPU-bound: hosts = vCPU ÷ (cores × 1.25 × 0.85 × 4)
+  const S = S0({ mgmtCluster: "dedicated" }), h = api.HOSTS.find((x: any) => x.id === S.hostType), r = api.size(S, [manual(20000, 1000, false)]);
   assert.equal(r.need.cpu, Math.ceil(20000 / (h.cores * 1.25 * 0.85 * 4) - 1e-9));
   for (const k of ["htWeight", "cpuHeadroom", "vsanMemGiB"]) assert.match(page, new RegExp(`id="${k}" data-k="${k}"`));
-  assert.match(page, /id="bcpol">Use Broadcom VMC Sizer assumptions/);
-  assert.match(page, /new Set\(\[\.\.\.POLICY_KEYS, \.\.\.Object\.keys\(BROADCOM_SIZER\)\]\)/, "Reset to defaults undoes every value the preset set");
+  assert.match(page, /id="conspol">Use conservative assumptions/); assert.match(page, /id="resetpol">Reset to defaults \(Broadcom VMC Sizer\)/);
+  assert.match(page, /new Set\(\[\.\.\.POLICY_KEYS, \.\.\.Object\.keys\(BROADCOM_SIZER\)\]\)/, "Reset to defaults restores every value the presets set");
 });
 
-test("VMC report and Excel name the assumption set and which clusters are stretched", () => {
+test("VMC report and Excel name the assumption set and the stretched clusters", () => {
   const c = vmcCases(san.files).find(k => k.name.endsWith("stretched-c1"))!, st = stateOf(c);
-  const rep: any = vmcReport({ ...st, ranked: rankOptions(api.size, api.HOSTS, st.S, st.groups), today: "2026-11-30", set: "vCloudOne defaults" });
+  const rep: any = vmcReport({ ...st, ranked: rankOptions(api.size, api.HOSTS, st.S, st.groups), today: "2026-11-30", set: "Broadcom VMC Sizer assumptions" });
   const text = JSON.stringify(rep);
-  assert.match(text, /Runs stretched: Cluster-1 only/); assert.match(text, /Assumption set/); assert.match(text, /· single AZ/); assert.match(text, /\(\d+ per AZ\)/);
-  assert.match(page, /\["Sizing assumptions", assumptionSet\(\)\]/);
+  assert.match(text, /Stretched clusters: SDDC 1 Cluster-1 \(management \+ workload in its spare room\)/); assert.match(text, /Assumption set/); assert.match(text, /· single AZ/); assert.match(text, /\(\d+ per AZ\)/);
+  assert.match(page, /\["Sizing assumptions", assumptionSet\(\)\]/); assert.match(page, /\["Stretched clusters", S\.stOn \? r\.sddcs\.map/);
+});
+
+test("VMC: every cluster in every locked case has enough vSAN at its final size (the policy changes with the host count)", () => {
+  for (const c of vmcCases(san.files)) for (const sd of gold(c.name).result.sddcs) for (const x of sd.clusters)
+    if (x.storOK && x.d.vsan > 0) assert.ok(x.vsanUsable >= x.d.vsan - 1e-6, `${c.name}: ${x.total} hosts, ${x.d.vsan.toFixed(1)} TiB on ${x.vsanUsable.toFixed(1)}`);
+  // vCenter03 stretched with Cluster-3 set to 10: Cluster-1 (6 hosts, Large) fills its spare room; at 6 hosts the stretched policy
+  // adds local RAID-1, so it holds less than at 4 – it was 125% full before storage was re-checked at the final size
+  const st = stateOf({ files: ["vc03"], groupBy: "file", settings: { stOn: true, stSel: { 1: [3] }, stHosts: { 1: { 3: 10 } } } });
+  for (const x of st.r.sddcs[0].clusters) assert.ok(x.vsanUsable >= x.d.vsan - 1e-6, `${x.total} hosts: ${x.d.vsan.toFixed(1)} TiB on ${x.vsanUsable.toFixed(1)}`);
 });
