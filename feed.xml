@@ -25,6 +25,14 @@
     <description>I&#x27;ve added three sizing calculators to the site, one each for Amazon EVS, VMware Cloud on AWS and on-prem VCF. All three take the same input: RVTools exports, or workload totals typed in by hand. From there they work out how many hosts you need for CPU, memory and storage, add the management…</description>
   </item>
   <item>
+    <title>Google Cloud VMware Engine goes BYOL-only on June 30, 2027</title>
+    <link>https://vcloudone.com/updates/#gcve-mandatory-byol</link>
+    <guid isPermaLink="true">https://vcloudone.com/updates/#gcve-mandatory-byol</guid>
+    <pubDate>Tue, 24 Nov 2026 12:00:00 +0000</pubDate>
+    <category>Hyperscalers</category><category>VMware</category>
+    <description>Google Cloud VMware Engine (GCVE) has set the end date for included VMware licenses: June 30, 2027. You haven&#x27;t been able to add license-included usage since October 15, 2025. Pay-as-you-go nodes that still use included licenses need a valid VCF key from Broadcom registered before July 1, 2027…</description>
+  </item>
+  <item>
     <title>Amazon EVS, one year in</title>
     <link>https://vcloudone.com/articles/amazon-evs-one-year-in/</link>
     <guid isPermaLink="true">https://vcloudone.com/articles/amazon-evs-one-year-in/</guid>
@@ -239,14 +247,6 @@
     <pubDate>Wed, 01 Apr 2026 12:00:00 +0000</pubDate>
     <category>Hyperscalers</category><category>VMware</category>
     <description>With SDDC 1.26v2, VMware Cloud on AWS supports a new host type, i7i.metal-24xl, for new SDDCs and existing ones. What the host is. It runs on 5th Gen Intel Xeon (Emerald Rapids), with 48 physical cores and hyper-threading on by default, so vSphere sees 96 logical CPUs. It has 768 GiB of DDR5…</description>
-  </item>
-  <item>
-    <title>Amazon EVS deployment prerequisites guide</title>
-    <link>https://vcloudone.com/updates/#evs-deployment-guide</link>
-    <guid isPermaLink="true">https://vcloudone.com/updates/#evs-deployment-guide</guid>
-    <pubDate>Wed, 25 Mar 2026 12:00:00 +0000</pubDate>
-    <category>Hyperscalers</category><category>VMware</category>
-    <description>I wrote up everything Amazon EVS checks before it will deploy VCF 5.x, in the order you&#x27;ll need it. EVS validates a lot before it builds anything: the account and support plan, IAM permissions, the VPC and its subnets, the service access subnet, Route 53 zones and records for every host and…</description>
   </item>
 </channel>
 </rss>
