@@ -225,6 +225,14 @@
     <description>I wrote up everything Amazon EVS checks before it will deploy VCF 5.x, in the order you&#x27;ll need it. EVS validates a lot before it builds anything: the account and support plan, IAM permissions, the VPC and its subnets, the service access subnet, Route 53 zones and records for every host and…</description>
   </item>
   <item>
+    <title>Azure VMware Solution can use Entra ID for vCenter sign-in</title>
+    <link>https://vcloudone.com/updates/#avs-entra-id-vcenter</link>
+    <guid isPermaLink="true">https://vcloudone.com/updates/#avs-entra-id-vcenter</guid>
+    <pubDate>Mon, 09 Mar 2026 12:00:00 +0000</pubDate>
+    <category>Hyperscalers</category><category>VMware</category>
+    <description>Microsoft Entra ID is now generally available as an external identity source for vCenter on Azure VMware Solution. Until now, named admin accounts in vCenter meant Windows Server Active Directory over LDAPS. That required domain controllers the private cloud could reach, DNS forwarding, and LDAPS…</description>
+  </item>
+  <item>
     <title>Multiple NSX Tier-0 gateways on Amazon EVS</title>
     <link>https://vcloudone.com/updates/#evs-multiple-tier0</link>
     <guid isPermaLink="true">https://vcloudone.com/updates/#evs-multiple-tier0</guid>
@@ -239,14 +247,6 @@
     <pubDate>Tue, 20 Jan 2026 12:00:00 +0000</pubDate>
     <category>VMware</category>
     <description>VCF 9.0.2 is mostly a fix release, but two changes in vCenter 9.0.2 remove common causes of trouble. Certificates renew themselves. vCenter and ESX use TLS certificates that the built-in VMware Certificate Authority (VMCA) issues. When they expire, things break: hosts disconnect, logins fail, and…</description>
-  </item>
-  <item>
-    <title>Pick your VCF and ESX versions on Amazon EVS</title>
-    <link>https://vcloudone.com/updates/#evs-version-selection</link>
-    <guid isPermaLink="true">https://vcloudone.com/updates/#evs-version-selection</guid>
-    <pubDate>Tue, 20 Jan 2026 12:00:00 +0000</pubDate>
-    <category>Hyperscalers</category><category>VMware</category>
-    <description>Amazon EVS now lets you pick a supported combination of VCF and ESX versions instead of always getting whatever EVS deploys by default. This launch also added VCF 5.2.2 for new environments. It works through three APIs. GetVersions lists the combinations EVS supports. CreateEnvironment takes the…</description>
   </item>
 </channel>
 </rss>
