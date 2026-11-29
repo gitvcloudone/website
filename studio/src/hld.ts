@@ -9,7 +9,7 @@ import { evaluate, scorecard, decisionRegister, riskRegister, scorable } from ".
 import { stepState, changes, show } from "./steps.ts";
 import { STEPS } from "./flow.ts";
 import { policyFields, fleetFields, addonFields, clusterNetFields, nsxFields, STORAGE } from "./fields.ts";
-import { allClusters, effective, networksOf, hostsByCluster, nicsOf } from "./hostnet.ts";
+import { allClusters, effective, networksOf, nicsOf, sizedClusters } from "./hostnet.ts";
 import { allDomains, effectiveNsx, asns } from "./nsx.ts";
 import { planNets, dnsRecords, planIssues } from "./ip.ts";
 import { prerequisites } from "./prereqs.ts";
@@ -93,10 +93,10 @@ export function buildHld(d: Design, r: SizingResult, date: string): Hld {
   const res = evaluate(d, r), score = scorecard(d, res), decs = decisionRegister(d, res), risks = riskRegister(res);
   const ready = scorable(d, r), customer = d.project.customer.trim() || "Customer to be named";
   const T = workloadTotals(d.workload.groups.map(g => ({ ...g })) as never);
-  const hosts = hostsByCluster(r);
+  const sized = sizedClusters(d, r);
 
   // ----- 1. Executive summary -----
-  const domains = allDomains(d), clusters = allClusters(d);
+  const domains = allDomains(d), clusters = sized;
   const openRules = ready ? res.filter(x => x.status === "open" && x.rule.level !== "consider").flatMap(x => x.findings.filter(f => !f.reason).map(f => ({ x, f }))) : [];
   const skippedSteps = STEPS.filter(s => skipped(d, s.id));
   const summary = r.clusters.length
@@ -144,7 +144,7 @@ export function buildHld(d: Design, r: SizingResult, date: string): Hld {
     { t: "diagram", id: "topology", caption: "Fleet topology: instances, domains and clusters, with hosts per cluster." },
     table(["Instance", "Deployment model", "Domain", "vCenter", "NSX", "Clusters", "Edges"], domains.map(({ inst, dm }) => [inst.name, inst.profile || d.fleet.profile, dm.name,
       dm.vcSize || "per model", dm.kind === "mgmt" ? "Management NSX" : dm.nsx === "dedicated" ? `Dedicated, ${dm.nsxSize}, ${dm.nsxNodes || 3} nodes` : "Shared with management",
-      dm.clusters.map(c => c.name).join(", "), dm.edges.length ? dm.edges.map(e => `${e.name} (${e.on === "bm" ? `${e.nodes} bare-metal` : `${e.nodes} × ${e.size}`})`).join(", ") : "none"])),
+      [...dm.clusters.map(c => c.name), ...(a => a.length ? [`${a.length === 1 ? a[0].c.name : `${a[0].c.name} … ${a[a.length - 1].c.name}`} (added by sizing)`] : [])(sized.filter(x => x.dm === dm && x.added))].join(", "), dm.edges.length ? dm.edges.map(e => `${e.name} (${e.on === "bm" ? `${e.nodes} bare-metal` : `${e.nodes} × ${e.size}`})`).join(", ") : "none"])),
   ] : [tbd("To be defined: no instances in the topology yet.")];
 
   // ----- 4. Host and storage design -----
@@ -182,8 +182,8 @@ export function buildHld(d: Design, r: SizingResult, date: string): Hld {
       const v = effective(d, c), m = NETWORK.vdsModels[v.vds];
       return [where(d, inst, `${dm.name} / ${c.name}`), m.label, `${nicsOf(d, c.hostType)} × ${v.nicGbps} Gb/s`, v.mtu, NETWORK.methods[v.tep as keyof typeof NETWORK.methods] || v.tep];
     }), [3]));
-    hostnet.push(table(["Cluster", "VMkernel network", "Switch", "MTU", "Addressing", "Addresses today"], clusters.flatMap(({ inst, dm, c }) =>
-      networksOf(d, c, hosts.get(c.id) || 0).map(n => [where(d, inst, `${dm.name} / ${c.name}`), n.net, `VDS ${n.vds}`, n.mtu, n.addr, n.ips])), [3, 5]));
+    hostnet.push(table(["Cluster", "VMkernel network", "Switch", "MTU", "Addressing", "Addresses today"], clusters.flatMap(({ inst, dm, c, hosts }) =>
+      networksOf(d, c, hosts).map(n => [where(d, inst, `${dm.name} / ${c.name}`), n.net, `VDS ${n.vds}`, n.mtu, n.addr, n.ips])), [3, 5]));
     const chg = changes(d, "hostnet"); if (chg.length) hostnet.push(p("Changed from the recommendation:"), { t: "list", items: chg.map(c => `${c.where}: ${c.label}: ${c.value} (recommended ${c.def})`) });
   }
   netSub.push(sec("net-hosts", "Host networking", hostnet));

@@ -4,13 +4,13 @@
 import { NETWORK, NSX, isVsan } from "../../engine/src/index.ts";
 import type { Design, SizingResult } from "../../engine/src/index.ts";
 import { STORAGE } from "./fields.ts";
-import { allClusters, effective, networksOf, hostsByCluster, nicsOf, addedClusters, addedNames, addedEach } from "./hostnet.ts";
+import { effective, networksOf, nicsOf, sizedClusters } from "./hostnet.ts";
 import { allDomains, effectiveNsx, asns } from "./nsx.ts";
 import { xml } from "./export/zip.ts";
 import { productName } from "./flags.ts";
 
 export type Kind = "instance" | "domain" | "cluster" | "edge" | "nsx" | "switch" | "router" | "note";
-export interface Node { id: string; kind: Kind; x: number; y: number; w: number; h: number; title: string; lines: string[]; parent?: string }
+export interface Node { id: string; kind: Kind; x: number; y: number; w: number; h: number; title: string; lines: string[]; parent?: string; dashed?: boolean }
 export interface Link { from: string; to: string; label?: string; dashed?: boolean }
 export interface Diagram { id: "topology" | "network"; title: string; w: number; h: number; nodes: Node[]; links: Link[] }
 
@@ -20,8 +20,9 @@ const nf = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 1 }
 
 /** Instances side by side; in each, its domains side by side; in each domain, its clusters stacked. */
 export function topologyDiagram(d: Design, r: SizingResult): Diagram {
-  const added = addedClusters(r), nodes: Node[] = [], links: Link[] = [];
-  const CW = 220, DW = CW + 2 * PAD;
+  const sized = sizedClusters(d, r), nodes: Node[] = [], links: Link[] = [];
+  // wide enough for a host type name ("2 × 36-core Intel Xeon, 1,536 GB") after the host count
+  const CW = 290;
   let x = 0, maxH = 0;
   for (const inst of d.topology.instances) {
     const doms = [inst.mgmt, ...inst.wlds], ix = x, iy = 0;
@@ -31,32 +32,35 @@ export function topologyDiagram(d: Design, r: SizingResult): Diagram {
       const dLines = [`vCenter ${dm.vcSize || "per model"}`, nsx];
       let cy = iy + HEAD + PAD + boxH(dLines.length) - PAD;
       const children: Node[] = [];
-      for (const c of dm.clusters) {
+      // every cluster the engine sized gets its own labelled box: the design's clusters and those sizing added
+      // (dashed). A domain with many clusters lays them out in a grid so the diagram stays readable.
+      const list = sized.filter(z => z.dm === dm), cols = list.length > 16 ? 3 : list.length > 6 ? 2 : 1;
+      const boxes = list.map(({ c, hosts, added, from }) => {
         const ht = d.hostTypes.find(h => h.id === c.hostType) || d.hostTypes[0];
         const rc = r.clusters.find(z => z.c.id === c.id);
-        const lines = [`${rc?.total ?? 0} hosts${ht ? ` · ${ht.name}` : ""}`,
+        const lines = [`${hosts} hosts${ht ? ` · ${ht.name}` : ""}`,
           `${STORAGE[c.storage] || c.storage}${isVsan(c) && rc?.pol ? ` · ${rc.pol.label.replace(/ \(auto\)$/, "")}` : ""}`,
           ...(c.topo === "stretched" ? ["Stretched across two sites"] : []),
           ...(c.tierOn ? [`Memory tiering ${c.tierPct}%`] : []),
-          ...(c.supOn ? ["vSphere Supervisor"] : [])];
-        const n: Node = { id: `cl-${c.id}`, kind: "cluster", x: dx + PAD, y: cy, w: CW, h: boxH(lines.length), title: c.name, lines, parent: `dm-${dm.id}` };
-        children.push(n); cy += n.h + GAP;
-        const a = added.find(z => z.src === c.id);
-        if (a) {   // clusters the sizing added after this one, drawn as one box
-          const al = [`${a.names.length > 1 ? `${a.names.length} clusters, ` : ""}${addedEach(a)}${ht ? ` · ${ht.name}` : ""}`, "Added by sizing: copies of " + c.name];
-          const m: Node = { id: `cl-${c.id}-added`, kind: "cluster", x: dx + PAD, y: cy, w: CW, h: boxH(al.length), title: addedNames(a), lines: al, parent: `dm-${dm.id}` };
-          children.push(m); cy += m.h + GAP;
-        }
+          ...(c.supOn ? ["vSphere Supervisor"] : []),
+          ...(added ? [`Added by sizing (as ${from!.name})`] : [])];
+        return { id: `cl-${c.id}`, title: c.name, lines, dashed: added };
+      });
+      for (let i = 0; i < boxes.length; i += cols) {
+        const row = boxes.slice(i, i + cols), rh = Math.max(...row.map(x => boxH(x.lines.length)));
+        row.forEach((x, k) => children.push({ id: x.id, kind: "cluster", x: dx + PAD + k * (CW + GAP), y: cy, w: CW, h: rh, title: x.title, lines: x.lines, parent: `dm-${dm.id}`, ...(x.dashed ? { dashed: true } : {}) }));
+        cy += rh + GAP;
       }
+      const DWc = cols * CW + (cols - 1) * GAP + 2 * PAD;
       for (const e of dm.edges) {
-        const n: Node = { id: `ed-${dm.id}-${e.id}`, kind: "edge", x: dx + PAD, y: cy, w: CW, h: boxH(1), title: `Edge cluster ${e.name}`,
+        const n: Node = { id: `ed-${dm.id}-${e.id}`, kind: "edge", x: dx + PAD, y: cy, w: DWc - 2 * PAD, h: boxH(1), title: `Edge cluster ${e.name}`,
           lines: [e.on === "bm" ? `${e.nodes} bare-metal edges` : `${e.nodes} × ${e.size} edge VMs on ${dm.clusters.find(c => c.id === e.on)?.name || "a cluster"}`], parent: `dm-${dm.id}` };
         children.push(n); cy += n.h + GAP;
       }
       const dh = cy - iy - HEAD - PAD + PAD - GAP + PAD;
-      nodes.push({ id: `dm-${dm.id}`, kind: "domain", x: dx, y: iy + HEAD + PAD, w: DW, h: Math.max(dh, boxH(dLines.length)), title: `${dm.name} (${dm.kind === "mgmt" ? "management domain" : "workload domain"})`, lines: dLines, parent: `in-${inst.id}` }, ...children);
+      nodes.push({ id: `dm-${dm.id}`, kind: "domain", x: dx, y: iy + HEAD + PAD, w: DWc, h: Math.max(dh, boxH(dLines.length)), title: `${dm.name} (${dm.kind === "mgmt" ? "management domain" : "workload domain"})`, lines: dLines, parent: `in-${inst.id}` }, ...children);
       instH = Math.max(instH, dh + HEAD + 2 * PAD);
-      dx += DW + GAP;
+      dx += DWc + GAP;
     }
     const iw = dx - ix - GAP + PAD;
     nodes.unshift({ id: `in-${inst.id}`, kind: "instance", x: ix, y: iy, w: iw, h: instH, title: `${inst.name} · ${inst.profile || d.fleet.profile}`, lines: [] });
@@ -67,7 +71,7 @@ export function topologyDiagram(d: Design, r: SizingResult): Diagram {
 
 /** One band per domain: its clusters (switches and VMkernel networks), the top-of-rack switches, NSX connectivity and the upstream routers. */
 export function networkDiagram(d: Design, r: SizingResult): Diagram {
-  const hosts = hostsByCluster(r), nodes: Node[] = [], links: Link[] = [];
+  const sized = sizedClusters(d, r), nodes: Node[] = [], links: Link[] = [];
   const multi = d.topology.instances.length > 1;
   const COL = { cl: 0, tor: 350, nsx: 600, rtr: 880 }, CW = 290, W = 220;
   let y = 0;
@@ -76,12 +80,12 @@ export function networkDiagram(d: Design, r: SizingResult): Diagram {
     const band = `bd-${dm.id}`, top = y + HEAD + PAD;
     let cy = top;
     const cls: Node[] = [];
-    for (const c of dm.clusters) {
+    for (const { c, hosts, added } of sized.filter(z => z.dm === dm)) {   // each cluster with its own networks, those sizing added too
       const ev = effective(d, c), m = NETWORK.vdsModels[ev.vds], row = (k: string) => d.plan.rows[`${c.id}:${k}`] || {};
       const keyOf: Record<string, string> = { "ESX management": "esx", vMotion: "vmotion", vSAN: "vsan", "Host TEP (NSX overlay)": "tep" };
       const lines = [`${nicsOf(d, c.hostType)} × ${ev.nicGbps} Gb/s · ${m.vds === 2 ? "2 switches" : "1 switch"} · MTU ${ev.mtu}`,
-        ...networksOf(d, c, hosts.get(c.id) || 0).map(n => { const p = row(keyOf[n.net] || ""); return `${n.net.replace(" (NSX overlay)", "")}: ${p.vlan ? `VLAN ${p.vlan}` : "VLAN to enter"}${p.cidr ? ` · ${p.cidr}` : ""}`; })];
-      const n: Node = { id: `nc-${c.id}`, kind: "cluster", x: COL.cl, y: cy, w: CW, h: boxH(lines.length), title: `${c.name} (${hosts.get(c.id) || 0} hosts)`, lines, parent: band };
+        ...networksOf(d, c, hosts).map(n => { const p = row(keyOf[n.net] || ""); return `${n.net.replace(" (NSX overlay)", "")}: ${p.vlan ? `VLAN ${p.vlan}` : "VLAN to enter"}${p.cidr ? ` · ${p.cidr}` : ""}`; })];
+      const n: Node = { id: `nc-${c.id}`, kind: "cluster", x: COL.cl, y: cy, w: CW, h: boxH(lines.length), title: `${c.name} (${hosts} hosts${added ? ", added by sizing" : ""})`, lines, parent: band, ...(added ? { dashed: true } : {}) };
       cls.push(n); cy += n.h + GAP;
     }
     const tor: Node = { id: `tor-${dm.id}`, kind: "switch", x: COL.tor, y: top, w: W - 20, h: boxH(2), title: "Top-of-rack switches", lines: ["VLAN trunks to hosts", "Gateways for host networks"], parent: band };
@@ -121,7 +125,7 @@ const anchor = (n: Node, to: Node) => {
 export function toSvg(g: Diagram): string {
   const M = 24, W = g.w + 2 * M, H = g.h + 2 * M + 28, by = new Map(g.nodes.map(n => [n.id, n]));
   const box = (n: Node) => { const [f, s] = FILL[n.kind], container = n.kind === "instance" || n.kind === "domain";
-    return `<g><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${container ? 10 : 6}" fill="${f}" stroke="${s}" stroke-width="${container ? 1.2 : 1.5}"/>` +
+    return `<g><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${container ? 10 : 6}" fill="${f}" stroke="${s}" stroke-width="${container ? 1.2 : 1.5}"${n.dashed ? ` stroke-dasharray="6 4"` : ""}/>` +
       `<text x="${n.x + 10}" y="${n.y + 16}" font-weight="600" font-size="${n.kind === "instance" ? 14 : 12.5}" fill="#1f2d3d">${xml(n.title)}</text>` +
       n.lines.map((l, i) => `<text x="${n.x + 10}" y="${n.y + HEAD + 12 + i * LINE}" font-size="11.5" fill="#3a4a5c">${xml(l)}</text>`).join("") + `</g>`; };
   const link = (l: Link) => { const a = by.get(l.from), b = by.get(l.to); if (!a || !b) return "";
@@ -141,7 +145,7 @@ export function toDrawio(g: Diagram): string {
     const [f, s] = FILL[n.kind], container = n.kind === "instance" || n.kind === "domain", par = n.parent && byId.get(n.parent);
     const x = par ? n.x - par.x : n.x, y = par ? n.y - par.y : n.y;
     const value = `<b>${xml(n.title)}</b>${n.lines.map(l => `<br>${xml(l)}`).join("")}`;
-    const style = `rounded=1;arcSize=${container ? 4 : 8};whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=2;fillColor=${f};strokeColor=${s};fontSize=11;${container ? "container=1;collapsible=0;" : ""}`;
+    const style = `rounded=1;arcSize=${container ? 4 : 8};whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=2;fillColor=${f};strokeColor=${s};fontSize=11;${n.dashed ? "dashed=1;" : ""}${container ? "container=1;collapsible=0;" : ""}`;
     return `<mxCell id="${id(n.id)}" value="${xml(value)}" style="${style}" vertex="1" parent="${par ? id(par.id) : "1"}"><mxGeometry x="${x}" y="${y}" width="${n.w}" height="${n.h}" as="geometry"/></mxCell>`;
   });
   const edges = g.links.map((l, i) => `<mxCell id="lk${i}" value="${xml(l.label || "")}" style="endArrow=none;html=1;fontSize=10;strokeColor=#5b6b7c;${l.dashed ? "dashed=1;" : ""}labelBackgroundColor=#ffffff;" edge="1" parent="1" source="${id(l.from)}" target="${id(l.to)}"><mxGeometry relative="1" as="geometry"/></mxCell>`);

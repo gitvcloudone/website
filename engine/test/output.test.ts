@@ -190,25 +190,103 @@ test("Design output page: downloads, diagrams, the IP plan and the HLD preview; 
   assert.doesNotMatch(html, /href="#hld-/, "no in-page links that the hash router would catch");
 });
 
-test("clusters the sizing added show on Topology, in the diagram and the summary, and follow the cluster's max hosts", async () => {
+const scaled = (name: string, k: number, maxHosts?: number) => {
+  const d0 = caseDesign(name);
+  const ops: store.Op[] = d0.workload.groups.map((g, i) => ({ op: "set", path: ["workload", "groups", i, "values"], value: Object.fromEntries(Object.entries(g.values).map(([kk, v]) => [kk, typeof v === "number" ? v * k : v])) }));
+  if (maxHosts) ops.push({ op: "set", path: ["topology", "instances", 0, "wlds", 0, "clusters", 0, "maxHosts"], value: maxHosts });
+  return must(d0, ops);
+};
+const SCALED: [string, number, number?][] = [["simple-basic", 6], ["simple-basic", 6, 20], ["auto-spill", 6], ["auto-stretched-spill", 6], ["mgmt-cluster-auto", 6], ["dr-protection", 6]];
+
+test("clusters the sizing added: on Topology and in the summary, and they follow the cluster's max hosts", async () => {
   const { addedClusters, addedText } = await import("../../studio/src/hostnet.ts");
-  const d0 = caseDesign("simple-basic"), g = d0.workload.groups[0];
-  const big = (max: number) => must(d0, [{ op: "set", path: ["workload", "groups", 0, "values"], value: { ...g.values, vms: 8000, vcpu: 40000, vramGiB: 320000, usedTiB: 2000, allocTiB: 3000 } },
-    { op: "set", path: ["topology", "instances", 0, "wlds", 0, "clusters", 0, "maxHosts"], value: max }]);
   for (const [max, n] of [[32, 12], [20, 21]] as const) {
-    const d = big(max), r = store.sizeDesign(d), a = addedClusters(r);
+    const d0 = caseDesign("simple-basic"), g = d0.workload.groups[0];
+    const d = must(d0, [{ op: "set", path: ["workload", "groups", 0, "values"], value: { ...g.values, vms: 8000, vcpu: 40000, vramGiB: 320000, usedTiB: 2000, allocTiB: 3000 } },
+      { op: "set", path: ["topology", "instances", 0, "wlds", 0, "clusters", 0, "maxHosts"], value: max }]);
+    const r = store.sizeDesign(d), a = addedClusters(r);
     assert.equal(a.length, 1); assert.equal(a[0].names.length, n, `max ${max}`);
     assert.equal(addedText(a[0]), `Sizing added ${n} clusters to WLD-01 (${max} hosts each; c1's max is ${max})`);
-    const t = stepHtml(d, r, ui, "topology");
-    assert.match(t, new RegExp(`c1-02 … c1-${String(n + 1).padStart(2, "0")}</span><span class="hint">${n} clusters, ${max} hosts each · added by sizing`));
-    const top = topologyDiagram(d, r), src = top.nodes.find(x => x.id === "cl-c1")!, add = top.nodes.find(x => x.id === "cl-c1-added")!;
-    assert.equal(src.lines[0].split(" ")[0], String(max), "the cluster's own hosts, not all the added ones too");
-    assert.equal(add.title, `c1-02 … c1-${String(n + 1).padStart(2, "0")}`); assert.match(add.lines[0], new RegExp(`^${n} clusters, ${max} hosts each`));
-    assert.match(toSvg(top), /added by sizing/i);
+    assert.match(stepHtml(d, r, ui, "topology"), new RegExp(`c1-02 … c1-${String(n + 1).padStart(2, "0")}</span><span class="hint">${n} clusters, ${max} hosts each · added by sizing`));
   }
   const small = caseDesign("simple-basic"), rs = store.sizeDesign(small);
   assert.deepStrictEqual(addedClusters(rs), [], "nothing added when the clusters hold the workload");
   assert.doesNotMatch(stepHtml(small, rs, ui, "topology"), /added by sizing/);
+});
+
+test("every output accounts for every cluster the engine sized, added ones included, and their hosts add up", async () => {
+  const { dnsRecords, planNets } = await import("../../studio/src/ip.ts");
+  const { prerequisites } = await import("../../studio/src/prereqs.ts");
+  let checked = 0;
+  for (const [name, k, max] of SCALED) {
+    const d = scaled(name, k, max), r = store.sizeDesign(d), added = r.clusters.filter(x => x.c.clone);
+    assert.ok(added.length > 0, `${name}: the scaled design has clusters sizing added`);
+    const nets = planNets(d, r), dns = dnsRecords(d, r), h = JSON.stringify(buildHld(d, r, "x")), pre = JSON.stringify(prerequisites(d, r));
+    const top = topologyDiagram(d, r), net = networkDiagram(d, r);
+    for (const x of r.clusters) {
+      const at = `${name}: ${x.c.name}`;
+      assert.equal(nets.find(n => n.key === `${x.c.id}:esx`)?.need, x.total, `${at}: its own ESX management network, sized for its hosts`);
+      assert.ok(nets.some(n => n.key === `${x.c.id}:vmotion`), `${at}: vMotion network`);
+      if (engine.isVsan(x.c)) assert.equal(nets.find(n => n.key === `${x.c.id}:vsan`)?.need, x.total, `${at}: its own vSAN network`);
+      assert.equal(dns.filter(z => z.net === `${x.c.id}:esx`).reduce((a, z) => a + z.fqdn, 0), x.total, `${at}: a DNS record per host`);
+      assert.ok(h.includes(`/ ${x.c.name}"`), `${at}: in the HLD's host networking tables`);
+      assert.ok(pre.includes(x.c.name), `${at}: in the prerequisites`);
+      const box = top.nodes.find(n => n.id === `cl-${x.c.id}`);
+      assert.ok(box && box.title === x.c.name && box.lines[0].startsWith(`${x.total} hosts`), `${at}: its own labelled box in the topology diagram`);
+      assert.equal(!!box!.dashed, !!x.c.clone, `${at}: added clusters drawn dashed`);
+      assert.ok(net.nodes.some(n => n.id === `nc-${x.c.id}` && n.title.startsWith(`${x.c.name} (${x.total} hosts`)), `${at}: its own box in the network diagram`);
+      checked++;
+    }
+    const hostsIn = (g: typeof top) => g.nodes.filter(n => n.kind === "cluster").reduce((a, n) => a + Number(n.lines[0].split(" ")[0] || 0), 0);
+    assert.equal(hostsIn(top), r.hosts, `${name}: the topology diagram's hosts add up to the engine's total`);
+    assert.equal(dns.filter(z => /:esx$/.test(z.net)).reduce((a, z) => a + z.fqdn, 0), r.hosts, `${name}: ESX DNS records add up to the hosts`);
+    assert.match(h, /\(added by sizing\)/, `${name}: the HLD's domain table names the added clusters`);
+  }
+  assert.ok(checked > 100, `${checked} clusters checked`);
+});
+
+test("diagrams with many clusters: a grid, every box inside its domain, none overlapping", () => {
+  for (const [name, k, max] of SCALED) {
+    const d = scaled(name, k, max), r = store.sizeDesign(d);
+    for (const g of [topologyDiagram(d, r), networkDiagram(d, r)]) {
+      const by = new Map(g.nodes.map(n => [n.id, n]));
+      for (const n of g.nodes) if (n.parent) { const p = by.get(n.parent)!;
+        assert.ok(n.x >= p.x && n.y >= p.y && n.x + n.w <= p.x + p.w + 0.5 && n.y + n.h <= p.y + p.h + 0.5, `${name} ${g.id}: ${n.id} inside ${p.id}`); }
+      const kids = new Map<string, typeof g.nodes>(); for (const n of g.nodes) kids.set(n.parent || "", [...(kids.get(n.parent || "") || []), n]);
+      for (const sib of kids.values()) for (let i = 0; i < sib.length; i++) for (let j = i + 1; j < sib.length; j++) { const a = sib[i], b = sib[j];
+        assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${name} ${g.id}: ${a.id} overlaps ${b.id}`); }
+      assert.doesNotThrow(() => toDrawio(g)); assert.match(toSvg(g), /^<\?xml|^<svg/);
+    }
+    const top = topologyDiagram(d, r), many = r.clusters.filter(x => x.di > 0).length;
+    if (many > 6) assert.ok(new Set(top.nodes.filter(n => n.kind === "cluster" && n.parent === top.nodes.find(z => z.kind === "domain" && /WLD|workload/i.test(z.title))?.id).map(n => n.x)).size > 1, `${name}: ${many} clusters laid out in columns`);
+  }
+});
+
+test("Add to design: the added clusters become design clusters, the host change is the one shown first, and each then takes its own settings", async () => {
+  const { addedClusters, effective } = await import("../../studio/src/hostnet.ts");
+  const { keepPreview } = await import("../../studio/src/expert.ts");
+  const { actionOps } = await import("../../studio/src/edit.ts");
+  const { netOps } = await import("../../studio/src/hostnet.ts");
+  for (const [name, k, max] of SCALED) {
+    let d = scaled(name, k, max);
+    const net = d.topology.instances[0].wlds[0]?.clusters[0];
+    if (net) d = must(d, netOps(d, net.id, "mtu", 8800));
+    const r = store.sizeDesign(d), a = addedClusters(r)[0], pv = keepPreview(d, r, a)!;
+    assert.equal(pv.hosts[0], r.hosts);
+    assert.match(stepHtml(d, r, ui, "storage"), new RegExp(`Add ${a.names.length === 1 ? "it" : `these ${a.names.length}`} to the design`));
+    assert.match(stepHtml(d, r, ui, "hostnet"), /added by sizing, with the same settings as/);
+    const kept = must(d, actionOps(d, { act: "keepClus", id: a.src, names: a.names }).ops), r2 = store.sizeDesign(kept);
+    assert.equal(r2.hosts, pv.hosts[1], `${name}: the host count is the one the button showed`);
+    assert.equal(r2.licCores, pv.lic[1]);
+    const dm = kept.topology.instances.flatMap(i => [i.mgmt, ...i.wlds]).find(x => x.clusters.some(c => c.id === a.src))!;
+    const names = dm.clusters.map(c => c.name);
+    for (const n of a.names) assert.ok(names.includes(n), `${name}: ${n} is now a design cluster`);
+    const src = dm.clusters.find(c => c.id === a.src)!, one = dm.clusters.find(c => c.name === a.names[0])!;
+    assert.deepStrictEqual(effective(kept, one), effective(kept, src), "same network choices as the cluster it copied");
+    const tiered = must(kept, [{ op: "set", path: ["topology", "instances", kept.topology.instances.findIndex(i => [i.mgmt, ...i.wlds].includes(dm)), ...(dm.kind === "mgmt" ? ["mgmt"] : ["wlds", kept.topology.instances.flatMap(i => i.wlds).indexOf(dm)]), "clusters", dm.clusters.indexOf(one), "storage"], value: src.storage }]);
+    assert.ok(tiered, "each added cluster can now be edited on its own");
+    assert.match(stepHtml(kept, r2, ui, "storage"), new RegExp(`<h4>${a.names[0]} `), `${name}: on Cluster storage as its own cluster`);
+  }
 });
 
 test("NICs per host are set on Host types (step 7), shown read-only on Host networking, drive the switch layout, and survive skipping or recommending Host networking", async () => {

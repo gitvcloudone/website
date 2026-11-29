@@ -6,7 +6,7 @@ import { maxFor, tierMax, hwText, clusterReason as clusterReasonText } from "../
                                                                       
 import { STEPS, stepById } from "./flow.js";
 import { policyFields, fleetFields, clusterFields } from "./fields.js";
-import { fields, btn, projectHtml, workloadHtml, hostTypesHtml, topologyHtml, addonsHtml, identityHtml, hostnetHtml, nsxHtml, planHtml, rulesBox } from "./expert.js";
+import { keepHtml, fields, btn, projectHtml, workloadHtml, hostTypesHtml, topologyHtml, addonsHtml, identityHtml, hostnetHtml, nsxHtml, planHtml, rulesBox } from "./expert.js";
 import { evaluate, scorecard, decisionRegister, riskRegister, scorable } from "./rules.js";
                                                         
 import { enabled } from "./flags.js";
@@ -15,6 +15,7 @@ import { diagrams, toSvg } from "./diagram.js";
 import { hldHtml } from "./export/html.js";
 import { EXPORTERS } from "./export/index.js";
 import { slots } from "./slots.js";
+import { addedClusters } from "./hostnet.js";
                                             
 import { stepState, changes, STORAGE_KEYS } from "./steps.js";
                                             
@@ -25,13 +26,14 @@ const esc = (s         ) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&a
 export const STATE_LABEL                         = { done: "Done", todo: "To do", decided: "Decided", recommended: "Recommended", skipped: "Skipped", open: "Not reviewed", coming: "Coming next" };
 export const stateTag = (s           ) => (s ? `<span class="tag st-${s}">${STATE_LABEL[s]}</span>` : "");
 
-function storageHtml(d        ) {
+function storageHtml(d        , r              ) {
+  const added = addedClusters(r);
   const out           = [];
   for (const inst of d.topology.instances) for (const dm of [inst.mgmt, ...inst.wlds]) for (const c of dm.clusters) {
     const hw = d.hostTypes.find(h => h.id === c.hostType) || d.hostTypes[0]; if (!hw) continue;
     const fs = clusterFields(c, hw, d, maxFor(c), tierMax(c, hw)).filter(f => (STORAGE_KEYS                     ).includes(f.key));
     out.push(`<div class="addon"><h4>${esc(c.name)} <span class="hint">${esc((d.topology.instances.length > 1 ? inst.name + " / " : "") + dm.name)} · ${esc(hw.name)}</span></h4>
-      <div class="grid">${fields(fs, c                                      , { t: "node", id: c.id })}</div></div>`);
+      <div class="grid">${fields(fs, c                                      , { t: "node", id: c.id })}</div></div>${(a => a ? keepHtml(d, r, a) : "")(added.find(x => x.src === c.id))}`);
   }
   return out.length ? `<div class="addons">${out.join("")}</div>` : `<p class="hint">No clusters yet. Add them in Topology; each then gets its storage settings here.</p>`;
 }
@@ -58,7 +60,7 @@ function body(d        , r              , ui          , id        )         {
     case "identity": return identityHtml(d) + rulesBox(d, r, ["identity"]);
     case "hosts": return hostTypesHtml(d);
     case "topology": return topologyHtml(d, r, ui, STORAGE_KEYS) + `<p class="hint">vSAN policy, reserves and memory tiering for each cluster are in the next step, Cluster storage.</p>` + rulesBox(d, r, ["topology"]);
-    case "storage": return storageHtml(d) + rulesBox(d, r, ["storage"]);
+    case "storage": return storageHtml(d, r) + rulesBox(d, r, ["storage"]);
     case "hostnet": return hostnetHtml(d, r) + rulesBox(d, r, ["hostnet"]);
     case "nsx": return nsxHtml(d) + rulesBox(d, r, ["nsx"]);
     case "addons": return addonsHtml(d);

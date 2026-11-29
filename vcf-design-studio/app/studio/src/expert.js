@@ -7,9 +7,10 @@ import { PROFILES, IDENTITY, NETWORK, workloadTotals, hostCfg, maxFor, tierMax, 
                                                                                                         
 import { projectFields, policyFields, fleetFields, addonFields, identityFields, breakGlassFields, ACCESS, fleetNetFields, clusterNetFields, NIC_COUNTS, nsxFields, hostTypeFields, domainFields, domainNsxFields, edgeSizes, clusterFields, STORAGE } from "./fields.js";
                                                  
-import { locate, moveTo91 } from "./edit.js";
-import { sizeDesign } from "./store.js";
-import { allClusters, recommended, effective, networksOf, hostsByCluster, nicsOf, addedClusters, addedNames, addedEach, addedText } from "./hostnet.js";
+import { locate, moveTo91, actionOps } from "./edit.js";
+import { sizeDesign, propose } from "./store.js";
+import { allClusters, recommended, effective, networksOf, nicsOf, addedClusters, addedNames, addedEach, addedText, sizedClusters } from "./hostnet.js";
+                                          
 import { allDomains, recommendedNsx, effectiveNsx, asns, nsxNetworks } from "./nsx.js";
 import { planNets, planIssues, dnsRecords } from "./ip.js";
 import { evaluate, devKey } from "./rules.js";
@@ -118,6 +119,26 @@ export function workloadHtml(d        , ui          ) {
     <div class="row">${btn("addGroup", "Add manual group", {}, "ghost")}<span class="hint">Amber values are edited by hand (Reset goes back to RVTools). Place in: Auto spreads a group over clusters that take auto workloads. Peak CPU % / RAM % (from monitoring) size a group on use instead of the ratios.</span></div>`;
 }
 
+/** "Add to design" for the clusters sizing added after a cluster: what it does to the host count, worked out by the
+ *  engine first (once added they fill one after another to their max, so the last can be smaller). Cached per design. */
+const keepCache = new WeakMap                                                                                ();
+export function keepPreview(d        , r              , a       ) {
+  let m = keepCache.get(d); if (!m) keepCache.set(d, m = new Map());
+  if (!m.has(a.src)) {
+    try { const o = propose(d, { source: "preview", ops: actionOps(d, { act: "keepClus", id: a.src, names: a.names }).ops });
+      m.set(a.src, o.ok ? (z => ({ hosts: [r.hosts, z.hosts], lic: [r.licCores, z.licCores] }))(sizeDesign(o.design)) : null); }
+    catch { m.set(a.src, null); }
+  }
+  return m.get(a.src) ;
+}
+export function keepHtml(d        , r              , a       ) {
+  const pv = keepPreview(d, r, a); if (!pv) return "";
+  const change = pv.hosts[0] === pv.hosts[1] ? `stays at ${nf(pv.hosts[0])} hosts` : `changes the design from ${nf(pv.hosts[0])} to ${nf(pv.hosts[1])} hosts (${nf(pv.lic[0])} → ${nf(pv.lic[1])} VCF cores)`;
+  return `<div class="added-card"><p><b>${esc(addedNames(a))}</b> <span class="hint">${a.names.length > 1 ? `${a.names.length} clusters, ` : ""}${esc(addedEach(a))} · added by sizing, with the same settings as ${esc(a.srcName)}</span></p>
+    <p class="hint">Add ${a.names.length === 1 ? "it to the design to set its storage, memory tiering and networking" : "them to the design to set storage, memory tiering and networking on each"}. Adding ${change}${pv.hosts[0] === pv.hosts[1] ? "" : ": clusters in the design fill one after another up to their max, while those sizing adds share the rest evenly"}.</p>
+    <div class="row"><button type="button" class="ghost" data-xact="${attr({ act: "keepClus", id: a.src, names: a.names })}">Add ${a.names.length === 1 ? "it" : `these ${a.names.length}`} to the design</button></div></div>`;
+}
+
 /** NICs per host for VCF traffic: part of the host's spec, so it's set with the host type (Host networking uses it). */
 const NIC_FIELD        = { key: "nics", label: "NICs per host", type: "select", choices: NIC_COUNTS,
   why: "Physical NICs for VCF traffic. 4 or more let vSAN traffic have its own distributed switch (storage separation, recommended on vSAN clusters); 2 share one switch." };
@@ -138,7 +159,7 @@ function treeHtml(d        , r              , sel        ) {
   for (const c of r.clusters) hosts.set(c.c.id, (hosts.get(c.c.id) || 0) + c.total);
   const node = (id        , label        , hint        , cls        ) => `<button type="button" class="ghost node ${cls} ${id === sel ? "on" : ""}" data-sel="${esc(id)}" ${id === sel ? 'aria-current="true"' : ""}><span>${esc(label)}</span><span class="hint">${esc(hint)}</span></button>`;
   const dom = (dm        ) => `<li>${node(dm.id, dm.name, dm.kind === "mgmt" ? "management" : "workload domain", "dom")}
-    <ul>${dm.clusters.map(c => `<li>${node(c.id, c.name, hosts.has(c.id) ? plural(hosts.get(c.id) , "host") : "", "clu")}</li>${(a => a ? `<li class="added" title="${esc(addedText(a))}. Change the cluster's max hosts to change how many are added."><span class="node clu added"><span>${esc(addedNames(a))}</span><span class="hint">${a.names.length > 1 ? `${a.names.length} clusters, ` : ""}${esc(addedEach(a))} · added by sizing</span></span></li>` : "")(added.find(x => x.src === c.id))}`).join("")}</ul></li>`;
+    <ul>${dm.clusters.map(c => `<li>${node(c.id, c.name, hosts.has(c.id) ? plural(hosts.get(c.id) , "host") : "", "clu")}</li>${(a => a ? `<li class="added" title="${esc(addedText(a))}. Change the cluster's max hosts to change how many are added."><span class="node clu added"><span>${esc(addedNames(a))}</span><span class="hint">${a.names.length > 1 ? `${a.names.length} clusters, ` : ""}${esc(addedEach(a))} · added by sizing</span></span>${(pv => pv ? `<button type="button" class="link" data-xact="${attr({ act: "keepClus", id: a.src, names: a.names })}" title="${esc(pv.hosts[0] === pv.hosts[1] ? `Stays at ${nf(pv.hosts[0])} hosts` : `Changes the design from ${nf(pv.hosts[0])} to ${nf(pv.hosts[1])} hosts`)}">Add to design${pv.hosts[0] === pv.hosts[1] ? "" : ` (${nf(pv.hosts[0])} → ${nf(pv.hosts[1])} hosts)`}</button>` : "")(keepPreview(d, r, a))}</li>` : "")(added.find(x => x.src === c.id))}`).join("")}</ul></li>`;
   return `<ul class="tree">${d.topology.instances.map(i => `<li>${node(i.id, i.name, plural(1 + i.wlds.length, "domain"), "inst")}<ul>${[i.mgmt, ...i.wlds].map(dom).join("")}</ul></li>`).join("")}</ul>
     <div class="row">${btn("addInst", "Add instance", {}, "ghost")}</div>`;
 }
@@ -239,14 +260,14 @@ export function projectHtml(d        ) {
 
 /** Host networking: fleet DNS / NTP, NICs per host type, and per cluster the switch model, speed, MTU, TEP addressing and the networks that follow. */
 export function hostnetHtml(d        , r              ) {
-  const hosts = hostsByCluster(r), multi = d.topology.instances.length > 1;
+  const own = new Map(r.clusters.map(x => [x.c.id, x.total])), added = addedClusters(r), multi = d.topology.instances.length > 1;
   const nics = d.hostTypes.map(h => `<tr><td>${esc(h.name)}</td><td class="num">${nicsOf(d, h.id)} NICs</td></tr>`).join("");
   const cards = allClusters(d).map(({ inst, dm, c }) => {
-    const rec = recommended(d, c), v = effective(d, c), n = hosts.get(c.id) || 0;
+    const rec = recommended(d, c), v = effective(d, c), n = own.get(c.id) || 0, a = added.find(x => x.src === c.id);
     const rows = networksOf(d, c, n).map(x => `<tr><td>${esc(x.net)}</td><td class="n">0${x.vds}</td><td class="n num">${x.mtu}</td><td>${esc(x.addr)}</td><td class="n num">${nf(x.ips)}</td></tr>`).join("");
     return `<div class="addon"><h4>${esc(c.name)} <span class="hint">${esc((multi ? inst.name + " / " : "") + dm.name)} · ${plural(n, "host")}</span></h4>
       <div class="grid">${fields(clusterNetFields(rec), v                                      , { t: "net", cid: c.id })}</div>
-      <div class="tablewrap"><table class="nets"><thead><tr><th>Network</th><th class="n">vDS</th><th class="n">MTU</th><th>Addressing</th><th class="n">IPs</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+      <div class="tablewrap"><table class="nets"><thead><tr><th>Network</th><th class="n">vDS</th><th class="n">MTU</th><th>Addressing</th><th class="n">IPs</th></tr></thead><tbody>${rows}</tbody></table></div></div>${a ? keepHtml(d, r, a) : ""}`;
   }).join("");
   return `<h4>DNS and NTP</h4><div class="grid">${fields(fleetNetFields(), d.network                                      , { t: "sec", sec: "network" })}</div>
     <h4>NICs per host for VCF traffic</h4>

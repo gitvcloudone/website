@@ -87,7 +87,7 @@ export const newDomain = (id: string, name: string, kind: string, o: Partial<Dom
 export type Action =
   | { act: "addInst" } | { act: "dupInst"; id: string } | { act: "delInst"; id: string }
   | { act: "addWld"; id: string } | { act: "delDom"; id: string }
-  | { act: "addClu"; id: string } | { act: "dupClu"; id: string } | { act: "delClu"; id: string }
+  | { act: "addClu"; id: string } | { act: "dupClu"; id: string } | { act: "delClu"; id: string } | { act: "keepClus"; id: string; names: string[] }
   | { act: "addEdge"; id: string } | { act: "delEdge"; id: string }
   | { act: "addHt" } | { act: "dupHt"; id: string } | { act: "delHt"; id: string }
   | { act: "addGroup" } | { act: "delGroup"; index: number } | { act: "resetGroup"; index: number }
@@ -142,6 +142,18 @@ export function actionOps(d0: Design, a: Action): { ops: Op[]; select?: string }
       const dm = at!.dom!, src = at!.obj as unknown as Cluster, c = { ...structuredClone(src), id: newId(d, "c"), name: src.name + "-copy" };
       dm.clusters.splice(dm.clusters.indexOf(src) + 1, 0, c); select = c.id; break;
     }
+    case "keepClus": {   // the clusters sizing added after this one (copies of it) become clusters in the design, under the names shown
+      const dm = at!.dom!, src = at!.obj as unknown as Cluster, k = dm.clusters.indexOf(src) + 1;
+      const taken = new Set(d.topology.instances.flatMap(i => [i.mgmt, ...i.wlds]).flatMap(x => x.clusters.map(c => c.name)));
+      const add: Cluster[] = [];
+      for (const name of a.names.filter(n => !taken.has(n))) {   // one by one: newId reads the design, so each id is new
+        const c = { ...structuredClone(src), id: newId(d, "c"), name, fixedHosts: 0, auto: true } as Cluster;
+        dm.clusters.splice(k + add.length, 0, c); add.push(c);
+      }
+      // the new clusters keep the network choices of the one they copy
+      const net = d.network.clusters[src.id]; if (net) for (const c of add) d.network.clusters[c.id] = { ...net };
+      select = src.id; break;
+    }
     case "delClu": {
       const dm = at!.dom!; dm.clusters = dm.clusters.filter(c => c.id !== a.id);
       dm.edges.forEach(x => { if (x.on === a.id) x.on = dm.clusters[0] ? dm.clusters[0].id : "bm"; });
@@ -178,6 +190,6 @@ export function actionOps(d0: Design, a: Action): { ops: Op[]; select?: string }
   // a role scoped to a removed instance or domain loses its scope (chosen again), never widens to the fleet
   for (const r of d.identity.roles) if (r.scope && r.scope !== "fleet") { const at = locate(d, r.scope); if (!at || (at.kind !== "inst" && at.kind !== "dom")) r.scope = ""; }
   const ops: Op[] = [];
-  for (const k of ["project", "topology", "hostTypes", "workload", "identity"] as const) if (JSON.stringify(d[k]) !== JSON.stringify(d0[k])) ops.push({ op: "set", path: [k], value: d[k] });
+  for (const k of ["project", "topology", "hostTypes", "workload", "identity", "network"] as const) if (JSON.stringify(d[k]) !== JSON.stringify(d0[k])) ops.push({ op: "set", path: [k], value: d[k] });
   return { ops, select };
 }

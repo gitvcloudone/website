@@ -2,7 +2,7 @@
 // addressing, and the VMkernel networks that follow from them with the addresses each needs.
 // Only values that differ from the recommendation are stored (design.network.clusters). No DOM; tested.
 import { NETWORK, isVsan } from "../../engine/src/index.ts";
-import type { Design, Cluster, ClusterNet, SizingResult } from "../../engine/src/index.ts";
+import type { Design, Cluster, ClusterNet, SizingResult, Instance, Domain } from "../../engine/src/index.ts";
 
 export type NetValues = Required<ClusterNet>;
 export const NET_KEYS = ["vds", "nicGbps", "mtu", "tep"] as const;
@@ -15,11 +15,25 @@ export function recommended(d: Design, c: Cluster): NetValues {
   const vds = isVsan(c) && nicsOf(d, c.hostType) >= NETWORK.vdsModels.storage.nics ? "storage" : "single";
   return { vds, nicGbps: NETWORK.defaults.nicGbps, mtu: NETWORK.mtu.recommended, tep: NETWORK.defaults.tep };
 }
-export const effective = (d: Design, c: Cluster): NetValues => ({ ...recommended(d, c), ...d.network.clusters[c.id] });
+/** A cluster sizing added ("c1+3") takes the network choices of the cluster it copies ("c1"). */
+export const srcId = (id: string) => id.split("+")[0];
+export const effective = (d: Design, c: Cluster): NetValues => ({ ...recommended(d, c), ...(d.network.clusters[c.id] ?? d.network.clusters[srcId(c.id)]) });
 
 /** Every cluster in the design, with where it sits. */
 export function allClusters(d: Design) {
   return d.topology.instances.flatMap(inst => [inst.mgmt, ...inst.wlds].flatMap(dm => dm.clusters.map(c => ({ inst, dm, c }))));
+}
+
+/** Every cluster the engine sized, in design order: each design cluster, then the clusters sizing added after it
+ *  (copies of it, with their own names and host counts). What outputs list, so none of them miss an added cluster. */
+export interface SizedCl { inst: Instance; dm: Domain; c: Cluster; hosts: number; added: boolean; from?: Cluster }
+export function sizedClusters(d: Design, r: SizingResult): SizedCl[] {
+  const out: SizedCl[] = [];
+  for (const { inst, dm, c } of allClusters(d)) {
+    out.push({ inst, dm, c, hosts: r.clusters.find(x => x.c.id === c.id)?.total ?? 0, added: false });
+    for (const x of r.clusters) if (x.c.clone && srcId(x.c.id) === c.id) out.push({ inst, dm, c: x.c, hosts: x.total, added: true, from: c });
+  }
+  return out;
 }
 
 /** The VMkernel networks of a cluster, which switch carries each, MTU, addressing and the addresses needed for `hosts` hosts. */

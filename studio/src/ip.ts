@@ -4,7 +4,7 @@
 // empty rows from a base block. Stored: only what's entered or proposed (design.plan). No DOM; tested.
 import { IPPLAN, PROFILES, isVsan } from "../../engine/src/index.ts";
 import type { Design, Instance, SizingResult } from "../../engine/src/index.ts";
-import { hostsByCluster } from "./hostnet.ts";
+import { sizedClusters } from "./hostnet.ts";
 import { effectiveNsx } from "./nsx.ts";
 import type { Op } from "./store.ts";
 
@@ -38,7 +38,7 @@ const when: Record<string, (d: Design) => boolean> = {
 
 /** Components needing an FQDN and a static IP (VCF 9.1 first-instance page); each with the plan network it sits on. */
 export function dnsRecords(d: Design, r: SizingResult): DnsRecord[] {
-  const out: DnsRecord[] = [], hosts = hostsByCluster(r);
+  const out: DnsRecord[] = [], sized = sizedClusters(d, r);
   d.topology.instances.forEach((inst, ii) => {
     const h = ha(d, inst) ? 1 : 0, mg = `${inst.id}:vmmgmt`;
     const nsxNodes = [inst.mgmt, ...inst.wlds].map(dm => dm.kind === "mgmt" ? (PROFILES[inst.profile || d.fleet.profile] || PROFILES[d.fleet.profile]).nsx[0] : dm.nsx === "dedicated" ? dm.nsxNodes || 3 : 0).filter(n => n > 0);
@@ -53,7 +53,7 @@ export function dnsRecords(d: Design, r: SizingResult): DnsRecord[] {
         case "fleet": if (ii === 0) add(1); break;
         case "opsNetNode": if (ii === 0) add(Math.max(1, d.fleet.opsNetNodes) + Math.max(0, d.fleet.opsNetCollectors)); break;
         case "edge": add([inst.mgmt, ...inst.wlds].reduce((a, dm) => a + dm.edges.reduce((s, e) => s + (e.nodes || 0), 0), 0)); break;
-        case "host": for (const dm of [inst.mgmt, ...inst.wlds]) for (const c of dm.clusters) add(hosts.get(c.id) || 0, `${rule.label} (${c.name})`, `${c.id}:esx`); break;
+        case "host": for (const x of sized.filter(z => z.inst === inst)) add(x.hosts, `${rule.label} (${x.c.name})`, `${x.c.id}:esx`); break;
       }
     }
   });
@@ -62,7 +62,7 @@ export function dnsRecords(d: Design, r: SizingResult): DnsRecord[] {
 
 /** Every network and IP block the design needs, with the addresses needed today and the recommended subnet size. */
 export function planNets(d: Design, r: SizingResult): PlanNet[] {
-  const out: PlanNet[] = [], hosts = hostsByCluster(r), recs = dnsRecords(d, r), multi = d.topology.instances.length > 1;
+  const out: PlanNet[] = [], sized = sizedClusters(d, r), recs = dnsRecords(d, r), multi = d.topology.instances.length > 1;
   const vlan = (key: string, inst: Instance, name: string, where: string, need: number, fixed?: number) => out.push({ key, inst, name, where, kind: "vlan", need,
     prefix: fixed ?? Math.min(IPPLAN.minPrefix, prefixFor(Math.ceil(need * IPPLAN.growth) + 3)), fixed: fixed !== undefined });
   for (const inst of d.topology.instances) {
@@ -71,8 +71,8 @@ export function planNets(d: Design, r: SizingResult): PlanNet[] {
     for (const dm of [inst.mgmt, ...inst.wlds]) {
       const v = effectiveNsx(d, dm), nodes = dm.edges.reduce((s, e) => s + (e.nodes || 0), 0);
       const edgeOn = dm.clusters.find(c => dm.edges.some(e => e.on === c.id)) || dm.clusters[0];
-      for (const c of dm.clusters) {
-        const n = hosts.get(c.id) || 0, where = at(`${dm.name} / ${c.name}`);
+      for (const { c, hosts: n, added } of sized.filter(z => z.dm === dm)) {   // each cluster has its own networks, clusters sizing added too
+        const where = at(`${dm.name} / ${c.name}`) + (added ? " (added by sizing)" : "");
         vlan(`${c.id}:esx`, inst, "ESX management", where, n);
         vlan(`${c.id}:vmotion`, inst, "vMotion", where, n);
         if (isVsan(c)) vlan(`${c.id}:vsan`, inst, "vSAN", where, n);
