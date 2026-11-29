@@ -368,3 +368,6 @@ figure.diagram svg { display: block; max-width: none; height: auto; }
 /* clusters the sizing added: shown in the topology tree, not selectable */
 .tree li.added .node { cursor: default; border: 1px dashed var(--line); opacity: .85; }
 .summary p.added { margin: 4px 0; }
+.added-card { border: 1px dashed var(--line); border-radius: 8px; padding: 8px 12px; margin: 6px 0 12px; }
+.added-card p { margin: 4px 0; }
+.tree li.added .link { font-size: 12.5px; padding: 0 8px 4px; }
