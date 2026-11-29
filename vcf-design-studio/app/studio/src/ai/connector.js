@@ -68,7 +68,7 @@ export function hostedConnector(url        , doFetch        = (u, i) => fetch(u,
 
 // ---------- OpenAI-style chat completions (OpenAI, OpenRouter, xAI, Ollama, LM Studio, custom) ----------
                                                                                                                             
-                                                                                                                                                
+                                                                                                                                         
                                                                                                                                            
 
 /** Our request → an OpenAI chat-completions request. Tool results become "tool" messages; tool calls carry JSON arguments. */
@@ -80,7 +80,7 @@ export function toOpenAi(req           , tokens                                 
     if (m.role === "assistant") {
       const calls = m.content.filter((b)                                                   => b.type === "tool_use")
         .map(b => ({ id: b.id, type: "function", function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) } }));
-      messages.push({ role: "assistant", content: text || null, ...(calls.length ? { tool_calls: calls } : {}) });
+      messages.push({ role: "assistant", content: text, ...(calls.length ? { tool_calls: calls } : {}) });   // "" not null: Ollama rejects null content
     } else {
       for (const b of m.content) if (b.type === "tool_result") messages.push({ role: "tool", tool_call_id: b.tool_use_id, content: b.is_error ? `Error: ${b.content}` : b.content });
       if (text) messages.push({ role: "user", content: text });

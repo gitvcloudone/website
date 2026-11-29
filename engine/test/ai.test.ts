@@ -150,6 +150,27 @@ test("providers: each goes to its own address with its own key; local ones send 
   await assert.rejects(testConnection(set("xai", { key: "xai-1", model: "nope" }), e404), /xAI \(Grok\) doesn't know that model.*model not found/);
 });
 
+test("Ollama: a tool-only turn is sent with empty text, never null (Ollama rejects null: \"invalid message content type: <nil>\")", async () => {
+  const d = acme(), sent: any[] = [];
+  const script = [
+    () => oaReply({ content: null, tool_calls: [{ id: "a", type: "function", function: { name: "get_design", arguments: "{}" } }] }, "tool_calls"),
+    () => oaReply({ content: "Done." }),
+  ];
+  const ollamaLike = async (_u: string, init: RequestInit) => {   // answers like Ollama's /v1/chat/completions
+    const body = JSON.parse(String(init.body)); sent.push(body);
+    const bad = body.messages.find((m: any) => typeof m.content !== "string");
+    if (bad) return new Response(JSON.stringify({ error: { message: "invalid message content type: <nil>" } }), { status: 400 });
+    return new Response(JSON.stringify(script.shift()!()));
+  };
+  const s = { ...DEFAULT_AI, provider: "ollama" as const, cfg: { ollama: { key: "", base: "", model: "qwen3.6:27b" } } };
+  const out = await ask(connectorFor(s, ollamaLike)!, "qwen3.6:27b", d, redactorFor(d, true), [], "Explain the design", [], ids());
+  assert.equal(out.reply, "Done.");
+  assert.equal(sent[1].messages.find((m: any) => m.role === "assistant").content, "");
+  // and a follow-up question carrying that history works too
+  script.push(() => oaReply({ content: "Still here." }));
+  assert.equal((await ask(connectorFor(s, ollamaLike)!, "qwen3.6:27b", d, redactorFor(d, true), out.history, "you there?", [], ids())).reply, "Still here.");
+});
+
 test("load models: OpenRouter lists only tool-capable models; OpenAI hides non-chat models; Claude uses its own headers", async () => {
   const set = (provider: any, key = "") => ({ ...DEFAULT_AI, provider, cfg: { [provider]: { key, base: "", model: "" } } });
   let r = recorder({ data: [{ id: "anthropic/claude-x", name: "Claude X" }, { id: "google/gemini-y", name: "Gemini Y" }] });
