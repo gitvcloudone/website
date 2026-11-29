@@ -131,7 +131,7 @@ test("VMC defaults are the Broadcom VMC Sizer's assumptions; conservative preset
   const S = S0({ mgmtCluster: "dedicated" }), h = api.HOSTS.find((x: any) => x.id === S.hostType), r = api.size(S, [manual(20000, 1000, false)]);
   assert.equal(r.need.cpu, Math.ceil(20000 / (h.cores * 1.25 * 0.85 * 4) - 1e-9));
   for (const k of ["htWeight", "cpuHeadroom", "vsanMemGiB"]) assert.match(page, new RegExp(`id="${k}" data-k="${k}"`));
-  assert.match(page, /id="conspol">Use conservative assumptions/); assert.match(page, /id="resetpol">Reset to defaults \(Broadcom VMC Sizer\)/);
+  assert.match(page, /id="resetpol">Reset to defaults<\/button>/); assert.doesNotMatch(page, /id="conspol"/, "one reset button");
   assert.match(page, /new Set\(\[\.\.\.POLICY_KEYS, \.\.\.Object\.keys\(BROADCOM_SIZER\)\]\)/, "Reset to defaults restores every value the presets set");
 });
 
@@ -191,4 +191,15 @@ test("VMC stretched: single-AZ SDDCs get their share of the workload alongside s
   const placed = r.sddcs.map((x: any) => x.placed); assert.ok(Math.max(...placed) - Math.min(...placed) < 0.05, `spread evenly: ${placed.map((p: number) => p.toFixed(2))}`);
   const st = api.size(S, [manual(8000, 32000, true)]);
   for (const x of st.sddcs.slice(2)) assert.equal(x.placed, 0, "always-stretched workload never runs in a single-AZ SDDC");
+});
+
+test("VMC storage slider: guest used (0%) to allocated (100%); older Guest used / Allocated settings load as 0% / 100%; Start new sizing at the top", () => {
+  assert.equal(api.DEFAULTS.storPct, 0); assert.ok(!("storageBasis" in api.DEFAULTS));
+  const g = [{ ...manual(100, 400, false), values: { vms: 10, vcpu: 100, vramGiB: 400, usedTiB: 100, allocTiB: 300, templTiB: 0 } }];
+  const at = (x: object) => api.size(S0(x), g).storWork;
+  assert.equal(at({ storPct: 0 }), 100); assert.equal(at({ storPct: 100 }), 300); assert.equal(at({ storPct: 30 }), 160, "used + 30% of the gap");
+  assert.equal(at({ storPct: undefined, storageBasis: "allocated" }), 300, "older engine input still works");
+  assert.match(page, /<input type="range" id="storPct" data-k="storPct" min="0" max="100" step="5"/);
+  assert.match(page, /if \(src\.storPct === undefined\) S\.storPct = src\.storageBasis === "allocated" \? 100 : 0;/, "saved settings keep their basis");
+  assert.match(page, /<button type="button" class="ghost startnew" id="startnewtop"/); assert.match(page, /document\.querySelectorAll\("\.startnew"\)\) b\.addEventListener/);
 });
