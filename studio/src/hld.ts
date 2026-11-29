@@ -30,6 +30,8 @@ export interface Hld {
   tool: string;
   title: string; customer: string; site: string; version: string; date: string; status: string;
   summary: string; sections: Section[];
+  /** cover lines in place of Site / VCF version / Date / Status (other documents made with these exporters, e.g. the VMC sizing report) */
+  cover?: [label: string, value: string][];
 }
 
 // ---------- helpers ----------

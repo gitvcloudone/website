@@ -266,7 +266,11 @@ dialog::backdrop { background: rgb(0 0 0 / .35); }
 
         nav button.nav-toggle { background: none; border: none; color: rgba(255,255,255,0.8); padding: 8px; }
         footer { margin-top: 24px; }
-    </style>
+    .strun{margin:10px 0 4px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.strun .stl{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;padding:3px 0;font-size:13.5px}
+.strun .stl span:nth-child(2){overflow-wrap:anywhere}
+@media (max-width:560px){.strun .stl{grid-template-columns:auto 1fr}.strun .stl .hint{grid-column:2}}
+</style>
 <style>
 /* cards never grow past their column: wide tables scroll inside them */
 .card { grid-template-columns: minmax(0, 1fr); }
@@ -470,7 +474,7 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
   </section>
 
   <section class="card">
-    <header><h2>Sizing policy</h2><button class="link" type="button" id="resetpol">Reset to defaults</button></header>
+    <header><h2>Sizing policy</h2><span class="row" style="gap:14px"><button class="link" type="button" id="bcpol">Use Broadcom VMC Sizer assumptions</button><button class="link" type="button" id="resetpol">Reset to defaults</button></span></header>
     <div class="grid">
       <label class="f">CPU ratio (vCPU : physical core)<input type="number" id="cpuRatio" data-k="cpuRatio" step="0.1" min="0.5"></label>
       <label class="f">Target RAM ratio (vRAM : host RAM)<input type="number" id="ramRatio" data-k="ramRatio" step="0.05" min="1" max="2"></label>
@@ -478,7 +482,11 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
       <label class="f">Memory fill target (%)<input type="number" id="memFill" data-k="memFill" step="1" min="10" max="100"></label>
       <label class="f">VM memory overhead (%)<input type="number" id="vmOverhead" data-k="vmOverhead" step="1" min="0" max="30"></label>
       <label class="f">Growth over contract term (%)<input type="number" id="growth" data-k="growth" step="1" min="0"></label>
+      <label class="f">Hyper-threading weight (%)<input type="number" id="htWeight" data-k="htWeight" step="1" min="0" max="100"></label>
+      <label class="f">CPU headroom (%)<input type="number" id="cpuHeadroom" data-k="cpuHeadroom" step="1" min="0" max="90"></label>
+      <label class="f">vSAN memory per host (GiB)<input type="number" id="vsanMemGiB" data-k="vsanMemGiB" step="1" min="0" max="256"></label>
     </div>
+    <p class="hint" style="margin:0" id="polset"></p>
     <p class="hint" style="margin:0" id="growthhint"></p>
     <p class="hint" style="margin:0" id="ramhint"></p>
   </section>
@@ -611,6 +619,7 @@ function cidrFor(hosts, stretched) {
 const DEFAULTS = {
   hostType: "i7i.metal-24xl", stOn: false, azSel: {}, appliance: "auto",   // azSel: { "<SDDC number>": "single" } (unlisted SDDCs are stretched when stOn)
   cpuRatio: 3, memReserve: 8, memFill: 90, ramRatio: 1, vmOverhead: 3, growth: 0,
+  htWeight: 0, cpuHeadroom: 0, vsanMemGiB: 0,   // Broadcom VMC Sizer style: hyper-threading credit and CPU headroom (% of cores), vSAN memory per host (GiB)
   sddcCount: 0, mgmtCluster: "shared", mgmtHosts: 4, wlClusters: 0, maxCluster: 16, maxClusters: 20, mgmtStorTiB: 10.1,
   storageBasis: "used", vsanSlack: 25, compression: 1.25, extOn: false, extPct: 100,
   tierOn: false, tierSel: {}, tierRatio: 100, tierDrives: 1, activePct: 20,   // tierSel: { "<SDDC number>": [cluster numbers] }
@@ -658,7 +667,7 @@ function hostConfig(h, s, tierOn, arch) {
   const tierGiB = tiering ? Math.min(wantGiB, h.driveGiB) : 0;
   const vsanDrives = Math.max(0, capDrives - tierDrives);
   const afwRam = s.afwOn ? AFW_RAM_GIB : 0;
-  const memUsable = ((h.ramGiB - afwRam) * (1 - s.memReserve / 100) + tierGiB) * (s.memFill / 100);
+  const memUsable = Math.max(0, (h.ramGiB - afwRam) * (1 - s.memReserve / 100) - (Number(s.vsanMemGiB) || 0) + tierGiB) * (s.memFill / 100);
   return {
     host: h, arch, capDrives, tiering, tierDrives, mirror: tiering && tierDrives === 2, maxTier: 2, wantGiB, tierGiB, tierShort: tiering && tierGiB < wantGiB - 0.5,
     vsanDrives, rawVsanTiB: vsanDrives * h.driveTiB, memUsable, effRamGiB: h.ramGiB + tierGiB,
@@ -774,15 +783,18 @@ const addD = (a, b) => ({ cores: a.cores + b.cores, vcpu: a.vcpu + b.vcpu, ram: 
 // demand of share x of pool p in a cluster (tier: a memory-tiered cluster, which doesn't overcommit memory)
 const demandOf = (p, x, ext, tier) => ({ cores: p.cores * x, vcpu: p.vcpu * x, ram: (tier ? p.ramT : p.ram) * x, vram: p.vram * x, vsan: p.stor * x * (1 - ext) });
 // cfgs: the host configs for this SDDC's vSAN architecture; stS: the SDDC is stretched (a cluster is stretched when its groups need it and the SDDC is)
-function ctxOf(p, cfgs, tier, stS) {
+function ctxOf(p, cfgs, tier, stS, s) {
   const cfg = tier ? cfgs.T : cfgs.B;
   const hc = p.coresOpt || cfg.host.cores;
-  return { cfg, stretched: !!(p.stretched && stS), coresOpt: p.coresOpt, hostCores: hc, perHostCores: Math.max(1, hc - cfg.afwCores) };
+  return { cfg, stretched: !!(p.stretched && stS), coresOpt: p.coresOpt, hostCores: hc, perHostCores: Math.max(1, (hc - cfg.afwCores) * coreEff(s)) };
 }
 // compute hosts (per AZ for stretched) a demand needs, before HA and rounding
 const realHosts = (d, ctx) => Math.max(d.cores / ctx.perHostCores, d.ram / ctx.cfg.memUsable);
+// Effective cores per physical core: hyper-threading credit less CPU headroom (both 0 by default, so 1).
+function coreEff(s) { return s ? (1 + (Number(s.htWeight) || 0) / 100) * (1 - (Number(s.cpuHeadroom) || 0) / 100) : 1; }
 function minHostsFor(p, cfg, shared, c1Min, stS) {
   let f = shared ? c1Min : 2;
+  if (stS && !p.stretched && !shared) f = Math.max(f, 3);   // single-AZ secondary clusters in a stretched SDDC need 3+ hosts (VMC, SDDC 1.24v5+)
   if (p.coresOpt && !cfg.host.coreOpts.two.includes(p.coresOpt)) f = Math.max(f, p.stretched && stS ? 6 : 3);
   return f;
 }
@@ -800,7 +812,7 @@ function maxShare(p, xmax, base, ctx, s, floor, cap, ext) {
 // Memory tiering is chosen per cluster position: s.tierSel[SDDC number] lists the tiered cluster numbers.
 function fillSddc(rem, cfg, s, appliance, lim, allowOver, idx, relax) {
   const stS = sddcStretched(s, idx + 1), st = stS, cs = stS ? cfg.osa : cfg.esa;
-  const cx0 = (p, tier) => ctxOf(p, cs, tier, stS);
+  const cx0 = (p, tier) => ctxOf(p, cs, tier, stS, s);
   const N = s.wlClusters > 0 ? Math.round(s.wlClusters) : 0;
   const slots = N ? Math.max(N, s.mgmtCluster === "dedicated" ? 2 : 1) : s.maxClusters;
   const ext = cfg.extOn ? s.extPct / 100 : 0;
@@ -1323,6 +1335,14 @@ if (typeof module !== "undefined") module.exports = { parseRVTools, buildGroups,
 <script>
 "use strict";
 const S = { ...DEFAULTS, tierSel: {}, azSel: {}, customer: "", region: "", notes: "" };
+// The Broadcom VMC Sizer's default assumptions (CPU headroom 15%, hyper-threading 25%, 4 vCPU per core, 18 GiB vSAN memory per i4i host,
+// RAM ratio 1.25, 20% slack, 1.25 storage efficiency). Its other allowances are zero, so this calculator's memory reserve and fill go to 0% and 100%.
+const BROADCOM_SIZER = { cpuRatio: 4, htWeight: 25, cpuHeadroom: 15, vsanMemGiB: 18, memReserve: 0, memFill: 100, ramRatio: 1.25, vsanSlack: 20, compression: 1.25 };
+const POLICY_KEYS = ["cpuRatio", "ramRatio", "memReserve", "memFill", "vmOverhead", "growth", "htWeight", "cpuHeadroom", "vsanMemGiB"];
+function assumptionSet() {
+  const same = (o) => Object.keys(BROADCOM_SIZER).every(k => Math.abs((+S[k] || 0) - (+o[k] || 0)) < 1e-9);
+  return same(BROADCOM_SIZER) ? "Broadcom VMC Sizer assumptions" : same(DEFAULTS) ? "vCloudOne defaults" : "custom";
+}
 let groups = [];
 let files = [];
 let gid = 1;
@@ -1331,7 +1351,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const nf = (n, d = 0) => (n === null || n === undefined || !isFinite(n)) ? "–" : Number(n).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const pct = (x, d = 0) => (x === null || x === undefined || !isFinite(x)) ? "–" : nf(x * 100, d) + "%";
-const newOpts = () => ({ cpuPeak: 0, ramPeak: 0, cores: 0, stretch: true, tier: false, place: "auto", drTo: "", drMode: "storage" });
+const newOpts = () => ({ cpuPeak: 0, ramPeak: 0, cores: 0, stretch: false, tier: false, place: "auto", drTo: "", drMode: "storage" });
 const FIELDS = [["vms", "VMs", 0], ["vcpu", "vCPU", 0], ["vramGiB", "vRAM GiB", 0], ["usedTiB", "Used TiB", 1], ["allocTiB", "Allocated TiB", 1], ["templTiB", "Templates TiB", 1]];
 
 // ---------- tips and "not yet on VMC" markers ----------
@@ -1358,7 +1378,7 @@ const soonHost = (h) => `<b>Not offered on VMC yet.</b> Figures use the EC2 spec
 }
 // Field tips: what the field does, why the default is what it is, and when to change it. Functions so they can show current values.
 const TIPS = {
-  stOn: () => "Off: every SDDC is single AZ on vSAN ESA. On: choose Stretched or Single AZ for each SDDC below (it's fixed when the SDDC is created). In a stretched SDDC, Cluster-1 is stretched, and groups ticked <b>Stretched (AZ resilience)</b> run on stretched clusters: hosts split evenly across two AZs on vSAN OSA, each AZ holding the full workload, so about twice the hosts. Other groups go to single-AZ SDDCs, or to single-AZ clusters in a stretched SDDC (SDDC 1.24v5+). 6+ hosts per stretched cluster qualify for the 99.99% SLA.",
+  stOn: () => "Off: every SDDC is single AZ on vSAN ESA. On: choose Stretched or Single AZ for each SDDC below (it's fixed when the SDDC is created). In a stretched SDDC, Cluster-1 is stretched, and the workload you tick under <b>What runs stretched</b> runs on stretched clusters: hosts split evenly across two AZs on vSAN OSA, each AZ holding the full workload, so about twice the hosts. Nothing is ticked at first: the rest goes to single-AZ SDDCs, or to single-AZ clusters (3+ hosts) in a stretched SDDC (SDDC 1.24v5+). Stretched clusters hold up to 16 hosts (8 per AZ); 6+ hosts per stretched cluster qualify for the 99.99% SLA.",
   appliance: () => "vCenter, NSX Managers and NSX Edges, fully reserved in Cluster-1. <b>Auto</b> picks Large above 30 hosts or 3,000 VMs, the size Broadcom recommends there. Large needs 3+ hosts in Cluster-1 (6+ stretched) and is required for Multi-Edge.",
   sddcCount: () => "<b>Auto</b> uses as few SDDCs as VMC's limits allow (300 hosts, up to 20 clusters per SDDC) and spreads the workload evenly over them. Set a number to split an estate on purpose, e.g. per business unit or to spread north-south traffic over more Edges. Each SDDC adds its own management appliances.",
   mgmtHosts: () => `Host count for a management-only Cluster-1. Default 4 keeps management on its own failure domain with room for add-ons; it's raised automatically if the management load or the Large-appliance minimum needs more.`,
@@ -1372,6 +1392,9 @@ const TIPS = {
   cpuRatio: () => "vCPU per physical core. 3:1 is a balanced default for general-purpose workloads on these hosts and leaves headroom for IDS/IPS inspection. Use 1–2:1 for latency-sensitive or busy workloads (databases, VDI), 4–5:1 for lightly used estates; groups with a peak CPU % ignore it.",
   ramRatio: () => "vRAM per GiB of host RAM. 1.0 (no overcommit) is the safe default because VMC hosts run without a spare host. The VMC Sizer uses 1.25; go above 1 only when active memory is well below allocated. Ignored on tiered clusters.",
   memReserve: () => "Host RAM set aside for ESXi, vSAN and host services before VMs. 8% is this calculator's allowance for those on VMC hosts; raise it if hosts run many small VMs or vSAN is busy.",
+  htWeight: () => "Extra CPU capacity credited to hyper-threading, as a % of physical cores. 0 (this calculator's default) counts physical cores only; the Broadcom VMC Sizer uses 25%. Each host's capacity is cores × (1 + weight) × (1 − headroom) × CPU ratio.",
+  cpuHeadroom: () => "CPU capacity held back on every host, as a % of cores. 0 by default (the CPU ratio already leaves headroom); the Broadcom VMC Sizer uses 15% with 4 vCPU per core.",
+  vsanMemGiB: () => "Host RAM taken by vSAN on each host, in GiB, on top of the host memory reserve. 0 by default (the 8% reserve covers it); the Broadcom VMC Sizer uses 18 GiB per i4i host, which the Broadcom preset applies to every host type.",
   memFill: () => "How full host RAM may get. 90% leaves room for spikes and for DRS to balance; lower it for bursty workloads.",
   vmOverhead: () => "Extra memory ESXi uses per VM (video, page tables). 3% is typical for mid-size VMs; raise it for many small VMs.",
   growth: () => "One uplift for the contract term, applied to workload but not management. Use the growth you expect over a 1- or 3-year commitment.",
@@ -1416,6 +1439,8 @@ function refreshForm() {
     if (el.type === "checkbox") el.checked = !!S[k]; else el.value = S[k];
   }
   const h = hostById(S.hostType), st = !!S.stOn, arch = archFor(S);
+  const set = assumptionSet(), ce = coreEff(S);
+  $("polset").innerHTML = `Assumptions: <b>${set}</b>${ce !== 1 ? ` · each physical core counts as ${nf(ce, 3)} cores, so ${nf(S.cpuRatio * ce, 2)} vCPU per physical core` : ""}${set === "Broadcom VMC Sizer assumptions" && S.vmOverhead ? ` · VM memory overhead (${S.vmOverhead}%) is this calculator's own and stays on` : ""}.`;
   $("extPctV").textContent = S.extPct + "%";
   $("extPct").disabled = !S.extOn;
   $("extPctWrap").style.opacity = S.extOn ? 1 : .5;
@@ -1463,9 +1488,10 @@ document.addEventListener("input", e => {
   refreshForm(); if (k === "stOn") renderGroups(); recalc();
 });
 $("resetpol").addEventListener("click", () => {
-  for (const k of ["cpuRatio", "ramRatio", "memReserve", "memFill", "vmOverhead", "growth"]) S[k] = DEFAULTS[k];
+  for (const k of new Set([...POLICY_KEYS, ...Object.keys(BROADCOM_SIZER)])) S[k] = DEFAULTS[k];   // also undoes the Broadcom preset's storage values
   refreshForm(); recalc();
 });
+$("bcpol").addEventListener("click", () => { Object.assign(S, BROADCOM_SIZER); refreshForm(); recalc(); });
 $("resetsddc").addEventListener("click", () => {
   for (const k of ["stOn", "azSel", "appliance", "sddcCount", "mgmtCluster", "mgmtHosts", "wlClusters", "maxCluster"]) S[k] = DEFAULTS[k];
   refreshForm(); recalc();
@@ -1668,7 +1694,7 @@ function recalc() {
   const best = Math.min(...comp.map(c => c.rr.hosts));
   const limTxt = { CPU: "CPU", RAM: "RAM", Storage: "Storage", Minimum: "Minimum hosts" }[r.limiter];
   const ramCell = (cls) => { const d = cls.reduce((a, c) => a + c.total * h.ramGiB, 0), tg = cls.reduce((a, c) => a + c.total * (c.tier ? c.tierGiB : 0), 0); return tg ? `${nf(d)} + ${nf(tg)}` : nf(d); };
-  const util = (c) => `${nf(c.d.vcpu / (c.total * c.hostCores), 1)} vCPU/core · CPU ${pct(c.d.cores / (c.total * c.hostCores))} · RAM ${pct(c.d.ram / (c.total * c.effRamGiB))} · vSAN ${pct(c.vsanUsable ? c.d.vsan / c.vsanUsable : null)}`;
+  const util = (c) => `${nf(c.d.vcpu / (c.total * c.hostCores), 1)} vCPU/core · CPU ${pct(c.d.cores / (c.total * c.hostCores * coreEff(S)))} · RAM ${pct(c.d.ram / (c.total * c.effRamGiB))} · vSAN ${pct(c.vsanUsable ? c.d.vsan / c.vsanUsable : null)}`;
   const hostsCell = (c) => c.setHosts ? `${nf(c.total)} <span class="hint">${c.total > c.setHosts ? `(set ${c.setHosts}, needs ${c.total})` : "(set)"}</span>` : c.stretched ? `${nf(c.total)} <span class="hint">(${nf(c.total / 2)} per AZ)</span>` : `${nf(c.total)}`;
   const tags = (c) => [S.stOn ? (c.stretched ? "stretched" : "single AZ") : "", c.dr ? "DR replica" : "", c.own ? "own clusters" : ""].filter(Boolean);
   const roleTxt = (c, i) => (c.role === "mgmt" ? "Cluster-1 (management only)" : (c.role === "shared" ? "Cluster-1 (management + workloads)" : `Cluster-${i}`))
@@ -1738,16 +1764,19 @@ function recalc() {
       ${comp.map(({ x, rr }) => `<tr class="${x.id === S.hostType ? "sel" : ""}"><td>${x.id}${x.future ? ast(soonHost(x)) : ""}${rr.hosts === best ? ' <span class="pill good">fewest</span>' : ""}</td><td class="n num">${nf(rr.hosts)}</td><td class="n num">${nf(rr.n)}</td><td class="n num">${nf(rr.clusters)}</td><td class="n num">${nf(rr.cores)}</td><td>${rr.limiter}</td><td class="n num">${pct(rr.vsanPct)}</td></tr>`).join("")}
     </tbody></table></div>
   </section>
-
+${RPT ? recCard(RPT.rankOptions(size, HOSTS, S, groups)) : ""}
   <section class="card">
     <header><h3>Checks</h3></header>
     <ul class="warns">${r.warnings.map(w => `<li class="${w.lvl}">${esc(w.t)}</li>`).join("") || "<li>No issues found.</li>"}</ul>
   </section>
 
   <section class="card">
-    <div class="row"><button type="button" id="xls">Export to Excel</button><span class="hint" id="xlsmsg"></span></div>
+    <div class="row"><button type="button" id="xls">Export to Excel</button><button type="button" id="rptdocx">Report (Word)</button><button type="button" id="rptpdf">Report (PDF)</button><span class="hint" id="xlsmsg"></span></div>
+    <p class="hint" style="margin:6px 0 0">The report: summary and deciding factor, workload, assumptions, SDDCs and clusters, options compared, management and add-ons, checks and sources. PDF opens your browser's print dialog: choose Save as PDF.</p>
   </section>`;
   $("xls").addEventListener("click", exportXlsx);
+  $("rptdocx").addEventListener("click", () => exportReport("docx"));
+  $("rptpdf").addEventListener("click", () => exportReport("pdf"));
   $("dlsvg").addEventListener("click", () => downloadDiagram("svg"));
   $("dlpng").addEventListener("click", () => downloadDiagram("png"));
   $("expand").addEventListener("click", openOv);
@@ -1806,10 +1835,40 @@ function renderAzSel(r) {
     return `<div class="tsel"><div class="nm"><b>SDDC ${k}</b><span>${info}</span></div><div class="row" style="gap:8px;flex-wrap:nowrap">
       <select data-az="${k}" aria-label="SDDC ${k} type"><option value="stretched" ${v === "stretched" ? "selected" : ""}>Stretched (two AZs, vSAN OSA)</option><option value="single" ${v === "single" ? "selected" : ""}>Single AZ (vSAN ESA)</option></select>
       ${x ? "" : `<button type="button" class="link" data-azclear="${k}">Clear</button>`}</div></div>`;
-  }).join("") + `<p class="hint" style="margin:4px 0 0">Set when the SDDC is created; it can't be changed later. Groups ticked <i>Stretched (AZ resilience)</i> run on stretched clusters; the others go to single-AZ SDDCs, or to single-AZ clusters in a stretched SDDC.</p>`;
+  }).join("") + `<p class="hint" style="margin:4px 0 0">Set when the SDDC is created; it can't be changed later.</p>` + stretchList(r);
 }
-$("azsel").addEventListener("change", e => { const c = e.target.closest("[data-az]"); if (!c) return; setAz(+c.dataset.az, c.value); recalc(); });
-$("azsel").addEventListener("click", e => { const c = e.target.closest("[data-azclear]"); if (!c) return; setAz(+c.dataset.azclear, "stretched"); recalc(); });
+// What runs stretched: Cluster-1 always; each workload group is ticked to run on stretched clusters (the same tick as in the workload list).
+// Each line shows what stretching that group adds, from a re-size with only that tick changed.
+function stretchList(r) {
+  if (!r.sddcs.some(x => x.stretched) && !groups.some(g => g.include && g.opts && g.opts.stretch !== false)) return "";
+  const inc = groups.filter(g => g.include && (g.values.vcpu > 0 || g.values.vramGiB > 0));
+  const impact = (g) => {
+    if (inc.length > 40) return "";
+    const was = g.opts.stretch !== false; let n;
+    try { g.opts.stretch = !was; n = size(S, groups).hosts; } finally { g.opts.stretch = was; }
+    const d = was ? r.hosts - n : n - r.hosts;
+    return d > 0 ? `${was ? "stretching it adds" : "would add"} ${nf(d)} host${d === 1 ? "" : "s"}` : "no extra hosts";
+  };
+  const on = inc.filter(g => g.opts.stretch !== false).length;
+  const byFile = files.some(f => f.status === "ok") && scope.groupBy !== "cluster";
+  return `<div class="strun"><div class="row" style="justify-content:space-between;gap:8px"><b>What runs stretched</b><span class="row" style="gap:12px">
+      <button type="button" class="link" data-stall="1">Tick all</button><button type="button" class="link" data-stall="0">Clear</button></span></div>
+    <label class="stl"><input type="checkbox" checked disabled> <span>Cluster-1 (management appliances)</span><span class="hint">always stretched in a stretched SDDC</span></label>
+    ${inc.map(g => `<label class="stl"><input type="checkbox" data-stg="${g.id}" ${g.opts.stretch !== false ? "checked" : ""}> <span>${esc(g.name)}</span><span class="hint">${impact(g)}</span></label>`).join("")}
+    <p class="hint" style="margin:4px 0 0">${on ? `${on} of ${inc.length} workload group${inc.length === 1 ? "" : "s"} on stretched clusters (up to 16 hosts, 8 per AZ; each AZ holds the full workload).` : "No workload is stretched: it runs on single-AZ clusters (3–16 hosts) in one AZ, and only Cluster-1 spans both AZs."} Unticked workload has the 99.9% single-AZ SLA.
+    ${byFile ? ` To choose cluster by cluster, <button type="button" class="link" data-stbycl="1">group RVTools by vSphere cluster</button>.` : ""}</p></div>`;
+}
+$("azsel").addEventListener("change", e => {
+  const g = e.target.closest("[data-stg]");
+  if (g) { const x = groups.find(q => q.id === +g.dataset.stg); if (x) { x.opts.stretch = g.checked; renderGroups(); recalc(); } return; }
+  const c = e.target.closest("[data-az]"); if (!c) return; setAz(+c.dataset.az, c.value); recalc();
+});
+$("azsel").addEventListener("click", e => {
+  const all = e.target.closest("[data-stall]");
+  if (all) { for (const g of groups) if (g.include) (g.opts || (g.opts = newOpts())).stretch = all.dataset.stall === "1"; renderGroups(); recalc(); return; }
+  if (e.target.closest("[data-stbycl]")) { scope.groupBy = "cluster"; $("sc_group").value = "cluster"; rebuildRV(); return; }
+  const c = e.target.closest("[data-azclear]"); if (!c) return; setAz(+c.dataset.azclear, "stretched"); recalc();
+});
 
 // ---------- topology diagram (SVG, colours inlined so downloads match the screen) ----------
 function diagramSvg(r, width) {
@@ -1817,7 +1876,7 @@ function diagramSvg(r, width) {
   const C = { panel: v("--panel", "#fff"), bg: v("--bg", "#f4f6f8"), ink: v("--ink", "#16202b"), muted: v("--muted", "#5b6876"), line: v("--line", "#d8dee5"),
     accent: v("--accent", "#1d6a86"), soft: v("--accent-soft", "#e3f0f5"), warn: v("--warn", "#9a5b00"), warnSoft: v("--warn-soft", "#fbefdc"), crit: v("--crit", "#b0261c"), good: v("--good", "#2b7a4b") };
   const F = "IBM Plex Sans, Segoe UI, Arial, sans-serif", M = "IBM Plex Mono, Menlo, monospace";
-  const W = Math.max(380, Math.round(width || 660)), PAD = 10, TW = 158, TH = 96, GAP = 8;
+  const W = Math.max(380, Math.round(width || 660)), PAD = 10, TW = 158, OFF = S.stOn ? 13 : 0, TH = 96 + OFF, GAP = 8;   // OFF: a row for "Stretched / Single AZ" when stretched clusters are on
   const cut = (t, n) => { t = String(t); return t.length > n ? t.slice(0, Math.max(1, n - 1)) + "…" : t; };
   const x = (t) => esc(t);
   const out = []; let y = 8;
@@ -1838,27 +1897,30 @@ function diagramSvg(r, width) {
   const sdTops = [];
   r.sddcs.forEach((sd, ii) => {
     const startY = y, rows = Math.ceil(sd.clusters.length / perRow);
-    const info = `${sd.total} hosts · ${sd.clusters.length} cluster${sd.clusters.length > 1 ? "s" : ""} · mgmt CIDR ${sd.cidr.rec}`;
+    const nS = sd.clusters.filter(c => c.stretched).length, nA = sd.clusters.length - nS;
+    const info = `${sd.total} hosts · ${S.stOn && sd.stretched ? [nS ? `${nS} stretched` : "", nA ? `${nA} single-AZ` : ""].filter(Boolean).join(" + ") + ` cluster${sd.clusters.length > 1 ? "s" : ""}` : `${sd.clusters.length} cluster${sd.clusters.length > 1 ? "s" : ""}`} · mgmt CIDR ${sd.cidr.rec}`;
     const hh = 40, sh = hh + rows * (TH + GAP) + 6;
     const body = [];
     sd.clusters.forEach((c, k) => {
       const cx = SX + 8 + (k % perRow) * (TW + GAP), cy = startY + hh + Math.floor(k / perRow) * (TH + GAP);
       const c1 = c.role !== "work", name = c1 ? "Cluster-1" : `Cluster-${k + 1}`;
-      const u = [c.d.cores / (c.total * c.hostCores), c.d.ram / (c.total * c.effRamGiB), c.vsanUsable ? c.d.vsan / c.vsanUsable : null];
+      const u = [c.d.cores / (c.total * c.hostCores * coreEff(S)), c.d.ram / (c.total * c.effRamGiB), c.vsanUsable ? c.d.vsan / c.vsanUsable : null];
       const tag = c.role === "mgmt" ? "mgmt only" : c.role === "shared" ? "mgmt + wl" : c.dr ? "DR replica" : c.own ? "own" : "";
       body.push(`<g data-cl="${ii + 1}-${k + 1}"><title>${x(`SDDC ${ii + 1} ${name}: ${c.total} hosts, ${c.prot}, limited by ${c.limiter}${c.groups.length ? ". Groups: " + c.groups.join(", ") : ""}`)}</title>`,
-        box(cx, cy, TW, TH, { fill: c1 ? C.warnSoft : C.panel, stroke: c.total > S.maxCluster ? C.crit : c.dr ? C.muted : C.accent, dash: c.dr ? "4 3" : "" }),
+        box(cx, cy, TW, TH, { fill: c1 ? C.warnSoft : C.panel, stroke: c.total > S.maxCluster ? C.crit : c.dr ? C.muted : C.accent, dash: c.dr ? "4 3" : "", sw: c.stretched ? 2.4 : 1.2 }),
+        OFF ? txt(cx + 8, cy + 28, c.stretched ? "STRETCHED · AZ-a + AZ-b" : "SINGLE AZ", { size: 8.5, bold: true, fill: c.stretched ? C.accent : C.muted }) : "",
         txt(cx + 8, cy + 15, name, { mono: true, bold: true, size: 11 }),
         tag ? txt(cx + TW - 8, cy + 15, tag, { anchor: "end", size: 9, fill: c1 ? C.warn : C.muted }) : "",
-        txt(cx + 8, cy + 28, cut(c.groups.length ? c.groups.join(", ") : (c.role === "mgmt" ? "management appliances" : ""), 27), { size: 9.5, fill: C.muted }));
-      if (c.stretched) body.push(line(cx + TW / 2, cy + 34, cx + TW / 2, cy + 60, { stroke: C.line, sw: 1 }),
-        txt(cx + TW / 4, cy + 49, String(c.total / 2), { anchor: "middle", mono: true, bold: true, size: 15 }), txt(cx + 3 * TW / 4, cy + 49, String(c.total / 2), { anchor: "middle", mono: true, bold: true, size: 15 }),
-        txt(cx + TW / 4, cy + 59, "AZ-a", { anchor: "middle", size: 9, fill: C.muted }), txt(cx + 3 * TW / 4, cy + 59, "AZ-b", { anchor: "middle", size: 9, fill: C.muted }));
-      else body.push(txt(cx + 8, cy + 54, String(c.total), { mono: true, bold: true, size: 19 }), txt(cx + 12 + String(c.total).length * 11.5, cy + 54, "hosts", { size: 10, fill: C.muted }));
-      if (c.tier) body.push(txt(cx + TW - 8, cy + 54, "tier*", { anchor: "end", size: 10, bold: true, fill: C.warn }));
+        txt(cx + 8, cy + 28 + OFF, cut(c.groups.length ? c.groups.join(", ") : (c.role === "mgmt" ? "management appliances" : ""), 27), { size: 9.5, fill: C.muted }));
+      const o = cy + OFF;
+      if (c.stretched) body.push(`<rect x="${cx + 6}" y="${o + 34}" width="${TW - 12}" height="29" rx="4" fill="${C.soft}"/>`, line(cx + TW / 2, o + 34, cx + TW / 2, o + 63, { stroke: C.accent, sw: 1, dash: "3 2" }),
+        txt(cx + TW / 4, o + 50, String(c.total / 2), { anchor: "middle", mono: true, bold: true, size: 15 }), txt(cx + 3 * TW / 4, o + 50, String(c.total / 2), { anchor: "middle", mono: true, bold: true, size: 15 }),
+        txt(cx + TW / 4, o + 60, "AZ-a", { anchor: "middle", size: 9, fill: C.muted }), txt(cx + 3 * TW / 4, o + 60, "AZ-b", { anchor: "middle", size: 9, fill: C.muted }));
+      else body.push(txt(cx + 8, o + 54, String(c.total), { mono: true, bold: true, size: 19 }), txt(cx + 12 + String(c.total).length * 11.5, o + 54, "hosts", { size: 10, fill: C.muted }));
+      if (c.tier) body.push(txt(cx + TW - 8, o + 54, "tier*", { anchor: "end", size: 10, bold: true, fill: C.warn }));
       u.forEach((val, j) => {
         if (val === null) return;
-        const bx = cx + 8 + j * 48, by = cy + 70, f = Math.max(0, Math.min(1, val));
+        const bx = cx + 8 + j * 48, by = cy + OFF + 70, f = Math.max(0, Math.min(1, val));
         body.push(`<rect x="${bx}" y="${by}" width="42" height="5" rx="2" fill="${C.bg}" stroke="${C.line}" stroke-width=".6"/>`, `<rect x="${bx}" y="${by}" width="${42 * f}" height="5" rx="2" fill="${val > 0.95 ? C.warn : C.accent}"/>`,
           txt(bx, by + 15, `${["CPU", "RAM", "vSAN"][j]} ${Math.round(val * 100)}%`, { size: 8.5, fill: C.muted }));
       });
@@ -1879,6 +1941,14 @@ function diagramSvg(r, width) {
       `<path d="M${SX + SW + 7} ${yb - 4} L${SX + SW + 1} ${yb} L${SX + SW + 7} ${yb + 4}" fill="none" stroke="${C.warn}" stroke-width="1.4"/>`,
       `<text x="${xa + 3}" y="${(ya + yb) / 2}" font-family="${F}" font-size="9" font-weight="600" fill="${C.warn}" transform="rotate(90 ${xa + 3} ${(ya + yb) / 2})" text-anchor="middle">DR</text>`);
   });
+  if (r.sddcs.some(sd => sd.stretched)) {   // legend
+    const lw = Math.floor((SW - 40) / 5.3);
+    out.push(`<rect x="${SX + 2}" y="${y}" width="22" height="12" rx="3" fill="${C.soft}" stroke="${C.accent}" stroke-width="2"/>`,
+      txt(SX + 30, y + 10, cut("Stretched: hosts split across AZ-a and AZ-b, each AZ able to run the full workload; up to 8 hosts per AZ.", lw), { size: 9.5, fill: C.muted }),
+      `<rect x="${SX + 2}" y="${y + 18}" width="22" height="12" rx="3" fill="${C.panel}" stroke="${C.accent}" stroke-width="1.2"/>`,
+      txt(SX + 30, y + 28, cut("Single AZ: all hosts in one AZ (3–16 hosts in a stretched SDDC); 99.9% SLA.", lw), { size: 9.5, fill: C.muted }));
+    y += 38;
+  }
   y -= 4;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${y}" width="${W}" height="${y}" style="max-width:100%;height:auto;display:block" role="img" aria-label="VMC topology diagram"><rect width="${W}" height="${y}" fill="${C.panel}"/>${out.join("")}</svg>`;
 }
@@ -1998,7 +2068,7 @@ async function exportXlsx() {
   const today = new Date().toISOString().slice(0, 10);
   const st = r.stAny;
   const sum = [["VMware Cloud on AWS sizing", ""], ["Customer", S.customer], ["Region", S.region], ["Date", today], ["Notes", S.notes], [],
-    ["Host type", r.host.id + (r.host.future ? " (not yet offered on VMC: estimate)" : "")], ["Stretched clusters", S.stOn ? "on" : "off"], ["SDDC types", r.sddcs.map((x, i) => `SDDC ${i + 1}: ${x.stretched ? "stretched (vSAN OSA)" : "single AZ (vSAN ESA)"}`).join("; ")],
+    ["Host type", r.host.id + (r.host.future ? " (not yet offered on VMC: estimate)" : "")], ["Sizing assumptions", assumptionSet()], ["Stretched clusters", S.stOn ? `on · ${groups.filter(g => g.include && g.opts && g.opts.stretch !== false).map(g => g.name).join(", ") || "Cluster-1 only"} stretched` : "off"], ["SDDC types", r.sddcs.map((x, i) => `SDDC ${i + 1}: ${x.stretched ? "stretched (vSAN OSA)" : "single AZ (vSAN ESA)"}`).join("; ")],
     ["VMC hosts", r.hosts], ["SDDCs", r.n], ["SDDCs needed by limits", r.nNeed], ["Management CIDR per SDDC", r.sddcs.map(x => x.cidr.label).join("; ")], ["Clusters", r.clusters], ["Limited by", r.limiter], ["SDDC appliances", r.sddcs.map(x => x.appliance).join(", ")],
     ["Physical cores", r.cores], ["Distributed IDS/IPS (vDefend, included)", S.afwOn ? "on: 2 GB RAM per host" : "off"], ["vCPU per core (all hosts)", +r.vcpuPerCore.toFixed(2)], ["vSAN used %", r.vsanPct === null ? "n/a" : +(r.vsanPct * 100).toFixed(1)], ["External NFS TiB", +r.fsxTiB.toFixed(1)],
     ["Memory tiering (not yet on VMC)", r.tierAny ? `${r.tierHosts} hosts in tiered clusters (on-premises vSphere memory tiering limits)` : "off"], ["Protected VMs (VMware Live Recovery)", r.drVms || (S.vlrOn ? S.vlrVms : "off")], [],
@@ -2026,6 +2096,9 @@ async function exportXlsx() {
     ...r.fit.map(f => [f.name, f.group, f.cpus, +f.memGiB.toFixed(1), f.lvl, f.cores, f.threads, Math.round(f.ramCap)])]), "Large VMs");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Host type", "Hosts", "SDDCs", "Clusters", "Cores", "Limited by", "vSAN used %"],
     ...HOSTS.map(x => { const rr = size(S, groups, { hostId: x.id }); return [x.id + (x.future ? " (not yet on VMC)" : ""), rr.hosts, rr.n, rr.clusters, rr.cores, rr.limiter, rr.vsanPct === null ? "" : +(rr.vsanPct * 100).toFixed(1)]; })]), "Host comparison");
+  if (RPT) { const rk = RPT.rankOptions(size, HOSTS, S, groups);
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[RPT.rankSummary(rk)], [], ["Rank", "Host type", "Storage", "Hosts", "SDDCs", "Clusters", "Cores", "Limited by", "FSxN TiB", "Note"],
+      ...rk.map((o, i) => [i + 1, o.host, o.storageLabel, o.hosts, o.n, o.clusters, o.cores, o.limiter, +o.fsxTiB.toFixed(1), [o.best ? "recommended" : "", o.current ? "selected" : "", o.future ? "not yet on VMC" : "", o.storage === "fsxn" && o.sameAsVsan ? "no gain: not storage-bound" : "", o.feasible ? "" : "doesn't fit the limits"].filter(Boolean).join(", ")])]), "Recommendation"); }
   const inp = Object.entries(S).filter(([k]) => !["customer", "region", "notes"].includes(k)).map(([k, v]) => [k, v]);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Setting", "Value"], ...inp, [], ["RVTools scope", ""], ["Include powered-off", scope.includeOff], ["Templates storage only", scope.templatesStorage], ["Exclude vCLS", scope.exVcls], ["Exclude patterns", scope.patterns], ["Group by", scope.groupBy],
     [], ["Files", ""], ...files.map(f => [f.fileName, f.status + (f.vms ? ` (${f.vms.length} VMs)` : "")]),
@@ -2040,6 +2113,53 @@ async function exportXlsx() {
   try { await downloads.save({ filename: name, data: new Blob([data]) }); msg.textContent = "Saved."; }
   catch (e) { msg.textContent = e && e.code === "declined" ? "Export cancelled." : "Couldn't save the file here."; }
 }
+
+// ---------- recommendation and report (vmc-sizing/report.js; Word and PDF via VCF Design Studio's exporters) ----------
+let RPT = null;
+function recCard(rk) {
+  const note = (o) => [o.best ? '<span class="pill good">recommended</span>' : "", o.current ? '<span class="pill">selected</span>' : "", o.future ? '<span class="pill warn">not yet on VMC</span>' : "",
+    o.storage === "fsxn" && o.sameAsVsan ? '<span class="hint">no gain: not storage-bound</span>' : "", o.feasible ? "" : '<span class="pill warn">doesn\'t fit the limits</span>'].filter(Boolean).join(" ");
+  return `<section class="card">
+    <header><h3>Recommendation: host type and storage</h3><span class="hint">Every host type, with vSAN only and with FSx for NetApp ONTAP, on the same workload and settings</span></header>
+    <p style="margin:0 0 8px">${esc(RPT.rankSummary(rk))}</p>
+    <div class="tablewrap"><table><thead><tr><th class="n">#</th><th>Host type</th><th>Storage</th><th class="n">Hosts</th><th class="n">SDDCs</th><th class="n">Clusters</th><th class="n">Cores</th><th>Limited by</th><th></th></tr></thead><tbody>
+      ${rk.map((o, i) => `<tr class="${o.current ? "sel" : ""}"><td class="n num">${i + 1}</td><td>${esc(o.host)}</td><td>${esc(o.storageLabel)}</td><td class="n num">${nf(o.hosts)}</td><td class="n num">${nf(o.n)}</td><td class="n num">${nf(o.clusters)}</td><td class="n num">${nf(o.cores)}</td><td>${esc(o.limiter)}</td><td>${note(o)}</td></tr>`).join("")}
+    </tbody></table></div>
+    <p class="hint" style="margin:6px 0 0">Ranked by fewest hosts, then fewest cores. Prices aren't public, so cost isn't ranked: compare the options with your pricing.</p>
+  </section>`;
+}
+async function saveFile(name, data, type, msg) {
+  if (!downloads) {
+    const url = URL.createObjectURL(new Blob([data], { type }));
+    const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000); msg.textContent = "Downloaded."; return;
+  }
+  try { await downloads.save({ filename: name, data: new Blob([data], { type }) }); msg.textContent = "Saved."; }
+  catch (e) { msg.textContent = e && e.code === "declined" ? "Export cancelled." : "Couldn't save the file here."; }
+}
+async function exportReport(kind) {
+  const r = last, msg = $("xlsmsg"); if (!r) return;
+  try {
+    if (!RPT) RPT = await import("./report.js");
+    const today = new Date().toISOString().slice(0, 10);
+    const srcHead = [...document.querySelectorAll("h3")].find(x => x.textContent.trim() === "Sources and assumptions");
+    const sources = srcHead && srcHead.nextElementSibling ? [...srcHead.nextElementSibling.querySelectorAll("li")].map(li => li.textContent) : [];
+    const rep = RPT.vmcReport({ S, groups, r, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "VMC Sizing", set: assumptionSet() });
+    const base = `VMC_sizing_report_${(S.customer || "customer").replace(/[^\w-]+/g, "_")}_${today}`;
+    if (kind === "docx") {
+      const { hldDocx } = await import("/vcf-design-studio/app/studio/src/export/docx.js");
+      await saveFile(base + ".docx", hldDocx(rep), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", msg);
+    } else {
+      const { hldHtml } = await import("/vcf-design-studio/app/studio/src/export/html.js");
+      const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; document.body.appendChild(f);
+      f.contentDocument.open(); f.contentDocument.write(RPT.reportPage(hldHtml(rep), `${rep.customer}: ${rep.title}`)); f.contentDocument.close();
+      f.contentDocument.title = base;
+      setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 60000); }, 300);
+      msg.textContent = "Opening the print dialog: choose Save as PDF.";
+    }
+  } catch (e) { msg.textContent = "Couldn't make the report: " + (e && e.message ? e.message : e); }
+}
+import("./report.js").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
 
 // ---------- settings copy / load ----------
 function settingsJSON() {
@@ -2075,7 +2195,7 @@ function applySettings(o) {
   for (const k of ["connLink", "connVpn", "connGroup", "connVpc", "connAws", "connAwsN", "tierC1", "deploy"]) delete S[k];
   if (o.scope) Object.assign(scope, o.scope);
   groups = (o.groups || []).map(g => ({ id: gid++, name: g.name, source: "manual", include: g.include !== false, values: { ...g.values }, parsed: null, over: new Set(),
-    opts: (({ tier, ...rest }) => ({ ...newOpts(), ...rest }))(g.opts || {}), meta: g.meta || null }));
+    opts: (({ tier, ...rest }) => ({ ...newOpts(), stretch: true, ...rest }))(g.opts || {}), meta: g.meta || null }));
   files = []; renderFiles(); renderHosts(); refreshForm(); renderGroups(); recalc(); renderGroups();
   // old tiering settings: pick Cluster-1 in every SDDC, plus every cluster that ran an old tiered group
   if ((oldTier || oldGroups.length) && last && !Object.keys(S.tierSel).length) {
