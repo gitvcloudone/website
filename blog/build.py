@@ -465,12 +465,11 @@ def build_updates(posts):
   btns.forEach(function (b) { b.addEventListener('click', function () { apply(b.dataset.f); }); });
 })();
 </script>"""
-    top = band('<p class="eyebrow">Updates</p><h1>What shipped, and why it matters</h1>'
-               '<p class="lede">Short notes on VCF and the VMware services on AWS, Azure, Google Cloud and Oracle Cloud, each with a link to the source.</p>'
+    top = band('<h1>Latest technology updates</h1>'
                f'<div class="tabs">{btns}</div>', "slim")
     main = top + f'<main class="wrap main"><div class="col">{feed}</div>{SIDEBAR}</main>'
     write("updates/index.html", page(posts, "/updates/", "Updates | vCloudOne",
-                                     "VCF and VMware cloud service updates on AWS, Azure, Google Cloud and Oracle Cloud, explained, with sources.", main, "updates", script=script))
+                                     "Latest technology updates, each with a link to the source.", main, "updates", script=script))
 
 
 def build_articles(posts):
