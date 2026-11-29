@@ -32,3 +32,13 @@ if (priv) {
   for (const c of priv.cases) write(PG, c.name, runCase(api, c, priv.files));
   console.log(`private: ${priv.cases.length} cases → engine/golden-private/ (git-ignored)`);
 } else if (priv === null) console.log("private: no engine/test/private.local.json, skipped");
+
+// The VMC Sizing page: its own engine, the sanitized RVTools exports, locked outputs
+{
+  const { loadVmc, vmcCases, runVmc } = await import("./vmc.mjs");
+  const vapi = loadVmc(), VG = dir("../fixtures/_rvtools/golden-vmc");
+  rmSync(VG, { recursive: true, force: true }); mkdirSync(VG, { recursive: true });
+  const vc = vmcCases(san.files);
+  for (const c of vc) write(VG, c.name, runVmc(vapi, c, san.files));
+  console.log(`VMC Sizing page: ${vc.length} cases → engine/fixtures/_rvtools/golden-vmc/`);
+}
