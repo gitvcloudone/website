@@ -1,6 +1,6 @@
 ---
 title: Azure VMware Solution license dates and core counts for portable VCF
-date: 2026-08-01
+date: 2026-08-17
 type: update
 product: avs
 topics: hyperscalers, vmware
@@ -8,7 +8,7 @@ sources:
   - Microsoft Learn: What's new in Azure VMware Solution | https://learn.microsoft.com/en-us/azure/azure-vmware/azure-vmware-solution-platform-updates
   - Microsoft Learn: Portable VMware Cloud Foundation licensing reference for Azure VMware Solution | https://learn.microsoft.com/en-us/azure/azure-vmware/portable-vcf-licensing-reference
 ---
-Since November 1, 2025, new Azure VMware Solution nodes come without a VCF license. You buy the VCF subscription from Broadcom and register it on the private cloud. Azure calls this portable VCF, also known as BYOL. In August a single licensing reference was published that puts the rules, dates and core math in one place. Two dates apply to existing environments:
+Since November 1, 2025, new Azure VMware Solution nodes come without a VCF license. You buy the VCF subscription from Broadcom and register it on the private cloud. Azure calls this portable VCF, also known as BYOL. On August 17 a single licensing reference was published that puts the rules, dates and core math in one place. Two dates apply to existing environments:
 
 - **October 31, 2026:** pay-as-you-go deployments that still use included licenses must move to portable VCF to stay compliant.
 - **August 30, 2027:** reserved instances for license-included hosts must be exchanged for BYOL reservations, or the workloads moved off AVS. A reservation that expires before then loses its license-included benefit on its own expiry date.
