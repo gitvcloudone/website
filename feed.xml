@@ -65,6 +65,14 @@
     <description>Broadcom announced three changes to the VCF portfolio in early November. vSphere Express. A new entry edition built on vSphere 9, for customers with up to 128 cores across all their environments. It includes vMotion, High Availability (VMs restart on another host if one fails), the Distributed…</description>
   </item>
   <item>
+    <title>Azure VMware Solution is moving to VCF 9.1, and only with your own license</title>
+    <link>https://vcloudone.com/updates/#avs-vcf-9-1-byol</link>
+    <guid isPermaLink="true">https://vcloudone.com/updates/#avs-vcf-9-1-byol</guid>
+    <pubDate>Wed, 04 Nov 2026 12:00:00 +0000</pubDate>
+    <category>Hyperscalers</category><category>VMware</category>
+    <description>Azure VMware Solution (AVS) private clouds run vSphere 8 and NSX 4 today, and they&#x27;re moving to VMware Cloud Foundation 9.1. This isn&#x27;t GA yet. The integration is still being finished, the planning page will keep changing until it ships, and the planned build is VCF 9.1.2. For what 9.1 itself adds…</description>
+  </item>
+  <item>
     <title>VMware Cloud on AWS SDDCs will move to version 9.1</title>
     <link>https://vcloudone.com/updates/#vmc-sddc-upgrade-to-9-1</link>
     <guid isPermaLink="true">https://vcloudone.com/updates/#vmc-sddc-upgrade-to-9-1</guid>
@@ -239,14 +247,6 @@
     <pubDate>Mon, 09 Mar 2026 12:00:00 +0000</pubDate>
     <category>Hyperscalers</category><category>VMware</category>
     <description>Microsoft Entra ID is now generally available as an external identity source for vCenter on Azure VMware Solution. Until now, named admin accounts in vCenter meant Windows Server Active Directory over LDAPS. That required domain controllers the private cloud could reach, DNS forwarding, and LDAPS…</description>
-  </item>
-  <item>
-    <title>Multiple NSX Tier-0 gateways on Amazon EVS</title>
-    <link>https://vcloudone.com/updates/#evs-multiple-tier0</link>
-    <guid isPermaLink="true">https://vcloudone.com/updates/#evs-multiple-tier0</guid>
-    <pubDate>Fri, 23 Jan 2026 12:00:00 +0000</pubDate>
-    <category>Hyperscalers</category><category>VMware</category>
-    <description>Amazon EVS now supports more than one NSX Tier-0 gateway in an environment, each on its own NSX Edge cluster. Some background first. In NSX, VMs connect to overlay segments, and segments attach to Tier-1 gateways, which handle routing between those segments. The Tier-0 gateway sits above them and…</description>
   </item>
 </channel>
 </rss>
