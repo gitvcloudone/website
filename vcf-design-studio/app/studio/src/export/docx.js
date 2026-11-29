@@ -59,7 +59,7 @@ export function hldDocx(h     , images                                          
   const body           = [];
   // Cover
   body.push(para(h.title, "Title"), para(h.customer, "Subtitle"));
-  body.push(tableXml(["", ""], [["Site", h.site || "–"], ["VCF version", h.version], ["Date", h.date], ["Status", h.status]], [], false));
+  body.push(tableXml(["", ""], h.cover || [["Site", h.site || "–"], ["VCF version", h.version], ["Date", h.date], ["Status", h.status]], [], false));
   body.push(para(`Prepared with ${h.tool} by vCloudOne, an independent tool not affiliated with or endorsed by Broadcom. Sizing and licence figures are estimates to confirm before ordering.`, "Small"));
   body.push(para("Contents", "TOCHeading", "", `<w:pageBreakBefore/>`));
   body.push(`<w:p><w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-2" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r></w:p>`);

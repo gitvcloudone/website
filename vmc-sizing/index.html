@@ -1738,16 +1738,19 @@ function recalc() {
       ${comp.map(({ x, rr }) => `<tr class="${x.id === S.hostType ? "sel" : ""}"><td>${x.id}${x.future ? ast(soonHost(x)) : ""}${rr.hosts === best ? ' <span class="pill good">fewest</span>' : ""}</td><td class="n num">${nf(rr.hosts)}</td><td class="n num">${nf(rr.n)}</td><td class="n num">${nf(rr.clusters)}</td><td class="n num">${nf(rr.cores)}</td><td>${rr.limiter}</td><td class="n num">${pct(rr.vsanPct)}</td></tr>`).join("")}
     </tbody></table></div>
   </section>
-
+${RPT ? recCard(RPT.rankOptions(size, HOSTS, S, groups)) : ""}
   <section class="card">
     <header><h3>Checks</h3></header>
     <ul class="warns">${r.warnings.map(w => `<li class="${w.lvl}">${esc(w.t)}</li>`).join("") || "<li>No issues found.</li>"}</ul>
   </section>
 
   <section class="card">
-    <div class="row"><button type="button" id="xls">Export to Excel</button><span class="hint" id="xlsmsg"></span></div>
+    <div class="row"><button type="button" id="xls">Export to Excel</button><button type="button" id="rptdocx">Report (Word)</button><button type="button" id="rptpdf">Report (PDF)</button><span class="hint" id="xlsmsg"></span></div>
+    <p class="hint" style="margin:6px 0 0">The report: summary and deciding factor, workload, assumptions, SDDCs and clusters, options compared, management and add-ons, checks and sources. PDF opens your browser's print dialog: choose Save as PDF.</p>
   </section>`;
   $("xls").addEventListener("click", exportXlsx);
+  $("rptdocx").addEventListener("click", () => exportReport("docx"));
+  $("rptpdf").addEventListener("click", () => exportReport("pdf"));
   $("dlsvg").addEventListener("click", () => downloadDiagram("svg"));
   $("dlpng").addEventListener("click", () => downloadDiagram("png"));
   $("expand").addEventListener("click", openOv);
@@ -2026,6 +2029,9 @@ async function exportXlsx() {
     ...r.fit.map(f => [f.name, f.group, f.cpus, +f.memGiB.toFixed(1), f.lvl, f.cores, f.threads, Math.round(f.ramCap)])]), "Large VMs");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Host type", "Hosts", "SDDCs", "Clusters", "Cores", "Limited by", "vSAN used %"],
     ...HOSTS.map(x => { const rr = size(S, groups, { hostId: x.id }); return [x.id + (x.future ? " (not yet on VMC)" : ""), rr.hosts, rr.n, rr.clusters, rr.cores, rr.limiter, rr.vsanPct === null ? "" : +(rr.vsanPct * 100).toFixed(1)]; })]), "Host comparison");
+  if (RPT) { const rk = RPT.rankOptions(size, HOSTS, S, groups);
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[RPT.rankSummary(rk)], [], ["Rank", "Host type", "Storage", "Hosts", "SDDCs", "Clusters", "Cores", "Limited by", "FSxN TiB", "Note"],
+      ...rk.map((o, i) => [i + 1, o.host, o.storageLabel, o.hosts, o.n, o.clusters, o.cores, o.limiter, +o.fsxTiB.toFixed(1), [o.best ? "recommended" : "", o.current ? "selected" : "", o.future ? "not yet on VMC" : "", o.storage === "fsxn" && o.sameAsVsan ? "no gain: not storage-bound" : "", o.feasible ? "" : "doesn't fit the limits"].filter(Boolean).join(", ")])]), "Recommendation"); }
   const inp = Object.entries(S).filter(([k]) => !["customer", "region", "notes"].includes(k)).map(([k, v]) => [k, v]);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Setting", "Value"], ...inp, [], ["RVTools scope", ""], ["Include powered-off", scope.includeOff], ["Templates storage only", scope.templatesStorage], ["Exclude vCLS", scope.exVcls], ["Exclude patterns", scope.patterns], ["Group by", scope.groupBy],
     [], ["Files", ""], ...files.map(f => [f.fileName, f.status + (f.vms ? ` (${f.vms.length} VMs)` : "")]),
@@ -2040,6 +2046,53 @@ async function exportXlsx() {
   try { await downloads.save({ filename: name, data: new Blob([data]) }); msg.textContent = "Saved."; }
   catch (e) { msg.textContent = e && e.code === "declined" ? "Export cancelled." : "Couldn't save the file here."; }
 }
+
+// ---------- recommendation and report (vmc-sizing/report.js; Word and PDF via VCF Design Studio's exporters) ----------
+let RPT = null;
+function recCard(rk) {
+  const note = (o) => [o.best ? '<span class="pill good">recommended</span>' : "", o.current ? '<span class="pill">selected</span>' : "", o.future ? '<span class="pill warn">not yet on VMC</span>' : "",
+    o.storage === "fsxn" && o.sameAsVsan ? '<span class="hint">no gain: not storage-bound</span>' : "", o.feasible ? "" : '<span class="pill warn">doesn\'t fit the limits</span>'].filter(Boolean).join(" ");
+  return `<section class="card">
+    <header><h3>Recommendation: host type and storage</h3><span class="hint">Every host type, with vSAN only and with FSx for NetApp ONTAP, on the same workload and settings</span></header>
+    <p style="margin:0 0 8px">${esc(RPT.rankSummary(rk))}</p>
+    <div class="tablewrap"><table><thead><tr><th class="n">#</th><th>Host type</th><th>Storage</th><th class="n">Hosts</th><th class="n">SDDCs</th><th class="n">Clusters</th><th class="n">Cores</th><th>Limited by</th><th></th></tr></thead><tbody>
+      ${rk.map((o, i) => `<tr class="${o.current ? "sel" : ""}"><td class="n num">${i + 1}</td><td>${esc(o.host)}</td><td>${esc(o.storageLabel)}</td><td class="n num">${nf(o.hosts)}</td><td class="n num">${nf(o.n)}</td><td class="n num">${nf(o.clusters)}</td><td class="n num">${nf(o.cores)}</td><td>${esc(o.limiter)}</td><td>${note(o)}</td></tr>`).join("")}
+    </tbody></table></div>
+    <p class="hint" style="margin:6px 0 0">Ranked by fewest hosts, then fewest cores. Prices aren't public, so cost isn't ranked: compare the options with your pricing.</p>
+  </section>`;
+}
+async function saveFile(name, data, type, msg) {
+  if (!downloads) {
+    const url = URL.createObjectURL(new Blob([data], { type }));
+    const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000); msg.textContent = "Downloaded."; return;
+  }
+  try { await downloads.save({ filename: name, data: new Blob([data], { type }) }); msg.textContent = "Saved."; }
+  catch (e) { msg.textContent = e && e.code === "declined" ? "Export cancelled." : "Couldn't save the file here."; }
+}
+async function exportReport(kind) {
+  const r = last, msg = $("xlsmsg"); if (!r) return;
+  try {
+    if (!RPT) RPT = await import("./report.js");
+    const today = new Date().toISOString().slice(0, 10);
+    const srcHead = [...document.querySelectorAll("h3")].find(x => x.textContent.trim() === "Sources and assumptions");
+    const sources = srcHead && srcHead.nextElementSibling ? [...srcHead.nextElementSibling.querySelectorAll("li")].map(li => li.textContent) : [];
+    const rep = RPT.vmcReport({ S, groups, r, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "VMC Sizing" });
+    const base = `VMC_sizing_report_${(S.customer || "customer").replace(/[^\w-]+/g, "_")}_${today}`;
+    if (kind === "docx") {
+      const { hldDocx } = await import("/vcf-design-studio/app/studio/src/export/docx.js");
+      await saveFile(base + ".docx", hldDocx(rep), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", msg);
+    } else {
+      const { hldHtml } = await import("/vcf-design-studio/app/studio/src/export/html.js");
+      const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; document.body.appendChild(f);
+      f.contentDocument.open(); f.contentDocument.write(RPT.reportPage(hldHtml(rep), `${rep.customer}: ${rep.title}`)); f.contentDocument.close();
+      f.contentDocument.title = base;
+      setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 60000); }, 300);
+      msg.textContent = "Opening the print dialog: choose Save as PDF.";
+    }
+  } catch (e) { msg.textContent = "Couldn't make the report: " + (e && e.message ? e.message : e); }
+}
+import("./report.js").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
 
 // ---------- settings copy / load ----------
 function settingsJSON() {
