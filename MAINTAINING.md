@@ -56,8 +56,13 @@ date with the source, so always run `npm run build` and commit its output with y
 engine, the TypeScript engine and the browser build must all reproduce them. When you change sizing on
 purpose, re-record with `npm run golden:record`, and say in the commit which numbers moved and why.
 
-Real customer RVTools exports never go in the repo: list them in `engine/test/private.local.json` and their
+Unsanitized customer RVTools exports never go in the repo: list them in `engine/test/private.local.json` and their
 outputs land in `engine/golden-private/` (both git-ignored).
+
+Sanitized real exports (names, domains, users and addresses replaced) live in `engine/fixtures/_rvtools/`, with
+their locked outputs in `engine/fixtures/_rvtools/golden/`. The golden tests read them through SheetJS, each file
+alone and all together. The folder name starts with `_` so Jekyll leaves it off the published site; the repo
+itself is public, so only add files that are fully sanitized. `npm run golden:record` re-records them too.
 
 ## Don't touch from here
 

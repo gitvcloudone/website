@@ -127,6 +127,8 @@ Diagrams redraw live from the design and export to SVG, PNG and draw.io.
 
 - TypeScript engine with unit tests per rule and **golden tests** (saved designs, including RVTools
   ones, with locked outputs). CI runs tests on every push; a failing test blocks deploy.
+  Five sanitized real RVTools exports are committed in `engine/fixtures/_rvtools/` (off the published site; the
+  repo is public) and run through all three engines; unsanitized ones stay local (`private.local.json`).
 - The built files in `vcf-design-studio/app/` are committed because the site has no build step. A test
   rebuilds and fails if the committed build differs from the source; CI installs with `npm ci` from the
   committed `package-lock.json`.
