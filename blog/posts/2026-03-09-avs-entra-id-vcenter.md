@@ -1,6 +1,6 @@
 ---
 title: Azure VMware Solution can use Entra ID for vCenter sign-in
-date: 2026-03-01
+date: 2026-03-09
 type: update
 product: avs
 topics: hyperscalers, vmware
