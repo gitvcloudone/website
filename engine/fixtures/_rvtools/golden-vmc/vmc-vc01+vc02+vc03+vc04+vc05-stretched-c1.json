@@ -275,28 +275,28 @@
      {
       "role": "shared",
       "pool": "A||0|",
-      "share": 0.00860609173469129,
+      "share": 0.03577146517091023,
       "spare": true,
       "d": {
-       "cores": 111.06888570604315,
-       "vcpu": 444.2755428241726,
-       "ram": 1511.4925019068642,
-       "vram": 1589.3656273835802,
-       "vsan": 20.46363079068974
+       "cores": 408.0000000506343,
+       "vcpu": 1632.0000002025372,
+       "ram": 5524.994762917948,
+       "vram": 6606.243453647435,
+       "vsan": 53.1767262657617
       },
-      "cpuH": 3,
-      "ramH": 3,
-      "compute": 3,
-      "crTotal": 6,
-      "storH": 4,
+      "cpuH": 8,
+      "ramH": 8,
+      "compute": 8,
+      "crTotal": 16,
+      "storH": 16,
       "storOK": true,
-      "total": 6,
+      "total": 16,
       "floor": 6,
       "atMin": false,
       "limiter": "CPU",
-      "ha": 3,
-      "capCR": 20.463630789890885,
-      "vsanUsable": 20.463630789890885,
+      "ha": 8,
+      "capCR": 54.569682106375694,
+      "vsanUsable": 54.569682106375694,
       "prot": "Dual site mirroring + RAID-1 (FTT=1)",
       "stretched": true,
       "coresOpt": 0,
@@ -319,13 +319,13 @@
      {
       "role": "work",
       "pool": "A||0|",
-      "share": 0.07465349252529763,
+      "share": 0.0746534925254464,
       "d": {
-       "cores": 816.0000000477658,
-       "vcpu": 3264.000000191063,
-       "ram": 11029.554287046069,
-       "vram": 13786.942858807586,
-       "vsan": 89.89925480912315
+       "cores": 816.0000000493918,
+       "vcpu": 3264.0000001975673,
+       "ram": 11029.55428706805,
+       "vram": 13786.94285883506,
+       "vsan": 89.8992548093023
       },
       "cpuH": 16,
       "ramH": 15,
@@ -362,13 +362,13 @@
      {
       "role": "work",
       "pool": "A||0|",
-      "share": 0.07465349252508503,
+      "share": 0.07465349252527133,
       "d": {
-       "cores": 816.000000045442,
-       "vcpu": 3264.000000181768,
-       "ram": 11029.55428701466,
-       "vram": 13786.942858768325,
-       "vsan": 89.89925480886714
+       "cores": 816.0000000474782,
+       "vcpu": 3264.000000189913,
+       "ram": 11029.554287042183,
+       "vram": 13786.94285880273,
+       "vsan": 89.89925480909149
       },
       "cpuH": 16,
       "ramH": 15,
@@ -405,13 +405,13 @@
      {
       "role": "work",
       "pool": "A||0|",
-      "share": 0.07465349252511372,
+      "share": 0.07465349252487224,
       "d": {
-       "cores": 816.0000000457555,
-       "vcpu": 3264.000000183022,
-       "ram": 11029.554287018898,
-       "vram": 13786.942858773622,
-       "vsan": 89.89925480890169
+       "cores": 816.0000000431161,
+       "vcpu": 3264.0000001724643,
+       "ram": 11029.554286983222,
+       "vram": 13786.942858729028,
+       "vsan": 89.8992548086109
       },
       "cpuH": 16,
       "ramH": 15,
@@ -448,13 +448,13 @@
      {
       "role": "work",
       "pool": "A||0|",
-      "share": 0.07465349252505901,
+      "share": 0.0746534925254412,
       "d": {
-       "cores": 816.0000000451575,
-       "vcpu": 3264.00000018063,
-       "ram": 11029.554287010815,
-       "vram": 13786.94285876352,
-       "vsan": 89.8992548088358
+       "cores": 816.0000000493351,
+       "vcpu": 3264.0000001973403,
+       "ram": 11029.554287067282,
+       "vram": 13786.942858834102,
+       "vsan": 89.89925480929605
       },
       "cpuH": 16,
       "ramH": 15,
@@ -491,13 +491,13 @@
      {
       "role": "work",
       "pool": "A||0|",
-      "share": 0.07465349252517903,
+      "share": 0.07465349252531163,
       "d": {
-       "cores": 816.0000000464694,
-       "vcpu": 3264.0000001858775,
-       "ram": 11029.554287028546,
-       "vram": 13786.942858785684,
-       "vsan": 89.89925480898033
+       "cores": 816.0000000479188,
+       "vcpu": 3264.000000191675,
+       "ram": 11029.554287048139,
+       "vram": 13786.942858810173,
+       "vsan": 89.89925480914002
       },
       "cpuH": 16,
       "ramH": 15,
@@ -534,13 +534,13 @@
      {
       "role": "work",
       "pool": "A||0|",
-      "share": 0.07465349252539333,
+      "share": 0.0746534925252956,
       "d": {
-       "cores": 816.0000000488118,
-       "vcpu": 3264.000000195247,
-       "ram": 11029.55428706021,
-       "vram": 13786.94285882526,
-       "vsan": 89.8992548092384
+       "cores": 816.0000000477436,
+       "vcpu": 3264.0000001909743,
+       "ram": 11029.55428704577,
+       "vram": 13786.942858807211,
+       "vsan": 89.89925480912072
       },
       "cpuH": 16,
       "ramH": 15,
@@ -577,13 +577,13 @@
      {
       "role": "work",
       "pool": "A||0|",
-      "share": 0.07465349252518381,
+      "share": 0.07465349252526998,
       "d": {
-       "cores": 816.0000000465217,
-       "vcpu": 3264.0000001860867,
-       "ram": 11029.554287029254,
-       "vram": 13786.942858786568,
-       "vsan": 89.8992548089861
+       "cores": 816.0000000474636,
+       "vcpu": 3264.0000001898543,
+       "ram": 11029.554287041985,
+       "vram": 13786.94285880248,
+       "vsan": 89.89925480908987
       },
       "cpuH": 16,
       "ramH": 15,
@@ -620,13 +620,13 @@
      {
       "role": "work",
       "pool": "A||0|",
-      "share": 0.07465349252530296,
+      "share": 0.07465349252531103,
       "d": {
-       "cores": 816.000000047824,
-       "vcpu": 3264.000000191296,
-       "ram": 11029.554287046856,
-       "vram": 13786.94285880857,
-       "vsan": 89.89925480912957
+       "cores": 816.0000000479123,
+       "vcpu": 3264.000000191649,
+       "ram": 11029.55428704805,
+       "vram": 13786.942858810062,
+       "vsan": 89.8992548091393
       },
       "cpuH": 16,
       "ramH": 15,
@@ -663,13 +663,13 @@
      {
       "role": "work",
       "pool": "A||0|",
-      "share": 0.07465349252553594,
+      "share": 0.07465349252543854,
       "d": {
-       "cores": 816.0000000503705,
-       "vcpu": 3264.000000201482,
-       "ram": 11029.554287081279,
-       "vram": 13786.942858851597,
-       "vsan": 89.89925480941014
+       "cores": 816.000000049306,
+       "vcpu": 3264.000000197224,
+       "ram": 11029.554287066889,
+       "vram": 13786.94285883361,
+       "vsan": 89.89925480929284
       },
       "cpuH": 16,
       "ramH": 15,
@@ -706,13 +706,13 @@
      {
       "role": "work",
       "pool": "A||0|",
-      "share": 0.07465349252545055,
+      "share": 0.07465349252542482,
       "d": {
-       "cores": 816.0000000494372,
-       "vcpu": 3264.0000001977487,
-       "ram": 11029.554287068662,
-       "vram": 13786.942858835828,
-       "vsan": 89.89925480930731
+       "cores": 816.0000000491559,
+       "vcpu": 3264.0000001966237,
+       "ram": 11029.55428706486,
+       "vram": 13786.942858831075,
+       "vsan": 89.89925480927631
       },
       "cpuH": 16,
       "ramH": 15,
@@ -749,13 +749,13 @@
      {
       "role": "work",
       "pool": "A||0|",
-      "share": 0.07465349252548731,
+      "share": 0.07465349252555895,
       "d": {
-       "cores": 816.0000000498391,
-       "vcpu": 3264.0000001993562,
-       "ram": 11029.554287074094,
-       "vram": 13786.942858842616,
-       "vsan": 89.89925480935158
+       "cores": 816.000000050622,
+       "vcpu": 3264.000000202488,
+       "ram": 11029.554287084677,
+       "vram": 13786.942858855846,
+       "vsan": 89.89925480943783
       },
       "cpuH": 16,
       "ramH": 15,
@@ -792,13 +792,13 @@
      {
       "role": "work",
       "pool": "A||0|",
-      "share": 0.07465349252543924,
+      "share": 0.07465349252553242,
       "d": {
-       "cores": 816.0000000493136,
-       "vcpu": 3264.0000001972544,
-       "ram": 11029.55428706699,
-       "vram": 13786.942858833738,
-       "vsan": 89.89925480929368
+       "cores": 816.0000000503321,
+       "vcpu": 3264.0000002013285,
+       "ram": 11029.554287080759,
+       "vram": 13786.942858850949,
+       "vsan": 89.8992548094059
       },
       "cpuH": 16,
       "ramH": 15,
@@ -835,70 +835,27 @@
      {
       "role": "work",
       "pool": "A||0|",
-      "share": 0.04897039895541278,
+      "share": 0.06838662452491572,
       "d": {
-       "cores": 535.2709457821394,
-       "vcpu": 2141.0837831285576,
-       "ram": 7235.048963770849,
-       "vram": 9043.81120471356,
-       "vsan": 58.97115091173051
+       "cores": 747.4999993695913,
+       "vcpu": 2989.999997478365,
+       "ram": 10103.666448690195,
+       "vram": 12629.583060862746,
+       "vsan": 82.35256483972138
       },
-      "cpuH": 11,
-      "ramH": 10,
-      "compute": 11,
-      "crTotal": 11,
-      "storH": 7,
+      "cpuH": 15,
+      "ramH": 14,
+      "compute": 15,
+      "crTotal": 15,
+      "storH": 10,
       "storOK": true,
-      "total": 11,
+      "total": 15,
       "floor": 3,
       "atMin": false,
       "limiter": "CPU",
       "ha": 0,
-      "capCR": 100.0444171950221,
-      "vsanUsable": 100.0444171950221,
-      "prot": "RAID-6 4+2 (FTT=2)",
-      "stretched": false,
-      "coresOpt": 0,
-      "hostCores": 48,
-      "tier": false,
-      "tierGiB": 0,
-      "effRamGiB": 768,
-      "sddc": 1,
-      "groups": [
-       "vcenter-01.example.local",
-       "vcenter-02.example.local",
-       "vcenter-03.example.local",
-       "vcenter-04.example.local",
-       "vcenter-05.example.local"
-      ],
-      "dr": false,
-      "own": "",
-      "pin": 0
-     },
-     {
-      "role": "work",
-      "pool": "A||0|",
-      "share": 0.04658159900636826,
-      "d": {
-       "cores": 509.1601679391083,
-       "vcpu": 2036.6406717564332,
-       "ram": 6882.11974602593,
-       "vram": 8602.649682532412,
-       "vsan": 56.09450940384122
-      },
-      "cpuH": 10,
-      "ramH": 10,
-      "compute": 10,
-      "crTotal": 10,
-      "storH": 7,
-      "storOK": true,
-      "total": 10,
-      "floor": 3,
-      "atMin": false,
-      "limiter": "CPU",
-      "ha": 0,
-      "capCR": 90.94947017729282,
-      "vsanUsable": 90.94947017729282,
+      "capCR": 136.42420526593924,
+      "vsanUsable": 136.42420526593924,
       "prot": "RAID-6 4+2 (FTT=2)",
       "stretched": false,
       "coresOpt": 0,
@@ -919,7 +876,7 @@
       "pin": 0
      }
     ],
-    "total": 219,
+    "total": 223,
     "appliance": "large",
     "mgmt": {
      "items": [
@@ -983,7 +940,7 @@
        ]
       },
       "pin": 0,
-      "x": 0.9999999999999999,
+      "x": 1.0000000000000002,
       "avail": 0
      }
     ],
@@ -991,12 +948,12 @@
     "stretched": true,
     "arch": "osa",
     "relaxed": false,
-    "vms": 9305.999999999998,
+    "vms": 9306.000000000002,
     "fsx": 0,
-    "placed": 0.9999999999999999,
-    "vsanDemand": 1214.3203488156864,
-    "capCR": 1957.687345566228,
-    "vsanUsableTiB": 1957.687345566228,
+    "placed": 1.0000000000000002,
+    "vsanDemand": 1214.3203488156867,
+    "capCR": 1937.2237147763371,
+    "vsanUsableTiB": 1937.2237147763371,
     "cidr": {
      "fit": "/20",
      "fitCap": 246,
@@ -1009,23 +966,23 @@
   "n": 1,
   "nNeed": 1,
   "tooMany": false,
-  "hosts": 219,
-  "cores": 10512,
+  "hosts": 223,
+  "cores": 10704,
   "cap": 300,
   "splitWhy": null,
   "N": 0,
   "autoHosts": null,
-  "clusters": 15,
-  "ha": 3,
+  "clusters": 14,
+  "ha": 8,
   "need": {
-   "cpu": 216,
-   "ram": 203,
-   "stor": 138
+   "cpu": 215,
+   "ram": 202,
+   "stor": 146
   },
-  "vcpuPerCore": 4.165715372907154,
-  "vsanDemand": 1214.3203488156864,
-  "vsanUsable": 1957.687345566228,
-  "vsanPct": 0.6202830863497587,
+  "vcpuPerCore": 4.090994020926757,
+  "vsanDemand": 1214.3203488156867,
+  "vsanUsable": 1937.2237147763371,
+  "vsanPct": 0.6268353724731717,
   "fsxTiB": 0,
   "activePctOfDram": null,
   "growthFactor": 1,
@@ -1033,12 +990,12 @@
   "storTempl": 10.67976188659668,
   "storMgmt": 10.1,
   "head": {
-   "vsanNeed": 1214.3203488156864,
-   "capCR": 1957.687345566228,
-   "crHosts": 219,
-   "storHosts": 138,
+   "vsanNeed": 1214.3203488156867,
+   "capCR": 1937.2237147763371,
+   "crHosts": 223,
+   "storHosts": 146,
    "limiting": false,
-   "headroom": 743.3669967505416,
+   "headroom": 722.9033659606505,
    "mgmtOnVsan": 10.1
   },
   "limiter": "CPU",
@@ -1047,7 +1004,7 @@
   "warnings": [
    {
     "lvl": "info",
-    "t": "Cluster-1 in SDDC 1 (6 hosts, its minimum) also runs 1% of vcenter-01.example.local, vcenter-02.example.local, vcenter-03.example.local, vcenter-04.example.local, vcenter-05.example.local in its spare room: stretched, at no extra hosts."
+    "t": "Cluster-1 in SDDC 1 (16 hosts, 8 per AZ) runs management and 4% of vcenter-01.example.local, vcenter-02.example.local, vcenter-03.example.local, vcenter-04.example.local, vcenter-05.example.local, stretched: each AZ holds all of it. Set Cluster-1's hosts under SDDC design to keep it smaller, or set Cluster-1 to Management only."
    },
    {
     "lvl": "info",
@@ -1075,11 +1032,7 @@
    },
    {
     "lvl": "info",
-    "t": "15 clusters per SDDC: the default limit is 10; request an increase to 20 from support."
-   },
-   {
-    "lvl": "warn",
-    "t": "Some clusters would run above 80% of raw vSAN capacity, where Elastic DRS adds hosts automatically. Raise the free-space reserve to at least 20%."
+    "t": "14 clusters per SDDC: the default limit is 10; request an increase to 20 from support."
    },
    {
     "lvl": "info",
@@ -1092,26 +1045,26 @@
  "byHost": [
   [
    "i4i.metal",
-   164,
+   169,
    1,
    11,
-   10496,
+   10816,
    "CPU"
   ],
   [
    "i7i.metal-24xl",
-   219,
+   223,
    1,
-   15,
-   10512,
+   14,
+   10704,
    "CPU"
   ],
   [
    "i7ie.metal-24xl",
-   218,
+   223,
    1,
-   15,
-   10464,
+   14,
+   10704,
    "CPU"
   ]
  ]

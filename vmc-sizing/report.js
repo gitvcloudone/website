@@ -50,7 +50,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
   const lim = LIMIT[r.limiter] || r.limiter;
   const sddcType = (x) => (x.stretched ? "stretched (two AZs, vSAN OSA)" : "single AZ (vSAN ESA)");
   const role = (c, i) => (c.role === "mgmt" ? "Cluster-1 (management only)" : c.role === "shared" ? "Cluster-1 (management + workloads)" : `Cluster-${i + 1}`) + (c.dr ? " · DR replica" : "") + (c.stretched ? " · stretched" : S.stOn ? " · single AZ" : "") + (c.setHosts ? " · set hosts" : "");
-  const stList = r.sddcs.map((x, i) => x.stretched ? `SDDC ${i + 1} ${x.clusters.map((c, ci) => c.stretched ? `Cluster-${ci + 1}${ci === 0 ? (c.role === "mgmt" ? " (management)" : c.spare ? " (management + workload in its spare room)" : " (management + workloads)") : ""}${c.setHosts ? ` (set ${c.setHosts} hosts)` : ""}` : "").filter(Boolean).join(", ")}` : "").filter(Boolean).join("; ");
+  const stList = r.sddcs.map((x, i) => x.stretched ? `SDDC ${i + 1} ${x.clusters.map((c, ci) => c.stretched ? `Cluster-${ci + 1}${ci === 0 ? (c.role === "mgmt" ? " (management)" : " (management + workloads)") : ""}${c.setHosts ? ` (set ${c.setHosts} hosts)` : ""}` : "").filter(Boolean).join(", ")}` : "").filter(Boolean).join("; ");
   const summary = `${nf(r.hosts)} × ${h.id} hosts in ${r.n === 1 ? "1 SDDC" : `${nf(r.n)} SDDCs`} (${nf(r.clusters)} cluster${r.clusters === 1 ? "" : "s"}), limited by ${lim}, for ${nf(w.vms)} VMs with ${nf(w.vcpu)} vCPU and ${nf(w.vramGiB)} GiB of memory.`;
 
   const best = ranked.find(o => o.best);

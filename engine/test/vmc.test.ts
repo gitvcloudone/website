@@ -88,14 +88,17 @@ test("VMC stretched: Cluster-1 stretched; single-AZ clusters in a stretched SDDC
   }
 });
 
-test("VMC stretched: Cluster-1's spare room runs workload at no extra hosts (Management + workloads); Management only keeps it empty", () => {
+test("VMC stretched: with Management + workloads, Cluster-1 is a stretched workload cluster filled to the max hosts (8 | 8); Management only keeps it to management", () => {
   const g = [manual(3000, 12000, false)];
   const shared = api.size(S0({ stOn: true }), g), ded = api.size(S0({ stOn: true, mgmtCluster: "dedicated", mgmtHosts: 2 }), g);
   const c1 = shared.sddcs[0].clusters[0], d1 = ded.sddcs[0].clusters[0];
-  assert.ok(c1.spare && c1.share > 0 && c1.stretched, "Cluster-1 takes workload"); assert.equal(d1.role, "mgmt");
-  assert.equal(c1.total, d1.total, "at its minimum size: no hosts added to Cluster-1");
-  assert.ok(shared.hosts <= ded.hosts, `${shared.hosts} ≤ ${ded.hosts}`);
-  assert.ok(shared.warnings.some((w: any) => /spare room: stretched, at no extra hosts/.test(w.t)));
+  assert.ok(c1.spare && c1.share > 0 && c1.stretched, "Cluster-1 runs workload, stretched"); assert.equal(d1.role, "mgmt");
+  assert.equal(c1.total, 16, "filled to 16 hosts (8 per AZ)");
+  assert.equal(api.size(S0({ stOn: true, maxCluster: 12 }), g).sddcs[0].clusters[0].total, 12, "follows max hosts per cluster");
+  assert.equal(api.size(S0({ stOn: true, stHosts: { 1: { 1: 6 } } }), g).sddcs[0].clusters[0].total, 6, "a set host count keeps it smaller");
+  const small = api.size(S0({ stOn: true }), [manual(40, 200, false)]);
+  assert.equal(small.sddcs[0].clusters.length, 1, "a small workload all fits on Cluster-1");
+  assert.ok(shared.warnings.some((w: any) => /runs management and \d+% of .*, stretched: each AZ holds all of it/.test(w.t)));
 });
 
 test("VMC stretched: pick clusters per SDDC and set their hosts; picks follow the cluster number; the page has the controls", () => {
@@ -136,7 +139,7 @@ test("VMC report and Excel name the assumption set and the stretched clusters", 
   const c = vmcCases(san.files).find(k => k.name.endsWith("stretched-c1"))!, st = stateOf(c);
   const rep: any = vmcReport({ ...st, ranked: rankOptions(api.size, api.HOSTS, st.S, st.groups), today: "2026-11-30", set: "Broadcom VMC Sizer assumptions" });
   const text = JSON.stringify(rep);
-  assert.match(text, /Stretched clusters: SDDC 1 Cluster-1 \(management \+ workload in its spare room\)/); assert.match(text, /Assumption set/); assert.match(text, /· single AZ/); assert.match(text, /\(\d+ per AZ\)/);
+  assert.match(text, /Stretched clusters: SDDC 1 Cluster-1 \(management \+ workloads\)/); assert.match(text, /Assumption set/); assert.match(text, /· single AZ/); assert.match(text, /\(\d+ per AZ\)/);
   assert.match(page, /\["Sizing assumptions", assumptionSet\(\)\]/); assert.match(page, /\["Stretched clusters", S\.stOn \? r\.sddcs\.map/);
 });
 

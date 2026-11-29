@@ -843,7 +843,8 @@ function fillSddc(rem, cfg, s, appliance, lim, allowOver, idx, relax) {
   // in a stretched SDDC can't share it.
   // In a stretched SDDC, Cluster-1 is stretched, so only groups that need AZ resilience can share it.
   const okC1 = (t) => t.avail > 1e-7 && !t.p.own && (!stS || t.p.stretched);
-  // In a stretched SDDC, single-AZ workload may use Cluster-1's spare room (its minimum or set size) at no extra hosts: it runs stretched there.
+  // Management + workloads in a stretched SDDC: Cluster-1 is a stretched workload cluster that also runs management. It fills up to the
+  // max hosts per cluster (or its set size) with workload, which runs stretched there (each AZ holds all of it).
   const okSpare = (t) => stS && t.avail > 1e-7 && !t.p.own && !t.p.stretched && !t.p.dr;
   const main = take.find(t => t.p.main && okC1(t)) || take.find(t => okC1(t) && !t.p.dr) || take.find(okC1)
     || take.find(t => t.p.main && (!stS || t.p.stretched)) || take.find(t => t.p.main) || take[0];
@@ -856,7 +857,7 @@ function fillSddc(rem, cfg, s, appliance, lim, allowOver, idx, relax) {
   const spare = s.mgmtCluster !== "dedicated" && !okC1(main) ? (take.find(t => t.p.main && okSpare(t)) || take.find(okSpare)) : null;
   let spareX = 0;
   if (spare) {
-    const floor = Math.max(c1Min, c1Set), room = Math.min(c1Set ? floor : sizeCluster(mD, mctx, s, floor).total, capLeft());
+    const floor = Math.max(c1Min, c1Set), room = Math.min(c1Set ? floor : s.maxCluster, capLeft());
     spareX = maxShare(spare.p, spare.avail, mD, mctx, s, floor, room, ext);
     if (spareX > 1e-9) {
       push({ role: "shared", pool: spare.p.key, share: spareX, spare: true, ...(c1Set ? { setHosts: c1Set } : {}), ...sizeCluster(addD(mD, demandOf(spare.p, spareX, ext, mctx.cfg.tiering)), mctx, s, floor) });
@@ -1131,7 +1132,7 @@ function warnings(r, s, groups) {
   if (r.tierMiss.length) w.unshift({ lvl: "warn", t: `Memory tiering picks not in the current plan: ${r.tierMiss.map(m => `SDDC ${m.sddc} Cluster-${m.cl}`).join(", ")}. They're kept and apply again when those clusters exist.` });
   if (r.tierAny && T.tierShort) w.push({ lvl: "warn", t: `One ${r.host.driveTB} TB drive holds ${Math.round(T.tierGiB)} GiB, less than the ${Math.round(T.wantGiB)} GiB the tier ratio asks for. Memory tiering uses one device (or two mirrored), so the tier is capped at one drive.` });
   const c1m = r.sddcs.map((x, i) => x.c1Why && x.c1Why !== "empty" ? { i: i + 1, why: x.c1Why } : null).filter(Boolean);
-  for (const [i, x] of r.sddcs.entries()) { const c = x.clusters[0]; if (c && c.spare) w.push({ lvl: "info", t: `Cluster-1 in SDDC ${i + 1} (${c.total} hosts${c.setHosts ? ", set" : ", its minimum"}) also runs ${Math.max(1, Math.round(c.share * 100))}% of ${c.groups.join(", ")} in its spare room: stretched, at no extra hosts.` }); }
+  for (const [i, x] of r.sddcs.entries()) { const c = x.clusters[0]; if (c && c.spare) w.push({ lvl: "info", t: `Cluster-1 in SDDC ${i + 1} (${c.total} hosts, ${c.total / 2} per AZ${c.setHosts ? ", set" : ""}) runs management and ${Math.max(1, Math.round(c.share * 100))}% of ${c.groups.join(", ")}, stretched: each AZ holds all of it. Set Cluster-1's hosts under SDDC design to keep it smaller, or set Cluster-1 to Management only.` }); }
   if (s.wlClusters > 0 && r.sddcs.some((x, i) => x.stretched && (((s.stSel || {})[i + 1] || []).length || Object.keys((s.stHosts || {})[i + 1] || {}).length || (x.clusters[0] && x.clusters[0].spare))))
     w.push({ lvl: "info", t: "Clusters per SDDC is set, but stretched SDDCs with picked or set-size clusters fill their clusters in order instead of spreading the workload evenly." });
   if (c1m.length) w.push({ lvl: "info", t: `Cluster-1 in SDDC ${c1m.map(x => x.i).join(", ")} runs management only: ${c1m[0].why === "own" ? "its groups are set to Own clusters" : "its groups are single-AZ, and Cluster-1 is stretched"}.` });
@@ -1418,7 +1419,7 @@ const TIPS = {
   appliance: () => "vCenter, NSX Managers and NSX Edges, fully reserved in Cluster-1. <b>Auto</b> picks Large above 30 hosts or 3,000 VMs, the size Broadcom recommends there. Large needs 3+ hosts in Cluster-1 (6+ stretched) and is required for Multi-Edge.",
   sddcCount: () => "<b>Auto</b> uses as few SDDCs as VMC's limits allow (300 hosts, up to 20 clusters per SDDC) and spreads the workload evenly over them. Set a number to split an estate on purpose, e.g. per business unit or to spread north-south traffic over more Edges. Each SDDC adds its own management appliances.",
   mgmtHosts: () => `Host count for a management-only Cluster-1. Default 4 keeps management on its own failure domain with room for add-ons; it's raised automatically if the management load or the Large-appliance minimum needs more.`,
-  mgmtCluster: () => "<b>Management + workloads</b> (default) is how VMC deploys Cluster-1 and uses its spare capacity. <b>Management only</b> keeps workloads off it, e.g. for licensing boundaries or noisy workloads, at the cost of a fixed set of hosts.",
+  mgmtCluster: () => "<b>Management + workloads</b> (default) is how VMC deploys Cluster-1: there's no separate management cluster, and Cluster-1 fills with workload like any other cluster (in a stretched SDDC it's stretched, up to 16 hosts, 8 per AZ, and its workload runs in both AZs). <b>Management only</b> keeps workloads off it, e.g. for licensing boundaries or noisy workloads, at the cost of a fixed set of hosts.",
   wlClusters: () => "<b>Auto</b> fills each cluster to the max hosts in order and evens out the last two. A number spreads each SDDC's hosts evenly over that many clusters, which can cost a host or two from rounding.",
   maxCluster: () => "VMC clusters hold 2–16 hosts. 16 is the default because bigger clusters need fewer hosts overall; lower it to keep failure domains or maintenance windows smaller.",
   hcxMgr: () => "Default suits most migrations. MON scale-up (8 vCPU, 24 GB) for Mobility Optimized Networking at scale; large migration (16 vCPU, 48 GB) for many concurrent migrations.",
@@ -1871,7 +1872,7 @@ function renderAzSel(r) {
     return `<div class="tsel"><div class="nm"><b>SDDC ${k}</b><span>${info}</span></div><div class="row" style="gap:8px;flex-wrap:nowrap">
       <select data-az="${k}" aria-label="SDDC ${k} type"><option value="stretched" ${v === "stretched" ? "selected" : ""}>Stretched (two AZs, vSAN OSA)</option><option value="single" ${v === "single" ? "selected" : ""}>Single AZ (vSAN ESA)</option></select>
       ${x ? "" : `<button type="button" class="link" data-azclear="${k}">Clear</button>`}</div></div>${x && x.stretched ? stretchPicks(r, k, x, budget) : ""}`;
-  }).join("") + `<p class="hint" style="margin:4px 0 0">SDDC type is set when the SDDC is created and can't be changed later. In a stretched SDDC, Cluster-1 is stretched; tick other clusters to stretch them (each AZ then runs that cluster's full workload, up to 16 hosts, 8 per AZ). Unticked clusters run in one AZ (3–16 hosts, 99.9% SLA). With Cluster-1 set to Management + workloads, its spare room runs workload at no extra hosts. Clusters are numbered as sized, so a pick follows the cluster number.</p>`;
+  }).join("") + `<p class="hint" style="margin:4px 0 0">SDDC type is set when the SDDC is created and can't be changed later. In a stretched SDDC, Cluster-1 is stretched; tick other clusters to stretch them (each AZ then runs that cluster's full workload, up to 16 hosts, 8 per AZ). Unticked clusters run in one AZ (3–16 hosts, 99.9% SLA). With Cluster-1 set to Management + workloads, it's a stretched workload cluster too and fills up to 16 hosts (8 per AZ); set its hosts to keep it smaller, or set Cluster-1 to Management only. Clusters are numbered as sized, so a pick follows the cluster number.</p>`;
 }
 // Stretched clusters, picked per SDDC from the clusters this sizing builds. Cluster-1 is always stretched in a stretched SDDC.
 // Each line shows what stretching that cluster adds (a re-size with only that pick changed) and an optional host count.
@@ -1897,14 +1898,19 @@ function stretchPicks(r, k, x, budget) {
     const d = on ? r.hosts - n : n - r.hosts;
     return d > 0 ? `${on ? "stretched: +" : "stretching adds "}${nf(d)} host${d === 1 ? "" : "s"}` : d < 0 ? `${on ? "stretched: " : "stretching saves "}${nf(-d)} host${d === -1 ? "" : "s"}` : "no extra hosts";
   };
+  const c1Cost = () => {
+    if (budget.n-- <= 0) return "always stretched";
+    const n = size({ ...S, mgmtCluster: "dedicated", mgmtHosts: 2 }, groups).hosts, d = r.hosts - n;
+    return d > 0 ? `always stretched · +${nf(d)} host${d === 1 ? "" : "s"} vs management only` : "always stretched";
+  };
   const field = (c) => `<input type="number" class="sth" data-sth="${k}:${c}" min="2" max="16" step="2" placeholder="Auto" value="${hs[c] || ""}" aria-label="SDDC ${k} Cluster-${c} hosts" title="Hosts (even, 2–16). Empty: sized automatically.">`;
   return `<div class="strun"><div class="row" style="justify-content:space-between"><b>Stretched clusters in SDDC ${k}</b><span class="hint">hosts: Auto or set (even, 2–16)</span></div>` + nums.map(c => {
     const cl = x.clusters[c - 1];
     if (!cl) return `<div class="stl"><input type="checkbox" checked data-stp="${k}:${c}"><span>Cluster-${c}</span><span class="hint" style="color:var(--warn)">not in the current plan <button type="button" class="link" data-stclr="${k}:${c}">Clear</button></span></div>`;
     const c1 = c === 1, on = c1 || cl.stretched, pick = sel.includes(c);
-    const what = c1 ? (cl.role === "mgmt" ? "management" : cl.spare ? "management + workload in its spare room" : "management + workloads") : esc(cl.groups.join(", ") || "workload");
+    const what = c1 ? (cl.role === "mgmt" ? "management" : "management + workloads") : esc(cl.groups.join(", ") || "workload");
     const size_ = cl.stretched ? `${nf(cl.total)} hosts (${nf(cl.total / 2)} | ${nf(cl.total / 2)})${cl.setHosts ? (cl.total > cl.setHosts ? `, set ${cl.setHosts}, needs ${cl.total}` : ", set") : ""}` : `${nf(cl.total)} hosts, single AZ`;
-    const why = c1 ? "always stretched" : !pick && cl.stretched ? "stretched: its workload is set to always run stretched" : impact(c, pick);
+    const why = c1 ? (cl.role === "mgmt" || S.mgmtCluster === "dedicated" ? "always stretched" : c1Cost()) : !pick && cl.stretched ? "stretched: its workload is set to always run stretched" : impact(c, pick);
     return `<div class="stl"><input type="checkbox" ${on ? "checked" : ""} ${c1 || (!pick && cl.stretched) ? "disabled" : ""} data-stp="${k}:${c}" aria-label="Stretch SDDC ${k} Cluster-${c}">
       <span><b>Cluster-${c}</b> · ${size_}<br><span class="hint">${what}</span></span><span class="hint">${why}</span>${on ? field(c) : "<span></span>"}</div>`;
   }).join("") + `</div>`;
@@ -2129,7 +2135,7 @@ async function exportXlsx() {
   const crow = [];
   r.sddcs.forEach((x, ii) => { x.clusters.forEach((c, ci) => {
     const tg = c.tier ? c.tierGiB : 0;
-    crow.push([ii + 1, ci === 0 ? (x.stretched ? "stretched" : "single AZ") : "", ci === 0 ? x.cidr.label : "", (c.stretched ? "stretched" : "single AZ"), `Cluster-${ci + 1}` + (c.setHosts ? " (set hosts)" : "") + (c.spare ? " (spare room runs workload)" : "") + (c.role === "mgmt" ? " (management only)" : c.role === "shared" ? " (management + workloads)" : "") + (c.dr ? " (DR replica)" : ""), x.appliance, c.total, st ? c.total / 2 : "",
+    crow.push([ii + 1, ci === 0 ? (x.stretched ? "stretched" : "single AZ") : "", ci === 0 ? x.cidr.label : "", (c.stretched ? "stretched" : "single AZ"), `Cluster-${ci + 1}` + (c.setHosts ? " (set hosts)" : "") + "" + (c.role === "mgmt" ? " (management only)" : c.role === "shared" ? " (management + workloads)" : "") + (c.dr ? " (DR replica)" : ""), x.appliance, c.total, st ? c.total / 2 : "",
       c.total * c.hostCores, c.total * r.host.ramGiB, c.tier ? "yes (not yet on VMC)" : "no", Math.round(c.total * tg), +c.vsanUsable.toFixed(1), Math.round(c.d.vcpu), Math.round(c.d.ram), +c.d.vsan.toFixed(1),
       +(c.d.vcpu / (c.total * c.hostCores)).toFixed(2), +(c.d.ram / (c.total * c.effRamGiB) * 100).toFixed(1), c.vsanUsable ? +(c.d.vsan / c.vsanUsable * 100).toFixed(1) : "",
       c.atMin ? "Minimum (" + c.floor + ")" : c.limiter, c.prot, c.groups.join(", ")]); }); });
