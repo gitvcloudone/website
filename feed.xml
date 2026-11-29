@@ -185,6 +185,14 @@
     <description>SDDC 1.26v3 is a maintenance release for VMware Cloud on AWS, with quality and stability fixes. It&#x27;s also the first release to deal with an expiring Microsoft Secure Boot certificate. Secure Boot checks that each piece of boot code is signed by a trusted key before it runs. Many of the keys VMs…</description>
   </item>
   <item>
+    <title>Google Cloud VMware Engine ve2 reaches more regions as ve1 hardware starts retiring</title>
+    <link>https://vcloudone.com/updates/#gcve-ve2-expansion-ve1-retirement</link>
+    <guid isPermaLink="true">https://vcloudone.com/updates/#gcve-ve2-expansion-ve1-retirement</guid>
+    <pubDate>Thu, 11 Jun 2026 12:00:00 +0000</pubDate>
+    <category>Hyperscalers</category><category>VMware</category>
+    <description>First-generation ve1 nodes on Google Cloud VMware Engine are being retired in batches, one placement group at a time. Targeted end-of-life notices started in Q1 2026, and the first batches reach end of life by Q1 2027. On May 15 a migration guide was published. Each notice comes with its own…</description>
+  </item>
+  <item>
     <title>You can now take EVS VCF issues straight to Broadcom</title>
     <link>https://vcloudone.com/updates/#evs-broadcom-support</link>
     <guid isPermaLink="true">https://vcloudone.com/updates/#evs-broadcom-support</guid>
@@ -239,14 +247,6 @@
     <pubDate>Thu, 09 Apr 2026 12:00:00 +0000</pubDate>
     <category>Hyperscalers</category><category>VMware</category>
     <description>HCX 4.11.4 is a maintenance release for VMware Cloud on AWS. Like 4.11.3, it ships without the WAN optimization appliance. WAN-OPT used to sit in an HCX service mesh and compress and dedupe migration traffic, which mattered on slow or expensive links. On a fast Direct Connect link it added little…</description>
-  </item>
-  <item>
-    <title>i7i.metal-24xl comes to VMware Cloud on AWS</title>
-    <link>https://vcloudone.com/updates/#vmc-i7i-24xl</link>
-    <guid isPermaLink="true">https://vcloudone.com/updates/#vmc-i7i-24xl</guid>
-    <pubDate>Wed, 01 Apr 2026 12:00:00 +0000</pubDate>
-    <category>Hyperscalers</category><category>VMware</category>
-    <description>With SDDC 1.26v2, VMware Cloud on AWS supports a new host type, i7i.metal-24xl, for new SDDCs and existing ones. What the host is. It runs on 5th Gen Intel Xeon (Emerald Rapids), with 48 physical cores and hyper-threading on by default, so vSphere sees 96 logical CPUs. It has 768 GiB of DDR5…</description>
   </item>
 </channel>
 </rss>
