@@ -137,6 +137,14 @@
     <description>This is the big one for Amazon EVS this year. You can now run VCF 9.0 and 9.1 in every Region where EVS is available. What changed in the model. With VCF 5.2, EVS deployed the whole stack for you: hosts, networking, vCenter, NSX, vSAN and SDDC Manager. With VCF 9, the work is split. EVS provisions…</description>
   </item>
   <item>
+    <title>Azure VMware Solution adds nconnect for Azure NetApp Files and Live Site Recovery for stretched clusters</title>
+    <link>https://vcloudone.com/updates/#avs-anf-nconnect-lsr-stretched</link>
+    <guid isPermaLink="true">https://vcloudone.com/updates/#avs-anf-nconnect-lsr-stretched</guid>
+    <pubDate>Mon, 22 Jun 2026 12:00:00 +0000</pubDate>
+    <category>Hyperscalers</category><category>VMware</category>
+    <description>Two changes went GA on Azure VMware Solution in May and June. One is for storage performance, the other for disaster recovery. By default, each ESXi host reaches an NFS datastore over a single TCP connection, and that one stream caps how much I/O a host can push to the datastore. nconnect, added in…</description>
+  </item>
+  <item>
     <title>SDDC 1.26v3: fixes and Secure Boot certificate updates</title>
     <link>https://vcloudone.com/updates/#vmc-1-26v3</link>
     <guid isPermaLink="true">https://vcloudone.com/updates/#vmc-1-26v3</guid>
@@ -239,14 +247,6 @@
     <pubDate>Tue, 20 Jan 2026 12:00:00 +0000</pubDate>
     <category>Hyperscalers</category><category>VMware</category>
     <description>Amazon EVS now lets you pick a supported combination of VCF and ESX versions instead of always getting whatever EVS deploys by default. This launch also added VCF 5.2.2 for new environments. It works through three APIs. GetVersions lists the combinations EVS supports. CreateEnvironment takes the…</description>
-  </item>
-  <item>
-    <title>SDDC 1.26: vSAN ESA, bring your own key and VM hardware 21</title>
-    <link>https://vcloudone.com/updates/#vmc-1-26</link>
-    <guid isPermaLink="true">https://vcloudone.com/updates/#vmc-1-26</guid>
-    <pubDate>Fri, 16 Jan 2026 12:00:00 +0000</pubDate>
-    <category>Hyperscalers</category><category>VMware</category>
-    <description>SDDC 1.26 moves VMware Cloud on AWS to vSphere 8.0 Update 3. It&#x27;s the biggest platform release VMC has had in a while, and it changes how you size storage. vSAN ESA. vSAN has two architectures. The Original Storage Architecture (OSA) splits each host&#x27;s drives into a cache tier and a capacity tier…</description>
   </item>
 </channel>
 </rss>
