@@ -9,7 +9,7 @@ import { projectFields, policyFields, fleetFields, addonFields, identityFields, 
                                                  
 import { locate, moveTo91 } from "./edit.js";
 import { sizeDesign } from "./store.js";
-import { allClusters, recommended, effective, networksOf, hostsByCluster, nicsOf } from "./hostnet.js";
+import { allClusters, recommended, effective, networksOf, hostsByCluster, nicsOf, addedClusters, addedNames, addedEach, addedText } from "./hostnet.js";
 import { allDomains, recommendedNsx, effectiveNsx, asns, nsxNetworks } from "./nsx.js";
 import { planNets, planIssues, dnsRecords } from "./ip.js";
 import { evaluate, devKey } from "./rules.js";
@@ -118,23 +118,27 @@ export function workloadHtml(d        , ui          ) {
     <div class="row">${btn("addGroup", "Add manual group", {}, "ghost")}<span class="hint">Amber values are edited by hand (Reset goes back to RVTools). Place in: Auto spreads a group over clusters that take auto workloads. Peak CPU % / RAM % (from monitoring) size a group on use instead of the ratios.</span></div>`;
 }
 
+/** NICs per host for VCF traffic: part of the host's spec, so it's set with the host type (Host networking uses it). */
+const NIC_FIELD        = { key: "nics", label: "NICs per host", type: "select", choices: NIC_COUNTS,
+  why: "Physical NICs for VCF traffic. 4 or more let vSAN traffic have its own distributed switch (storage separation, recommended on vSAN clusters); 2 share one switch." };
+
 export function hostTypesHtml(d        ) {
   const users = (id        ) => d.topology.instances.flatMap(i => [i.mgmt, ...i.wlds].flatMap(dm => dm.clusters.filter(c => c.hostType === id).map(c => c.name)));
   return d.hostTypes.map(h => {
     const u = users(h.id), cores = h.sockets * h.cores, thr = h.ht ? cores * 2 : cores;
     return `<div class="ht"><div class="dh"><b>${esc(h.name)}</b><span class="hint">${esc(hwText(h))}</span>
       ${btn("dupHt", "Duplicate", { id: h.id })}${u.length ? `<span class="hint">used by ${esc(u.join(", "))}</span>` : btn("delHt", "Remove", { id: h.id })}</div>
-      <div class="grid">${fields(hostTypeFields(h), h                                      , { t: "ht", id: h.id })}</div>
-      <p class="hint">${cores} cores, ${thr} threads${thr > HOST_LCPU_MAX ? ` <span class="pill warn">above vSphere's ${HOST_LCPU_MAX} per host</span>` : ""} · ${nf(h.sockets * Math.max(16, h.cores))} licensed cores · ${nf(h.ramGB)} GB RAM · NVMe ${nf(h.nvme * h.nvmeTB * 1e12 / 1024 ** 4, 2)} TiB raw</p></div>`;
+      <div class="grid">${fields(hostTypeFields(h), h                                      , { t: "ht", id: h.id })}${fieldHtml(NIC_FIELD, nicsOf(d, h.id), { t: "nics", ht: h.id })}</div>
+      <p class="hint">${cores} cores, ${thr} threads${thr > HOST_LCPU_MAX ? ` <span class="pill warn">above vSphere's ${HOST_LCPU_MAX} per host</span>` : ""} · ${nf(h.sockets * Math.max(16, h.cores))} licensed cores · ${nf(h.ramGB)} GB RAM · NVMe ${nf(h.nvme * h.nvmeTB * 1e12 / 1024 ** 4, 2)} TiB raw · ${nicsOf(d, h.id)} NICs</p></div>`;
   }).join("") + `<div class="row">${btn("addHt", "Add host type", {}, "ghost")}<span class="hint">Only real configurations are offered: current Xeon / EPYC core counts and balanced memory. A host types file opens with Open file.</span></div>`;
 }
 
 function treeHtml(d        , r              , sel        ) {
-  const hosts = new Map                ();
+  const hosts = new Map                (), added = addedClusters(r);
   for (const c of r.clusters) hosts.set(c.c.id, (hosts.get(c.c.id) || 0) + c.total);
   const node = (id        , label        , hint        , cls        ) => `<button type="button" class="ghost node ${cls} ${id === sel ? "on" : ""}" data-sel="${esc(id)}" ${id === sel ? 'aria-current="true"' : ""}><span>${esc(label)}</span><span class="hint">${esc(hint)}</span></button>`;
   const dom = (dm        ) => `<li>${node(dm.id, dm.name, dm.kind === "mgmt" ? "management" : "workload domain", "dom")}
-    <ul>${dm.clusters.map(c => `<li>${node(c.id, c.name, hosts.has(c.id) ? plural(hosts.get(c.id) , "host") : "", "clu")}</li>`).join("")}</ul></li>`;
+    <ul>${dm.clusters.map(c => `<li>${node(c.id, c.name, hosts.has(c.id) ? plural(hosts.get(c.id) , "host") : "", "clu")}</li>${(a => a ? `<li class="added" title="${esc(addedText(a))}. Change the cluster's max hosts to change how many are added."><span class="node clu added"><span>${esc(addedNames(a))}</span><span class="hint">${a.names.length > 1 ? `${a.names.length} clusters, ` : ""}${esc(addedEach(a))} · added by sizing</span></span></li>` : "")(added.find(x => x.src === c.id))}`).join("")}</ul></li>`;
   return `<ul class="tree">${d.topology.instances.map(i => `<li>${node(i.id, i.name, plural(1 + i.wlds.length, "domain"), "inst")}<ul>${[i.mgmt, ...i.wlds].map(dom).join("")}</ul></li>`).join("")}</ul>
     <div class="row">${btn("addInst", "Add instance", {}, "ghost")}</div>`;
 }
@@ -236,7 +240,7 @@ export function projectHtml(d        ) {
 /** Host networking: fleet DNS / NTP, NICs per host type, and per cluster the switch model, speed, MTU, TEP addressing and the networks that follow. */
 export function hostnetHtml(d        , r              ) {
   const hosts = hostsByCluster(r), multi = d.topology.instances.length > 1;
-  const nics = d.hostTypes.map(h => `<tr><td>${esc(h.name)}</td><td><select data-edit="${attr({ t: "nics", ht: h.id })}" data-type="select" aria-label="NICs per host, ${esc(h.name)}">${NIC_COUNTS.map(([k, l]) => `<option value="${k}" ${k === nicsOf(d, h.id) ? "selected" : ""}>${l}</option>`).join("")}</select></td></tr>`).join("");
+  const nics = d.hostTypes.map(h => `<tr><td>${esc(h.name)}</td><td class="num">${nicsOf(d, h.id)} NICs</td></tr>`).join("");
   const cards = allClusters(d).map(({ inst, dm, c }) => {
     const rec = recommended(d, c), v = effective(d, c), n = hosts.get(c.id) || 0;
     const rows = networksOf(d, c, n).map(x => `<tr><td>${esc(x.net)}</td><td class="n">0${x.vds}</td><td class="n num">${x.mtu}</td><td>${esc(x.addr)}</td><td class="n num">${nf(x.ips)}</td></tr>`).join("");
@@ -246,7 +250,7 @@ export function hostnetHtml(d        , r              ) {
   }).join("");
   return `<h4>DNS and NTP</h4><div class="grid">${fields(fleetNetFields(), d.network                                      , { t: "sec", sec: "network" })}</div>
     <h4>NICs per host for VCF traffic</h4>
-    <p class="hint">Hosts with 4 or more NICs get storage separation recommended on vSAN clusters (two distributed switches).</p>
+    <p class="hint">Set with each host type in <a href="#/step/hosts">Host types</a>. Hosts with 4 or more NICs get storage separation recommended on vSAN clusters (two distributed switches).</p>
     ${d.hostTypes.length ? `<div class="tablewrap"><table class="nics"><tbody>${nics}</tbody></table></div>` : `<p class="hint">Add host types first.</p>`}
     <h4>Clusters</h4>
     ${cards ? `<div class="addons">${cards}</div>` : `<p class="hint">No clusters yet. Add them in Topology.</p>`}

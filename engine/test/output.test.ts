@@ -189,3 +189,41 @@ test("Design output page: downloads, diagrams, the IP plan and the HLD preview; 
   const html = hldHtml(buildHld(d, r, "2026-11-27"), { topology: "<svg></svg>" });
   assert.doesNotMatch(html, /href="#hld-/, "no in-page links that the hash router would catch");
 });
+
+test("clusters the sizing added show on Topology, in the diagram and the summary, and follow the cluster's max hosts", async () => {
+  const { addedClusters, addedText } = await import("../../studio/src/hostnet.ts");
+  const d0 = caseDesign("simple-basic"), g = d0.workload.groups[0];
+  const big = (max: number) => must(d0, [{ op: "set", path: ["workload", "groups", 0, "values"], value: { ...g.values, vms: 8000, vcpu: 40000, vramGiB: 320000, usedTiB: 2000, allocTiB: 3000 } },
+    { op: "set", path: ["topology", "instances", 0, "wlds", 0, "clusters", 0, "maxHosts"], value: max }]);
+  for (const [max, n] of [[32, 12], [20, 21]] as const) {
+    const d = big(max), r = store.sizeDesign(d), a = addedClusters(r);
+    assert.equal(a.length, 1); assert.equal(a[0].names.length, n, `max ${max}`);
+    assert.equal(addedText(a[0]), `Sizing added ${n} clusters to WLD-01 (${max} hosts each; c1's max is ${max})`);
+    const t = stepHtml(d, r, ui, "topology");
+    assert.match(t, new RegExp(`c1-02 … c1-${String(n + 1).padStart(2, "0")}</span><span class="hint">${n} clusters, ${max} hosts each · added by sizing`));
+    const top = topologyDiagram(d, r), src = top.nodes.find(x => x.id === "cl-c1")!, add = top.nodes.find(x => x.id === "cl-c1-added")!;
+    assert.equal(src.lines[0].split(" ")[0], String(max), "the cluster's own hosts, not all the added ones too");
+    assert.equal(add.title, `c1-02 … c1-${String(n + 1).padStart(2, "0")}`); assert.match(add.lines[0], new RegExp(`^${n} clusters, ${max} hosts each`));
+    assert.match(toSvg(top), /added by sizing/i);
+  }
+  const small = caseDesign("simple-basic"), rs = store.sizeDesign(small);
+  assert.deepStrictEqual(addedClusters(rs), [], "nothing added when the clusters hold the workload");
+  assert.doesNotMatch(stepHtml(small, rs, ui, "topology"), /added by sizing/);
+});
+
+test("NICs per host are set on Host types (step 7), shown read-only on Host networking, drive the switch layout, and survive skipping or recommending Host networking", async () => {
+  const { nicsOps, nicsOf, effective, allClusters } = await import("../../studio/src/hostnet.ts");
+  const { skipOps, recommendOps } = await import("../../studio/src/steps.ts");
+  const d0 = caseDesign("simple-basic"), r0 = store.sizeDesign(d0), ht = d0.hostTypes[0];
+  const hosts = stepHtml(d0, r0, ui, "hosts");
+  assert.match(hosts, new RegExp(`data-edit="[^"]*&quot;t&quot;:&quot;nics&quot;,&quot;ht&quot;:&quot;${ht.id}&quot;[^"]*" data-type="select"`), "a NICs field on the host type card");
+  assert.match(hosts, /<span class="lbl">NICs per host/); assert.match(hosts, new RegExp(`· ${nicsOf(d0, ht.id)} NICs</p>`));
+  const net = stepHtml(d0, r0, ui, "hostnet");
+  assert.doesNotMatch(net, /&quot;t&quot;:&quot;nics&quot;/, "not editable on Host networking any more");
+  assert.match(net, /Set with each host type in <a href="#\/step\/hosts">Host types<\/a>/);
+  const d4 = must(d0, nicsOps(d0, ht.id, 4));
+  const vsan = allClusters(d4).find(x => x.c.hostType === ht.id && engine.isVsan(x.c));
+  if (vsan) assert.equal(effective(d4, vsan.c).vds, "storage", "4 NICs: storage separation on vSAN");
+  assert.match(stepHtml(d4, store.sizeDesign(d4), ui, "hostnet"), new RegExp(`<td>${ht.name}</td><td class="num">4 NICs</td>`));
+  for (const ops of [skipOps(d4, "hostnet"), recommendOps(d4, "hostnet")]) assert.equal(nicsOf(must(d4, ops), ht.id), 4, "skipping or recommending Host networking keeps the host's NICs");
+});

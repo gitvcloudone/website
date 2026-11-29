@@ -5,7 +5,7 @@
 import { NETWORK, NSX, isVsan } from "../../engine/src/index.js";
                                                                       
 import { STORAGE } from "./fields.js";
-import { allClusters, effective, networksOf, hostsByCluster, nicsOf } from "./hostnet.js";
+import { allClusters, effective, networksOf, hostsByCluster, nicsOf, addedClusters, addedNames, addedEach } from "./hostnet.js";
 import { allDomains, effectiveNsx, asns } from "./nsx.js";
 import { xml } from "./export/zip.js";
 import { productName } from "./flags.js";
@@ -21,7 +21,7 @@ const nf = (n        ) => n.toLocaleString("en-US", { maximumFractionDigits: 1 }
 
 /** Instances side by side; in each, its domains side by side; in each domain, its clusters stacked. */
 export function topologyDiagram(d        , r              )          {
-  const hosts = hostsByCluster(r), nodes         = [], links         = [];
+  const added = addedClusters(r), nodes         = [], links         = [];
   const CW = 220, DW = CW + 2 * PAD;
   let x = 0, maxH = 0;
   for (const inst of d.topology.instances) {
@@ -35,13 +35,19 @@ export function topologyDiagram(d        , r              )          {
       for (const c of dm.clusters) {
         const ht = d.hostTypes.find(h => h.id === c.hostType) || d.hostTypes[0];
         const rc = r.clusters.find(z => z.c.id === c.id);
-        const lines = [`${hosts.get(c.id) || 0} hosts${ht ? ` · ${ht.name}` : ""}`,
+        const lines = [`${rc?.total ?? 0} hosts${ht ? ` · ${ht.name}` : ""}`,
           `${STORAGE[c.storage] || c.storage}${isVsan(c) && rc?.pol ? ` · ${rc.pol.label.replace(/ \(auto\)$/, "")}` : ""}`,
           ...(c.topo === "stretched" ? ["Stretched across two sites"] : []),
           ...(c.tierOn ? [`Memory tiering ${c.tierPct}%`] : []),
           ...(c.supOn ? ["vSphere Supervisor"] : [])];
         const n       = { id: `cl-${c.id}`, kind: "cluster", x: dx + PAD, y: cy, w: CW, h: boxH(lines.length), title: c.name, lines, parent: `dm-${dm.id}` };
         children.push(n); cy += n.h + GAP;
+        const a = added.find(z => z.src === c.id);
+        if (a) {   // clusters the sizing added after this one, drawn as one box
+          const al = [`${a.names.length > 1 ? `${a.names.length} clusters, ` : ""}${addedEach(a)}${ht ? ` · ${ht.name}` : ""}`, "Added by sizing: copies of " + c.name];
+          const m       = { id: `cl-${c.id}-added`, kind: "cluster", x: dx + PAD, y: cy, w: CW, h: boxH(al.length), title: addedNames(a), lines: al, parent: `dm-${dm.id}` };
+          children.push(m); cy += m.h + GAP;
+        }
       }
       for (const e of dm.edges) {
         const n       = { id: `ed-${dm.id}-${e.id}`, kind: "edge", x: dx + PAD, y: cy, w: CW, h: boxH(1), title: `Edge cluster ${e.name}`,

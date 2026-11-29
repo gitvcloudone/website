@@ -69,3 +69,21 @@ export function nicsOps(d        , htId        , value        ) {
   const all = { ...d.network.hostNics }; if (value === NETWORK.defaults.nicsPerHost) delete all[htId]; else all[htId] = value;
   return [{ op: "set"         , path: ["network", "hostNics"], value: all }];
 }
+
+/** Clusters the sizing added (copies of a domain's last auto cluster, filled up to its max), grouped under the cluster they copy. */
+                                                                                                                   
+export function addedClusters(r              )          {
+  const out          = [];
+  for (const x of r.clusters) {
+    if (!x.c.clone) continue;
+    const src = x.c.id.split("+")[0], s = r.clusters.find(y => y.c.id === src);
+    let a = out.find(o => o.src === src);
+    if (!a) out.push(a = { src, srcName: s?.c.name || src, dom: x.d.name, names: [], hosts: [], max: s?.max || x.max });
+    a.names.push(x.c.name); a.hosts.push(x.total);
+  }
+  return out;
+}
+export const addedNames = (a       ) => a.names.length === 1 ? a.names[0] : `${a.names[0]} … ${a.names[a.names.length - 1]}`;
+export const addedEach = (a       ) => { const lo = Math.min(...a.hosts), hi = Math.max(...a.hosts); return `${lo === hi ? lo : `${lo}–${hi}`} host${hi === 1 ? "" : "s"}${a.names.length > 1 ? " each" : ""}`; };
+/** "Sizing added 12 clusters to WLD-01 (32 hosts each; c1's max is 32)" */
+export const addedText = (a       ) => `Sizing added ${a.names.length === 1 ? "1 cluster" : `${a.names.length} clusters`} to ${a.dom} (${addedEach(a)}; ${a.srcName}'s max is ${a.max})`;

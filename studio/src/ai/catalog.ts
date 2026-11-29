@@ -29,7 +29,7 @@ export function catalog(d: Design): Setting[] {
   sec("addons", addonFields(d.addons, []).flatMap(g => g.fields).filter(f => f.key !== "aviSeOn"));
   for (const h of d.hostTypes) {
     for (const f of hostTypeFields(h).filter(usable)) add(`hostType.${h.id}.${f.key}`, `Host type ${h.name}`, f, (h as unknown as Record<string, unknown>)[f.key], v => hostTypeOps(d, h.id, f.key, v));
-    add(`nics.${h.id}`, `Host type ${h.name}`, { key: "nics", label: "Physical NICs for VCF traffic", type: "select", choices: [[2, "2"], [4, "4"]] } as Field, nicsOf(d, h.id), v => nicsOps(d, h.id, Number(v)));
+    add(`nics.${h.id}`, `Host type ${h.name}`, { key: "nics", label: "Network cards (NICs) per host", type: "select", choices: [[2, "2"], [4, "4"], [6, "6"], [8, "8"]] } as Field, nicsOf(d, h.id), v => nicsOps(d, h.id, Number(v)));
   }
   for (const { inst, dm, c } of allClusters(d)) {
     const hw = d.hostTypes.find(h => h.id === c.hostType) || d.hostTypes[0]; if (!hw) continue;

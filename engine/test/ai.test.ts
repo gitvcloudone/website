@@ -150,6 +150,27 @@ test("providers: each goes to its own address with its own key; local ones send 
   await assert.rejects(testConnection(set("xai", { key: "xai-1", model: "nope" }), e404), /xAI \(Grok\) doesn't know that model.*model not found/);
 });
 
+test("Ollama: a tool-only turn is sent with empty text, never null (Ollama rejects null: \"invalid message content type: <nil>\")", async () => {
+  const d = acme(), sent: any[] = [];
+  const script = [
+    () => oaReply({ content: null, tool_calls: [{ id: "a", type: "function", function: { name: "get_design", arguments: "{}" } }] }, "tool_calls"),
+    () => oaReply({ content: "Done." }),
+  ];
+  const ollamaLike = async (_u: string, init: RequestInit) => {   // answers like Ollama's /v1/chat/completions
+    const body = JSON.parse(String(init.body)); sent.push(body);
+    const bad = body.messages.find((m: any) => typeof m.content !== "string");
+    if (bad) return new Response(JSON.stringify({ error: { message: "invalid message content type: <nil>" } }), { status: 400 });
+    return new Response(JSON.stringify(script.shift()!()));
+  };
+  const s = { ...DEFAULT_AI, provider: "ollama" as const, cfg: { ollama: { key: "", base: "", model: "qwen3.6:27b" } } };
+  const out = await ask(connectorFor(s, ollamaLike)!, "qwen3.6:27b", d, redactorFor(d, true), [], "Explain the design", [], ids());
+  assert.equal(out.reply, "Done.");
+  assert.equal(sent[1].messages.find((m: any) => m.role === "assistant").content, "");
+  // and a follow-up question carrying that history works too
+  script.push(() => oaReply({ content: "Still here." }));
+  assert.equal((await ask(connectorFor(s, ollamaLike)!, "qwen3.6:27b", d, redactorFor(d, true), out.history, "you there?", [], ids())).reply, "Still here.");
+});
+
 test("load models: OpenRouter lists only tool-capable models; OpenAI hides non-chat models; Claude uses its own headers", async () => {
   const set = (provider: any, key = "") => ({ ...DEFAULT_AI, provider, cfg: { [provider]: { key, base: "", model: "" } } });
   let r = recorder({ data: [{ id: "anthropic/claude-x", name: "Claude X" }, { id: "google/gemini-y", name: "Gemini Y" }] });
@@ -364,6 +385,28 @@ test("settings panel: every provider shows its setup steps, cost and where the d
     }
     const o = PROVIDERS.find(p => p.id === "ollama")!.guide("https://vcloudone.com").steps.join(" ");
     assert.match(o, /launchctl setenv OLLAMA_ORIGINS "https:\/\/vcloudone.com"/); assert.match(o, /systemctl edit ollama.service/); assert.match(o, /Windows/);
+  } finally { flags.setEdition("classic"); Object.assign(aiView, keep); }
+});
+
+test("model picker: once models are loaded it's a dropdown with every model, whatever is selected; 'Type a model name…' gives a text box", () => {
+  const keep = structuredClone(aiView);
+  flags.setEdition("ai");
+  try {
+    const models: [string, string][] = [["qwen3.6:27b", "qwen3.6:27b"], ["qwen3:30b", "qwen3:30b"], ["llama3.1:8b", "llama3.1:8b"]];
+    const edit = (model: string) => ({ ...DEFAULT_AI, provider: "ollama" as const, cfg: { ollama: { key: "", base: "", model } } });
+    Object.assign(aiView, { open: true, ready: false, showSettings: true, status: { kind: "", text: "" }, settings: structuredClone(DEFAULT_AI), models: { ollama: models }, typeModel: false, edit: edit("qwen3.6:27b") });
+    let html = copilotHtml();
+    const pick = html.match(/<select id="ai-model-pick">([\s\S]*?)<\/select>/)![1];
+    assert.deepStrictEqual([...pick.matchAll(/<option value="([^"]*)"/g)].map(m => m[1]), ["qwen3.6:27b", "qwen3:30b", "llama3.1:8b", "__type__"], "all three listed with one selected");
+    assert.match(pick, /<option value="qwen3.6:27b" selected>/);
+    assert.doesNotMatch(html, /<datalist/);
+    Object.assign(aiView, { edit: edit("my-finetune:latest") });
+    assert.match(copilotHtml(), /<option value="my-finetune:latest" selected>my-finetune:latest \(not in the list\)/, "a typed model stays selected");
+    Object.assign(aiView, { typeModel: true });
+    html = copilotHtml();
+    assert.match(html, /<input id="ai-model"[^>]*value="my-finetune:latest"/); assert.match(html, /data-act="ai-model-list">Pick from the list/);
+    Object.assign(aiView, { typeModel: false, models: {}, edit: edit("") });
+    assert.match(copilotHtml(), /<input id="ai-model"[^>]*placeholder="Load models, or type a model name"/, "nothing loaded yet: a text box and Load models");
   } finally { flags.setEdition("classic"); Object.assign(aiView, keep); }
 });
 
