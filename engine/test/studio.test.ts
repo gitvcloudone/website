@@ -915,3 +915,29 @@ test("feature flags: everything on for every tier today; turning a feature off h
   finally { flags.setOverrides({}); }
   assert.ok(flags.enabled("easyButton"));
 });
+
+test("Form layout: the ? and 'changed' marks stay beside the label's last word; long dropdowns get room; notes take the row; greyed fields stay readable", async () => {
+  const { fieldHtml, labelText } = await import("../../studio/src/expert.ts");
+  const css = readFileSync(new URL("../../vcf-design-studio/studio.css", import.meta.url), "utf8");
+  // markup: the marks are inside a no-wrap span with the last word, for fields and checkboxes
+  const why = { key: "x", label: "Workload CPU ratio (vCPU : core)", type: "number", why: "Why it matters", def: 4 } as any;
+  const h = fieldHtml(why, 5, { t: "sec", sec: "policy" });
+  assert.match(h, /<span class="lbl">Workload CPU ratio \(vCPU : <span class="nw">core\) <span class="why"[^>]*>\?<\/span> <span class="chg"[^>]*>changed<\/span><\/span><\/span>/);
+  assert.match(fieldHtml({ ...why, type: "bool", label: "VCF Automation" }, true, { t: "sec", sec: "fleet" }), /VCF <span class="nw">Automation <span class="why"/);
+  assert.equal(labelText("Name", ""), "Name", "no marks: plain text");
+  assert.equal(labelText("Sockets", " M"), '<span class="nw">Sockets M</span>', "one word: the whole label is kept with its marks");
+  // long dropdowns are marked wide; short ones aren't
+  const sel = (choices: string[]) => fieldHtml({ key: "s", label: "S", type: "select", choices: choices.map(c => [c, c]) } as any, choices[0], { t: "sec", sec: "nsx" });
+  assert.match(sel(["Centralized (NSX Edge cluster, Tier-0 gateway)", "Distributed"]), /<label class="f wide">/);
+  assert.match(sel(["2", "4"]), /<label class="f">/);
+  // styles: label text flows (not a wrapping flex row, which put the ? on its own line); dropdowns in the body font;
+  // wide dropdowns span two columns where two fit; notes take the whole row; greyed fields at 70%
+  assert.match(css, /\.lbl \{ display: block; \}/); assert.doesNotMatch(css, /\.lbl \{ display: inline-flex/);
+  assert.match(css, /\.nw \{ white-space: nowrap; \}/);
+  assert.match(css, /input\[type=text\], textarea, select \{ font-family: var\(--body\); \}/);
+  assert.match(css, /container-type: inline-size;/); assert.match(css, /@container \(min-width: 354px\) \{ \.grid > label\.f\.wide \{ grid-column: span 2; \} \}/);
+  assert.match(css, /\.grid > label\.f:has\(> textarea\) \{ grid-column: 1 \/ -1;/);
+  assert.match(css, /\.grid > label\.toggle \{ align-self: end; min-height: 34px; \}/);
+  assert.match(css, /\.dim \{ opacity: \.7; \}/);
+  assert.match(css, /table\.groups select \{ min-width: 150px;/);
+});

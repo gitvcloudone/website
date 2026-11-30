@@ -295,7 +295,7 @@ test("NICs per host are set on Host types (step 7), shown read-only on Host netw
   const d0 = caseDesign("simple-basic"), r0 = store.sizeDesign(d0), ht = d0.hostTypes[0];
   const hosts = stepHtml(d0, r0, ui, "hosts");
   assert.match(hosts, new RegExp(`data-edit="[^"]*&quot;t&quot;:&quot;nics&quot;,&quot;ht&quot;:&quot;${ht.id}&quot;[^"]*" data-type="select"`), "a NICs field on the host type card");
-  assert.match(hosts, /<span class="lbl">NICs per host/); assert.match(hosts, new RegExp(`· ${nicsOf(d0, ht.id)} NICs</p>`));
+  assert.match(hosts, /<span class="lbl">NICs per (<span class="nw">)?host/); assert.match(hosts, new RegExp(`· ${nicsOf(d0, ht.id)} NICs</p>`));
   const net = stepHtml(d0, r0, ui, "hostnet");
   assert.doesNotMatch(net, /&quot;t&quot;:&quot;nics&quot;/, "not editable on Host networking any more");
   assert.match(net, /Set with each host type in <a href="#\/step\/hosts">Hardware<\/a>/);
@@ -352,7 +352,7 @@ test("Hardware step: storage systems added, edited and removed; principal storag
   r = store.sizeDesign(d);
   const st = stepHtml(d, r, ui, "storage");
   assert.match(st, new RegExp(`<option value="arr:${s.id}"[^>]*>PowerStore-01 \\(NFS v3\\)</option>`));
-  assert.doesNotMatch(stepHtml(d, r, ui, "topology"), /<span class="lbl">Principal storage/, "Topology no longer has it");
+  assert.doesNotMatch(stepHtml(d, r, ui, "topology"), /<span class="lbl">Principal (<span class="nw">)?storage/, "Topology no longer has it");
   d = must(d, fieldOps(d, c.id, "storage", `arr:${s.id}`));
   let cc = cluIds(d).find(x => x.id === c.id)!; assert.equal(cc.storage, "nfs"); assert.equal(cc.array, s.id);
   r = store.sizeDesign(d); const need = r.clusters.filter(x => x.c.id.split("+")[0] === c.id).reduce((a, x) => a + x.extTiB, 0);
