@@ -6,6 +6,43 @@ Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 30 Nov 2026
+
+**Changed**
+- **The default sizing method is the Broadcom VMware Cloud Sizer's**, checked against its reports (v5.7.1). Every value is a
+  field you can change. New fields: *CPU utilization* (30%: cores = vCPU × utilization ÷ vCPU per core), *Memory utilization*
+  (100%), *Host memory overhead* per host by vSAN type (56.3 GiB ESA, 78.9 GiB OSA; replaces *vSAN memory per host*, 18 GiB),
+  *vSAN overhead* as a % of raw before the free-space reserve (23.1% ESA, 9.7% OSA), *Max VMs per host* (200) and *SDDC
+  appliance vCPU per core* (1: the appliances are fully reserved).
+- **HA admission control reserves one host per cluster** (in each AZ when stretched), with all its memory, as Broadcom's sizer
+  does. It replaces *Spare hosts per cluster (N+0)*; *None* keeps relying on VMC's auto-remediation.
+- VM memory overhead is 0% (Broadcom counts it in the host memory overhead; it was 3%), and management storage per SDDC is
+  5.92 TiB, which consumes the 7.1 TiB Broadcom shows (it was 10.1 TiB).
+- Sources: the ESA storage overhead matches Broadcom's documented ESA capacity overheads (global metadata about 10% of raw +
+  log-structured filesystem about 13%). The ESA memory overhead comes from Broadcom's sizer (169 GiB on 3 i7i hosts); its
+  vSAN docs give only a 128 GB minimum per ESA host. The OSA figures come from Broadcom's sizer on i3en hosts (the same per host
+  on 10, 11 and 14 hosts); no Broadcom run on i4i or i7i OSA (stretched) has been checked yet.
+- The capacity breakdown uses Broadcom's lines: headroom and slack, system and vSAN overheads, HA admission control, SDDC
+  appliances, workload and free. The Word and PDF reports list the new settings.
+- *VDI desktops* refitted to Broadcom's VDI results under the new method: 4.8 vCPU per core at full vCPU, no memory
+  overcommit, 90% memory fill, no HA host. All five measured cases match exactly (they were within one host).
+- A *VMs per host* limit can now decide the host count ("Limited by: VMs per host").
+
+**Results**
+- **New sizings give different host counts.** The calibration case (137 VMs, 319 vCPU at 2:1, 752 GiB, 15.4 TiB on i7i) gives
+  3 hosts, driven by CPU, with Broadcom's consumed figures (81.85 cores, 717 GiB, 25.59 TiB).
+- Locked test cases (five sanitized RVTools exports), before → after:
+  vCenter01 11 → 11 · vCenter02 136 → 136 · vCenter03 29 → 29 · vCenter04 2 → 3 · vCenter05 40 → 43 ·
+  all five 215 → 217 · all five on i4i 162 → 160 · every SDDC stretched 432 → 488 · SDDC 1 stretched 223 → 234 ·
+  with add-ons 216 → 218 · with FSxN 215 → 217 · with memory tiering 215 → 217. With 20% growth, 85% memory fill and 8 hosts
+  per cluster: vCenter01 14 → 18 · vCenter02 176 → 213 · vCenter03 37 → 45 · vCenter04 3 → 4 · vCenter05 54 → 67 · all five
+  280 → 341. With the conservative preset: vCenter01 15 → 15 · vCenter02 192 → 192 · vCenter03 41 → 41 · vCenter04 3 → 4 ·
+  vCenter05 57 → 60 · all five 306 → 308. Most move from CPU-bound to memory-bound: the 30% CPU utilization lowers CPU,
+  while the reserved HA host and the larger host memory overhead raise memory.
+- **Saved sizings keep their numbers**: settings saved before this change load with the earlier values (100% utilization, 18 GiB,
+  no vSAN overhead, no HA host, no VM limit, appliances at the CPU ratio, 3% VM overhead, 10.1 TiB), shown as *This sizer's method
+  before Dec 2026*. A test runs every locked case with those values and gets the earlier results exactly.
+
 ## 29 Nov 2026
 
 **Added**

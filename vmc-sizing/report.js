@@ -4,7 +4,7 @@
 
 const nf = (n, d = 0) => (Number(n) || 0).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const pct = (x) => (x === null || x === undefined ? "–" : `${Math.round(x * 100)}%`);
-const LIMIT = { CPU: "CPU", RAM: "memory", Storage: "storage", Minimum: "the minimum host count" };
+const LIMIT = { CPU: "CPU", RAM: "memory", Storage: "storage", VMs: "the VMs-per-host limit", Minimum: "the minimum host count" };
 
 /** Every host type with vSAN only and with vSAN + FSx for NetApp ONTAP, sized on the same workload and settings,
  *  ranked by fewest hosts, then fewest physical cores. Host types not yet offered on VMC are listed but not recommended. */
@@ -83,8 +83,8 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
       ["Total", nf(w.vms), nf(w.vcpu), nf(w.vramGiB), nf(w.usedTiB, 1), nf(w.allocTiB, 1)]], [1, 2, 3, 4, 5]);
 
   const assumptions = table(["Setting", "Value", "Setting", "Value"], (() => {
-    const kv = [...(set ? [["Assumption set", set]] : []), ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["vSAN memory per host", `${S.vsanMemGiB || 0} GiB`], ["Spare hosts per cluster", `N+${S.haSpare || 0}${S.haSpare ? "" : " (VMC HA, auto-remediation)"}`], ["Target RAM ratio", `${S.ramRatio}:1`], ["Host memory reserve", `${S.memReserve}%`], ["Memory fill target", `${S.memFill}%`],
-      ["VM memory overhead", `${S.vmOverhead}%`], ["Growth over the term", `${S.growth}%`], ["Size storage on", storPct >= 100 ? "allocated" : storPct <= 0 ? "guest used" : `guest used + ${storPct}% of the gap to allocated`], ["vSAN free-space reserve", `${S.vsanSlack}%`],
+    const kv = [...(set ? [["Assumption set", set]] : []), ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["CPU utilization", `${S.cpuUtil ?? 100}%`], ["Memory utilization", `${S.memUtil ?? 100}%`], ["Host memory overhead (ESA / OSA)", `${S.memOvEsa ?? 0} / ${S.memOvOsa ?? 0} GiB per host`], ["HA admission control", S.haSpare ? `${S.haSpare} host${S.haSpare > 1 ? "s" : ""} per cluster` : "none (VMC auto-remediation)"], ["Max VMs per host", S.maxVmsHost ? nf(S.maxVmsHost) : "no limit"], ["SDDC appliance vCPU per core", S.mgmtCpuRatio ? `${S.mgmtCpuRatio}:1` : "at the CPU ratio"], ["Target RAM ratio", `${S.ramRatio}:1`], ["Host memory reserve", `${S.memReserve}%`], ["Memory fill target", `${S.memFill}%`],
+      ["VM memory overhead", `${S.vmOverhead}%`], ["Growth over the term", `${S.growth}%`], ["Size storage on", storPct >= 100 ? "allocated" : storPct <= 0 ? "guest used" : `guest used + ${storPct}% of the gap to allocated`], ["vSAN overhead (ESA / OSA)", `${S.vsanOvEsa ?? 0}% / ${S.vsanOvOsa ?? 0}% of raw`], ["vSAN free-space reserve", `${S.vsanSlack}%`],
       ["Compression ratio", `${S.compression}:1`], ["Max hosts per cluster", nf(S.maxCluster)], ["Clusters per SDDC (max)", nf(S.maxClusters)], ["Management cluster", S.mgmtCluster === "separate" ? `separate (${S.mgmtHosts} hosts)` : "shared with workloads"],
       ["SDDC appliance size", S.appliance], ["Stretched clusters", S.stOn ? "on" : "off"], ["FSx for NetApp ONTAP", S.extOn ? `${S.extPct}% of workload storage` : "off"], ["Memory tiering", S.tierOn ? `on (${S.tierRatio}% of DRAM, active ${S.activePct}%)` : "off"],
       ["HCX", S.hcxOn ? `on (${S.hcxNe} Network Extension${S.hcxNe === 1 ? "" : "s"}${S.hcxNeHa ? ", HA" : ""})` : "off"], ["VMware Live Recovery", S.vlrOn ? `on (${nf(r.drVms || S.vlrVms)} protected VMs)` : "off"], ["vDefend distributed IDS/IPS", S.afwOn ? "on" : "off"], ["Extra NSX Edge pairs", S.multiEdge ? nf(S.edgePairs) : "none"]];
@@ -167,7 +167,7 @@ export function hostReport({ S, r, sources = [], today, tool = "VMware Cloud on 
   ];
   const kv = [...(set ? [["Assumption set", set]] : []), ["Average VM size", `${a.vcpu} vCPU · ${nf(a.ram)} GiB · ${nf(a.stor)} GiB`], ["Host type", r.host.id + (r.host.future ? " (not yet on VMC: estimate)" : "")], ["Growth over the term", `${S.growth || 0}%`],
     ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["Target RAM ratio", `${S.ramRatio}:1`],
-    ["VM memory overhead", `${S.vmOverhead}%`], ["Memory fill target", `${S.memFill}%`], ["vSAN memory per host", `${S.vsanMemGiB || 0} GiB`], ["Spare hosts per cluster", `N+${S.haSpare || 0}`],
+    ["VM memory overhead", `${S.vmOverhead}%`], ["Memory fill target", `${S.memFill}%`], ["CPU utilization", `${S.cpuUtil ?? 100}%`], ["Memory utilization", `${S.memUtil ?? 100}%`], ["Host memory overhead (ESA / OSA)", `${S.memOvEsa ?? 0} / ${S.memOvOsa ?? 0} GiB per host`], ["HA admission control", S.haSpare ? `${S.haSpare} host${S.haSpare > 1 ? "s" : ""} per cluster` : "none"], ["Max VMs per host", S.maxVmsHost ? nf(S.maxVmsHost) : "no limit"], ["vSAN overhead (ESA / OSA)", `${S.vsanOvEsa ?? 0}% / ${S.vsanOvOsa ?? 0}% of raw`],
     ["vSAN free-space reserve", `${S.vsanSlack}%`], ["Compression ratio", `${S.compression}:1`], ["Management cluster", S.mgmtCluster === "dedicated" ? "Cluster-1 runs management only" : "Cluster-1 runs management and workloads"],
     ["Stretched clusters", S.stOn ? "on" : "off"], ["FSx for NetApp ONTAP", S.extOn ? `${S.extPct}% of VM storage` : "off"]];
   const rows2 = []; for (let i = 0; i < kv.length; i += 2) rows2.push([...kv[i], ...(kv[i + 1] || ["", ""])]);

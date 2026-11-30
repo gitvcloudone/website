@@ -93,7 +93,7 @@
    "tierShort": false,
    "vsanDrives": 6,
    "rawVsanTiB": 20.463630789890885,
-   "memUsable": 637.5,
+   "memUsable": 604.945,
    "effRamGiB": 768,
    "ramRatio": 1.25,
    "afwCores": 0,
@@ -142,7 +142,7 @@
    "tierShort": false,
    "vsanDrives": 5,
    "rawVsanTiB": 17.053025658242404,
-   "memUsable": 1290.3,
+   "memUsable": 1257.7450000000001,
    "effRamGiB": 1536,
    "ramRatio": 1,
    "afwCores": 0,
@@ -174,14 +174,14 @@
   },
   "W": {
    "vcpu": 2496,
-   "ram": 10404.648000000001,
+   "ram": 10101.6,
    "stor": 151.16413917541504,
    "vms": 507.59999999999997
   },
   "D": {
    "vcpu": 2530,
-   "ram": 10520.648000000001,
-   "stor": 161.26413917541504
+   "ram": 10217.6,
+   "stor": 157.08413917541503
   },
   "pools": [
    {
@@ -192,16 +192,17 @@
     "dr": false,
     "coresOpt": 0,
     "main": true,
-    "cores": 624,
-    "ram": 8323.718400000002,
-    "ramT": 10404.648000000001,
-    "vram": 10404.648000000001,
+    "cores": 187.2,
+    "ram": 8081.280000000001,
+    "ramT": 10101.6,
+    "vram": 10101.6,
     "stor": 151.16413917541504,
     "vms": 507.59999999999997,
     "vcpu": 2496,
     "groups": [
      "vcenter-01.example.local"
-    ]
+    ],
+    "vmCap": true
    }
   ],
   "sddcs": [
@@ -210,27 +211,28 @@
      {
       "role": "shared",
       "pool": "A||0|",
-      "share": 0.5987708571010444,
+      "share": 0.4894719649118997,
       "d": {
-       "cores": 382.1330148310517,
-       "vcpu": 1528.5320593242068,
-       "ram": 5100.000000635735,
-       "vram": 6230.000000794668,
-       "vsan": 100.61268117700482
+       "cores": 125.62915183150761,
+       "vcpu": 1255.7220244201017,
+       "ram": 4071.5600006032373,
+       "vram": 4944.450000754046,
+       "vsan": 79.91060822640628,
+       "vms": 248.45596938928028
       },
-      "cpuH": 8,
-      "ramH": 8,
-      "compute": 8,
+      "cpuH": 3,
+      "ramH": 7,
+      "compute": 7,
       "crTotal": 8,
       "storH": 8,
       "storOK": true,
       "total": 8,
       "floor": 2,
       "atMin": false,
-      "limiter": "CPU",
-      "ha": 0,
-      "capCR": 109.13936421275139,
-      "vsanUsable": 109.13936421275139,
+      "limiter": "RAM",
+      "ha": 1,
+      "capCR": 83.92817107960582,
+      "vsanUsable": 83.92817107960582,
       "prot": "RAID-6 4+2 (FTT=2)",
       "stretched": false,
       "coresOpt": 0,
@@ -238,6 +240,7 @@
       "tier": false,
       "tierGiB": 0,
       "effRamGiB": 768,
+      "vmH": 2,
       "sddc": 1,
       "groups": [
        "vcenter-01.example.local"
@@ -249,34 +252,77 @@
      {
       "role": "work",
       "pool": "A||0|",
-      "share": 0.4012291428989556,
+      "share": 0.25526401754405015,
       "d": {
-       "cores": 250.3669851689483,
-       "vcpu": 1001.4679406757932,
-       "ram": 3339.718399364267,
-       "vram": 4174.647999205333,
-       "vsan": 60.651457998410216
+       "cores": 47.78542408424619,
+       "vcpu": 637.1389877899492,
+       "ram": 2062.8599996983817,
+       "vram": 2578.574999622977,
+       "vsan": 38.58676547450438,
+       "vms": 129.57201530535986
       },
-      "cpuH": 5,
-      "ramH": 6,
-      "compute": 6,
-      "crTotal": 6,
-      "storH": 5,
+      "cpuH": 1,
+      "ramH": 4,
+      "compute": 4,
+      "crTotal": 5,
+      "storH": 4,
       "storOK": true,
-      "total": 6,
+      "total": 5,
       "floor": 2,
       "atMin": false,
       "limiter": "RAM",
-      "ha": 0,
-      "capCR": 81.85452315956354,
-      "vsanUsable": 81.85452315956354,
-      "prot": "RAID-6 4+2 (FTT=2)",
+      "ha": 1,
+      "capCR": 52.455106924753636,
+      "vsanUsable": 52.455106924753636,
+      "prot": "RAID-5 2+1 (FTT=1)",
       "stretched": false,
       "coresOpt": 0,
       "hostCores": 48,
       "tier": false,
       "tierGiB": 0,
       "effRamGiB": 768,
+      "vmH": 1,
+      "sddc": 1,
+      "groups": [
+       "vcenter-01.example.local"
+      ],
+      "dr": false,
+      "own": "",
+      "pin": 0
+     },
+     {
+      "role": "work",
+      "pool": "A||0|",
+      "share": 0.25526401754405015,
+      "d": {
+       "cores": 47.78542408424619,
+       "vcpu": 637.1389877899492,
+       "ram": 2062.8599996983817,
+       "vram": 2578.574999622977,
+       "vsan": 38.58676547450438,
+       "vms": 129.57201530535986
+      },
+      "cpuH": 1,
+      "ramH": 4,
+      "compute": 4,
+      "crTotal": 5,
+      "storH": 4,
+      "storOK": true,
+      "total": 5,
+      "floor": 2,
+      "atMin": false,
+      "limiter": "RAM",
+      "ha": 1,
+      "capCR": 52.455106924753636,
+      "vsanUsable": 52.455106924753636,
+      "prot": "RAID-5 2+1 (FTT=1)",
+      "stretched": false,
+      "coresOpt": 0,
+      "hostCores": 48,
+      "tier": false,
+      "tierGiB": 0,
+      "effRamGiB": 768,
+      "vmH": 1,
       "sddc": 1,
       "groups": [
        "vcenter-01.example.local"
@@ -286,7 +332,7 @@
       "pin": 0
      }
     ],
-    "total": 14,
+    "total": 18,
     "appliance": "medium",
     "mgmt": {
      "items": [
@@ -294,12 +340,12 @@
        "name": "SDDC appliances (Medium)",
        "vcpu": 34,
        "ram": 116,
-       "stor": 10.1
+       "stor": 5.92
       }
      ],
      "vcpu": 34,
      "ram": 116,
-     "stor": 10.1
+     "stor": 5.92
     },
     "forced": false,
     "take": [
@@ -312,16 +358,17 @@
        "dr": false,
        "coresOpt": 0,
        "main": true,
-       "cores": 624,
-       "ram": 8323.718400000002,
-       "ramT": 10404.648000000001,
-       "vram": 10404.648000000001,
+       "cores": 187.2,
+       "ram": 8081.280000000001,
+       "ramT": 10101.6,
+       "vram": 10101.6,
        "stor": 151.16413917541504,
        "vms": 507.59999999999997,
        "vcpu": 2496,
        "groups": [
         "vcenter-01.example.local"
-       ]
+       ],
+       "vmCap": true
       },
       "pin": 0,
       "x": 1,
@@ -335,9 +382,9 @@
     "vms": 507.59999999999997,
     "fsx": 0,
     "placed": 1,
-    "vsanDemand": 161.26413917541504,
-    "capCR": 190.99388737231493,
-    "vsanUsableTiB": 190.99388737231493,
+    "vsanDemand": 157.08413917541503,
+    "capCR": 188.8383849291131,
+    "vsanUsableTiB": 188.8383849291131,
     "cidr": {
      "fit": "/23",
      "fitCap": 27,
@@ -350,49 +397,45 @@
   "n": 1,
   "nNeed": 1,
   "tooMany": false,
-  "hosts": 14,
-  "cores": 672,
+  "hosts": 18,
+  "cores": 864,
   "cap": 300,
   "splitWhy": null,
   "N": 0,
   "autoHosts": null,
-  "clusters": 2,
-  "ha": 0,
+  "clusters": 3,
+  "ha": 3,
   "need": {
-   "cpu": 13,
-   "ram": 14,
-   "stor": 13
+   "cpu": 5,
+   "ram": 15,
+   "stor": 16
   },
-  "vcpuPerCore": 3.7648809523809526,
-  "vsanDemand": 161.26413917541504,
-  "vsanUsable": 190.99388737231493,
-  "vsanPct": 0.8443418865078857,
+  "vcpuPerCore": 2.928240740740741,
+  "vsanDemand": 157.08413917541503,
+  "vsanUsable": 188.8383849291131,
+  "vsanPct": 0.8318443267473502,
   "fsxTiB": 0,
   "activePctOfDram": null,
   "growthFactor": 1.2,
   "storWork": 145.4789680480957,
   "storTempl": 5.685171127319336,
-  "storMgmt": 10.1,
+  "storMgmt": 5.92,
   "head": {
-   "vsanNeed": 161.26413917541504,
-   "capCR": 190.99388737231493,
-   "crHosts": 14,
-   "storHosts": 13,
+   "vsanNeed": 157.08413917541503,
+   "capCR": 188.8383849291131,
+   "crHosts": 18,
+   "storHosts": 16,
    "limiting": false,
-   "headroom": 29.72974819689989,
-   "mgmtOnVsan": 10.1
+   "headroom": 31.754245753698058,
+   "mgmtOnVsan": 5.92
   },
-  "limiter": "CPU",
+  "limiter": "RAM",
   "fit": [],
   "feasible": true,
   "warnings": [
    {
     "lvl": "info",
     "t": "Target RAM ratio 1.25: hosts carry 25% more vRAM than physical RAM (groups without a peak RAM %). Under memory pressure ESXi falls back on ballooning and compression."
-   },
-   {
-    "lvl": "info",
-    "t": "Sized like VMC: workloads run on all hosts with no spare host, because auto-remediation replaces a failed host. Until the replacement joins and vSAN resyncs, CPU runs above the set ratio and RAM-tight clusters may balloon or swap."
    },
    {
     "lvl": "info",
@@ -405,27 +448,27 @@
  "byHost": [
   [
    "i4i.metal",
-   11,
+   13,
    1,
    2,
-   704,
-   "CPU"
+   832,
+   "RAM"
   ],
   [
    "i7i.metal-24xl",
-   14,
+   18,
    1,
-   2,
-   672,
-   "CPU"
+   3,
+   864,
+   "RAM"
   ],
   [
    "i7ie.metal-24xl",
-   14,
+   18,
    1,
-   2,
-   672,
-   "CPU"
+   3,
+   864,
+   "RAM"
   ]
  ]
 }

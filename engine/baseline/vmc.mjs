@@ -7,7 +7,7 @@ import vm from "node:vm";
 import { canonical } from "./harness.mjs";
 
 const PAGE = fileURLToPath(new URL("../../vmc-sizing/index.html", import.meta.url));
-const NAMES = ["DEFAULTS", "HOSTS", "size", "parseRVTools", "buildGroups", "workloadTotals", "hostCapacity"];
+const NAMES = ["DEFAULTS", "CLASSIC", "HOSTS", "size", "parseRVTools", "buildGroups", "workloadTotals", "hostCapacity"];
 
 /** The engine script block: the first inline script that defines size(). */
 export function vmcEngineSource(html = readFileSync(PAGE, "utf8")) {
@@ -18,7 +18,7 @@ export function vmcEngineSource(html = readFileSync(PAGE, "utf8")) {
 }
 export function loadVmc(html) {
   const ctx = vm.createContext({ console, Math, JSON, Number, String, Object, Array, Set, Map, RegExp, Date, Infinity, NaN, isFinite, parseFloat, parseInt });
-  vm.runInContext(`${vmcEngineSource(html)}\n;globalThis.__api = { ${NAMES.join(", ")} };`, ctx, { filename: "vmc-sizing/index.html#engine" });
+  vm.runInContext(`${vmcEngineSource(html)}\n;globalThis.__api = { ${NAMES.map(n => `${n}: typeof ${n} === "undefined" ? undefined : ${n}`).join(", ")} };`, ctx, { filename: "vmc-sizing/index.html#engine" });
   return ctx.__api;
 }
 
@@ -37,10 +37,13 @@ export const VMC_SETTINGS = {
   "stretched-c1": { stOn: true, azDefault: "all" },
   "stretched-first": { stOn: true },   // the default since Nov 2026: SDDC 1 stretched, the rest single AZ
   // this calculator's defaults until Nov 2026 (the page's CONSERVATIVE preset); the defaults are now the Broadcom VMC Sizer's
-  conservative: { cpuRatio: 3, htWeight: 0, cpuHeadroom: 0, vsanMemGiB: 0, memReserve: 8, memFill: 90, ramRatio: 1, vsanSlack: 25, compression: 1.25 },
+  conservative: { cpuRatio: 3, htWeight: 0, cpuHeadroom: 0, memOvEsa: 0, memOvOsa: 0, memReserve: 8, memFill: 90, ramRatio: 1, vsanSlack: 25, compression: 1.25 },
 };
 // the page's presets (a test checks they match the page)
-export const BROADCOM_SIZER = { cpuRatio: 4, htWeight: 25, cpuHeadroom: 15, vsanMemGiB: 18, memReserve: 0, memFill: 100, ramRatio: 1.25, vsanSlack: 20, compression: 1.25 };
+export const BROADCOM_SIZER = { cpuRatio: 4, cpuUtil: 30, memUtil: 100, htWeight: 25, cpuHeadroom: 15, memOvEsa: 56.3, memOvOsa: 78.9, vsanOvEsa: 23.1, vsanOvOsa: 9.7, haSpare: 1, acFullHost: true, maxVmsHost: 200, mgmtCpuRatio: 1, memReserve: 0, memFill: 100, ramRatio: 1.25, vmOverhead: 0, vsanSlack: 20, compression: 1.25, mgmtStorTiB: 5.92 };
+// The settings that give this sizer's results from before the Broadcom method (Dec 2026): the case's own settings on top, with the one
+// vSAN memory figure of that time as both host memory overheads. golden-vmc-classic holds those results.
+export const classicOf = (api, settings) => { const s = { ...api.CLASSIC, ...settings }; if ("vsanMemGiB" in settings) { s.memOvEsa = s.memOvOsa = settings.vsanMemGiB; delete s.vsanMemGiB; } return s; };
 export const CONSERVATIVE = VMC_SETTINGS.conservative;
 // workload group options per case: "stretched" ticks every group (the page's default before Nov 2026); "stretched-c1" leaves them unticked
 const GROUP_OPTS = { stretched: { stretch: true } };

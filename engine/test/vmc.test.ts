@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { sanitizedCases } from "../baseline/rvtools-files.mjs";
-import { loadVmc, vmcCases, runVmc, BROADCOM_SIZER, CONSERVATIVE } from "../baseline/vmc.mjs";
+import { loadVmc, vmcCases, runVmc, BROADCOM_SIZER, CONSERVATIVE, classicOf } from "../baseline/vmc.mjs";
 
 const san = await sanitizedCases(), api = loadVmc();
 const gold = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/_rvtools/golden-vmc/${name}.json`, import.meta.url), "utf8"));
@@ -117,20 +117,20 @@ test("VMC stretched: pick clusters per SDDC and set their hosts; picks follow th
   assert.match(page, /\(\{ \.\.\.newOpts\(\), stretch: true, \.\.\.rest \}\)/, "settings saved before the group tick existed keep stretched groups");
 });
 
-test("VMC defaults are the Broadcom VMC Sizer's assumptions; conservative preset = this calculator's earlier defaults; saves before v6 keep their numbers", () => {
+test("VMC defaults are the Broadcom VMware Cloud Sizer's method; conservative preset = this calculator's earlier defaults; saves before v6 keep their numbers", () => {
   for (const [k, v] of Object.entries(BROADCOM_SIZER)) assert.equal(api.DEFAULTS[k], v, k);
   const pre = (name: string) => { const m = page.match(new RegExp(`const ${name} = (\\{[^}]+\\})`)); assert.ok(m, name); return Function(`return ${m![1]}`)(); };
   assert.deepStrictEqual(pre("BROADCOM_SIZER"), BROADCOM_SIZER); assert.deepStrictEqual(pre("CONSERVATIVE"), CONSERVATIVE);
-  assert.deepStrictEqual(Object.fromEntries(["cpuRatio", "htWeight", "cpuHeadroom", "vsanMemGiB", "ramRatio", "vsanSlack", "compression"].map(k => [k, (BROADCOM_SIZER as any)[k]])),
-    { cpuRatio: 4, htWeight: 25, cpuHeadroom: 15, vsanMemGiB: 18, ramRatio: 1.25, vsanSlack: 20, compression: 1.25 }, "Broadcom's seven values");
+  assert.deepStrictEqual(Object.fromEntries(["cpuRatio", "cpuUtil", "htWeight", "cpuHeadroom", "memOvEsa", "memOvOsa", "vsanOvEsa", "vsanOvOsa", "haSpare", "maxVmsHost", "ramRatio", "vsanSlack", "compression"].map(k => [k, (BROADCOM_SIZER as any)[k]])),
+    { cpuRatio: 4, cpuUtil: 30, htWeight: 25, cpuHeadroom: 15, memOvEsa: 56.3, memOvOsa: 78.9, vsanOvEsa: 23.1, vsanOvOsa: 9.7, haSpare: 1, maxVmsHost: 200, ramRatio: 1.25, vsanSlack: 20, compression: 1.25 }, "Broadcom's values");
   assert.match(page, /\(o\.v \|\| 0\) < 6 \? CONSERVATIVE : \{\}/, "settings saved before v6 load with the conservative values they were sized with");
-  assert.match(page, /JSON\.stringify\(\{ v: [67], tool: "vmc"/);
+  assert.match(page, /JSON\.stringify\(\{ v: 8, tool: "vmc"/);
   // the conservative case reproduces the earlier default results (proved file by file when the defaults changed; locked here for vc01–vc05)
   for (const l of ["vc01", "vc02", "vc03", "vc04", "vc05"]) assert.ok(gold(`vmc-${l}-conservative`).result.hosts > gold(`vmc-${l}-default`).result.hosts, l);
-  // CPU-bound: hosts = vCPU ÷ (cores × 1.25 × 0.85 × 4)
+  // CPU-bound: hosts = vCPU × 30% ÷ (cores × 1.25 × 0.85 × 4)
   const S = S0({ mgmtCluster: "dedicated" }), h = api.HOSTS.find((x: any) => x.id === S.hostType), r = api.size(S, [manual(20000, 1000, false)]);
-  assert.equal(r.need.cpu, Math.ceil(20000 / (h.cores * 1.25 * 0.85 * 4) - 1e-9));
-  for (const k of ["htWeight", "cpuHeadroom", "vsanMemGiB"]) assert.match(page, new RegExp(`id="${k}" data-k="${k}"`));
+  assert.equal(r.need.cpu, Math.ceil(20000 * 0.3 / (h.cores * 1.25 * 0.85 * 4) - 1e-9));
+  for (const k of ["htWeight", "cpuHeadroom", "cpuUtil", "memUtil", "memOvEsa", "memOvOsa", "vsanOvEsa", "vsanOvOsa", "maxVmsHost", "mgmtCpuRatio", "haSpare"]) assert.match(page, new RegExp(`id="${k}" data-k="${k}"`));
   assert.match(page, /id="resetpol">Reset to defaults<\/button>/); assert.doesNotMatch(page, /id="conspol"/, "one reset button");
   assert.match(page, /new Set\(\[\.\.\.POLICY_KEYS, \.\.\.Object\.keys\(BROADCOM_SIZER\)\]\)/, "Reset to defaults restores every value the presets set");
 });
@@ -152,19 +152,23 @@ test("VMC: every cluster in every locked case has enough vSAN at its final size 
   for (const x of st.r.sddcs[0].clusters) assert.ok(x.vsanUsable >= x.d.vsan - 1e-6, `${x.total} hosts: ${x.d.vsan.toFixed(1)} TiB on ${x.vsanUsable.toFixed(1)}`);
 });
 
-test("VMC N+#: spare hosts per cluster on top of CPU and RAM, in each AZ when stretched; N+0 by default", () => {
-  assert.equal(api.DEFAULTS.haSpare, 0);
+test("VMC HA admission control: reserved hosts per cluster on top of CPU and RAM, in each AZ when stretched; one by default, as in Broadcom's sizer", () => {
+  assert.equal(api.DEFAULTS.haSpare, 1);
   const g = [manual(2000, 8000, false)], d = { mgmtCluster: "dedicated", mgmtHosts: 2 };
-  const n0 = api.size(S0(d), g), n1 = api.size(S0({ ...d, haSpare: 1 }), g), n2 = api.size(S0({ ...d, haSpare: 2 }), g);
+  const n0 = api.size(S0({ ...d, haSpare: 0 }), g), n1 = api.size(S0({ ...d, haSpare: 1 }), g), n2 = api.size(S0({ ...d, haSpare: 2 }), g);
   const w0 = n0.sddcs[0].clusters.filter((c: any) => c.role === "work"), w1 = n1.sddcs[0].clusters.filter((c: any) => c.role === "work");
-  assert.equal(w1.length, w0.length); for (let i = 0; i < w0.length; i++) assert.equal(w1[i].total, w0[i].total + 1, "N+1 adds one host per cluster");
+  assert.ok(w1.length >= w0.length && n1.hosts >= n0.hosts + w0.length, "a reserved host in every cluster");
   assert.ok(n2.hosts > n1.hosts);
   // every cluster set by CPU or RAM is compute + spare hosts (stretched: in each AZ)
   const s1 = api.size(S0({ ...d, stOn: true, stSel: { 1: [2] }, haSpare: 1 }), g);
   assert.ok(s1.sddcs[0].clusters[1].stretched);
   for (const r of [n1, s1]) for (const c of r.sddcs[0].clusters) if (c.limiter === "CPU" || c.limiter === "RAM") assert.equal(c.total, (c.stretched ? 2 : 1) * (c.compute + 1), `${c.total} hosts, compute ${c.compute}`);
+  // the reserved host holds back all its memory, and every host (the reserved one too) carries the system overhead
+  const one = api.size(S0({ ...d, haSpare: 1 }), g).sddcs[0].clusters.find((c: any) => c.role === "work"), hh = api.HOSTS.find((x: any) => x.id === api.DEFAULTS.hostType);
+  assert.equal(one.ramH, Math.ceil((one.d.ram + hh.ramGiB) / (hh.ramGiB - api.DEFAULTS.memOvEsa) - 1e-9) - 1);
   for (const x of api.size(S0({ ...d, haSpare: 4 }), [manual(20000, 80000, false)]).sddcs[0].clusters) assert.ok(x.total <= 16, "spares count toward 16");
-  assert.ok(api.size(S0({ ...d, haSpare: 1 }), g).warnings.some((w: any) => /^N\+1: every cluster has 1 spare host/.test(w.t)));
+  assert.ok(api.size(S0({ ...d, haSpare: 2 }), g).warnings.some((w: any) => /^HA admission control reserves 2 hosts in every cluster/.test(w.t)));
+  assert.ok(n0.warnings.some((w: any) => /^No host is reserved for HA admission control/.test(w.t)));
   assert.match(page, /id="haSpare" data-k="haSpare"/);
 });
 
@@ -219,7 +223,7 @@ test("VMC stretched: only SDDC 1 starts stretched; other SDDCs are single AZ unl
   // always-stretched workload bigger than SDDC 1: reported, no runaway SDDCs
   const big = api.size(S0({ stOn: true }), [manual(60000, 240000, true)]);
   assert.ok(big.n < 10 && big.stLeft && big.warnings.some((w: any) => /set to always run stretched but the stretched SDDCs are full/.test(w.t)), `${big.n} SDDCs`);
-  assert.match(page, /S\.azDefault = \(o\.v \|\| 0\) < 7 \? "all"/); assert.match(page, /JSON\.stringify\(\{ v: 7, tool: "vmc"/);
+  assert.match(page, /S\.azDefault = \(o\.v \|\| 0\) < 7 \? "all"/); assert.match(page, /JSON\.stringify\(\{ v: 8, tool: "vmc"/);
   assert.equal(api.DEFAULTS.azDefault, "first");
 });
 
@@ -230,12 +234,12 @@ test("VMC page: Sizing policy comes before Host type", () => {
 
 test("VMC VDI desktops button: fitted to the Broadcom VMC Sizer's VDI results (quick sizer, Instant Clone, i4i, measured 29 Nov 2026)", () => {
   const m = page.match(/const VDI_POLICY = (\{[^}]+\})/); assert.ok(m); const VDI = Function(`return ${m![1]}`)();
-  assert.deepStrictEqual(VDI, { cpuRatio: 4.6, ramRatio: 1, vmOverhead: 10, memFill: 95 });
+  assert.deepStrictEqual(VDI, { cpuRatio: 4.8, cpuUtil: 100, ramRatio: 1, vmOverhead: 0, memFill: 90, haSpare: 0 });
   const S = S0({ ...VDI, hostType: "i4i.metal" });
   const desk = (n: number, v: number, r: number) => [{ id: 1, name: "vdi", source: "manual", include: true, values: { vms: n, vcpu: n * v, vramGiB: n * r, usedTiB: n * 20 / 1024, allocTiB: n * 20 / 1024, templTiB: 0 }, over: new Set(), opts: { cpuPeak: 0, ramPeak: 0, cores: 0, stretch: false, tier: false, place: "auto", drTo: "", drMode: "storage" }, meta: null }];
-  // [desktops, vCPU, GiB, Broadcom hosts]: 2-vCPU desktops within one host, the memory-bound case exact
+  // [desktops, vCPU, GiB, Broadcom hosts]: every case exact on the Broadcom method's other defaults
   for (const [n, v, r, bc] of [[1000, 2, 4, 7], [2000, 2, 4, 13], [3000, 2, 4, 19], [4000, 2, 4, 26], [2000, 1, 16, 38]]) {
-    const h = api.size(S, desk(n, v, r)).hosts; assert.ok(Math.abs(h - bc) <= 1, `${n} × ${v} vCPU / ${r} GiB: ${h} hosts vs Broadcom ${bc}`);
+    const h = api.size(S, desk(n, v, r)).hosts; assert.equal(h, bc, `${n} × ${v} vCPU / ${r} GiB: ${h} hosts vs Broadcom ${bc}`);
   }
   assert.match(page, /id="vdipol"[^>]*>VDI desktops<\/button>/); assert.match(page, /return "VDI sizing policy"/);
 });
@@ -253,7 +257,7 @@ test("VMC host-based sizing: how many average VMs fit; agrees with workload-base
   }
   const base = H({ hbLayout: [[16, 16]] });
   assert.equal(H({ hbLayout: [[16, 16]], mgmtCluster: "dedicated" }).sddcs[0].clusters[0].vms, 0, "management-only Cluster-1 runs no VMs");
-  assert.ok(H({ hbLayout: [[16, 16]], haSpare: 1 }).vms < base.vms, "N+1 leaves a host per cluster empty");
+  { const sm = { vcpu: 4, ram: 16, stor: 20 }; assert.ok(H({ avg: sm, hbLayout: [[16, 16]], haSpare: 0 }).vms > H({ avg: sm, hbLayout: [[16, 16]] }).vms, "HA admission control (the default) keeps a host per cluster free"); }
   const st = H({ hbLayout: [[16, 16]], stOn: true, stSel: { 1: [2] } });
   assert.ok(st.vms < base.vms * 0.6, `stretched clusters hold each VM twice: ${st.vms} vs ${base.vms}`);
   assert.ok(H({ hbLayout: [[1]] }).issues.length, "1 host is below Cluster-1's minimum");
@@ -338,7 +342,10 @@ test("VMC capacity breakdown: segments in order (headroom first) add up to capac
       for (const k of ["cpu", "ram", "stor"]) {
         const sum = b[k].segs.reduce((q: number, sg: any) => q + sg.v, 0);
         assert.ok(Math.abs(sum - b[k].cap) < 1e-6 * Math.max(1, b[k].cap) || b[k].segs.at(-1).v === 0, `${JSON.stringify(x)} SDDC ${ii + 1} C${i + 1} ${k}: ${sum} vs ${b[k].cap}`);
-        assert.equal(b[k].segs[0].k, "hd", "headroom first"); assert.equal(b[k].segs.at(-1).k, "fr", "free last");
+        assert.equal(b[k].segs[0].k, k === "stor" && t.DEFAULTS.vsanOvEsa > 0 ? "vo" : "hd", "overheads and headroom first"); assert.equal(b[k].segs.at(-1).k, "fr", "free last");
+        // Broadcom's lines: HA admission control in CPU and RAM, system overheads in RAM, vSAN overheads in storage
+        if (S.haSpare > 0 && c.total > 1) for (const q of ["cpu", "ram"]) assert.ok(b[q].segs.some((sg: any) => sg.k === "ac" && sg.v > 0), q);
+        assert.ok(b.ram.segs.some((sg: any) => sg.k === "ov" && sg.v > 0));
       }
       if (c.tier) assert.ok(b.ram.tier > 0 && b.ram.tier < b.ram.cap, "tiered cluster: NVMe tier is part of RAM");
     });
@@ -364,7 +371,10 @@ test("VMC page: text, controls and chart colours stay visible in light and dark 
   for (const c of [dark.seg[1], dark.seg[2], dark.seg[3]]) assert.ok(cr(c, dark.bg[1]) >= 3, `dark chart colour ${c}: ${cr(c, dark.bg[1]).toFixed(2)}:1`);
   assert.ok(cr(light.muted, "#ffffff") >= 4.5 && cr(light.muted, light.bg) >= 4.5, "light muted text 4.5:1");
   // the diagram uses the same chart colours and reads them from the theme
-  assert.match(html, /const SC = \{ hd: "url\(#hatch\)", pol: C\.segPol, mg: C\.segMg, wl: C\.accent, fr: C\.bg \};/);
+  assert.match(html, /const SC = \{ hd: "url\(#hatch\)", pol: C\.segPol, ov: C\.segOv, vo: C\.segOv, ac: C\.segAc, mg: C\.segMg, wl: C\.accent, fr: C\.bg \};/);
+  const ov = { light: /--seg-ov: (#[0-9a-f]{6}); --seg-ac: (#[0-9a-f]{6});   \/\*/.exec(html)!, dark: /\[data-theme="dark"\] \{ --seg-ov: (#[0-9a-f]{6}); --seg-ac: (#[0-9a-f]{6}); \}/.exec(html)! };
+  for (const c of [ov.light[1], ov.light[2]]) assert.ok(cr(c, light.bg) >= 3, `light ${c}`);
+  for (const c of [ov.dark[1], ov.dark[2]]) assert.ok(cr(c, dark.bg[1]) >= 3, `dark ${c}`);
   assert.ok(!/#7c3aed" stroke-width/.test(html) && !/\.sg-mg\{background:var\(--orange\)\}/.test(html));
   // greyed-out fields are dimmed to at least 70%, never 50%
   const dim = +/const DIM = ([\d.]+);/.exec(html)![1];
@@ -378,7 +388,7 @@ test("VMC report pictures: topology, limited-by and capacity breakdown in both r
   const grab = (re: RegExp, what: string) => { const m = page.match(re); assert.ok(m, what); return m![0]; };
   const src = [
     grab(/function capBreak\(c, m, arch\) \{[\s\S]*?\n\}\n/, "capBreak"), grab(/function capBreakAll\(r\) \{[\s\S]*?\n\}\n/, "capBreakAll"), grab(/function capUse\(b\) .*\n/, "capUse"),
-    grab(/const SEG = .*\n/, "SEG"), grab(/const PRINT_COLORS = \{[\s\S]*?\};\n/, "PRINT_COLORS"), grab(/function chartColors\(print\) \{[\s\S]*?\n\}\n/, "chartColors"), grab(/const HATCH = .*\n/, "HATCH"),
+    grab(/const SEG = .*\n/, "SEG"), grab(/const HD_TXT = .*\n/, "HD_TXT"), grab(/const LEG = .*\n/, "LEG"), grab(/function legendKeys\(t\) .*\n/, "legendKeys"), grab(/const PRINT_COLORS = \{[\s\S]*?\};\n/, "PRINT_COLORS"), grab(/function chartColors\(print\) \{[\s\S]*?\n\}\n/, "chartColors"), grab(/const HATCH = .*\n/, "HATCH"),
     grab(/const svgText = .*\n/, "svgText"), grab(/function wrapText\(t, n\) .*\n/, "wrapText"), grab(/function stackBar\([\s\S]*?\n\}\n/, "stackBar"),
     grab(/function breakdownSvg\([\s\S]*?\n\}\n/, "breakdownSvg"), grab(/function limitSvg\([\s\S]*?\n\}\n/, "limitSvg"),
   ].join("\n");
@@ -392,13 +402,13 @@ test("VMC report pictures: topology, limited-by and capacity breakdown in both r
   const theme = readFileSync(new URL("../../assets/theme-sizer.css", import.meta.url), "utf8");
   assert.equal(t.PRINT_COLORS.accent, /--accent: (#[0-9a-f]{6}); --accent-soft: (#[0-9a-f]{6}); --bg: (#[0-9a-f]{6})/.exec(theme)![1]);
   assert.equal(t.PRINT_COLORS.bg, /--accent: #[0-9a-f]{6}; --accent-soft: #[0-9a-f]{6}; --bg: (#[0-9a-f]{6})/.exec(theme)![1]);
-  for (const [k, v] of [["segMg", "--seg-mg"], ["segPol", "--seg-pol"], ["tier", "--tier"], ["muted", "--muted"]]) assert.equal(t.PRINT_COLORS[k], new RegExp(`${v}: (#[0-9a-f]{6})`).exec(page)![1], k);
+  for (const [k, v] of [["segMg", "--seg-mg"], ["segPol", "--seg-pol"], ["segOv", "--seg-ov"], ["segAc", "--seg-ac"], ["tier", "--tier"], ["muted", "--muted"]]) assert.equal(t.PRINT_COLORS[k], new RegExp(`${v}: (#[0-9a-f]{6})`).exec(page)![1], k);
   for (const x of [{}, { stOn: true, stSel: { 1: [2] } }, { tierOn: true, tierSel: { 1: [2] } }]) {
     const S = { ...JSON.parse(JSON.stringify(t.DEFAULTS)), tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, hbLayout: [[16, 16]], ...x };
     t.setS(S); const r = t.hostCapacity(S);
     const cb = t.breakdownSvg(r, 680, { print: true }), lim = t.limitSvg(r, 680, { print: true });
     for (const svg of [cb, lim]) { assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="[-\d. ]+"/); assert.ok(!/NaN|undefined|Infinity/.test(svg), JSON.stringify(x)); assert.ok(!/#131c27|#0a1017/.test(svg), "no dark colours"); }
-    assert.match(cb, /Per cluster/); assert.match(cb, /Reserved headroom/); assert.equal((cb.match(/>SDDC 1 · Cluster-\d</g) || []).length, 2);
+    assert.match(cb, /Per cluster/); assert.match(cb, /Headroom and slack/); assert.match(cb, /HA admission control/); assert.match(cb, /System and vSAN overheads/); assert.equal((cb.match(/>SDDC 1 · Cluster-\d</g) || []).length, 2);
     if (x.tierOn) assert.match(cb, /NVMe memory tier/);
     assert.match(lim, / · limit</); assert.ok(!/VMs each resource would allow/.test(lim), "the report's caption carries the title");
     assert.match(t.limitSvg(r, 680, {}), /VMs each resource would allow/);
@@ -473,4 +483,58 @@ test("VMC reports are branded: header with the vCloudOne wordmark and 'Created w
   const evil = reportPage("", "T", { brand: BRAND, footer: 'A"; } </style><script>x</script>' });
   assert.ok(!evil.includes("</style><script>") && evil.includes('A\\"; } \\3C /style>'));
   assert.match(page, /RPT\.reportPage\(hldHtml\(rep, charts\), `\$\{rep\.customer\}: \$\{rep\.title\}`, \{ brand: rep\.brand, footer: `\$\{rep\.customer\}: \$\{rep\.title\}` \}\)/);
+});
+
+// ----- The Broadcom VMware Cloud Sizer's method (Dec 2026) -----
+test("VMC method calibration: the inputs of a Broadcom VMware Cloud Sizer report (v5.7.1, Apr 2026, i7i.metal-24xl) give its result", () => {
+  // the report: 137 VMs, 319 vCPU at 2 vCPU per core, 752 GiB, 15.403 TiB; CPU utilization 30%, memory 100%; single AZ (vSAN ESA)
+  // → 3 × i7i-24xl, driven by CPU; cores: workloads 47.85 + SDDC appliances 34 = 81.85 consumed, headroom 27, admission control 51;
+  // memory: workloads 601 + appliances 116 = 717 GiB, system overheads 169 GiB, admission control 768 GiB; storage: workloads
+  // 18.48 + appliances 7.1 = 25.59 TiB consumed, vSAN overheads 14.18 TiB, slack 9.44 TiB, of 61.38 TiB raw
+  const S = S0({ hostType: "i7i.metal-24xl", cpuRatio: 2 });
+  const g = [{ ...manual(319, 752, false, "LO"), values: { vms: 137, vcpu: 319, vramGiB: 752, usedTiB: 15.403, allocTiB: 15.403, templTiB: 0 } }];
+  const r = api.size(S, g), c = r.sddcs[0].clusters[0], h = api.HOSTS.find((x: any) => x.id === "i7i.metal-24xl");
+  assert.deepStrictEqual([r.hosts, r.n, r.clusters, r.limiter, c.arch ?? r.sddcs[0].arch], [3, 1, 1, "CPU", "esa"]);
+  assert.ok(Math.abs(c.d.cores - 81.85) < 1e-9, `cores ${c.d.cores}`);
+  assert.ok(Math.abs(c.d.ram - 717.6) < 1e-9, `memory ${c.d.ram} (Broadcom rounds the workload to 601 GiB: 717)`);
+  const comp = 1.25, raid = 1.5, raw = 3 * h.drives * h.driveTiB;
+  assert.ok(Math.abs(raw - 61.38) < 0.02, `raw ${raw} (the report rounds each host to 20.46 TiB)`);
+  assert.ok(Math.abs(c.d.vsan / comp * raid - 25.59) < 0.01, `consumed ${c.d.vsan / comp * raid}`);
+  assert.ok(Math.abs(raw * 0.231 - 14.18) < 0.01, "vSAN overheads"); assert.ok(Math.abs(raw * (1 - 0.231) * 0.2 - 9.44) < 0.01, "slack");
+  assert.ok(Math.abs(c.vsanUsable - raw * (1 - 0.231) * 0.8 * comp / raid) < 1e-9, "usable = raw − vSAN overhead − slack, after compression and the policy");
+  // admission control: one host's cores after headroom (48 × 1.25 × 0.85 = 51) and all its memory
+  assert.equal(c.total - c.compute, 1); assert.ok(Math.abs(48 * 1.25 * 0.85 - 51) < 1e-9);
+  assert.ok(Math.abs(3 * api.DEFAULTS.memOvEsa - 169) < 0.2, "system overheads: 169 GiB on 3 hosts");
+});
+
+test("VMC method: the values of this sizer's method before Dec 2026 still give its locked results, file by file (golden-vmc-classic)", () => {
+  const strip = (o: any) => JSON.stringify(o, (k, v) => k === "warnings" ? undefined : v);
+  for (const c of vmcCases(san.files)) {
+    const old = JSON.parse(readFileSync(new URL(`../fixtures/_rvtools/golden-vmc-classic/${c.name}.json`, import.meta.url), "utf8"));
+    assert.equal(strip(runVmc(api, { ...c, settings: classicOf(api, c.settings) }, san.files)), strip(old), c.name);
+  }
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(api.CLASSIC)), { cpuUtil: 100, memUtil: 100, memOvEsa: 18, memOvOsa: 18, vsanOvEsa: 0, vsanOvOsa: 0, haSpare: 0, acFullHost: false, mgmtCpuRatio: 0, maxVmsHost: 0, vmOverhead: 3, mgmtStorTiB: 10.1 });
+  // saved sizings from before v8 load with those values; their one vSAN memory figure becomes both host memory overheads
+  assert.match(page, /\(o\.v \|\| 0\) < 8 \? CLASSIC : \{\}, \(o\.v \|\| 0\) < 6 \? CONSERVATIVE : \{\}, keep\);/);
+  assert.match(page, /if \(\(o\.v \|\| 0\) < 8 && src\.vsanMemGiB !== undefined\) S\.memOvEsa = S\.memOvOsa = /);
+});
+
+test("VMC method: CPU and memory utilization scale demand (a group's peak replaces them); at most 200 VMs per host; vSAN overhead before slack", () => {
+  const one = (o: object, v: object = {}) => api.size(S0({ mgmtCluster: "dedicated", ...o }), [{ ...manual(4000, 4000, false), values: { vms: 10, vcpu: 4000, vramGiB: 4000, usedTiB: 1, allocTiB: 1, templTiB: 0, ...v } }]);
+  const pool = (r: any) => r.pools[0];
+  assert.ok(Math.abs(pool(one({})).cores - 4000 * 0.3 / 4) < 1e-9); assert.ok(Math.abs(pool(one({ cpuUtil: 100 })).cores - 1000) < 1e-9);
+  assert.ok(Math.abs(pool(one({ memUtil: 50 })).ram - 4000 * 0.5 / 1.25) < 1e-9);
+  const peak = api.size(S0({ mgmtCluster: "dedicated" }), [{ ...manual(4000, 4000, false), opts: { cpuPeak: 40, ramPeak: 0, cores: 0, stretch: false, tier: false, place: "auto", drTo: "", drMode: "storage" } }]);
+  assert.ok(Math.abs(pool(peak).cores - 4000 * 0.4 / 0.8) < 1e-9, "Peak CPU % replaces the utilization");
+  // 3,000 small VMs: the VMs-per-host limit decides
+  const many = one({}, { vms: 3000, vcpu: 3000, vramGiB: 3000 });
+  assert.equal(many.limiter, "VMs"); assert.ok(many.sddcs[0].clusters.filter((c: any) => c.role === "work").reduce((a: number, c: any) => a + c.compute, 0) >= 15);
+  assert.notEqual(one({ maxVmsHost: 0 }, { vms: 3000, vcpu: 3000, vramGiB: 3000 }).limiter, "VMs", "0 = no limit");
+  // the vSAN overhead comes off raw before the free-space reserve, by vSAN architecture
+  const c = one({}).sddcs[0].clusters[1], h = api.HOSTS.find((x: any) => x.id === api.DEFAULTS.hostType);
+  assert.ok(Math.abs(c.vsanUsable / c.total - h.drives * h.driveTiB * (1 - 0.231) * 0.8 * 1.25 / (c.total >= 6 ? 1.5 : 1.5)) < 1e-9);
+  // sources and labels on the page
+  assert.match(page, /blogs\.vmware\.com\/cloud-foundation\/2022\/11\/02\/capacity-overheads-for-the-esa-in-vsan-8/);
+  assert.match(page, /Capacity Overheads for the ESA in vSAN 8/);
+  assert.match(page, /VMs: "VMs per host"/);
 });
