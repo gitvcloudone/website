@@ -6,17 +6,28 @@ A separate app at `/vmc-adv-sizer/` for the scope the [VMC sizer](../vmc-sizer/R
 **Status:** preview. Unlinked from the site menus, not in the sitemap, and marked `noindex`. It started as an exact copy of
 the VMC sizer (29–30 Nov 2026), and a test holds it to the VMC sizer's locked results until a change is made on purpose.
 
-## Planned scope
+## How it works
 
-1. **Host type per cluster** (done 30 Nov, workload mode). Each cluster gets its own host type: VMC requires one host type per cluster, but clusters in
-   an SDDC can differ from Cluster-1. Types are set by region default, then Cluster-1 per SDDC, then workload group, then
-   (in host-based mode) per cluster. Built so far: region default and workload group; Cluster-1 per SDDC and host-based
-   come later.
-2. **Multiple regions** (done 30 Nov, workload mode). Each workload group has a region. The engine plans each region separately with its own rules
-   (host types offered, stretched clusters, opt-in) and adds them up.
-3. Diagram, report and Excel for both (the on-screen diagram and tables already show regions and host types).
-4. Host-based mode for both.
-5. Cross-region DR with VMware Live Cyber Recovery.
+- **Simple (default):** one AWS region and one host type, set in the Project and Host type cards, exactly like the VMC sizer.
+- **Advanced** (the switch on *Regions, SDDCs and clusters*): the card lists each region in use, its SDDCs and their clusters,
+  drawn from the sizing and edited in place. Every change re-sizes.
+  - Region: host type and SDDC count per region; move workload groups between regions; add or remove regions. A region gets
+    SDDCs only when a workload group runs there (the project region too).
+  - SDDC: stretched (two AZs, vSAN OSA) or single AZ (vSAN ESA). Greyed out where the region has no stretched clusters.
+  - Cluster: host type (applies to the cluster's workload groups, so it follows them through a re-size), stretched (in a
+    stretched SDDC; Cluster-1 always), and hosts for stretched clusters (Auto, or a set minimum that's raised if the workload
+    needs more). Single-AZ cluster sizes are automatic.
+- VMC rules it applies (Broadcom release notes): an SDDC is in one region; stretched is chosen when the SDDC is created; in a
+  stretched SDDC Cluster-1 is stretched and other clusters may be single AZ with 3+ hosts (SDDC 1.24v5+); vSAN ESA only in
+  single-AZ SDDCs (1.26); stretched needs a region with 3 AZs; every host in a cluster is one type, and clusters can differ from
+  Cluster-1. A host type a region doesn't offer falls back to i4i.metal, with a check.
+
+## Still to do
+
+1. Report and Excel for regions and host types (the on-screen diagram and tables already show them).
+2. Host-based mode: a region per SDDC (today host-based sizing is in the project region), host type per cluster.
+3. Set host counts for single-AZ clusters; Cluster-1's host type per SDDC.
+4. Cross-region DR with VMware Live Cyber Recovery.
 
 ## Differences from the VMC sizer
 
