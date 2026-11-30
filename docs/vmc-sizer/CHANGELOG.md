@@ -27,6 +27,10 @@ How to add an entry: under the date, one line per change in plain language, grou
 - *VDI desktops* refitted to Broadcom's VDI results under the new method: 4.8 vCPU per core at full vCPU, no memory
   overcommit, 90% memory fill, no HA host. All five measured cases match exactly (they were within one host).
 - A *VMs per host* limit can now decide the host count ("Limited by: VMs per host").
+- **Reports** follow Broadcom's layout where it helps compare: the summary starts with "Driven by CPU / MEMORY / STORAGE", gives
+  the host's specs and says how many hosts HA admission control reserves; *Resource demand* shows what the sizing uses (cores
+  after utilization, host memory, vSAN data) and the formula; *Capacity breakdown* adds *Total resources and usage* tables, in
+  total and per cluster, with Broadcom's lines. On the calibration case they match Broadcom's report line by line.
 
 **Results**
 - **New sizings give different host counts.** The calibration case (137 VMs, 319 vCPU at 2:1, 752 GiB, 15.4 TiB on i7i) gives

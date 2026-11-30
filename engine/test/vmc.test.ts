@@ -185,7 +185,7 @@ test("VMC regions: one data file; every entry well formed; the page loads it and
   }
   assert.equal(ctx.L("us-east-1"), "US East (N. Virginia), us-east-1"); assert.equal(ctx.L("my-dc"), "my-dc"); assert.equal(ctx.L(""), "");
   assert.match(page, /<script src="regions\.js\?v=[0-9a-f]{8}"><\/script>/); assert.match(page, /<select id="p_region" data-k="region"><\/select>/);
-  assert.match(page, /\["Region", regionLabel\(S\.region\)\]/); assert.match(page, /region: regionLabel\(S\.region\) \}\)/);
+  assert.match(page, /\["Region", regionLabel\(S\.region\)\]/); assert.match(page, /region: regionLabel\(S\.region\)(, cap: capBreakAll\(r\))? \}\)/);
   assert.match(page, /Other: \$\{esc\(S\.region\)\}/, "a free-text region from older saved settings is kept");
 });
 
@@ -537,4 +537,35 @@ test("VMC method: CPU and memory utilization scale demand (a group's peak replac
   assert.match(page, /blogs\.vmware\.com\/cloud-foundation\/2022\/11\/02\/capacity-overheads-for-the-esa-in-vsan-8/);
   assert.match(page, /Capacity Overheads for the ESA in vSAN 8/);
   assert.match(page, /VMs: "VMs per host"/);
+});
+
+test("VMC report: Broadcom's 'Total resources and usage' lines, from the capacity chart's numbers; the calibration case line by line", async () => {
+  const vm = await import("node:vm");
+  const { vmcEngineSource } = await import("../baseline/vmc.mjs");
+  const grab = (re: RegExp) => { const m = page.match(re); assert.ok(m, String(re)); return m![0]; };
+  const ctx: any = {}; vm.createContext(ctx);
+  vm.runInContext(`${vmcEngineSource()}\n${grab(/function capBreak\(c, m, arch\) \{[\s\S]*?\n\}\n/)}\n${grab(/function capBreakAll\(r\) \{[\s\S]*?\n\}\n/)}\nglobalThis.__t = { capBreakAll, setS: (x) => { globalThis.S = x; } };`, ctx);
+  const S = S0({ hostType: "i7i.metal-24xl", cpuRatio: 2, customer: "Calibration" });
+  const g = [{ ...manual(319, 752, false, "LO"), values: { vms: 137, vcpu: 319, vramGiB: 752, usedTiB: 15.403, allocTiB: 15.403, templTiB: 0 } }];
+  const r = api.size(S, g); ctx.__t.setS(S);
+  const rep: any = vmcReport({ S, groups: g, r, ranked: rankOptions(api.size, api.HOSTS, S, g), today: "2026-11-30", cap: ctx.__t.capBreakAll(r) });
+  const tab = rep.sections.find((x: any) => x.id === "capacity").blocks.find((b: any) => b.t === "table");
+  const row = (name: string) => tab.rows.find((x: string[]) => x[0].replace(/^(· |Reserved: )/, "").startsWith(name));
+  const num = (x: string) => Number(x.split(" ")[0].replace(/,/g, ""));
+  // Broadcom's report: cores 81.85 consumed (47.85 + 34), headroom 27, admission control 51; memory 717 consumed (601 + 116),
+  // system overheads 169, admission control 768; storage 25.59 consumed (18.48 + 7.1), slack 9.44, vSAN overheads 14.18
+  const near = (a: number, b: number, tol: number, what: string) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} vs ${b}`);
+  near(num(row("Consumed")[1]), 81.85, 0.01, "cores consumed"); near(num(row("Workloads")[1]), 47.85, 0.01, "workload cores"); near(num(row("SDDC appliances")[1]), 34, 0.01, "appliance cores");
+  near(num(row("headroom")[1]), 27, 0.01, "headroom"); near(num(row("HA admission control")[1]), 51, 0.01, "CPU admission control");
+  near(num(row("Consumed")[2]), 717, 1, "memory consumed"); near(num(row("SDDC appliances")[2]), 116, 0.5, "appliance memory");
+  near(num(row("system overheads")[2]), 169, 0.5, "system overheads"); near(num(row("HA admission control")[2]), 768, 0.5, "memory admission control");
+  near(num(row("Consumed")[3]), 25.59, 0.01, "storage consumed"); near(num(row("Workloads")[3]), 18.48, 0.01, "workload storage"); near(num(row("SDDC appliances")[3]), 7.1, 0.01, "appliance storage");
+  near(num(row("headroom")[3]), 9.44, 0.01, "slack"); near(num(row("vSAN overheads")[3]), 14.18, 0.01, "vSAN overheads");
+  near(num(row("Total")[1]), 180, 0.01, "total cores"); near(num(row("Total")[2]), 2304, 0.5, "total memory");
+  const summary = rep.sections.find((x: any) => x.id === "summary"), text = JSON.stringify(summary);
+  assert.match(text, /Driven by CPU\./); assert.match(text, /plus one host per cluster reserved for HA admission control/); assert.match(text, /48 physical cores, 768 GiB, 20\.46 TiB raw each/);
+  assert.match(JSON.stringify(rep.sections.find((x: any) => x.id === "need")), /81\.85 cores \(vCPU × 30% ÷ 2 per core; SDDC appliances at 1 vCPU per core\)/);
+  assert.doesNotMatch(JSON.stringify(rep), /reserved headroom, vSAN policy copies, management/);
+  // the page passes the chart's numbers to both reports
+  assert.equal((page.match(/cap: capBreakAll\(r\)/g) || []).length, 2);
 });

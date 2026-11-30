@@ -2812,11 +2812,11 @@ async function saveFile(name, data, type, msg) {
 async function exportReport(kind) {
   const r = last, msg = $("xlsmsg"); if (!r) return;
   try {
-    if (!RPT) RPT = await import("./report.js?v=7faf44d9");
+    if (!RPT) RPT = await import("./report.js?v=fae3bf5b");
     const today = new Date().toISOString().slice(0, 10);
     const srcHead = [...document.querySelectorAll("h3")].find(x => x.textContent.trim() === "Sources and assumptions");
     const sources = srcHead && srcHead.nextElementSibling ? [...srcHead.nextElementSibling.querySelectorAll("li")].map(li => li.textContent) : [];
-    const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "VMware Cloud on AWS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r) }) : RPT.vmcReport({ S, groups, r, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "VMware Cloud on AWS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region) });
+    const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "VMware Cloud on AWS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r), cap: capBreakAll(r) }) : RPT.vmcReport({ S, groups, r, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "VMware Cloud on AWS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), cap: capBreakAll(r) });
     const charts = reportCharts(r);
     const base = `VMC_${r.mode === "hosts" ? "host_" : ""}sizing_report_${(S.customer || "customer").replace(/[^\w-]+/g, "_")}_${today}`;
     if (kind === "docx") {
@@ -2834,7 +2834,7 @@ async function exportReport(kind) {
     }
   } catch (e) { msg.textContent = "Couldn't make the report: " + (e && e.message ? e.message : e); }
 }
-import("./report.js?v=7faf44d9").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
+import("./report.js?v=fae3bf5b").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
 
 // ---------- settings copy / load ----------
 function settingsJSON() {

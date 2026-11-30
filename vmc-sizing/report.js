@@ -42,8 +42,49 @@ const sec = (id, title, blocks, sub) => ({ id, title, blocks, ...(sub ? { sub } 
 const fig = (id, caption) => ({ t: "diagram", id, caption });   // the page supplies the picture: SVG for the PDF, PNG for Word
 const CAP = {
   topology: "Topology: SDDCs and clusters with hosts per cluster (both AZs for stretched clusters). Under each cluster: CPU, RAM and vSAN use after headroom.",
-  capacity: "Capacity breakdown: where CPU, RAM and storage go (reserved headroom, vSAN policy copies, management, workload and free), in total and per cluster.",
+  capacity: "Capacity breakdown: where CPU, RAM and storage go (overheads, headroom and slack, HA admission control, vSAN policy copies, SDDC appliances, workload and free), in total and per cluster.",
 };
+
+// Total resources and usage, laid out like the Broadcom VMware Cloud Sizer's report: Consumed (workloads, SDDC appliances),
+// Reserved (headroom, HA admission control, system overheads, slack, vSAN overheads), Free and Total, for cores, memory and storage.
+// cap: the page's capBreakAll(r) (the numbers the capacity chart draws). Storage consumed includes the vSAN policy copies, as in
+// Broadcom's report: each consumer's share of them goes with it.
+function usageRows(b) {
+  const v = (k, sg) => (b[k].segs.find(x => x.k === sg) || { v: 0 }).v;
+  const pol = v("stor", "pol"), sw = v("stor", "wl"), sm = v("stor", "mg"), f = sw + sm > 0 ? pol / (sw + sm) : 0;
+  const rows = {
+    wl: [v("cpu", "wl"), v("ram", "wl"), sw * (1 + f)], mg: [v("cpu", "mg"), v("ram", "mg"), sm * (1 + f)],
+    hd: [v("cpu", "hd"), v("ram", "hd"), v("stor", "hd")], ac: [v("cpu", "ac"), v("ram", "ac"), null], ov: [null, v("ram", "ov"), null], vo: [null, null, v("stor", "vo")],
+    fr: [v("cpu", "fr"), v("ram", "fr"), v("stor", "fr")], cap: [b.cpu.cap, b.ram.cap, b.stor.cap],
+  };
+  if (pol > 0 && sw + sm <= 0) rows.wl[2] += pol;
+  rows.used = [0, 1, 2].map(i => rows.wl[i] + rows.mg[i]);
+  return rows;
+}
+const UNIT_D = [2, 0, 2];
+function usageTable(b) {
+  const r = usageRows(b), cell = (x, i) => (x === null ? "–" : nf(x, UNIT_D[i]));
+  const share = (i) => (r.cap[i] > 0 ? ` (${(r.used[i] / r.cap[i] * 100).toFixed(1)}%)` : "");
+  const line = (name, xs) => [name, ...xs.map(cell)];
+  return table(["", "Cores", "Memory (GiB)", "Storage (TiB)"], [
+    ["Consumed", ...r.used.map((x, i) => cell(x, i) + share(i))],
+    line("· Workloads", r.wl), line("· SDDC appliances", r.mg),
+    line("Reserved: headroom (CPU), host reserve and fill (memory), slack (storage)", r.hd),
+    line("Reserved: HA admission control", r.ac), line("Reserved: system overheads", r.ov), line("Reserved: vSAN overheads", r.vo),
+    line("Free", r.fr), line("Total", r.cap),
+  ], [1, 2, 3]);
+}
+function usageBlocks(cap, stretched) {
+  if (!cap || !cap.cpu) return [];
+  const per = cap.per || [];
+  const out = [
+    p(`Total resources and usage${per.length > 1 ? ", all clusters" : ""}. Cores are weighted for hyper-threading; storage is raw vSAN capacity, with consumed storage after compression and including the vSAN policy copies.${stretched ? " Stretched clusters count CPU and memory per AZ (the other AZ mirrors it)." : ""}`),
+    usageTable(cap),
+  ];
+  if (per.length > 1 && per.length <= 12) for (const q of per) out.push(p(`${q.name}${q.c.stretched ? " (stretched, per AZ)" : ""}: ${nf(q.c.total)} hosts`), usageTable(q.b));
+  else if (per.length > 12) out.push(p("Per cluster: consumed of total."), table(["Cluster", "Hosts", "Cores", "Memory (GiB)", "Storage (TiB)"], per.map(q => { const r = usageRows(q.b); return [q.name + (q.c.stretched ? " · stretched" : ""), nf(q.c.total), ...[0, 1, 2].map(i => `${nf(r.used[i], UNIT_D[i])} of ${nf(r.cap[i], UNIT_D[i])}`)]; }), [1]));
+  return out;
+}
 // The report's branding: a header on every page (wordmark, and the credit with a link), "Page X of Y" in the footer, the cover line
 export const BRAND = {
   mark: [{ text: "vCloud", color: "#0f1923" }, { text: "One", color: "#ff9900" }],
@@ -57,7 +98,7 @@ const plain = (t) => String(t).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").r
  * The sizing report as a document content model (the same shape VCF Design Studio's HLD uses), for Word and PDF.
  * @param {object} x { S, groups, r, ranked, scope, files, sources, today, tool }
  */
-export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], sources = [], today, tool = "VMware Cloud on AWS Advanced Sizer", set = "", region = "" }) {
+export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], sources = [], today, tool = "VMware Cloud on AWS Advanced Sizer", set = "", region = "", cap = null }) {
   const h = r.host, inc = groups.filter(g => g.include), w = r.workload;
   const lim = LIMIT[r.limiter] || r.limiter;
   const sddcType = (x) => (x.stretched ? "stretched (two AZs, vSAN OSA)" : "single AZ (vSAN ESA)");
@@ -68,9 +109,14 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
   const summary = `${nf(r.hosts)} × ${h.id} hosts in ${r.n === 1 ? "1 SDDC" : `${nf(r.n)} SDDCs`} (${nf(r.clusters)} cluster${r.clusters === 1 ? "" : "s"}), limited by ${lim}, for ${nf(w.vms)} VMs with ${nf(w.vcpu)} vCPU and ${nf(w.vramGiB)} GiB of memory.`;
 
   const best = ranked.find(o => o.best);
+  const raw = (h.drives * (h.driveTB * 1e12) / 1024 ** 4);
+  const DRIVEN = { CPU: "CPU", RAM: "MEMORY", Storage: "STORAGE", VMs: "VMS PER HOST", Minimum: "MINIMUM HOSTS" };
+  const all = r.sddcs.flatMap(x => x.clusters);
+  const dCores = all.reduce((a, c) => a + c.d.cores, 0), dRam = all.reduce((a, c) => a + c.d.ram, 0);
   const execItems = [
-    `Recommended: ${nf(r.hosts)} × ${h.id}${h.future ? " (not yet offered on VMC: estimate only)" : ""}, ${r.n === 1 ? "one SDDC" : `${nf(r.n)} SDDCs`}, ${nf(r.clusters)} clusters, ${nf(r.cores)} physical cores.`,
-    `The host count is set by ${lim}: CPU needs ${nf(r.need.cpu)} hosts, memory ${nf(r.need.ram)}, storage ${nf(r.need.stor)}.`,
+    `Driven by ${DRIVEN[r.limiter] || r.limiter}.`,
+    `Recommended: ${nf(r.hosts)} × ${h.id} (${nf(h.cores)} physical cores, ${nf(h.ramGiB)} GiB, ${nf(raw, 2)} TiB raw each)${h.future ? " (not yet offered on VMC: estimate only)" : ""}, ${r.n === 1 ? "one SDDC" : `${nf(r.n)} SDDCs`}, ${nf(r.clusters)} cluster${r.clusters === 1 ? "" : "s"}, ${nf(r.cores)} physical cores.`,
+    `The host count is set by ${lim}: CPU needs ${nf(r.need.cpu)} hosts, memory ${nf(r.need.ram)}, storage ${nf(r.need.stor)}${S.haSpare > 0 ? `, plus ${S.haSpare === 1 ? "one host" : `${nf(S.haSpare)} hosts`} per cluster reserved for HA admission control${r.sddcs.some(x => x.stretched) ? " (in each AZ when stretched)" : ""}` : "; no host is reserved for HA admission control (VMC auto-remediation)"}.`,
     `Workload: ${nf(w.vms)} VMs, ${nf(w.vcpu)} vCPU (${nf(r.vcpuPerCore, 2)} per physical core), ${nf(w.vramGiB)} GiB vRAM, ${nf(stor(w), 1)} TiB of storage (${storPct >= 100 ? "allocated" : storPct <= 0 ? "guest used" : `guest used + ${storPct}% of the gap to allocated`})${S.growth ? `, plus ${S.growth}% growth` : ""}.`,
     `Storage: vSAN ${r.vsanPct === null ? "not used for workloads" : `${pct(r.vsanPct)} used (${nf(r.vsanDemand, 1)} of ${nf(r.vsanUsable, 1)} TiB usable)`}${r.fsxTiB ? `; ${nf(r.fsxTiB, 1)} TiB on FSx for NetApp ONTAP` : ""}.`,
     ...(best ? [rankSummary(ranked)] : []),
@@ -99,11 +145,14 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
     table(["SDDC", "Cluster", "Hosts", "Cores", "RAM GiB", "vSAN usable TiB", "Hosts set by", "vSAN policy"], sddcRows, [2, 3, 4, 5]),
   ];
 
+  const cu = S.cpuUtil ?? 100, mu = S.memUtil ?? 100;
   const needBlocks = [
     fig("limits", "Hosts each resource needs across workload clusters: the longest sets the host count."),
-    table(["Resource", "Demand (incl. management)", "Hosts needed"], [
-      ["CPU", `${nf(r.D.vcpu)} vCPU`, nf(r.need.cpu)], ["Memory", `${nf(r.D.ram)} GiB`, nf(r.need.ram)], ["Storage", `${nf(r.D.stor, 1)} TiB`, nf(r.need.stor)]], [2]),
-    p(`The largest of the three sets the host count (${lim}). Physical cores: ${nf(r.cores)}; ${nf(r.vcpuPerCore, 2)} vCPU per core across all hosts.`),
+    table(["Resource", "Workload and management", "Sized as", "Hosts needed"], [
+      ["CPU", `${nf(r.D.vcpu)} vCPU`, `${nf(dCores, 2)} cores (vCPU × ${cu}% ÷ ${S.cpuRatio} per core; SDDC appliances ${S.mgmtCpuRatio > 0 ? `at ${S.mgmtCpuRatio} vCPU per core` : "at the same ratio"})`, nf(r.need.cpu)],
+      ["Memory", `${nf(r.D.ram)} GiB`, `${nf(dRam)} GiB of host memory (vRAM × ${mu}% ÷ ${S.ramRatio}; appliances 1:1)`, nf(r.need.ram)],
+      ["Storage", `${nf(r.D.stor, 1)} TiB`, `${nf(r.vsanDemand, 1)} TiB on vSAN, before compression and the vSAN policy${r.fsxTiB ? `; ${nf(r.fsxTiB, 1)} TiB on FSxN` : ""}`, nf(r.need.stor)]], [3]),
+    p(`The largest of the three sets the host count (${lim}). Each host gives ${nf(h.cores)} cores × ${nf(1 + (S.htWeight || 0) / 100, 2)} for hyper-threading, less ${S.cpuHeadroom || 0}% headroom; memory less ${nf(r.sddcs[0] && r.sddcs[0].stretched ? (S.memOvOsa ?? 0) : (S.memOvEsa ?? 0), 1)} GiB system overhead per host. Physical cores: ${nf(r.cores)}; ${nf(r.vcpuPerCore, 2)} vCPU per core across all hosts.`),
   ];
 
   const optBlocks = ranked.length ? [
@@ -142,7 +191,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
       sec("assumptions", "Sizing assumptions", [assumptions]),
       sec("sddcs", "Recommended configuration", sddcBlocks),
       sec("need", "Resource demand and the deciding factor", needBlocks),
-      sec("capacity", "Capacity breakdown", [fig("capacity", CAP.capacity)]),
+      sec("capacity", "Capacity breakdown", [fig("capacity", CAP.capacity), ...usageBlocks(cap, r.sddcs.some(x => x.stretched))]),
       ...(optBlocks.length ? [sec("options", "Options compared", optBlocks)] : []),
       ...(mgmtBlocks.length ? [sec("mgmt", "Management and add-ons", mgmtBlocks)] : []),
       sec("checks", "Checks and large VMs", checkBlocks),
@@ -152,7 +201,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
 }
 
 /** Host-based report: how many average VMs fit on the hosts set per cluster (r from hostCapacity). Same shape as vmcReport. */
-export function hostReport({ S, r, sources = [], today, tool = "VMware Cloud on AWS Advanced Sizer", set = "", region = "", notes = [], deducted = "" }) {
+export function hostReport({ S, r, sources = [], today, tool = "VMware Cloud on AWS Advanced Sizer", set = "", region = "", notes = [], deducted = "", cap = null }) {
   const a = r.avg, LIM = { cpu: "CPU", ram: "RAM", stor: "Storage" };
   const fin = (v) => (isFinite(v) ? nf(v) : "no limit");
   const summary = `${nf(r.vms)} VMs of ${a.vcpu} vCPU, ${nf(a.ram)} GiB RAM and ${nf(a.stor)} GiB storage fit on ${nf(r.hosts)} × ${r.host.id} hosts in ${r.n === 1 ? "1 SDDC" : `${nf(r.n)} SDDCs`} (${nf(r.clusters)} cluster${r.clusters === 1 ? "" : "s"}), limited by ${LIMIT[r.limiter] || r.limiter}.`;
@@ -182,10 +231,10 @@ export function hostReport({ S, r, sources = [], today, tool = "VMware Cloud on 
     sections: [
       sec("summary", "Executive summary", [p(summary), list(items), ...(S.notes ? [p(`Notes: ${S.notes}`)] : [])]),
       sec("assumptions", "Sizing assumptions", [table(["Setting", "Value", "Setting", "Value"], rows2)]),
-      sec("sddcs", "SDDCs and clusters", [p("Each cluster holds as many average VMs as fit with the same rules as workload-based sizing: the sizing policy, Cluster-1 management and add-ons, the vSAN policy, compression and free-space reserve, stretched clusters and spare hosts. Use is at that number of VMs."),
+      sec("sddcs", "SDDCs and clusters", [p("Each cluster holds as many average VMs as fit with the same rules as workload-based sizing: the sizing policy, Cluster-1 management and add-ons, the vSAN policy, compression and free-space reserve, stretched clusters and HA admission control. Use is at that number of VMs."),
         fig("topology", CAP.topology),
         table(["SDDC", "Cluster", "Hosts", "VMs", "CPU", "RAM", "vSAN", "Limited by", "vSAN policy"], rows, [2, 3, 4, 5, 6])]),
-      sec("capacity", "Capacity breakdown", [fig("limits", "VMs each resource would allow on its own: the shortest sets how many fit."), fig("capacity", CAP.capacity)]),
+      sec("capacity", "Capacity breakdown", [fig("limits", "VMs each resource would allow on its own: the shortest sets how many fit."), fig("capacity", CAP.capacity), ...usageBlocks(cap, r.stAny)]),
       ...(notes.length ? [sec("checks", "Checks", [list(notes.map(plain))])] : []),
       sec("sources", "Sources and assumptions", [list(sources.map(plain))]),
     ],

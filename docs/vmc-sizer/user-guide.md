@@ -325,7 +325,7 @@ At the bottom of the results:
 | Button | Output |
 |---|---|
 | Export to Excel | Workload-based: *Summary*, *SDDCs & clusters*, *Workload*, *Management load*, *Large VMs* (when any), *Host comparison*, *Recommendation*, *Inputs*. Host-based: *Summary*, *SDDCs & clusters*, *Inputs*. |
-| Report (Word) | A `.docx` report: executive summary, workload, sizing assumptions, recommended configuration with the topology diagram, resource demand and the deciding factor with the "limited by" chart, the capacity breakdown chart (totals and per cluster), options compared, management and add-ons, checks and sources. The host-based report is shorter but has the same three pictures. Pictures are always in the light colours, whatever theme the page is in. |
+| Report (Word) | A `.docx` report: executive summary, workload, sizing assumptions, recommended configuration with the topology diagram, resource demand and the deciding factor with the "limited by" chart, the capacity breakdown chart (totals and per cluster) with Broadcom-style *Total resources and usage* tables (consumed: workloads and SDDC appliances; reserved: headroom, HA admission control, system overheads, slack, vSAN overheads; free; total, for cores, memory and storage), options compared, management and add-ons, checks and sources. The host-based report is shorter but has the same three pictures. Pictures are always in the light colours, whatever theme the page is in. |
 | Report (PDF) | The same report, with the pictures as sharp vector graphics, in your browser's print dialog: choose *Save as PDF*. |
 
 Every page of the report has a header with the vCloudOne wordmark and "Created with VMware Cloud on AWS Advanced Sizer on
