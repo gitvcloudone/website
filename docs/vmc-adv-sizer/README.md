@@ -8,12 +8,13 @@ the VMC sizer (29–30 Nov 2026), and a test holds it to the VMC sizer's locked 
 
 ## Planned scope
 
-1. **Host type per cluster.** Each cluster gets its own host type: VMC requires one host type per cluster, but clusters in
+1. **Host type per cluster** (done 30 Nov, workload mode). Each cluster gets its own host type: VMC requires one host type per cluster, but clusters in
    an SDDC can differ from Cluster-1. Types are set by region default, then Cluster-1 per SDDC, then workload group, then
-   (in host-based mode) per cluster.
-2. **Multiple regions.** Each workload group has a region. The engine plans each region separately with its own rules
+   (in host-based mode) per cluster. Built so far: region default and workload group; Cluster-1 per SDDC and host-based
+   come later.
+2. **Multiple regions** (done 30 Nov, workload mode). Each workload group has a region. The engine plans each region separately with its own rules
    (host types offered, stretched clusters, opt-in) and adds them up.
-3. Diagram, report and Excel for both.
+3. Diagram, report and Excel for both (the on-screen diagram and tables already show regions and host types).
 4. Host-based mode for both.
 5. Cross-region DR with VMware Live Cyber Recovery.
 
