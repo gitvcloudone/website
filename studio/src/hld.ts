@@ -22,7 +22,7 @@ export type Block =
   | { t: "list"; items: string[] }
   | { t: "table"; head: string[]; rows: string[][]; num?: number[] }   // num: column indexes to right-align
   | { t: "tbd"; text: string }                                         // "To be defined": a skipped or unfinished part
-  | { t: "diagram"; id: "topology" | "network"; caption: string }
+  | { t: "diagram"; id: string; caption: string }   // id names the picture the caller passes (topology, network, …)
   | { t: "ai"; target: NarrativeTarget; label: string; paras: string[]; stale: boolean; unmatched: string[] };   // AI-drafted text, labelled as such; `unmatched`: its numbers this HLD doesn't contain
 export interface Section { id: string; title: string; blocks: Block[]; sub?: Section[] }
 export interface Hld {

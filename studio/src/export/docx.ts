@@ -37,7 +37,7 @@ function imageXml(rid: string, n: number, img: DocImage, name: string) {
 }
 
 /** The HLD as .docx bytes. Diagrams embed when their PNG is given; otherwise a note points to the diagram downloads. */
-export function hldDocx(h: Hld, images: Partial<Record<"topology" | "network", DocImage>> = {}): Uint8Array {
+export function hldDocx(h: Hld, images: Partial<Record<string, DocImage>> = {}): Uint8Array {
   const media: { rid: string; file: string; png: Uint8Array }[] = [];
   let pic = 0;
   const block = (b: Block): string => {

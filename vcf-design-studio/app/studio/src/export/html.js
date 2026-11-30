@@ -19,7 +19,7 @@ function block(b       , svgs                                 )         {
 }
 
 /** The HLD document: cover, contents, numbered sections. */
-export function hldHtml(h     , svgs                                                  = {})         {
+export function hldHtml(h     , svgs                                  = {})         {
   const secs = numbered(h);
   return `<article class="hld">
     <header class="hld-cover"><p class="hld-kicker">${esc(h.title)}</p><h2>${esc(h.customer)}</h2>

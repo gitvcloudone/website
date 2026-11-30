@@ -2060,6 +2060,8 @@ function capBreakAll(r) {
   for (const k of ["cpu", "ram", "stor"]) tot[k].segs = ord.filter(o => o in tot[k].segs).map(o => ({ k: o, v: tot[k].segs[o] }));
   return tot;
 }
+// management + workload as a share of what's left after headroom (and, for storage, the vSAN policy copies); null when there's no capacity
+function capUse(b) { const u = b.segs.filter(sg => sg.k === "mg" || sg.k === "wl").reduce((q, sg) => q + sg.v, 0), avail = b.cap - b.segs.filter(sg => sg.k === "hd" || sg.k === "pol").reduce((q, sg) => q + sg.v, 0); return avail > 0 ? { u, avail, r: u / avail } : null; }
 const SEG = { hd: "reserved headroom", pol: "vSAN policy copies", mg: "management", wl: "workload", fr: "free" };
 function breakdownCard(r) {
   const t = capBreakAll(r), st = r.sddcs.some(x => x.stretched);
@@ -2076,7 +2078,7 @@ function breakdownCard(r) {
     const lab = b.segs.map(sg => `${sg.k === "wl" ? "<b>" : ""}${Math.round(pc(sg.v))}% ${sg.k === "hd" ? hdTxt[k] : SEG[sg.k]}${sg.k === "wl" ? "</b>" : ""}: ${nf(sg.v)} ${k === "cpu" && Math.round(sg.v) === 1 ? "core" : unit[k]}`).join(" · ");
     return `<div class="cbrow"><span class="k">${name}<small>${nf(b.cap)} ${unit[k]}</small></span><div class="cb">${bar}</div><span class="lab">${lab}${k === "ram" && b.tier > 0 ? ` · the dashed part is NVMe memory tier (${nf(b.tier)} GiB${st ? ", per AZ on stretched clusters" : ""})` : ""}</span></div>`;
   };
-  const use = (b, k) => { const u = b.segs.filter(sg => sg.k === "mg" || sg.k === "wl").reduce((q, sg) => q + sg.v, 0), avail = b.cap - (b.segs.find(sg => sg.k === "hd") || { v: 0 }).v - (b.segs.find(sg => sg.k === "pol") || { v: 0 }).v; return avail > 0 ? `${Math.round(u / avail * 100)}% · ${nf(u)} of ${nf(avail)} ${unit[k]}` : "–"; };
+  const use = (b, k) => { const x = capUse(b); return x ? `${Math.round(x.r * 100)}% · ${nf(x.u)} of ${nf(x.avail)} ${unit[k]}` : "–"; };
   const perRows = t.per.map(q => `<tr><td>${q.name}${q.c.stretched ? ' <span class="pill">stretched</span>' : ""}${q.c.tier ? ' <span class="pill warn">tiered</span>' : ""}</td>${["cpu", "ram", "stor"].map(k => `<td>${barHtml(k, q.b[k], "cb mini")}<span class="hint">${use(q.b[k], k)}</span></td>`).join("")}</tr>`).join("");
   return `<section class="card">
     <header><h3>Capacity breakdown</h3><span class="hint">Where each resource goes, across all clusters</span></header>
@@ -2359,10 +2361,18 @@ $("azsel").addEventListener("click", e => {
 });
 
 // ---------- topology diagram (SVG, colours inlined so downloads match the screen) ----------
-function diagramSvg(r, width) {
-  const cs = getComputedStyle(document.documentElement), v = (n, d) => (cs.getPropertyValue(n) || d).trim() || d;
-  const C = { panel: v("--panel", "#fff"), bg: v("--bg", "#f4f6f8"), ink: v("--ink", "#16202b"), muted: v("--muted", "#5b6876"), line: v("--line", "#d8dee5"),
-    accent: v("--accent", "#1d6a86"), orange: v("--orange", "#ff9900"), segMg: v("--seg-mg", "#cc6a00"), segPol: v("--seg-pol", "#7b8594"), tier: v("--tier", "#7c3aed"), soft: v("--accent-soft", "#e3f0f5"), warn: v("--warn", "#9a5b00"), warnSoft: v("--warn-soft", "#fbefdc"), crit: v("--crit", "#b0261c"), good: v("--good", "#2b7a4b") };
+// Diagram and chart colours: the page's current theme, or (print) the light theme's colours, so reports look the same from dark mode.
+const PRINT_COLORS = { panel: "#ffffff", bg: "#f6f7f9", ink: "#1a1a2e", muted: "#5b6472", line: "#e5e7eb", accent: "#0b6fb8", orange: "#ff9900", segMg: "#cc6a00", segPol: "#7b8594", tier: "#7c3aed",
+  soft: "#e6f2fb", warn: "#b45309", warnSoft: "#fff4e0", crit: "#b42318", good: "#1f7a45" };
+function chartColors(print) {
+  if (print) return PRINT_COLORS;
+  const cs = getComputedStyle(document.documentElement), v = (n, d) => (cs.getPropertyValue(n) || d).trim() || d, P = PRINT_COLORS;
+  return { panel: v("--panel", P.panel), bg: v("--bg", P.bg), ink: v("--ink", P.ink), muted: v("--muted", P.muted), line: v("--line", P.line), accent: v("--accent", P.accent), orange: v("--orange", P.orange),
+    segMg: v("--seg-mg", P.segMg), segPol: v("--seg-pol", P.segPol), tier: v("--tier", P.tier), soft: v("--accent-soft", P.soft), warn: v("--warn", P.warn), warnSoft: v("--warn-soft", P.warnSoft), crit: v("--crit", P.crit), good: v("--good", P.good) };
+}
+const HATCH = (id) => `<pattern id="${id}" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="4" fill="#dde1e7"/><rect width="2" height="4" fill="#b9c0ca"/></pattern>`;
+function diagramSvg(r, width, opts = {}) {
+  const C = chartColors(opts.print);
   const F = "IBM Plex Sans, Segoe UI, Arial, sans-serif", M = "IBM Plex Mono, Menlo, monospace";
   const W = Math.max(380, Math.round(width || 660)), PAD = 10, TW = 158, OFF = S.stOn ? 13 : 0, TH = 96 + OFF, GAP = 8;   // OFF: a row for "Stretched / Single AZ" when stretched clusters are on
   const cut = (t, n) => { t = String(t); return t.length > n ? t.slice(0, Math.max(1, n - 1)) + "…" : t; };
@@ -2392,7 +2402,6 @@ function diagramSvg(r, width) {
     sd.clusters.forEach((c, k) => {
       const cx = SX + 8 + (k % perRow) * (TW + GAP), cy = startY + hh + Math.floor(k / perRow) * (TH + GAP);
       const c1 = c.role !== "work", name = c1 ? "Cluster-1" : `Cluster-${k + 1}`;
-      const u = [c.d.cores / (c.total * c.hostCores * coreEff(S)), c.d.ram / (c.total * c.effRamGiB), c.vsanUsable ? c.d.vsan / c.vsanUsable : null];
       const tag = c.role === "mgmt" ? "mgmt only" : c.role === "shared" ? "mgmt + wl" : c.dr ? "DR replica" : c.own ? "own" : "";
       body.push(`<g data-cl="${ii + 1}-${k + 1}"><title>${x(`SDDC ${ii + 1} ${name}: ${c.total} hosts, ${c.prot}, limited by ${c.limiter}${c.groups.length ? ". Groups: " + c.groups.join(", ") : ""}`)}</title>`,
         box(cx, cy, TW, TH, { fill: c1 ? C.warnSoft : C.panel, stroke: c.total > S.maxCluster ? C.crit : c.dr ? C.muted : C.accent, dash: c.dr ? "4 3" : "", sw: c.stretched ? 2.4 : 1.2 }),
@@ -2408,14 +2417,15 @@ function diagramSvg(r, width) {
       if (c.tier) body.push(txt(cx + TW - 8, o + 54, "tier*", { anchor: "end", size: 10, bold: true, fill: C.warn }));
       const cbk = capBreak(c, k === 0 && c.role !== "work" ? sd.mgmt : null, sd.arch);
       const SC = { hd: "url(#hatch)", pol: C.segPol, mg: C.segMg, wl: C.accent, fr: C.bg };
-      u.forEach((val, j) => {
-        if (val === null) return;
-        const bx = cx + 8 + j * 48, by = cy + OFF + 70, b = cbk[["cpu", "ram", "stor"][j]];
+      ["cpu", "ram", "stor"].forEach((key, j) => {
+        const b = cbk[key], use = capUse(b);
+        if (!(b.cap > 0) || !use) return;
+        const bx = cx + 8 + j * 48, by = cy + OFF + 70;
         body.push(`<rect x="${bx}" y="${by}" width="42" height="5" rx="2" fill="${C.bg}" stroke="${C.line}" stroke-width=".6"/>`);
         let px = bx;
         for (const sg of b.segs) { const w = b.cap > 0 ? 42 * sg.v / b.cap : 0; if (w > 0.05 && sg.k !== "fr") body.push(`<rect x="${px.toFixed(2)}" y="${by}" width="${w.toFixed(2)}" height="5" fill="${SC[sg.k]}"/>`); px += w; }
         if (j === 1 && b.tier > 0) { const tw = 42 * b.tier / b.cap; body.push(`<rect x="${(bx + 42 - tw).toFixed(2)}" y="${by - 1}" width="${tw.toFixed(2)}" height="7" rx="1" fill="none" stroke="${C.tier}" stroke-width=".9" stroke-dasharray="2 1.5"/>`); }
-        body.push(txt(bx, by + 15, `${["CPU", "RAM", "vSAN"][j]} ${Math.round(val * 100)}%`, { size: 8.5, fill: C.muted }));
+        body.push(txt(bx, by + 15, `${["CPU", "RAM", "vSAN"][j]} ${Math.round(use.r * 100)}%`, { size: 8.5, fill: C.muted }));
       });
       body.push(`</g>`);
     });
@@ -2443,8 +2453,100 @@ function diagramSvg(r, width) {
     y += 38;
   }
   y -= 4;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${y}" width="${W}" height="${y}" style="max-width:100%;height:auto;display:block" role="img" aria-label="VMC topology diagram"><defs><pattern id="hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="4" fill="#dde1e7"/><rect width="2" height="4" fill="#b9c0ca"/></pattern></defs><rect width="${W}" height="${y}" fill="${C.panel}"/>${out.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${y}" width="${W}" height="${y}" style="max-width:100%;height:auto;display:block" role="img" aria-label="VMC topology diagram"><defs>${HATCH("hatch")}</defs><rect width="${W}" height="${y}" fill="${C.panel}"/>${out.join("")}</svg>`;
 }
+// ---------- charts as pictures (for the report): the Capacity breakdown and the "limited by" bars ----------
+// Same numbers as the cards (capBreakAll, need / by), drawn as SVG so the PDF keeps them sharp and Word gets them as PNG.
+const svgText = (C) => (tx, ty, t, o = {}) => `<text x="${tx}" y="${ty}" font-family="Segoe UI, Arial, sans-serif" font-size="${o.size || 11}"${o.bold ? ' font-weight="600"' : ""}${o.anchor ? ` text-anchor="${o.anchor}"` : ""} fill="${o.fill || C.ink}">${esc(String(t))}</text>`;
+// split text into lines of about n characters, at spaces
+function wrapText(t, n) { const out = []; let line = ""; for (const w of String(t).split(" ")) { if (line && (line + " " + w).length > n) { out.push(line); line = w; } else line = line ? line + " " + w : w; } if (line) out.push(line); return out; }
+function stackBar(C, b, x, y, w, h, hatch) {
+  const SC = { hd: `url(#${hatch})`, pol: C.segPol, mg: C.segMg, wl: C.accent, fr: C.bg };
+  const out = [`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="${C.bg}" stroke="${C.line}"/>`];
+  let px = x;
+  for (const sg of b.segs) { const sw = b.cap > 0 ? w * sg.v / b.cap : 0; if (sw > 0.05 && sg.k !== "fr") out.push(`<rect x="${px.toFixed(2)}" y="${y}" width="${sw.toFixed(2)}" height="${h}" fill="${SC[sg.k]}"/>`); px += sw; }
+  if (b.tier > 0) { const tw = w * b.tier / b.cap; out.push(`<rect x="${(x + w - tw).toFixed(2)}" y="${y - 1}" width="${tw.toFixed(2)}" height="${h + 2}" rx="2" fill="none" stroke="${C.tier}" stroke-width="1.5" stroke-dasharray="4 2.5"/>`); }
+  return out.join("");
+}
+function breakdownSvg(r, width = 680, opts = {}) {
+  const C = chartColors(opts.print), T = svgText(C), t = capBreakAll(r), st = r.sddcs.some(x => x.stretched), W = width, H = "hatch-cb";
+  const unit = { cpu: "cores", ram: "GiB", stor: "TiB" }, hdTxt = { cpu: "CPU headroom", ram: "headroom (vSAN memory, host reserve, fill target)", stor: "free-space reserve" };
+  const LX = 112, BW = W - LX - 10, cpl = Math.floor(BW / 5.4);
+  const out = []; let y = 6;
+  for (const [k, name] of [["cpu", "CPU"], ["ram", "RAM"], ["stor", "Storage"]]) {
+    const b = t[k]; if (!(b.cap > 0)) continue;
+    const pc = (v) => Math.round(v / b.cap * 100);
+    const lab = b.segs.map(sg => `${pc(sg.v)}% ${sg.k === "hd" ? hdTxt[k] : SEG[sg.k]}: ${nf(sg.v)} ${k === "cpu" && Math.round(sg.v) === 1 ? "core" : unit[k]}`).join(" · ")
+      + (k === "ram" && b.tier > 0 ? ` · the dashed part is NVMe memory tier (${nf(b.tier)} GiB${st ? ", per AZ on stretched clusters" : ""})` : "");
+    out.push(T(0, y + 12, name, { bold: true, size: 12 }), T(0, y + 27, `${nf(b.cap)} ${unit[k]}`, { size: 10, fill: C.muted }), stackBar(C, b, LX, y + 2, BW, 16, H));
+    const lines = wrapText(lab, cpl);
+    lines.forEach((l, i) => out.push(T(LX, y + 34 + i * 13, l, { size: 10, fill: C.muted })));
+    y += Math.max(40, 30 + lines.length * 13) + 10;
+  }
+  // legend
+  const leg = [["hd", "Reserved headroom"], ["pol", "vSAN policy copies"], ["mg", "Management"], ["wl", "Workload"], ["fr", "Free"], ...(t.ram.tier > 0 ? [["tier", "NVMe memory tier (part of RAM)"]] : [])];
+  let lx = 0;
+  for (const [k, l] of leg) {
+    const w = 18 + l.length * 5.6 + 14; if (lx + w > W) { lx = 0; y += 18; }
+    out.push(k === "tier" ? `<rect x="${lx}" y="${y + 1}" width="12" height="10" fill="none" stroke="${C.tier}" stroke-width="1.5" stroke-dasharray="3 2"/>`
+      : `<rect x="${lx}" y="${y + 1}" width="12" height="10" rx="2" fill="${{ hd: `url(#${H})`, pol: C.segPol, mg: C.segMg, wl: C.accent, fr: C.bg }[k]}" stroke="${C.line}"/>`, T(lx + 17, y + 10, l, { size: 10 }));
+    lx += w;
+  }
+  y += 26;
+  // per cluster
+  if (t.per.length) {
+    const NW = 150, CW = (W - NW) / 3;
+    out.push(T(0, y + 10, "Per cluster", { bold: true, size: 11 }));
+    ["CPU", "RAM", "Storage"].forEach((h, j) => out.push(T(NW + j * CW, y + 10, h, { bold: true, size: 10, fill: C.muted })));
+    y += 18;
+    for (const q of t.per) {
+      out.push(`<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="${C.line}"/>`, T(0, y + 16, q.name, { size: 10 }));
+      const tags = [q.c.stretched ? "stretched" : "", q.c.tier ? "tiered" : ""].filter(Boolean).join(" · ");
+      if (tags) out.push(T(0, y + 28, tags, { size: 9, fill: C.muted }));
+      ["cpu", "ram", "stor"].forEach((k, j) => { const b = q.b[k], x0 = NW + j * CW, u = capUse(b);
+        if (!(b.cap > 0)) return;
+        out.push(stackBar(C, b, x0, y + 6, CW - 14, 7, H), T(x0, y + 26, u ? `${Math.round(u.r * 100)}% · ${nf(u.u)} of ${nf(u.avail)} ${unit[k]}` : "–", { size: 9, fill: C.muted })); });
+      y += 34;
+    }
+    out.push(`<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="${C.line}"/>`);
+    y += 6;
+  }
+  const notes = wrapText(`Under each cluster bar: management + workload as a share of what's left after headroom (and, for storage, the vSAN policy copies). CPU in cores weighted for hyper-threading (cores × ${nf(1 + (S.htWeight || 0) / 100, 2)}); RAM in host GiB; storage in raw vSAN TiB.${st ? " Stretched clusters: CPU and RAM per AZ; for storage the other AZ's mirror is part of the vSAN policy copies." : ""}`, Math.floor(W / 5.2));
+  notes.forEach((l, i) => out.push(T(0, y + 12 + i * 13, l, { size: 9.5, fill: C.muted })));
+  y += 12 + notes.length * 13;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -6 ${W + 16} ${y + 12}" width="${W + 16}" height="${y + 12}" style="max-width:100%;height:auto;display:block" role="img" aria-label="Capacity breakdown"><defs>${HATCH(H)}</defs><rect x="-8" y="-6" width="${W + 16}" height="${y + 12}" fill="${C.panel}"/>${out.join("")}</svg>`;
+}
+// The "limited by" bars: hosts each resource needs (workload-based) or VMs each would allow (host-based)
+function limitSvg(r, width = 680, opts = {}) {
+  const C = chartColors(opts.print), T = svgText(C), W = width, host = r.mode === "hosts";
+  const rows = host ? [["CPU", r.by.cpu, "CPU"], ["RAM", r.by.ram, "RAM"], ["Storage", r.by.stor, "Storage"]] : [["CPU", r.need.cpu, "CPU"], ["RAM", r.need.ram, "RAM"], ["Storage", r.need.stor || 0, "Storage"]];
+  const mx = Math.max(1, ...rows.map(x => x[1]).filter(isFinite));
+  const LX = 80, VW = 110, BW = W - LX - VW;
+  // a title line for use on its own; the report's caption says the same, so opts.print leaves it out
+  const top = opts.print ? 0 : 26;
+  const out = opts.print ? [] : [T(0, 12, host ? "VMs each resource would allow on its own (the shortest sets how many fit)" : `Hosts each resource needs across workload clusters (the longest sets the host count${r.stAny ? "; per AZ on stretched clusters" : ""})`, { size: 10.5, fill: C.muted })];
+  rows.forEach(([name, v, key], i) => {
+    const y = top + i * 24, lim = r.limiter === key, w = isFinite(v) ? Math.min(1, v / mx) * BW : BW;
+    out.push(T(0, y + 11, name, { size: 11, bold: lim }), `<rect x="${LX}" y="${y + 2}" width="${BW}" height="11" rx="5" fill="${C.bg}" stroke="${C.line}"/>`,
+      w > 0 ? `<rect x="${LX}" y="${y + 2}" width="${w.toFixed(2)}" height="11" rx="5" fill="${lim ? C.segMg : C.accent}"/>` : "",
+      T(W, y + 11, `${isFinite(v) ? nf(v) : "no limit"} ${host ? "VMs" : "hosts"}${lim ? " · limit" : ""}`, { size: 11, anchor: "end", bold: lim }));
+  });
+  const H = top + rows.length * 24 + 2;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -6 ${W + 16} ${H + 10}" width="${W + 16}" height="${H + 10}" style="max-width:100%;height:auto;display:block" role="img" aria-label="Limited by"><rect x="-8" y="-6" width="${W + 16}" height="${H + 10}" fill="${C.panel}"/>${out.join("")}</svg>`;
+}
+// SVG text to a PNG for Word, at twice the size for sharp printing; w and h are the picture's size in pixels at 96 dpi
+function svgToPng(svg) {
+  return new Promise((resolve, reject) => {
+    const m = /viewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"/.exec(svg); if (!m) return reject(new Error("no viewBox"));
+    const w = +m[3], h = +m[4], sc = 2, img = new Image();
+    img.onload = () => { const cv = document.createElement("canvas"); cv.width = Math.round(w * sc); cv.height = Math.round(h * sc); const g = cv.getContext("2d"); g.scale(sc, sc); g.drawImage(img, 0, 0, w, h);
+      cv.toBlob(b => b ? b.arrayBuffer().then(a => resolve({ png: new Uint8Array(a), w, h })) : reject(new Error("no PNG")), "image/png"); };
+    img.onerror = () => reject(new Error("couldn't draw the chart"));
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  });
+}
+// The report's pictures, in the light theme: { topology, capacity, limits } as SVG text
+function reportCharts(r) { return { topology: diagramSvg(r, 680, { print: true }), capacity: breakdownSvg(r, 680, { print: true }), limits: limitSvg(r, 680, { print: true }) }; }
 async function downloadDiagram(kind, from) {
   const svg = (from || $("diagram")).querySelector("svg"); if (!svg) return;
   const t = new XMLSerializer().serializeToString(svg);
@@ -2659,14 +2761,17 @@ async function exportReport(kind) {
     const srcHead = [...document.querySelectorAll("h3")].find(x => x.textContent.trim() === "Sources and assumptions");
     const sources = srcHead && srcHead.nextElementSibling ? [...srcHead.nextElementSibling.querySelectorAll("li")].map(li => li.textContent) : [];
     const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "VMware Cloud on AWS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r) }) : RPT.vmcReport({ S, groups, r, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "VMware Cloud on AWS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region) });
+    const charts = reportCharts(r);
     const base = `VMC_${r.mode === "hosts" ? "host_" : ""}sizing_report_${(S.customer || "customer").replace(/[^\w-]+/g, "_")}_${today}`;
     if (kind === "docx") {
       const { hldDocx } = await import("/vcf-design-studio/app/studio/src/export/docx.js");
-      await saveFile(base + ".docx", hldDocx(rep), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", msg);
+      const images = {};
+      for (const [id, svg] of Object.entries(charts)) { try { images[id] = await svgToPng(svg); } catch (e) { /* the document notes the diagram downloads instead */ } }
+      await saveFile(base + ".docx", hldDocx(rep, images), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", msg);
     } else {
       const { hldHtml } = await import("/vcf-design-studio/app/studio/src/export/html.js");
       const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; document.body.appendChild(f);
-      f.contentDocument.open(); f.contentDocument.write(RPT.reportPage(hldHtml(rep), `${rep.customer}: ${rep.title}`)); f.contentDocument.close();
+      f.contentDocument.open(); f.contentDocument.write(RPT.reportPage(hldHtml(rep, charts), `${rep.customer}: ${rep.title}`)); f.contentDocument.close();
       f.contentDocument.title = base;
       setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 60000); }, 300);
       msg.textContent = "Opening the print dialog: choose Save as PDF.";

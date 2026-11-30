@@ -262,7 +262,7 @@ With memory tiering, the NVMe tier is outlined with a dashed line at the end of 
 
 ![Topology diagram](images/13-topology.png)
 
-One box per SDDC with its clusters, host counts, what runs there and small stacked bars for CPU, RAM and vSAN. Stretched
+One box per SDDC with its clusters, host counts, what runs there and small stacked bars for CPU, RAM and vSAN; the percentage under each bar is the same as in the Capacity breakdown's per-cluster table. Stretched
 clusters show both AZs. Click a cluster to jump to its row in the table, or *Expand* to zoom and pan. *Download SVG* and
 *Download PNG* save the diagram.
 
@@ -313,8 +313,8 @@ At the bottom of the results:
 | Button | Output |
 |---|---|
 | Export to Excel | Workload-based: *Summary*, *SDDCs & clusters*, *Workload*, *Management load*, *Large VMs* (when any), *Host comparison*, *Recommendation*, *Inputs*. Host-based: *Summary*, *SDDCs & clusters*, *Inputs*. |
-| Report (Word) | A `.docx` report: executive summary, workload, sizing assumptions, recommended configuration, resource demand and the deciding factor, options compared, management and add-ons, checks and sources. The host-based report is shorter. |
-| Report (PDF) | The same report in your browser's print dialog: choose *Save as PDF*. |
+| Report (Word) | A `.docx` report: executive summary, workload, sizing assumptions, recommended configuration with the topology diagram, resource demand and the deciding factor with the "limited by" chart, the capacity breakdown chart (totals and per cluster), options compared, management and add-ons, checks and sources. The host-based report is shorter but has the same three pictures. Pictures are always in the light colours, whatever theme the page is in. |
+| Report (PDF) | The same report, with the pictures as sharp vector graphics, in your browser's print dialog: choose *Save as PDF*. |
 
 The diagram downloads (SVG, PNG) are on the Topology card.
 

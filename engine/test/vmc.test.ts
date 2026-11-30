@@ -47,7 +47,7 @@ test("VMC report: every section, numbers from the engine, Word file and printabl
   for (const c of vmcCases(san.files).filter(k => /default|addons|stretched|fsxn/.test(k.name))) {
     const st = stateOf(c), rk: any[] = rankOptions(api.size, api.HOSTS, st.S, st.groups);
     const rep: any = vmcReport({ ...st, ranked: rk, sources: ["Host types: <b>i4i</b> &amp; i7i"], today: "2026-11-30", tool: "VMC Sizing" });
-    assert.deepStrictEqual(rep.sections.map((s: any) => s.id), ["summary", "workload", "assumptions", "sddcs", "need", "options", "mgmt", "checks", "sources"], c.name);
+    assert.deepStrictEqual(rep.sections.map((s: any) => s.id), ["summary", "workload", "assumptions", "sddcs", "need", "capacity", "options", "mgmt", "checks", "sources"], c.name);
     assert.ok(rep.summary.startsWith(`${st.r.hosts.toLocaleString("en-US")} × ${st.r.host.id} hosts`), c.name);
     const text = JSON.stringify(rep);
     assert.doesNotMatch(text, /undefined|NaN|\[object Object\]|<b>/, `${c.name}: no blanks or markup`);
@@ -273,7 +273,7 @@ test("VMC host-based report and page name: Advanced Sizer, client-side note, hos
   for (const m of page.matchAll(/<script src="([^"]+)"/g)) assert.ok(m[1].startsWith("/") || !m[1].includes("//"), `local script only: ${m[1]}`);
   const r = api.hostCapacity(S0({ hbLayout: [[16, 16]], customer: "Example" }));
   const rep: any = hostReport({ S: S0({ customer: "Example" }), r, today: "2026-11-30", notes: ["N+1: test"] } as any);
-  assert.deepStrictEqual(rep.sections.map((s: any) => s.id), ["summary", "assumptions", "sddcs", "checks", "sources"]);
+  assert.deepStrictEqual(rep.sections.map((s: any) => s.id), ["summary", "assumptions", "sddcs", "capacity", "checks", "sources"]);
   assert.doesNotMatch(JSON.stringify(rep), /undefined|NaN|\[object Object\]/);
   assert.ok(rep.summary.startsWith(`${r.vms.toLocaleString("en-US")} VMs of 4 vCPU`));
   const docx = hldDocx(rep); assert.equal(String.fromCharCode(docx[0], docx[1]), "PK");
@@ -370,4 +370,59 @@ test("VMC page: text, controls and chart colours stay visible in light and dark 
   const dim = +/const DIM = ([\d.]+);/.exec(html)![1];
   assert.ok(dim >= .7, `DIM ${dim}`);
   assert.ok(!/style\.opacity = [^;]*\.5\b/.test(html), "no field dimmed to 50%");
+});
+
+test("VMC report pictures: topology, limited-by and capacity breakdown in both reports, drawn in the light theme; the diagram's numbers match its bars", async () => {
+  const vm = await import("node:vm");
+  const { vmcEngineSource } = await import("../baseline/vmc.mjs");
+  const grab = (re: RegExp, what: string) => { const m = page.match(re); assert.ok(m, what); return m![0]; };
+  const src = [
+    grab(/function capBreak\(c, m, arch\) \{[\s\S]*?\n\}\n/, "capBreak"), grab(/function capBreakAll\(r\) \{[\s\S]*?\n\}\n/, "capBreakAll"), grab(/function capUse\(b\) .*\n/, "capUse"),
+    grab(/const SEG = .*\n/, "SEG"), grab(/const PRINT_COLORS = \{[\s\S]*?\};\n/, "PRINT_COLORS"), grab(/function chartColors\(print\) \{[\s\S]*?\n\}\n/, "chartColors"), grab(/const HATCH = .*\n/, "HATCH"),
+    grab(/const svgText = .*\n/, "svgText"), grab(/function wrapText\(t, n\) .*\n/, "wrapText"), grab(/function stackBar\([\s\S]*?\n\}\n/, "stackBar"),
+    grab(/function breakdownSvg\([\s\S]*?\n\}\n/, "breakdownSvg"), grab(/function limitSvg\([\s\S]*?\n\}\n/, "limitSvg"),
+  ].join("\n");
+  const ctx: any = {}; vm.createContext(ctx);
+  vm.runInContext(`${vmcEngineSource()}\nconst esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const nf = (n, d = 0) => (Number(n) || 0).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+    const document = { documentElement: {} }, getComputedStyle = () => ({ getPropertyValue: () => "" });   // the page's theme: empty, so its colours fall back to the print set\n${src}
+    globalThis.__t = { DEFAULTS, hostCapacity, breakdownSvg, limitSvg, capBreakAll, capUse, PRINT_COLORS, setS: (x) => { globalThis.S = x; } };`, ctx);
+  const t = ctx.__t;
+  // print colours are the light theme's: a report made from dark mode looks the same
+  const theme = readFileSync(new URL("../../assets/theme-sizer.css", import.meta.url), "utf8");
+  assert.equal(t.PRINT_COLORS.accent, /--accent: (#[0-9a-f]{6}); --accent-soft: (#[0-9a-f]{6}); --bg: (#[0-9a-f]{6})/.exec(theme)![1]);
+  assert.equal(t.PRINT_COLORS.bg, /--accent: #[0-9a-f]{6}; --accent-soft: #[0-9a-f]{6}; --bg: (#[0-9a-f]{6})/.exec(theme)![1]);
+  for (const [k, v] of [["segMg", "--seg-mg"], ["segPol", "--seg-pol"], ["tier", "--tier"], ["muted", "--muted"]]) assert.equal(t.PRINT_COLORS[k], new RegExp(`${v}: (#[0-9a-f]{6})`).exec(page)![1], k);
+  for (const x of [{}, { stOn: true, stSel: { 1: [2] } }, { tierOn: true, tierSel: { 1: [2] } }]) {
+    const S = { ...JSON.parse(JSON.stringify(t.DEFAULTS)), tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, hbLayout: [[16, 16]], ...x };
+    t.setS(S); const r = t.hostCapacity(S);
+    const cb = t.breakdownSvg(r, 680, { print: true }), lim = t.limitSvg(r, 680, { print: true });
+    for (const svg of [cb, lim]) { assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="[-\d. ]+"/); assert.ok(!/NaN|undefined|Infinity/.test(svg), JSON.stringify(x)); assert.ok(!/#131c27|#0a1017/.test(svg), "no dark colours"); }
+    assert.match(cb, /Per cluster/); assert.match(cb, /Reserved headroom/); assert.equal((cb.match(/>SDDC 1 · Cluster-\d</g) || []).length, 2);
+    if (x.tierOn) assert.match(cb, /NVMe memory tier/);
+    assert.match(lim, / · limit</); assert.ok(!/VMs each resource would allow/.test(lim), "the report's caption carries the title");
+    assert.match(t.limitSvg(r, 680, {}), /VMs each resource would allow/);
+    // the per-cluster text is the same use as the bars
+    const q = t.capBreakAll(r).per[1], u = t.capUse(q.b.cpu);
+    assert.ok(cb.includes(`${Math.round(u.r * 100)}% · ${Math.round(u.u).toLocaleString("en-US")} of ${Math.round(u.avail).toLocaleString("en-US")} cores`));
+  }
+  // the diagram's text under each bar uses the same numbers (capUse), not a different utilisation
+  assert.match(page, /\["CPU", "RAM", "vSAN"\]\[j\]\} \$\{Math\.round\(use\.r \* 100\)\}%/);
+  // the reports carry the pictures; the PDF gets SVG, Word gets PNG
+  const st = stateOf({ files: ["vc03"], settings: {}, groupBy: "file" });
+  const ranked = rankOptions(api.size, api.HOSTS, st.S, st.groups);
+  const rep: any = vmcReport({ ...st, ranked, today: "2026-11-29" } as any);
+  const ids = rep.sections.flatMap((s: any) => s.blocks.filter((b: any) => b.t === "diagram").map((b: any) => b.id));
+  assert.deepStrictEqual(ids, ["topology", "limits", "capacity"]);
+  const hr: any = hostReport({ S: { ...st.S, hbLayout: [[4]] }, r: api.hostCapacity({ ...st.S, hbLayout: [[4]] }), today: "2026-11-29" } as any);
+  assert.deepStrictEqual(hr.sections.flatMap((s: any) => s.blocks.filter((b: any) => b.t === "diagram").map((b: any) => b.id)), ["topology", "limits", "capacity"]);
+  const svgs = { topology: "<svg id='T'></svg>", limits: "<svg id='L'></svg>", capacity: "<svg id='C'></svg>" };
+  const html = reportPage(hldHtml(rep, svgs), "x");
+  for (const k of ["T", "L", "C"]) assert.ok(html.includes(`<svg id='${k}'></svg>`), k);
+  assert.match(html, /\.hld-fig svg \{ width: 100%/);
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const docx = Buffer.from(hldDocx(rep, { topology: { png, w: 680, h: 300 }, limits: { png, w: 680, h: 120 }, capacity: { png, w: 680, h: 500 } }));
+  for (const k of ["topology", "limits", "capacity"]) assert.ok(docx.includes(Buffer.from(`word/media/${k}.png`)), k);
+  // the page passes the pictures to both writers
+  assert.match(page, /hldDocx\(rep, images\)/); assert.match(page, /hldHtml\(rep, charts\)/); assert.match(page, /const charts = reportCharts\(r\);/);
 });
