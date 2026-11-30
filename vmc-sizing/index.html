@@ -286,6 +286,15 @@ dialog::backdrop { background: rgb(0 0 0 / .35); }
 .hbs{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0;background:var(--bg)}.hbs .cl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
 .hbs .cl label{display:flex;flex-direction:column;font-size:12px;color:var(--muted)}.hbs .cl input{width:72px}.hbs .fill{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}.hbs .fill input{width:60px}
 .deduct{margin:8px 0 2px;font-size:12.5px;color:var(--muted);border-left:3px solid var(--line);padding-left:8px}
+.cbrow{display:grid;grid-template-columns:64px 1fr;gap:4px 10px;align-items:center;margin:10px 0 2px}.cbrow .k{font-weight:600;font-size:13px}
+.cb{display:flex;height:16px;border-radius:5px;overflow:hidden;background:var(--bg);border:1px solid var(--line)}.cb i{display:block;height:100%}
+.cbrow .lab{grid-column:2;font-size:12px;color:var(--muted)}.cbrow .lab b{color:var(--ink);font-weight:600}
+.sg-wl{background:var(--accent)}.sg-mg{background:var(--orange)}.sg-pol{background:#8a94a3}.sg-hd{background:repeating-linear-gradient(45deg,#b9c0ca 0 4px,#dde1e7 4px 8px)}.sg-fr{background:var(--bg)}
+.cblegend{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:10px;font-size:12px;color:var(--muted)}.cblegend span{display:flex;align-items:center;gap:6px}.cblegend i{width:14px;height:10px;border-radius:2px;display:inline-block;border:1px solid var(--line)}
+.cb{position:relative}.tierzone{position:absolute;top:-1px;bottom:-1px;right:-1px;border:2px dashed #7c3aed;border-radius:0 5px 5px 0;pointer-events:none}
+.tierkey{border:2px dashed #7c3aed!important;background:transparent}.cbper{margin-top:12px}.cbper summary{cursor:pointer;font-weight:600;font-size:13px}
+.cbtab td{vertical-align:middle;padding:4px 8px}.cbtab td:first-child{white-space:nowrap;font-size:12.5px}.cbtab td .hint{font-size:11px}.cb.mini{height:8px;border-radius:3px;min-width:90px;margin-bottom:2px}
+.cbrow .k small{display:block;font-weight:400;font-size:11px;color:var(--muted)}.cbrow{grid-template-columns:96px 1fr}
 </style>
 <style>
 /* cards never grow past their column: wide tables scroll inside them */
@@ -1936,6 +1945,8 @@ function recalc() {
     ${soon ? `<p class="hint" style="margin:0">* Not yet available on VMC: estimate only. Hover the * for what's assumed.</p>` : ""}
   </section>
 
+  ${breakdownCard(r)}
+
   <section class="card">
     <header><h3>Topology</h3><div class="row" style="gap:6px"><button type="button" class="ghost" id="expand">Expand</button><button type="button" class="ghost" id="dlsvg">Download SVG</button><button type="button" class="ghost" id="dlpng">Download PNG</button></div></header>
     <div id="diagram" title="Click to enlarge; click a cluster to find it in the table"></div>
@@ -2007,6 +2018,68 @@ function regionWarnings(list) {
   if (rg.optIn) parts.push("The customer must enable it in their AWS account first.");
   const t = parts.join(" ") + " Confirm capacity is available for the host count.";
   return list.map(w => /^Confirm the host type is offered in the target region/.test(w.t) ? { ...w, lvl: (S.stOn && rg.noStretch) || (h.id === "i7i.metal-24xl" && !rg.i7i) ? "warn" : "info", t } : w);
+}
+
+// ---------- capacity breakdown: where each resource goes ----------
+// Per cluster: CPU (cores weighted for hyper-threading) and RAM (host GiB) per AZ for stretched clusters (the other AZ mirrors it);
+// storage in raw vSAN TiB, where the vSAN policy's copies (including a stretched cluster's other-AZ mirror) have their own segment.
+// Segments, left to right: reserved headroom, vSAN policy copies (storage), management, workload, free.
+function capBreak(c, m, arch) {
+  const h = hostById(S.hostType), per = c.stretched ? 0.5 : 1, hosts = c.total * per;
+  const mg = m || { vcpu: 0, ram: 0, stor: 0 };
+  const cpuCap = hosts * c.hostCores * (1 + (S.htWeight || 0) / 100);
+  const cpuMg = mg.vcpu / S.cpuRatio, cpuWl = Math.max(0, c.d.cores - cpuMg), cpuHd = cpuCap * (S.cpuHeadroom || 0) / 100;
+  const memUsable = Math.max(0, (h.ramGiB - (S.afwOn ? AFW_RAM_GIB : 0)) * (1 - S.memReserve / 100) - (S.vsanMemGiB || 0) + (c.tier ? c.tierGiB : 0)) * (S.memFill / 100);
+  const ramCap = hosts * c.effRamGiB, ramHd = Math.max(0, ramCap - hosts * memUsable), ramMg = mg.ram, ramWl = Math.max(0, c.d.ram - ramMg);
+  const f = policy(arch || "esa", c.stretched, c.total).f, comp = S.compression, slack = S.vsanSlack / 100;
+  const raw = c.vsanUsable ? c.vsanUsable / ((1 - slack) * comp / f) : 0;
+  const stMg = mg.stor / comp, stWl = Math.max(0, (c.d.vsan - mg.stor) / comp), stPol = c.d.vsan / comp * (f - 1), stHd = raw * slack;
+  const seg = (cap, a) => ({ cap, segs: a.map(([k, v]) => ({ k, v: Math.max(0, v) })).concat([{ k: "fr", v: Math.max(0, cap - a.reduce((q, x) => q + Math.max(0, x[1]), 0)) }]) });
+  const ram = seg(ramCap, [["hd", ramHd], ["mg", ramMg], ["wl", ramWl]]);
+  ram.tier = c.tier ? hosts * (c.tierGiB || 0) : 0;   // NVMe memory tier: the last part of the RAM capacity
+  return { cpu: seg(cpuCap, [["hd", cpuHd], ["mg", cpuMg], ["wl", cpuWl]]), ram,
+    stor: seg(raw, [["hd", stHd], ["pol", stPol], ["mg", stMg], ["wl", stWl]]) };
+}
+function capBreakAll(r) {
+  const tot = { cpu: { cap: 0, segs: {} }, ram: { cap: 0, segs: {}, tier: 0 }, stor: { cap: 0, segs: {} } }, per = [];
+  for (const [ii, x] of r.sddcs.entries()) x.clusters.forEach((c, i) => {
+    const b = capBreak(c, i === 0 && c.role !== "work" ? x.mgmt : null, x.arch);
+    per.push({ name: `SDDC ${ii + 1} · Cluster-${i + 1}`, c, b });
+    for (const k of ["cpu", "ram", "stor"]) { tot[k].cap += b[k].cap; for (const sg of b[k].segs) tot[k].segs[sg.k] = (tot[k].segs[sg.k] || 0) + sg.v; }
+    tot.ram.tier += b.ram.tier;
+  });
+  tot.per = per;
+  const ord = ["hd", "pol", "mg", "wl", "fr"];
+  for (const k of ["cpu", "ram", "stor"]) tot[k].segs = ord.filter(o => o in tot[k].segs).map(o => ({ k: o, v: tot[k].segs[o] }));
+  return tot;
+}
+const SEG = { hd: "reserved headroom", pol: "vSAN policy copies", mg: "management", wl: "workload", fr: "free" };
+function breakdownCard(r) {
+  const t = capBreakAll(r), st = r.sddcs.some(x => x.stretched);
+  const hdTxt = { cpu: "CPU headroom", ram: "headroom (vSAN memory, host reserve, fill target)", stor: "free-space reserve" };
+  const unit = { cpu: "cores", ram: "GiB", stor: "TiB" };
+  const barHtml = (k, b, cls = "cb") => {
+    const pc = (v) => b.cap ? v / b.cap * 100 : 0;
+    return `<div class="${cls}">${b.segs.map(sg => sg.v > 0 ? `<i class="sg-${sg.k}" style="width:${pc(sg.v).toFixed(2)}%" title="${SEG[sg.k]}: ${nf(sg.v, k === "stor" ? 1 : 0)} ${unit[k]} (${Math.round(pc(sg.v))}%)"></i>` : "").join("")}${k === "ram" && b.tier > 0 ? `<span class="tierzone" style="left:${(100 - pc(b.tier)).toFixed(2)}%" title="NVMe memory tier: ${nf(b.tier)} GiB"></span>` : ""}</div>`;
+  };
+  const row = (k, name) => {
+    const b = t[k]; if (!(b.cap > 0)) return "";
+    const pc = (v) => b.cap ? v / b.cap * 100 : 0;
+    const bar = barHtml(k, b).replace(/^<div class="cb">|<\/div>$/g, "");
+    const lab = b.segs.map(sg => `${sg.k === "wl" ? "<b>" : ""}${Math.round(pc(sg.v))}% ${sg.k === "hd" ? hdTxt[k] : SEG[sg.k]}${sg.k === "wl" ? "</b>" : ""}: ${nf(sg.v)} ${k === "cpu" && Math.round(sg.v) === 1 ? "core" : unit[k]}`).join(" · ");
+    return `<div class="cbrow"><span class="k">${name}<small>${nf(b.cap)} ${unit[k]}</small></span><div class="cb">${bar}</div><span class="lab">${lab}${k === "ram" && b.tier > 0 ? ` · the dashed part is NVMe memory tier (${nf(b.tier)} GiB${st ? ", per AZ on stretched clusters" : ""})` : ""}</span></div>`;
+  };
+  const use = (b, k) => { const u = b.segs.filter(sg => sg.k === "mg" || sg.k === "wl").reduce((q, sg) => q + sg.v, 0), avail = b.cap - (b.segs.find(sg => sg.k === "hd") || { v: 0 }).v - (b.segs.find(sg => sg.k === "pol") || { v: 0 }).v; return avail > 0 ? `${Math.round(u / avail * 100)}% · ${nf(u)} of ${nf(avail)} ${unit[k]}` : "–"; };
+  const perRows = t.per.map(q => `<tr><td>${q.name}${q.c.stretched ? ' <span class="pill">stretched</span>' : ""}${q.c.tier ? ' <span class="pill warn">tiered</span>' : ""}</td>${["cpu", "ram", "stor"].map(k => `<td>${barHtml(k, q.b[k], "cb mini")}<span class="hint">${use(q.b[k], k)}</span></td>`).join("")}</tr>`).join("");
+  return `<section class="card">
+    <header><h3>Capacity breakdown</h3><span class="hint">Where each resource goes, across all clusters</span></header>
+    ${row("cpu", "CPU")}${row("ram", "RAM")}${row("stor", "Storage")}
+    <div class="cblegend"><span><i class="sg-hd"></i>Reserved headroom</span><span><i class="sg-pol"></i>vSAN policy copies</span><span><i class="sg-mg"></i>Management</span><span><i class="sg-wl"></i>Workload</span><span><i class="sg-fr"></i>Free</span>${t.ram.tier > 0 ? '<span><i class="tierkey"></i>NVMe memory tier (part of RAM)</span>' : ""}</div>
+    <details class="cbper"${t.per.length <= 6 ? " open" : ""}><summary>Per cluster (${t.per.length})</summary>
+      <div class="tablewrap"><table class="cbtab"><thead><tr><th>Cluster</th><th>CPU</th><th>RAM</th><th>Storage</th></tr></thead><tbody>${perRows}</tbody></table></div>
+      <p class="hint" style="margin:4px 0 0">Under each bar: management + workload as a share of what's left after headroom (and, for storage, the vSAN policy copies).</p></details>
+    <p class="hint" style="margin:6px 0 0">CPU in cores weighted for hyper-threading (cores × ${nf(1 + (S.htWeight || 0) / 100, 2)}); RAM in host GiB; storage in raw vSAN TiB.${st ? " Stretched clusters: CPU and RAM per AZ (the other AZ mirrors it); for storage the mirror is part of the vSAN policy copies." : ""}</p>
+  </section>`;
 }
 
 // ---------- host-based sizing ----------
@@ -2118,6 +2191,8 @@ function recalcHosts() {
     <div class="bars"><span class="hint">VMs each resource would allow on its own</span>${bar("CPU", "cpu")}${bar("RAM", "ram")}${bar("Storage", "stor")}</div>
     ${notes.length ? `<ul class="hint" style="margin:6px 0 0;padding-left:18px">${notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
   </section>
+
+  ${breakdownCard(r)}
 
   <section class="card">
     <header><h3>Topology</h3><div class="row" style="gap:6px"><button type="button" class="ghost" id="expand">Expand</button><button type="button" class="ghost" id="dlsvg">Download SVG</button><button type="button" class="ghost" id="dlpng">Download PNG</button></div></header>
@@ -2280,7 +2355,7 @@ $("azsel").addEventListener("click", e => {
 function diagramSvg(r, width) {
   const cs = getComputedStyle(document.documentElement), v = (n, d) => (cs.getPropertyValue(n) || d).trim() || d;
   const C = { panel: v("--panel", "#fff"), bg: v("--bg", "#f4f6f8"), ink: v("--ink", "#16202b"), muted: v("--muted", "#5b6876"), line: v("--line", "#d8dee5"),
-    accent: v("--accent", "#1d6a86"), soft: v("--accent-soft", "#e3f0f5"), warn: v("--warn", "#9a5b00"), warnSoft: v("--warn-soft", "#fbefdc"), crit: v("--crit", "#b0261c"), good: v("--good", "#2b7a4b") };
+    accent: v("--accent", "#1d6a86"), orange: v("--orange", "#ff9900"), soft: v("--accent-soft", "#e3f0f5"), warn: v("--warn", "#9a5b00"), warnSoft: v("--warn-soft", "#fbefdc"), crit: v("--crit", "#b0261c"), good: v("--good", "#2b7a4b") };
   const F = "IBM Plex Sans, Segoe UI, Arial, sans-serif", M = "IBM Plex Mono, Menlo, monospace";
   const W = Math.max(380, Math.round(width || 660)), PAD = 10, TW = 158, OFF = S.stOn ? 13 : 0, TH = 96 + OFF, GAP = 8;   // OFF: a row for "Stretched / Single AZ" when stretched clusters are on
   const cut = (t, n) => { t = String(t); return t.length > n ? t.slice(0, Math.max(1, n - 1)) + "…" : t; };
@@ -2324,11 +2399,16 @@ function diagramSvg(r, width) {
         txt(cx + TW / 4, o + 60, "AZ-a", { anchor: "middle", size: 9, fill: C.muted }), txt(cx + 3 * TW / 4, o + 60, "AZ-b", { anchor: "middle", size: 9, fill: C.muted }));
       else body.push(txt(cx + 8, o + 54, String(c.total), { mono: true, bold: true, size: 19 }), txt(cx + 12 + String(c.total).length * 11.5, o + 54, "hosts", { size: 10, fill: C.muted }));
       if (c.tier) body.push(txt(cx + TW - 8, o + 54, "tier*", { anchor: "end", size: 10, bold: true, fill: C.warn }));
+      const cbk = capBreak(c, k === 0 && c.role !== "work" ? sd.mgmt : null, sd.arch);
+      const SC = { hd: "url(#hatch)", pol: "#8a94a3", mg: C.orange, wl: C.accent, fr: C.bg };
       u.forEach((val, j) => {
         if (val === null) return;
-        const bx = cx + 8 + j * 48, by = cy + OFF + 70, f = Math.max(0, Math.min(1, val));
-        body.push(`<rect x="${bx}" y="${by}" width="42" height="5" rx="2" fill="${C.bg}" stroke="${C.line}" stroke-width=".6"/>`, `<rect x="${bx}" y="${by}" width="${42 * f}" height="5" rx="2" fill="${val > 0.95 ? C.warn : C.accent}"/>`,
-          txt(bx, by + 15, `${["CPU", "RAM", "vSAN"][j]} ${Math.round(val * 100)}%`, { size: 8.5, fill: C.muted }));
+        const bx = cx + 8 + j * 48, by = cy + OFF + 70, b = cbk[["cpu", "ram", "stor"][j]];
+        body.push(`<rect x="${bx}" y="${by}" width="42" height="5" rx="2" fill="${C.bg}" stroke="${C.line}" stroke-width=".6"/>`);
+        let px = bx;
+        for (const sg of b.segs) { const w = b.cap > 0 ? 42 * sg.v / b.cap : 0; if (w > 0.05 && sg.k !== "fr") body.push(`<rect x="${px.toFixed(2)}" y="${by}" width="${w.toFixed(2)}" height="5" fill="${SC[sg.k]}"/>`); px += w; }
+        if (j === 1 && b.tier > 0) { const tw = 42 * b.tier / b.cap; body.push(`<rect x="${(bx + 42 - tw).toFixed(2)}" y="${by - 1}" width="${tw.toFixed(2)}" height="7" rx="1" fill="none" stroke="#7c3aed" stroke-width=".9" stroke-dasharray="2 1.5"/>`); }
+        body.push(txt(bx, by + 15, `${["CPU", "RAM", "vSAN"][j]} ${Math.round(val * 100)}%`, { size: 8.5, fill: C.muted }));
       });
       body.push(`</g>`);
     });
@@ -2356,7 +2436,7 @@ function diagramSvg(r, width) {
     y += 38;
   }
   y -= 4;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${y}" width="${W}" height="${y}" style="max-width:100%;height:auto;display:block" role="img" aria-label="VMC topology diagram"><rect width="${W}" height="${y}" fill="${C.panel}"/>${out.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${y}" width="${W}" height="${y}" style="max-width:100%;height:auto;display:block" role="img" aria-label="VMC topology diagram"><defs><pattern id="hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="4" fill="#dde1e7"/><rect width="2" height="4" fill="#b9c0ca"/></pattern></defs><rect width="${W}" height="${y}" fill="${C.panel}"/>${out.join("")}</svg>`;
 }
 async function downloadDiagram(kind, from) {
   const svg = (from || $("diagram")).querySelector("svg"); if (!svg) return;
