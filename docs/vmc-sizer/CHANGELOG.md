@@ -8,6 +8,18 @@ How to add an entry: under the date, one line per change in plain language, grou
 
 ## 29 Nov 2026
 
+**Added**
+- The Word and PDF reports now include the topology diagram, the "limited by" chart and the capacity breakdown chart (totals
+  and per cluster), in both workload-based and host-based reports, always in the light colours. New report section:
+  *Capacity breakdown*.
+
+**Changed**
+- The percentage under each cluster's bars in the topology diagram is now the same number as the bar and the Capacity
+  breakdown's per-cluster text: management + workload as a share of what's left after headroom, per AZ for stretched clusters.
+  Before, it was use against total capacity across both AZs, so a stretched cluster could show "CPU 50%" under a full bar.
+
+**Results**: unchanged (display and report only).
+
 **Fixed**
 - Dark mode: the cluster pickers in Memory tiering and the unselected *Size by* button (Workload or Hosts) had black text on
   the dark background, and the hint in the selected *Size by* button was faint. The shared sizer theme gives every button dark

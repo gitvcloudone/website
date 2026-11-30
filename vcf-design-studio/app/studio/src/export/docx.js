@@ -38,7 +38,7 @@ function imageXml(rid        , n        , img          , name        ) {
 }
 
 /** The HLD as .docx bytes. Diagrams embed when their PNG is given; otherwise a note points to the diagram downloads. */
-export function hldDocx(h     , images                                                    = {})             {
+export function hldDocx(h     , images                                    = {})             {
   const media                                                   = [];
   let pic = 0;
   const block = (b       )         => {

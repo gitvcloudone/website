@@ -39,6 +39,11 @@ const table = (head, rows, num = []) => ({ t: "table", head, rows: rows.map(r =>
 const p = (text) => ({ t: "p", text });
 const list = (items) => ({ t: "list", items });
 const sec = (id, title, blocks, sub) => ({ id, title, blocks, ...(sub ? { sub } : {}) });
+const fig = (id, caption) => ({ t: "diagram", id, caption });   // the page supplies the picture: SVG for the PDF, PNG for Word
+const CAP = {
+  topology: "Topology: SDDCs and clusters with hosts per cluster (both AZs for stretched clusters). Under each cluster: CPU, RAM and vSAN use after headroom.",
+  capacity: "Capacity breakdown: where CPU, RAM and storage go (reserved headroom, vSAN policy copies, management, workload and free), in total and per cluster.",
+};
 const plain = (t) => String(t).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
 /**
@@ -83,10 +88,12 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
     nf(c.vsanUsable, 1), c.atMin ? `minimum (${c.floor})` : (LIMIT[c.limiter] || c.limiter), c.prot]));
   const sddcBlocks = [
     p(`${r.n === 1 ? "One SDDC" : `${nf(r.n)} SDDCs`}${r.n > 1 && r.splitWhy ? ` (split by ${r.splitWhy === "hosts" ? "the hosts-per-SDDC limit" : r.splitWhy})` : ""}. ${r.sddcs.map((x, i) => `SDDC ${i + 1}: ${sddcType(x)}, ${x.appliance === "large" ? "Large" : "Medium"} appliances, management CIDR ${x.cidr.label}`).join("; ")}.`),
+    fig("topology", CAP.topology),
     table(["SDDC", "Cluster", "Hosts", "Cores", "RAM GiB", "vSAN usable TiB", "Hosts set by", "vSAN policy"], sddcRows, [2, 3, 4, 5]),
   ];
 
   const needBlocks = [
+    fig("limits", "Hosts each resource needs across workload clusters: the longest sets the host count."),
     table(["Resource", "Demand (incl. management)", "Hosts needed"], [
       ["CPU", `${nf(r.D.vcpu)} vCPU`, nf(r.need.cpu)], ["Memory", `${nf(r.D.ram)} GiB`, nf(r.need.ram)], ["Storage", `${nf(r.D.stor, 1)} TiB`, nf(r.need.stor)]], [2]),
     p(`The largest of the three sets the host count (${lim}). Physical cores: ${nf(r.cores)}; ${nf(r.vcpuPerCore, 2)} vCPU per core across all hosts.`),
@@ -128,6 +135,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
       sec("assumptions", "Sizing assumptions", [assumptions]),
       sec("sddcs", "Recommended configuration", sddcBlocks),
       sec("need", "Resource demand and the deciding factor", needBlocks),
+      sec("capacity", "Capacity breakdown", [fig("capacity", CAP.capacity)]),
       ...(optBlocks.length ? [sec("options", "Options compared", optBlocks)] : []),
       ...(mgmtBlocks.length ? [sec("mgmt", "Management and add-ons", mgmtBlocks)] : []),
       sec("checks", "Checks and large VMs", checkBlocks),
@@ -168,7 +176,9 @@ export function hostReport({ S, r, sources = [], today, tool = "VMware Cloud on 
       sec("summary", "Executive summary", [p(summary), list(items), ...(S.notes ? [p(`Notes: ${S.notes}`)] : [])]),
       sec("assumptions", "Sizing assumptions", [table(["Setting", "Value", "Setting", "Value"], rows2)]),
       sec("sddcs", "SDDCs and clusters", [p("Each cluster holds as many average VMs as fit with the same rules as workload-based sizing: the sizing policy, Cluster-1 management and add-ons, the vSAN policy, compression and free-space reserve, stretched clusters and spare hosts. Use is at that number of VMs."),
+        fig("topology", CAP.topology),
         table(["SDDC", "Cluster", "Hosts", "VMs", "CPU", "RAM", "vSAN", "Limited by", "vSAN policy"], rows, [2, 3, 4, 5, 6])]),
+      sec("capacity", "Capacity breakdown", [fig("limits", "VMs each resource would allow on its own: the shortest sets how many fit."), fig("capacity", CAP.capacity)]),
       ...(notes.length ? [sec("checks", "Checks", [list(notes.map(plain))])] : []),
       sec("sources", "Sources and assumptions", [list(sources.map(plain))]),
     ],
@@ -198,5 +208,8 @@ export function reportPage(bodyHtml, title) {
   .hld-table .n { text-align: right; font-variant-numeric: tabular-nums; }
   .hld-table tr { break-inside: avoid; }
   ul { margin: 4px 0 8px; padding-left: 18px; }
+  .hld-fig { margin: 8px 0 12px; break-inside: avoid; }
+  .hld-fig svg { width: 100%; height: auto; display: block; }
+  .hld-fig figcaption { color: #5b6b7c; font-size: 9pt; margin-top: 4px; }
 </style></head><body>${bodyHtml}</body></html>`;
 }

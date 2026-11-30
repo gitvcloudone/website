@@ -200,7 +200,10 @@ RVTools groups load back as manual totals (the files aren't stored).
   `breakdownCard(r)` renders the bars, labels, legend, NVMe tier overlay and the per-cluster table. CPU and RAM are per AZ for
   stretched clusters. The segments always add up to the capacity (tested).
 - **Diagram** – `diagramSvg()` builds one SVG (SDDCs, clusters, AZ split for stretched clusters, stacked bars) used in the card,
-  the zoomable overlay and the SVG/PNG downloads.
+  the zoomable overlay, the SVG/PNG downloads and the report. The percentage under each bar is `capUse()`, the same as the
+  breakdown's per-cluster text.
+- **Chart pictures** – `breakdownSvg()` and `limitSvg()` draw the Capacity breakdown and the "limited by" bars as SVG for the report.
+  Colours come from `chartColors()`: the page's theme variables, or `PRINT_COLORS` for print.
 - **Checks** – `warnings()` in the engine, made region-specific by `regionWarnings()` in the UI.
 
 ## 9. Exports
@@ -208,8 +211,9 @@ RVTools groups load back as manual totals (the files aren't stored).
 | Export | Code |
 |---|---|
 | Excel | `exportXlsx()` (workload) and `exportHostXlsx()` (host-based), with SheetJS. |
-| Word | `report.js` builds the content model (`vmcReport` / `hostReport`); `hldDocx()` from VCF Design Studio writes the `.docx`. |
-| PDF | The same model through `hldHtml()` and `reportPage()`, printed from a hidden iframe (the browser's *Save as PDF*). |
+| Word | `report.js` builds the content model (`vmcReport` / `hostReport`), with `diagram` blocks named `topology`, `limits` and `capacity`; `hldDocx()` from VCF Design Studio writes the `.docx`, embedding each picture as a PNG (`svgToPng`, 2× resolution). |
+| PDF | The same model through `hldHtml()` with the pictures as inline SVG, and `reportPage()`, printed from a hidden iframe (the browser's *Save as PDF*). |
+| Report pictures | `reportCharts(r)`: `diagramSvg`, `breakdownSvg` and `limitSvg` with `{ print: true }`, which uses `PRINT_COLORS` (the light theme) so a report made in dark mode looks the same. |
 | Diagram | `downloadDiagram("svg" | "png")`. |
 
 Files are saved with the browser download, or through the app's file API when the page runs inside one.

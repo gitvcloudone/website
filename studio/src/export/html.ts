@@ -18,7 +18,7 @@ function block(b: Block, svgs: Partial<Record<string, string>>): string {
 }
 
 /** The HLD document: cover, contents, numbered sections. */
-export function hldHtml(h: Hld, svgs: Partial<Record<"topology" | "network", string>> = {}): string {
+export function hldHtml(h: Hld, svgs: Partial<Record<string, string>> = {}): string {
   const secs = numbered(h);
   return `<article class="hld">
     <header class="hld-cover"><p class="hld-kicker">${esc(h.title)}</p><h2>${esc(h.customer)}</h2>
