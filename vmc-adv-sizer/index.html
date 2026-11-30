@@ -64,7 +64,31 @@ label.f { display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); }
 label.f span.u { color: var(--muted); }
 input[type=number], input[type=text], select, textarea {
   font: 14px var(--mono); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; width: 100%; }
-input[type=text], textarea { font-family: var(--body); }
+input[type=text], textarea, select { font-family: var(--body); }
+/* a note about the project region: its own line under the fields, hidden when empty */
+.regnote { margin: -4px 0 0; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 5px 5px 0; color: var(--ink); font-size: 12.5px; }
+.regnote:empty { display: none; }
+/* SDDCs and clusters (Advanced) */
+.plan { display: grid; gap: 12px; min-width: 0; }
+.plan > *, .preg > *, .psd > * { min-width: 0; }
+.preg .hint { overflow-wrap: anywhere; }
+.preg select { max-width: 100%; }
+.preg { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 8px; }
+.preg > .ph { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; justify-content: space-between; }
+.preg > .ph .row { flex-wrap: wrap; gap: 6px 12px; }
+.preg select, .preg input[type=number] { width: auto; padding: 3px 6px; font-size: 13px; height: 30px; }
+.preg input[type=number] { width: 70px; }
+.psd { border-top: 1px dashed var(--line); padding-top: 8px; display: grid; gap: 6px; }
+.psd > .sh { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; }
+.pcl { display: grid; font-size: 13px; }
+.pr { display: grid; grid-template-columns: minmax(0, 1fr) 170px 100px 120px; gap: 4px 10px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); }
+.pr.hd { border-top: 0; padding-top: 0; color: var(--muted); font-size: 11.5px; font-weight: 500; }
+.pr .pq { text-align: right; }
+.pr .why { display: block; color: var(--muted); font-size: 11.5px; }
+.pr .runs { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pr select { width: 100%; }
+.pr input[type=number] { width: 62px; }
+@media (max-width: 600px) { .pr { grid-template-columns: minmax(0, 1fr) 64px 104px; } .pr .pn { grid-column: 1 / -1; } .pr.hd .pn { display: none; } }
 input:focus-visible, select:focus-visible, button:focus-visible, textarea:focus-visible, .hostcard:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
 .toggle { display: inline-flex; gap: 8px; align-items: center; font-weight: 500; cursor: pointer; }
@@ -415,8 +439,9 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
     <header><h2>Project</h2><span class="row" style="gap:10px;align-items:center"><span class="hint" id="startmsg" role="status"></span><button type="button" class="ghost startnew" id="startnewtop" title="Clear the workload, files and settings and start again">Start new sizing</button></span></header>
     <div class="grid">
       <label class="f">Customer <input type="text" id="p_customer" data-k="customer" placeholder="Customer name"></label>
-      <label class="f">AWS region <select id="p_region" data-k="region"></select><span class="hint" id="regionhint"></span></label>
+      <label class="f" style="grid-column: span 2">AWS region <select id="p_region" data-k="region"></select></label>
     </div>
+    <p class="regnote" id="regionhint" role="status"></p>
     <div class="seg" role="group" aria-label="Size by"><span class="k">Size by</span>
       <button type="button" data-sizeby="workload" aria-pressed="true">Workload <span class="hint">VMs → hosts</span></button>
       <button type="button" data-sizeby="hosts" aria-pressed="false">Hosts <span class="hint">hosts → VMs</span></button></div>
@@ -496,7 +521,7 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
 
   <section class="card">
     <header><h2>SDDC design</h2><button class="link" type="button" id="resetsddc">Reset to defaults</button></header>
-    <div class="row"><label class="toggle"><span><input type="checkbox" id="stOn" data-k="stOn"> Use stretched clusters</span></label></div>
+    <div class="row" id="stonrow"><label class="toggle"><span><input type="checkbox" id="stOn" data-k="stOn"> Use stretched clusters</span></label></div>
     <div id="azsel"></div>
     <div class="grid">
       <label class="f">SDDC appliance size<select id="appliance" data-k="appliance"><option value="auto">Auto (Large above 30 hosts or 3,000 VMs)</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
@@ -510,7 +535,7 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
     <p class="hint" style="margin:0">Sized like VMC HA: workloads run on all hosts with no spare host, because VMC's auto-remediation replaces a failed host; stretched clusters are sized so either AZ can run everything. Clusters hold 2–16 hosts (stretched: in pairs). Clusters per SDDC: Auto fills each cluster to the max hosts in order and opens a new SDDC past VMC's 20 clusters or 300 hosts; a number spreads each SDDC's hosts evenly over that many clusters (extra hosts go to Cluster-1, Cluster-2, … in order) and opens a new SDDC once they're all full. Set SDDCs to split a large estate on purpose (e.g. one SDDC per AZ, or to spread north-south traffic across more NSX Edges); the workload is divided evenly and each SDDC carries its own management appliances.</p>
   </section>
 
-  <section class="card" id="regcard" hidden></section>
+  <section class="card wl-only" id="regcard"></section>
 
   <section class="card">
     <header><h2>Add-on services</h2><span class="hint">Appliances run in Cluster-1 of every SDDC</span></header>
@@ -696,7 +721,7 @@ const DEFAULTS = {
   multiEdge: false, edgePairs: 1,
   // Other regions (preview): { "<region code>": { hostType, stOn, sddcCount } }. A group picks its region in opts.region ("" = the
   // project's region, s.region) and its host type in opts.host ("" = its region's host type).
-  regionCfg: {},
+  regionCfg: {}, adv: false,   // adv: Advanced (regions, host type per cluster, stretched clusters per SDDC in every region); off sizes like the VMC sizer
 };
 
 function hostById(id) { return HOSTS.find(h => h.id === id); }
@@ -712,7 +737,7 @@ function regionName(code) { const r = regionInfo(code); return r ? r.name : (cod
 function hostOffered(id, code) { const r = regionInfo(code); return !r || id !== "i7i.metal-24xl" || !!r.i7i; }
 // The host type a region runs: the one wanted if offered there, otherwise i4i.metal (reported)
 function regionHost(code, want) { return hostOffered(want, code) ? { id: want, fallback: false } : { id: FALLBACK_HOST, fallback: true, wanted: want }; }
-function regionOf(s, g) { return (g.opts && g.opts.region) || s.region || ""; }
+function regionOf(s, g) { return (s.adv && g.opts && g.opts.region) || s.region || ""; }
 // Hosts by type across a result: [{ id, hosts, cores }] (clusters carry host only when it isn't their region's type)
 function hostBom(r) {
   const m = new Map();
@@ -1217,25 +1242,32 @@ function sizeRegion(s, groups, opts = {}) {
 // ----- Multiple regions (preview) -----
 // size(): each region is sized on its own (its SDDCs, rules and host type) and the results are added up. A sizing in one region with
 // nothing to change calls sizeRegion exactly as the VMC sizer's size(), so its results are identical (tested against the locked cases).
-// Other regions use s.regionCfg[code]: hostType (default: the project's), stOn (default off), sddcCount. Their stretched clusters are
-// Cluster-1 of their first SDDC; stretched picks, set host counts and memory tiering apply to the project's region only.
+// Other regions use s.regionCfg[code]: hostType (default: the project's), stOn, azSel, stSel and stHosts (per-SDDC type, stretched
+// clusters and their set hosts, as for the project region), sddcCount. Memory tiering picks apply to the project's region only.
 // opts.hostId (the host type comparison) sizes every region on that host type.
 function size(s, groups, opts = {}) {
   const prim = s.region || "";
-  const used = [prim];
+  // Simple (Advanced off): one region and one host type, like the VMC sizer; groups' own regions and host types are kept but not used
+  if (!s.adv) groups = groups.map(g => g.opts && g.opts.host ? { ...g, opts: { ...g.opts, host: "" } } : g);
+  // A region is sized only when a workload group runs there: no SDDC for a region without workload (the project region included)
+  const used = [];
   for (const g of groups) if (g.include) { const c = regionOf(s, g); if (!used.includes(c)) used.push(c); }
+  if (!used.length) used.push(prim);
+  if (used.includes(prim)) used.sort((a, b) => (b === prim) - (a === prim));
   const setFor = (code) => {
     const isP = code === prim, rc = isP ? {} : ((s.regionCfg || {})[code] || {});
     const want = opts.hostId || (!isP && rc.hostType && hostById(rc.hostType) ? rc.hostType : s.hostType);
     const rh = opts.hostId ? { id: opts.hostId, fallback: false } : regionHost(code, want);
     const ri = regionInfo(code), stWant = isP ? !!s.stOn : !!rc.stOn, stBlocked = stWant && !!(ri && ri.noStretch);
-    const base = isP ? s : { ...s, azSel: {}, stSel: {}, stHosts: {}, tierSel: {}, sddcCount: Math.max(0, Math.round(+rc.sddcCount || 0)) };
+    const base = isP ? s : { ...s, azSel: rc.azSel || {}, stSel: rc.stSel || {}, stHosts: rc.stHosts || {}, azDefault: "first", tierSel: {}, sddcCount: Math.max(0, Math.round(+rc.sddcCount || 0)) };
     return { code, rh, stBlocked, s: { ...base, region: code, hostType: rh.id, stOn: stWant && !stBlocked }, same: isP && !rh.fallback && !stBlocked };
   };
   if (used.length === 1) {
-    const x = setFor(prim);
+    const x = setFor(used[0]);
     if (x.same) return sizeRegion(s, groups, opts);
     const r = sizeRegion(x.s, groups, opts);
+    r.sddcs.forEach((sd, i) => { sd.region = x.code; sd.local = i + 1; sd.hostDefault = r.host.id; });
+    if (x.code !== prim) r.multi = true;   // every group runs outside the project region: name the region on the SDDCs
     r.regions = [regionRow(x, r)]; r.warnings.unshift(...regionNotes([x], prim));
     return r;
   }
@@ -1796,7 +1828,7 @@ function refreshForm() {
   const pf = (n) => policy(arch, st, n).label;
   const pE = (n) => policy("esa", false, n).label, pO = (n) => policy("osa", false, n).label;
   $("policynote").innerHTML = (st
-    ? `Stretched SDDCs: vSAN OSA (2 cache drives per host). Stretched clusters: 2–4 hosts ${pf(2)} (2× capacity) · 6–16 hosts ${pf(6)} (4×). Their single-AZ clusters: 2 hosts ${pO(2)} · 3–5 hosts ${pO(3)} · 6–16 hosts ${pO(6)}<br>` : "")
+    ? `Stretched SDDCs: vSAN OSA (2 cache drives per host). Stretched clusters: 2–4 hosts ${pf(2)} (2× capacity) · 6–16 hosts ${pf(6)} (4×). Their single-AZ clusters (3+ hosts): 3–5 hosts ${pO(3)} · 6–16 hosts ${pO(6)}<br>` : "")
     + `Single-AZ SDDCs: vSAN ESA (every drive is capacity). Managed policy: 2 hosts ${pE(2)} · 3–5 hosts ${pE(3)} · 6–16 hosts ${pE(6)}`;
   // tiering: picked per cluster in each SDDC (the picker is drawn after each sizing)
   const cfg = hostConfig(h, S, true, arch);
@@ -1811,6 +1843,7 @@ function refreshForm() {
   $("afwtip").innerHTML = tip("vDefend Firewall, including Distributed IDS/IPS, is included with VMC. Turning IDS/IPS on deducts 2 GB of RAM per host for its engine; its CPU (up to 5 cores per host) depends on how much traffic your policies inspect and comes out of the CPU ratio's headroom, so for heavy inspection lower the CPU ratio. Advanced Threat Prevention (Malware Prevention, NDR) isn't included and has no appliances here.");
   updateTips();
   const ded = S.mgmtCluster === "dedicated", hbm = S.sizeBy === "hosts";
+  $("stonrow").hidden = !!S.adv && !hbm;
   $("mgmtHosts").disabled = !ded || hbm; $("mgmtHostsWrap").style.opacity = ded && !hbm ? 1 : DIM;
   if (!ded || hbm) { $("mgmtHosts").value = ""; $("mgmtHosts").placeholder = hbm ? "set in Hosts" : "set by workload"; }
   // host-based sizing: the Hosts card sets the SDDCs, clusters and Cluster-1's hosts
@@ -1833,7 +1866,7 @@ document.addEventListener("input", e => {
   if (el.type === "checkbox") S[k] = el.checked;
   else if (el.type === "number" || el.type === "range" || el.dataset.num) { const v = parseFloat(el.value); if (isFinite(v)) S[k] = v; else return; }
   else S[k] = el.value;
-  refreshForm(); if (k === "stOn") renderGroups(); recalc();
+  refreshForm(); if (k === "stOn" || k === "adv") renderGroups(); recalc();
 });
 $("vdipol").addEventListener("click", () => {
   for (const k of new Set([...POLICY_KEYS, ...Object.keys(BROADCOM_SIZER)])) S[k] = DEFAULTS[k];
@@ -1870,40 +1903,123 @@ function drOptions(v, code) {
 }
 // each cluster's host type: its own, else its SDDC's region type, else the sizing's (for display; the engine only records differences)
 function tagHosts(r) { for (const sd of r.sddcs) for (const c of sd.clusters) c.hostId = c.host || sd.hostDefault || r.host.id; }
-// Other regions: shown when a group runs in a region other than the project's
-function renderOtherRegions(r) {
+// ---------- SDDCs and clusters (Advanced) ----------
+// The plan by region: each region's SDDCs (stretched or single AZ) and their clusters (host type, stretched, hosts), drawn from the
+// sizing and edited in place; every change re-sizes. Choices are stored with what they belong to, so they survive a re-size:
+// a cluster's host type is its workload groups' host type; SDDC types, stretched picks and set hosts are per SDDC and cluster
+// number in each region (S for the project region, S.regionCfg[code] for the others). VMC rules (Broadcom release notes): an SDDC is
+// in one region; stretched is chosen when the SDDC is created; in a stretched SDDC Cluster-1 is stretched and other clusters may be
+// single AZ with 3+ hosts (SDDC 1.24v5+); vSAN ESA is for single-AZ SDDCs only; every host in a cluster is one type.
+function regionScope(code) {
+  if (code === (S.region || "")) return S;
+  S.regionCfg = S.regionCfg || {};
+  return S.regionCfg[code] || (S.regionCfg[code] = {});
+}
+const scopeAz = (code, o) => ({ ...o, azDefault: code === (S.region || "") ? S.azDefault : "first" });
+function planRegions() {
+  const prim = S.region || "", out = [prim];
+  for (const g of groups) if (g.include) { const c = regionOf(S, g); if (!out.includes(c)) out.push(c); }
+  for (const c of Object.keys(S.regionCfg || {})) if (!out.includes(c)) out.push(c);
+  return out;
+}
+// SDDC k in a region becomes stretched or single AZ (n: the region's SDDCs now). The first stretched SDDC turns stretched clusters
+// on for the region (the others stay single AZ); when none is left stretched, they're off again.
+function setSddcType(code, k, v, n) {
+  const o = regionScope(code), last_ = Math.max(n, k), def = (j) => azDefaultOf(scopeAz(code, o), j);
+  if (!o.stOn) {
+    if (v !== "stretched") return;
+    o.stOn = true; o.azSel = {};
+    for (let j = 1; j <= last_; j++) if (j !== k && def(j) !== "single") o.azSel[String(j)] = "single";
+  }
+  const t = { ...(o.azSel || {}) };
+  if (v === def(k)) delete t[String(k)]; else t[String(k)] = v;
+  o.azSel = t;
+  if (v === "single") { if (o.stSel) { const q = { ...o.stSel }; delete q[String(k)]; o.stSel = q; } if (o.stHosts) { const q = { ...o.stHosts }; delete q[String(k)]; o.stHosts = q; } }
+  let any = false;
+  for (let j = 1; j <= last_; j++) if (sddcStretched(scopeAz(code, o), j)) any = true;
+  if (!any) { o.stOn = false; o.azSel = {}; o.stSel = {}; o.stHosts = {}; }
+}
+let planRefs = [];
+function renderPlan(r) {
   const card = $("regcard"), prim = S.region || "";
-  const codes = [...new Set(groups.filter(g => g.include && regionOf(S, g) !== prim).map(g => regionOf(S, g)))];
-  card.hidden = !codes.length;
-  if (!codes.length) { card.innerHTML = ""; return; }
-  const rowOf = (code) => (r.regions || []).find(x => x.code === code);
-  const rc = (code) => (S.regionCfg || {})[code] || {};
-  const pRow = rowOf(prim);
-  card.innerHTML = `<header><h2>Other regions</h2><span class="hint">Groups set to another region get their own SDDCs there</span></header>
-    <div class="tablewrap"><table><thead><tr><th>Region</th><th>Host type</th><th>Stretched</th><th class="n">SDDCs</th><th class="n">Result</th></tr></thead><tbody>
-    <tr><td>${esc(regionName(prim))} <span class="hint">project region</span></td><td colspan="3" class="hint">Set under Host type and SDDC design</td><td class="n">${pRow ? `${nf(pRow.hosts)} hosts · ${pRow.n} SDDC${pRow.n === 1 ? "" : "s"}` : ""}</td></tr>
-    ${codes.map(code => { const ri = regionInfo(code), x = rowOf(code), c = rc(code), noSt = !!(ri && ri.noStretch);
-      return `<tr><td>${esc(regionName(code))}${ri && ri.optIn ? ` <span class="pill warn" title="The customer must enable this region in their AWS account">opt-in</span>` : ""}</td>
-        <td><select data-rc="${code}:hostType" aria-label="Host type in ${esc(regionName(code))}" style="font-family:inherit;max-width:190px">${hostSelect(c.hostType || "", "Project's host type")}</select>${x && x.fallback ? `<div class="hint">${x.wanted} isn't offered here: ${x.host}</div>` : ""}</td>
-        <td><label class="toggle"><input type="checkbox" data-rc="${code}:stOn" ${c.stOn && !noSt ? "checked" : ""} ${noSt ? "disabled" : ""}> ${noSt ? "Not supported here" : "SDDC 1"}</label></td>
-        <td class="n"><input type="number" data-rc="${code}:sddcCount" min="0" max="20" step="1" value="${c.sddcCount || ""}" placeholder="Auto" style="width:66px" aria-label="SDDCs in ${esc(regionName(code))}"></td>
-        <td class="n">${x ? `${nf(x.hosts)} hosts · ${x.n} SDDC${x.n === 1 ? "" : "s"}` : ""}</td></tr>`; }).join("")}
-    </tbody></table></div>
-    <p class="hint" style="margin:0">Each region is sized on its own, with the sizing policy and add-ons above. In other regions a stretched SDDC stretches Cluster-1 only; stretched picks, set host counts and memory tiering apply to the project region. Place in and Protect to list the group's own region's SDDCs.</p>`;
+  const head = `<header><h2>Regions, SDDCs and clusters</h2><label class="toggle"><input type="checkbox" data-k="adv" ${S.adv ? "checked" : ""}> Advanced</label></header>`;
+  if (!S.adv) {
+    card.innerHTML = head + `<p class="hint" style="margin:0">${r ? `${r.n} SDDC${r.n === 1 ? "" : "s"} in ${esc(prim ? regionName(prim) : "the project region")} on ${esc(r.host.id)}, as set above. ` : ""}Turn on <b>Advanced</b> to put workload in other AWS regions, give a group's clusters their own host type, and set each SDDC's type and stretched clusters here, cluster by cluster.</p>`;
+    return;
+  }
+  planRefs = [];
+  const sds = r ? r.sddcs : [], rows = r && r.regions ? r.regions : [];
+  const hostOpts = (v) => HOSTS.map(h => `<option value="${h.id}" ${h.id === v ? "selected" : ""}>${h.id}${h.future ? " (not on VMC yet)" : ""}</option>`).join("");
+  const body = planRegions().map(code => {
+    const isP = code === prim, ri = regionInfo(code), noSt = !!(ri && ri.noStretch), o = isP ? S : ((S.regionCfg || {})[code] || {});
+    const gs = groups.filter(g => g.include && regionOf(S, g) === code), others = groups.filter(g => g.include && regionOf(S, g) !== code);
+    const mine = sds.filter(x => (x.region || prim) === code), rr = rows.find(x => x.code === code);
+    const nm = esc(code ? regionName(code) : "Project region (none chosen)");
+    const hostSel = isP ? `<select data-pl="${code}:host" aria-label="Host type in ${nm}">${hostOpts(S.hostType)}</select>`
+      : `<select data-pl="${code}:host" aria-label="Host type in ${nm}"><option value="" ${!o.hostType ? "selected" : ""}>Project's (${esc(S.hostType)})</option>${hostOpts(o.hostType || "")}</select>`;
+    const cnt = isP ? S.sddcCount : o.sddcCount;
+    const head_ = `<div class="ph"><span><b>${nm}</b>${isP ? ` <span class="pill">project region</span>` : ""}${ri && ri.optIn ? ` <span class="pill warn" title="The customer must enable this region in their AWS account">opt-in</span>` : ""}</span>
+      <span class="row"><label class="hint">Host type ${hostSel}</label><label class="hint">SDDCs <input type="number" data-pl="${code}:count" min="0" max="${isP ? 12 : 20}" step="1" placeholder="Auto" value="${cnt > 0 ? cnt : ""}" aria-label="SDDCs in ${nm}"></label>${isP ? "" : `<button type="button" class="link" data-prm="${code}">Remove</button>`}</span></div>`;
+    const notes = [rr && rr.fallback ? `${esc(rr.wanted)} isn't offered in this region, so it uses ${esc(rr.host)}.` : "", noSt ? "Stretched clusters aren't offered in this region (it needs 3 AZs)." : ""].filter(Boolean);
+    const work = `<div class="row" style="gap:6px 10px"><span class="hint">Workload: ${gs.length ? gs.map(g => esc(g.name)).join(", ") : "none"}</span>${others.length ? `<select data-pmove="${code}" aria-label="Move a group to ${nm}"><option value="">Move a group here…</option>${others.map(g => `<option value="${g.id}">${esc(g.name)} (${esc(regionName(regionOf(S, g)))})</option>`).join("")}</select>` : ""}</div>`;
+    const sdHtml = !gs.length ? `<p class="hint" style="margin:0">No workload groups here, so no SDDC. Move a group here to size this region.</p>` : mine.map((x, i) => {
+      const k = x.local || i + 1, gNo = sds.indexOf(x) + 1, st = x.stretched, regH = x.hostDefault || r.host.id;
+      const sel = (o.stSel || {})[k] || [], hs = (o.stHosts || {})[k] || {};
+      const typeSel = `<select data-pt="${code}:${k}:${mine.length}" ${noSt ? 'disabled title="Stretched clusters aren\'t offered in this region"' : ""} aria-label="SDDC ${gNo} type"><option value="stretched" ${st ? "selected" : ""}>Stretched: two AZs (vSAN OSA)</option><option value="single" ${!st ? "selected" : ""}>Single AZ (vSAN ESA)</option></select>`;
+      const tr = x.clusters.map((c, j) => {
+        const n = j + 1, c1 = n === 1, real = (c.groups || []).filter(g => groups.some(q => q.name === g));
+        const runs = c.role === "mgmt" ? "Management only" : (c1 ? "Management + " : "") + esc((c.groups || []).join(", ") || "workload");
+        let hostCell = `${esc(c.hostId || regH)}${c1 ? `<span class="why">the region's type</span>` : ""}`;
+        if (!c1 && !c.dr && real.length) { const idx = planRefs.push({ groups: real, regH }) - 1; hostCell = `<select data-ph="${idx}" aria-label="Host type, SDDC ${gNo} Cluster-${n}">${hostOpts(c.hostId || regH)}</select>${real.length > 1 ? `<span class="why">for ${real.length} groups' clusters</span>` : ""}`; }
+        let stCell = `<span class="hint">single AZ</span>`;
+        if (st && c1) stCell = `<input type="checkbox" checked disabled aria-label="Cluster-1 is always stretched"><span class="why">always</span>`;
+        else if (st) {
+          const forced = !sel.includes(n) && c.stretched;
+          stCell = `<input type="checkbox" data-ps="${code}:${k}:${n}" ${c.stretched ? "checked" : ""} ${forced ? "disabled" : ""} aria-label="Stretch SDDC ${gNo} Cluster-${n}">${forced ? `<span class="why">its workload always runs stretched</span>` : !c.stretched ? `<span class="why">one AZ: 3+ hosts</span>` : ""}`;
+        }
+        const raised = c.setHosts && c.total > c.setHosts ? ` · set ${c.setHosts}, needs ${c.total}` : "";
+        const canSet = c.stretched && !(c1 && S.mgmtCluster === "dedicated");
+        const sub = (c.stretched ? `${nf(c.total / 2)} | ${nf(c.total / 2)}` : canSet ? "" : c1 && S.mgmtCluster === "dedicated" ? "set in SDDC design" : "Auto") + raised;
+        const hostsCell = (canSet ? `<input type="number" data-pn="${code}:${k}:${n}" min="2" max="16" step="2" placeholder="Auto" value="${hs[n] || ""}" aria-label="Hosts, SDDC ${gNo} Cluster-${n}" title="Hosts (even, 2–16). Empty: sized automatically."> ` : "")
+          + `<b class="num">${nf(c.total)}</b>${sub ? `<span class="why">${sub}</span>` : ""}`;
+        return `<div class="pr"><div class="pn"><b>Cluster-${n}</b><span class="why runs" title="${runs}">${runs}</span></div><div>${hostCell}</div><div>${stCell}</div><div class="pq">${hostsCell}</div></div>`;
+      }).join("");
+      return `<div class="psd"><div class="sh"><span><b>SDDC ${gNo}</b> <span class="hint">· ${nf(x.total)} hosts · ${x.clusters.length} cluster${x.clusters.length === 1 ? "" : "s"} · vSAN ${(x.arch || "").toUpperCase()}</span></span>${typeSel}</div>
+        <div class="pcl"><div class="pr hd"><div class="pn">Cluster · runs</div><div>Host type</div><div>Stretched</div><div class="pq">Hosts</div></div>${tr}</div></div>`;
+    }).join("");
+    return `<div class="preg">${head_}${notes.length ? `<p class="hint" style="margin:0;color:var(--warn)">${notes.join(" ")}</p>` : ""}${work}${sdHtml}</div>`;
+  }).join("");
+  const have = planRegions(), geos = [...new Set(VMC_REGIONS.map(x => x.geo))];
+  const add = `<select data-padd aria-label="Add a region" style="width:auto"><option value="">+ Add a region…</option>${geos.map(gg => `<optgroup label="${esc(gg)}">${VMC_REGIONS.filter(x => x.geo === gg && !have.includes(x.code)).map(x => `<option value="${x.code}">${esc(x.name)}</option>`).join("")}</optgroup>`).join("")}</select>`;
+  card.innerHTML = head + `<div class="plan">${body}</div><div class="row">${add}</div>
+    <p class="hint" style="margin:0">Each region is sized on its own, with the sizing policy and add-ons above, and gets SDDCs only when a workload group runs there. VMC rules applied: an SDDC is in one region; whether it's stretched is chosen when it's created; in a stretched SDDC Cluster-1 is stretched and other clusters can run in one AZ with 3 or more hosts; stretched SDDCs use vSAN OSA, single-AZ SDDCs vSAN ESA; every host in a cluster is one type, and clusters can differ from Cluster-1. A cluster's host type applies to its workload groups' clusters. Memory tiering picks apply to the project region.</p>`;
 }
 $("regcard").addEventListener("change", e => {
-  const k = e.target.dataset.rc; if (!k) return;
-  const [code, f] = k.split(":");
-  S.regionCfg = S.regionCfg || {}; const c = S.regionCfg[code] = { ...(S.regionCfg[code] || {}) };
-  if (f === "stOn") c.stOn = e.target.checked;
-  else if (f === "hostType") { if (e.target.value) c.hostType = e.target.value; else delete c.hostType; }
-  else c.sddcCount = Math.max(0, Math.min(20, Math.round(+e.target.value || 0)));
-  recalc();
+  const t = e.target, d = t.dataset, prim = S.region || "";
+  if (d.pl) {
+    const [code, f] = d.pl.split(":"), isP = code === prim;
+    if (f === "host") { if (isP) { S.hostType = t.value; renderHosts(); } else { const o = regionScope(code); if (t.value) o.hostType = t.value; else delete o.hostType; } }
+    else { const v = Math.max(0, Math.min(isP ? 12 : 20, Math.round(+t.value || 0))); if (isP) S.sddcCount = v; else regionScope(code).sddcCount = v; }
+  } else if (d.pt) { const [code, k, n] = d.pt.split(":"); setSddcType(code, +k, t.value, +n); }
+  else if (d.ps) { const [code, k, c] = d.ps.split(":"); pickIn(regionScope(code), +k, +c, t.checked); }
+  else if (d.pn) { const [code, k, c] = d.pn.split(":"); stHostsIn(regionScope(code), +k, +c, t.value); }
+  else if (d.ph) { const ref = planRefs[+d.ph]; if (!ref) return; for (const g of groups) if (ref.groups.includes(g.name)) g.opts.host = t.value === ref.regH ? "" : t.value; }
+  else if (d.pmove !== undefined) { const g = groups.find(x => x.id === +t.value); if (!g) return; g.opts.region = d.pmove === prim ? "" : d.pmove; g.opts.place = "auto"; g.opts.drTo = ""; }
+  else if (d.padd !== undefined) { if (!t.value) return; regionScope(t.value); }
+  else return;
+  refreshForm(); renderGroups(); recalc();
+});
+$("regcard").addEventListener("click", e => {
+  const b = e.target.closest("[data-prm]"); if (!b) return;
+  const code = b.dataset.prm;
+  if (S.regionCfg) { const q = { ...S.regionCfg }; delete q[code]; S.regionCfg = q; }
+  for (const g of groups) if (g.opts && g.opts.region === code) { g.opts.region = ""; g.opts.place = "auto"; g.opts.drTo = ""; }
+  refreshForm(); renderGroups(); recalc();
 });
 let renderedMax = "";
 // what the group options' SDDC lists depend on: redraw them when it changes
 function pinSig(r) { return r ? (r.regions ? r.regions.map(x => `${x.code}:${x.maxPin}:${x.n}:${x.off}`).join() : String(r.maxPin)) : "1"; }
-const REGION_TIP = "The AWS region this group runs in. Each region gets its own SDDCs, sized with its own rules: which host types are offered there and whether stretched clusters are supported. Set each region's host type and stretched clusters under Other regions.";
+const REGION_TIP = "The AWS region this group runs in. Each region gets its own SDDCs, sized with its own rules: which host types are offered there and whether stretched clusters are supported. A region gets SDDCs only when a group runs there. Set each region's host type and stretched clusters under Regions, SDDCs and clusters.";
 const HOST_TIP = "This group's host type. Its clusters use that type; Cluster-1 keeps the region's. VMC requires one host type per cluster, but clusters in an SDDC may differ from Cluster-1. A type the region doesn't offer falls back to i4i.metal.";
 function regionSelect(v) {
   const geos = [...new Set(VMC_REGIONS.map(r => r.geo))];
@@ -1921,8 +2037,8 @@ function renderGroups() {
     const sn = g.meta && g.meta.snap;
     const coreSel = "" && `<select class="g-o" data-o="cores" aria-label="Cores per host"><option value="0">All ${h.cores}</option>${h.coreOpts.three.map(c => `<option value="${c}" ${o.cores === c ? "selected" : ""}>${c}</option>`).join("")}</select>`;
     return `<tr class="gopt" data-g="${g.id}"><td colspan="${FIELDS.length + 3}"><div class="optrow">
-      <label>Region <select class="g-o" data-o="region" aria-label="Region">${regionSelect(o.region || "")}</select>${tip(REGION_TIP)}</label>
-      <label>Host type <select class="g-o" data-o="host" aria-label="Host type">${hostSelect(o.host || "", "Region's host type")}</select>${tip(HOST_TIP)}</label>
+      ${S.adv ? `<label>Region <select class="g-o" data-o="region" aria-label="Region">${regionSelect(o.region || "")}</select>${tip(REGION_TIP)}</label>
+      <label>Host type <select class="g-o" data-o="host" aria-label="Host type">${hostSelect(o.host || "", "Region's host type")}</select>${tip(HOST_TIP)}</label>` : ""}
       <label>Place in <select class="g-o" data-o="place" aria-label="Place in">${placeOptions(o.place || "auto", false, regionOf(S, g))}</select>${tip(PLACE_TIP)}</label>
       <label>Protect to <select class="g-o" data-o="drTo" aria-label="Protect to">${drOptions(o.drTo || "", regionOf(S, g))}</select>${tip(DR_TIP)}</label>
       ${o.drTo ? `<label>Recovery <select class="g-o" data-o="drMode" aria-label="Recovery"><option value="storage" ${o.drMode !== "full" ? "selected" : ""}>Storage only</option><option value="full" ${o.drMode === "full" ? "selected" : ""}>Full failover</option></select></label>` : ""}
@@ -2073,13 +2189,13 @@ function recalc() {
   const t = workloadTotals(groups);
   saveSession();
   if (!(t.vcpu > 0 || t.vramGiB > 0)) {
-    $("storneed").innerHTML = ""; $("vlrhint").textContent = ""; renderTierSel(null); renderAzSel(null);
+    $("storneed").innerHTML = ""; $("vlrhint").textContent = ""; renderTierSel(null); renderAzSel(null); renderPlan(null);
     $("results").innerHTML = `<section class="card"><h2>Results</h2><p>Add a workload group or import RVTools to see the sizing.</p></section>`; last = null; closeOv(); return;
   }
   const r = size(S, groups); last = r;
   tagHosts(r);
   if (pinSig(r) !== renderedMax) renderGroups();
-  renderOtherRegions(r);
+  renderPlan(r);
   const h = r.host, st = r.stAny;
   renderStorageNeed(r);
   const ml = r.sddcs[0].mgmt;
@@ -2465,6 +2581,7 @@ document.addEventListener("click", e => { if (tierOpen && e.target.isConnected &
 function setAz(k, v) { const t = { ...(S.azSel || {}) }; if (v && v !== azDefaultOf(S, k)) t[String(k)] = v; else delete t[String(k)]; S.azSel = t; }
 function renderAzSel(r) {
   const el = $("azsel");
+  if (S.adv && S.sizeBy !== "hosts") { el.innerHTML = `<p class="hint" style="margin:0">Advanced is on: each SDDC's type and its stretched clusters are set under <b>Regions, SDDCs and clusters</b>.</p>`; return; }
   if (!S.stOn) { el.innerHTML = ""; return; }
   if (!r) { el.innerHTML = `<p class="hint" style="margin:6px 0 0">Add a workload to choose each SDDC's type.</p>`; return; }
   const keys = new Set([...r.sddcs.map((_, i) => i + 1), ...Object.keys(S.azSel || {}).map(Number)]), budget = { n: 30 };
@@ -2479,18 +2596,19 @@ function renderAzSel(r) {
 }
 // Stretched clusters, picked per SDDC from the clusters this sizing builds. Cluster-1 is always stretched in a stretched SDDC.
 // Each line shows what stretching that cluster adds (a re-size with only that pick changed) and an optional host count.
-function stCopy() { return { sel: JSON.parse(JSON.stringify(S.stSel || {})), hosts: JSON.parse(JSON.stringify(S.stHosts || {})) }; }
-function setPick(k, c, on) {
-  const { sel, hosts } = stCopy(), l = new Set(sel[k] || []);
+function pickIn(o, k, c, on) {
+  const sel = JSON.parse(JSON.stringify(o.stSel || {})), hosts = JSON.parse(JSON.stringify(o.stHosts || {})), l = new Set(sel[k] || []);
   if (on) l.add(c); else { l.delete(c); if (hosts[k]) { delete hosts[k][c]; if (!Object.keys(hosts[k]).length) delete hosts[k]; } }
   if (l.size) sel[k] = [...l].sort((a, b) => a - b); else delete sel[k];
-  S.stSel = sel; S.stHosts = hosts;
+  o.stSel = sel; o.stHosts = hosts;
 }
-function setStHosts(k, c, v) {
-  const { hosts } = stCopy(), n = Math.round(+v || 0);
+function stHostsIn(o, k, c, v) {
+  const hosts = JSON.parse(JSON.stringify(o.stHosts || {})), n = Math.round(+v || 0);
   if (n > 0) (hosts[k] || (hosts[k] = {}))[c] = Math.min(16, Math.max(2, n + (n % 2))); else if (hosts[k]) { delete hosts[k][c]; if (!Object.keys(hosts[k]).length) delete hosts[k]; }
-  S.stHosts = hosts;
+  o.stHosts = hosts;
 }
+function setPick(k, c, on) { pickIn(S, k, c, on); }
+function setStHosts(k, c, v) { stHostsIn(S, k, c, v); }
 function stretchPicks(r, k, x, budget) {
   const sel = (S.stSel || {})[k] || [], hs = (S.stHosts || {})[k] || {};
   const nums = [...new Set([...x.clusters.map((_, i) => i + 1), ...sel])].sort((a, b) => a - b);
@@ -2990,17 +3108,20 @@ function applySettings(o) {
   // before v5: one Deployment setting for every SDDC. Stretched = stretched clusters on with every SDDC stretched.
   if ((o.v || 0) < 5 && src.deploy === "stretched") S.stOn = true;
   const nums = (a) => (Array.isArray(a) ? a : []).map(Number).filter(n => Number.isInteger(n) && n > 1);
-  S.stSel = Object.fromEntries(Object.entries(src.stSel && typeof src.stSel === "object" ? src.stSel : {}).filter(([k]) => +k > 0).map(([k, v]) => [k, nums(v)]).filter(([, v]) => v.length));
-  S.stHosts = Object.fromEntries(Object.entries(src.stHosts && typeof src.stHosts === "object" ? src.stHosts : {}).filter(([k, v]) => +k > 0 && v && typeof v === "object")
-    .map(([k, v]) => [k, Object.fromEntries(Object.entries(v).filter(([c, n]) => +c > 0 && +n > 0).map(([c, n]) => [c, Math.round(+n)]))]));
-  S.azSel = Object.fromEntries(Object.entries(src.azSel && typeof src.azSel === "object" ? src.azSel : {}).filter(([k, v]) => +k > 0 && (v === "single" || v === "stretched")));
+  const obj = (v) => v && typeof v === "object" ? v : {};
+  const cleanSel = (v) => Object.fromEntries(Object.entries(obj(v)).filter(([k]) => +k > 0).map(([k, l]) => [k, nums(l)]).filter(([, l]) => l.length));
+  const cleanHosts = (v) => Object.fromEntries(Object.entries(obj(v)).filter(([k, x]) => +k > 0 && x && typeof x === "object")
+    .map(([k, x]) => [k, Object.fromEntries(Object.entries(x).filter(([c, n]) => +c > 0 && +n > 0).map(([c, n]) => [c, Math.round(+n)]))]));
+  const cleanAz = (v) => Object.fromEntries(Object.entries(obj(v)).filter(([k, x]) => +k > 0 && (x === "single" || x === "stretched")));
+  S.stSel = cleanSel(src.stSel); S.stHosts = cleanHosts(src.stHosts); S.azSel = cleanAz(src.azSel);
   S.azDefault = (o.v || 0) < 7 ? "all" : (src.azDefault === "all" ? "all" : "first");   // before v7 every SDDC was stretched unless set to single AZ
   S.sizeBy = src.sizeBy === "hosts" ? "hosts" : "workload";
   { const a = src.avg && typeof src.avg === "object" ? src.avg : {}, d = DEFAULTS.avg; S.avg = { vcpu: Math.max(1, Math.round(+a.vcpu || d.vcpu)), ram: Math.max(1, Math.round(+a.ram || d.ram)), stor: Math.max(1, Math.round(+a.stor || d.stor)) }; }
-  // other regions: { code: { hostType, stOn, sddcCount } }, valid regions and host types only
-  S.regionCfg = Object.fromEntries(Object.entries(src.regionCfg && typeof src.regionCfg === "object" ? src.regionCfg : {})
+  // other regions: { code: { hostType, stOn, azSel, stSel, stHosts, sddcCount } }, valid regions and host types only
+  S.regionCfg = Object.fromEntries(Object.entries(obj(src.regionCfg))
     .filter(([k, v]) => v && typeof v === "object" && VMC_REGIONS.some(x => x.code === k))
-    .map(([k, v]) => [k, { ...(hostById(v.hostType) ? { hostType: v.hostType } : {}), stOn: !!v.stOn, sddcCount: Math.max(0, Math.min(20, Math.round(+v.sddcCount || 0))) }]));
+    .map(([k, v]) => [k, { ...(hostById(v.hostType) ? { hostType: v.hostType } : {}), stOn: !!v.stOn, azSel: cleanAz(v.azSel), stSel: cleanSel(v.stSel), stHosts: cleanHosts(v.stHosts),
+      sddcCount: Math.max(0, Math.min(20, Math.round(+v.sddcCount || 0))) }]));
   S.hbLayout = (Array.isArray(src.hbLayout) ? src.hbLayout : DEFAULTS.hbLayout).filter(Array.isArray).map(l => l.map(n => Math.max(1, Math.min(16, Math.round(+n || 4))))).filter(l => l.length);
   if (!S.hbLayout.length) S.hbLayout = [[4]];
   if (src.storPct === undefined) S.storPct = src.storageBasis === "allocated" ? 100 : 0;   // before the slider: Guest used / Allocated
@@ -3012,6 +3133,8 @@ function applySettings(o) {
   groups = (o.groups || []).map(g => ({ id: gid++, name: g.name, source: "manual", include: g.include !== false, values: { ...g.values }, parsed: null, over: new Set(),
     opts: (({ tier, ...rest }) => ({ ...newOpts(), stretch: true, ...rest }))(g.opts || {}), meta: g.meta || null }));
   for (const g of groups) { if (g.opts.region && !VMC_REGIONS.some(x => x.code === g.opts.region)) g.opts.region = ""; if (g.opts.host && !hostById(g.opts.host)) g.opts.host = ""; }
+  // Advanced: as saved; a sizing saved before the switch existed opens in Advanced when it used other regions or group host types
+  S.adv = src.adv !== undefined ? !!src.adv : (Object.keys(S.regionCfg).length > 0 || groups.some(g => g.opts.region || g.opts.host));
   files = []; renderFiles(); renderHosts(); refreshForm(); renderGroups(); recalc(); renderGroups();
   // old tiering settings: pick Cluster-1 in every SDDC, plus every cluster that ran an old tiered group
   if ((oldTier || oldGroups.length) && last && !Object.keys(S.tierSel).length) {
