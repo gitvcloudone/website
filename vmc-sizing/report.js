@@ -44,6 +44,13 @@ const CAP = {
   topology: "Topology: SDDCs and clusters with hosts per cluster (both AZs for stretched clusters). Under each cluster: CPU, RAM and vSAN use after headroom.",
   capacity: "Capacity breakdown: where CPU, RAM and storage go (reserved headroom, vSAN policy copies, management, workload and free), in total and per cluster.",
 };
+// The report's branding: a header on every page (wordmark, and the credit with a link), "Page X of Y" in the footer, the cover line
+export const BRAND = {
+  mark: [{ text: "vCloud", color: "#0f1923" }, { text: "One", color: "#ff9900" }],
+  credit: "Created with VMware Cloud on AWS Advanced Sizer on",
+  link: { text: "vCloudOne.com", url: "https://vcloudone.com/vmc-sizing/" },
+  cover: "Created with the VMware Cloud on AWS Advanced Sizer on vCloudOne.com (vcloudone.com/vmc-sizing), an independent tool not affiliated with or endorsed by Broadcom or AWS. Sizing figures are estimates to confirm before ordering.",
+};
 const plain = (t) => String(t).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
 /**
@@ -128,7 +135,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
   return {
     tool, title: "VMware Cloud on AWS sizing report", customer: S.customer || "Customer", site: region || S.region || "", version: "VMware Cloud on AWS", date: today, status: "Draft for review",
     cover: [["AWS region", region || S.region || "–"], ["Service", "VMware Cloud on AWS"], ["Date", today], ["Status", "Draft for review"]],
-    summary,
+    brand: BRAND, summary,
     sections: [
       sec("summary", "Executive summary", [p(summary), list(execItems), ...(S.notes ? [p(`Notes: ${S.notes}`)] : [])]),
       sec("workload", "Workload", [groupsTable]),
@@ -171,7 +178,7 @@ export function hostReport({ S, r, sources = [], today, tool = "VMware Cloud on 
   return {
     tool, title: "VMware Cloud on AWS host-based sizing report", customer: S.customer || "Customer", site: region || S.region || "", version: "VMware Cloud on AWS", date: today, status: "Draft for review",
     cover: [["AWS region", region || S.region || "–"], ["Service", "VMware Cloud on AWS"], ["Date", today], ["Status", "Draft for review"]],
-    summary,
+    brand: BRAND, summary,
     sections: [
       sec("summary", "Executive summary", [p(summary), list(items), ...(S.notes ? [p(`Notes: ${S.notes}`)] : [])]),
       sec("assumptions", "Sizing assumptions", [table(["Setting", "Value", "Setting", "Value"], rows2)]),
@@ -185,11 +192,26 @@ export function hostReport({ S, r, sources = [], today, tool = "VMware Cloud on 
   };
 }
 
-/** A standalone HTML page for the report, styled for screen and print (the PDF is the browser printing it). */
-export function reportPage(bodyHtml, title) {
+// a CSS string for content: "…"
+const cssStr = (t) => `"${String(t).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\n\r]+/g, " ").replace(/</g, "\\3C ")}"`;   // \3C: a "<" can't end the style element
+// the wordmark as a small SVG picture, so it keeps its two colours in the page header
+const markSvg = (mark) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="74" height="13"><text x="0" y="13" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">${mark.map(m => `<tspan fill="${m.color}">${m.text}</tspan>`).join("")}</text></svg>`);
+
+/** A standalone HTML page for the report, styled for screen and print (the PDF is the browser printing it).
+ *  opts.brand and opts.footer: a header and footer on every printed page (page margin boxes: Chrome and Edge; elsewhere the cover line still credits it). */
+export function reportPage(bodyHtml, title, opts = {}) {
+  const B = opts.brand, mbox = "font: 7.5pt \"Segoe UI\", Arial, sans-serif; color: #5b6b7c;";
+  const margins = B ? `
+    @top-left { content: url("${markSvg(B.mark)}"); vertical-align: bottom; padding-bottom: 2.5mm; margin-bottom: 4mm; border-bottom: 0.75pt solid #0b6fb8; }
+    @top-center { content: ""; margin-bottom: 4mm; border-bottom: 0.75pt solid #0b6fb8; }
+    @top-right { content: ${cssStr(`${B.credit} ${B.link.text}`)}; ${mbox} vertical-align: bottom; padding-bottom: 2.5mm; margin-bottom: 4mm; border-bottom: 0.75pt solid #0b6fb8; }
+    @bottom-left { content: ${cssStr(opts.footer || title)}; ${mbox} vertical-align: top; padding-top: 2.5mm; margin-top: 4mm; border-top: 0.5pt solid #cfd8e3; }
+    @bottom-center { content: ""; margin-top: 4mm; border-top: 0.5pt solid #cfd8e3; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); ${mbox} vertical-align: top; padding-top: 2.5mm; margin-top: 4mm; border-top: 0.5pt solid #cfd8e3; }` : "";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title.replace(/</g, "&lt;")}</title>
 <style>
-  @page { size: A4; margin: 16mm 14mm; }
+  @page { size: A4; margin: ${B ? "24mm 14mm 22mm" : "16mm 14mm"};${margins}
+  }
   body { font: 10.5pt/1.45 "Segoe UI", Arial, sans-serif; color: #1a2430; margin: 0; }
   .hld { max-width: 180mm; margin: 0 auto; }
   .hld-cover { border-bottom: 2px solid #1f5fa6; padding-bottom: 10px; margin-bottom: 14px; }

@@ -59,7 +59,7 @@ export function hldDocx(h: Hld, images: Partial<Record<string, DocImage>> = {}):
   // Cover
   body.push(para(h.title, "Title"), para(h.customer, "Subtitle"));
   body.push(tableXml(["", ""], h.cover || [["Site", h.site || "–"], ["VCF version", h.version], ["Date", h.date], ["Status", h.status]], [], false));
-  body.push(para(`Prepared with ${h.tool} by vCloudOne, an independent tool not affiliated with or endorsed by Broadcom. Sizing and licence figures are estimates to confirm before ordering.`, "Small"));
+  body.push(para(h.brand ? h.brand.cover : `Prepared with ${h.tool} by vCloudOne, an independent tool not affiliated with or endorsed by Broadcom. Sizing and licence figures are estimates to confirm before ordering.`, "Small"));
   body.push(para("Contents", "TOCHeading", "", `<w:pageBreakBefore/>`));
   body.push(`<w:p><w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-2" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r></w:p>`);
   // The entries are written out too, so the contents show before Word updates the field (it adds page numbers).
@@ -69,10 +69,18 @@ export function hldDocx(h: Hld, images: Partial<Record<string, DocImage>> = {}):
     body.push(para(`${n} ${s.title}`, depth === 1 ? "Heading1" : "Heading2", "", depth === 1 ? `<w:pageBreakBefore/>` : ""));
     for (const b of s.blocks) body.push(block(b));
   }
-  const sect = `<w:sectPr><w:footerReference w:type="default" r:id="rIdFooter"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080" w:header="540" w:footer="540" w:gutter="0"/></w:sectPr>`;
+  const B = h.brand;
+  const sect = `<w:sectPr>${B ? `<w:headerReference w:type="default" r:id="rIdHeader"/>` : ""}<w:footerReference w:type="default" r:id="rIdFooter"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080" w:header="540" w:footer="540" w:gutter="0"/></w:sectPr>`;
   const document = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}" xmlns:r="${R}"><w:body>${body.join("")}${sect}</w:body></w:document>`;
-  const footer = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="${W}" xmlns:r="${R}"><w:p><w:pPr><w:pStyle w:val="Footer"/><w:tabs><w:tab w:val="right" w:pos="${TEXT_W}"/></w:tabs></w:pPr>` +
-    `${run(`${h.customer}: ${h.title}`)}<w:r><w:tab/></w:r>${run("Page ")}<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run("1")}<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>`;
+  const field = (code: string) => `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ${code} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run("1")}<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
+  const footer = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="${W}" xmlns:r="${R}"><w:p><w:pPr><w:pStyle w:val="Footer"/>` +
+    (B ? `<w:pBdr><w:top w:val="single" w:sz="4" w:space="6" w:color="CFD8E3"/></w:pBdr>` : "") + `<w:tabs><w:tab w:val="right" w:pos="${TEXT_W}"/></w:tabs></w:pPr>` +
+    `${run(`${h.customer}: ${h.title}`)}<w:r><w:tab/></w:r>${run("Page ")}${field("PAGE")}${B ? run(" of ") + field("NUMPAGES") : ""}</w:p></w:ftr>`;
+  // branded header: the wordmark on the left, the credit and its link on the right, a thin accent rule under them
+  const header = B ? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="${W}" xmlns:r="${R}"><w:p><w:pPr><w:pStyle w:val="Footer"/>` +
+    `<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="6" w:color="0B6FB8"/></w:pBdr><w:tabs><w:tab w:val="right" w:pos="${TEXT_W}"/></w:tabs></w:pPr>` +
+    B.mark.map(m => run(m.text, `<w:b/><w:color w:val="${m.color.replace("#", "")}"/><w:sz w:val="22"/>`)).join("") + `<w:r><w:tab/></w:r>${run(B.credit + " ")}` +
+    `<w:hyperlink r:id="rIdBrandLink" w:history="1">${run(B.link.text, `<w:b/><w:color w:val="0B6FB8"/><w:u w:val="single"/>`)}</w:hyperlink></w:p></w:hdr>` : "";
   return zip([
     { name: "[Content_Types].xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
       `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>` +
@@ -81,6 +89,7 @@ export function hldDocx(h: Hld, images: Partial<Record<string, DocImage>> = {}):
       `<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>` +
       `<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>` +
       `<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>` +
+      (B ? `<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>` : "") +
       `<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>` },
     { name: "_rels/.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
       `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>` +
@@ -90,9 +99,12 @@ export function hldDocx(h: Hld, images: Partial<Record<string, DocImage>> = {}):
     { name: "word/_rels/document.xml.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
       `<Relationship Id="rIdStyles" Type="${R}/styles" Target="styles.xml"/><Relationship Id="rIdNum" Type="${R}/numbering" Target="numbering.xml"/>` +
       `<Relationship Id="rIdSettings" Type="${R}/settings" Target="settings.xml"/><Relationship Id="rIdFooter" Type="${R}/footer" Target="footer1.xml"/>` +
+      (B ? `<Relationship Id="rIdHeader" Type="${R}/header" Target="header1.xml"/>` : "") +
       media.map(m => `<Relationship Id="${m.rid}" Type="${R}/image" Target="${m.file}"/>`).join("") + `</Relationships>` },
     { name: "word/document.xml", data: document },
     { name: "word/footer1.xml", data: footer },
+    ...(B ? [{ name: "word/header1.xml", data: header }, { name: "word/_rels/header1.xml.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      `<Relationship Id="rIdBrandLink" Type="${R}/hyperlink" Target="${xml(B.link.url)}" TargetMode="External"/></Relationships>` }] : []),
     { name: "word/styles.xml", data: STYLES },
     { name: "word/numbering.xml", data: NUMBERING },
     { name: "word/settings.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="${W}"><w:updateFields w:val="true"/><w:defaultTabStop w:val="720"/><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>` },

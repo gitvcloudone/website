@@ -62,7 +62,7 @@ test("VMC report: every section, numbers from the engine, Word file and printabl
   const html = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
   assert.match(html, /id="rptdocx">Report \(Word\)/); assert.match(html, /id="rptpdf">Report \(PDF\)/);
   for (const m of html.matchAll(/import\("(\/[^"]+)"\)/g)) assert.ok(existsSync(new URL(`../..${m[1]}`, import.meta.url)), `${m[1]} exists`);
-  assert.match(html, /import\("\.\/report\.js"\)/);
+  assert.match(html, /import\("\.\/report\.js\?v=[0-9a-f]{8}"\)/);
 });
 
 const page = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
@@ -425,4 +425,52 @@ test("VMC report pictures: topology, limited-by and capacity breakdown in both r
   for (const k of ["topology", "limits", "capacity"]) assert.ok(docx.includes(Buffer.from(`word/media/${k}.png`)), k);
   // the page passes the pictures to both writers
   assert.match(page, /hldDocx\(rep, images\)/); assert.match(page, /hldHtml\(rep, charts\)/); assert.match(page, /const charts = reportCharts\(r\);/);
+});
+
+test("VMC page: report.js is loaded with a version tag that matches the file, so browsers fetch new report code when it changes", async () => {
+  const { createHash } = await import("node:crypto");
+  const src = readFileSync(new URL("../../vmc-sizing/report.js", import.meta.url));
+  const tags = [...page.matchAll(/import\("\.\/report\.js(?:\?v=([0-9a-f]{8}))?"\)/g)].map(m => m[1]);
+  assert.equal(tags.length, 2, "both imports of report.js");
+  for (const t of tags) assert.equal(t, createHash("sha1").update(src).digest("hex").slice(0, 8), "update the ?v= tag on report.js in index.html after editing report.js");
+});
+
+test("VMC reports are branded: header with the vCloudOne wordmark and 'Created with VMware Cloud on AWS Advanced Sizer on vCloudOne.com', footer with Page X of Y; Design Studio documents unchanged", async () => {
+  const { BRAND } = await import("../../vmc-sizing/report.js");
+  const st = stateOf({ files: ["vc03"], settings: {}, groupBy: "file" });
+  const rep: any = vmcReport({ ...st, ranked: rankOptions(api.size, api.HOSTS, st.S, st.groups), today: "2026-11-29" } as any);
+  const hr: any = hostReport({ S: { ...st.S, hbLayout: [[4]] }, r: api.hostCapacity({ ...st.S, hbLayout: [[4]] }), today: "2026-11-29" } as any);
+  for (const x of [rep, hr]) assert.equal(x.brand, BRAND);
+  assert.equal(BRAND.credit + " " + BRAND.link.text, "Created with VMware Cloud on AWS Advanced Sizer on vCloudOne.com");
+  assert.deepStrictEqual(BRAND.mark.map((m: any) => m.text).join(""), "vCloudOne");
+  // Word: header part with the wordmark, credit and a working link; footer with PAGE of NUMPAGES; cover line
+  // the package is stored uncompressed (studio/src/export/zip.ts): read its parts
+  const parts = (u: Uint8Array) => { const v = new DataView(u.buffer, u.byteOffset, u.byteLength), dec = new TextDecoder(), out: Record<string, string> = {}; let q = 0;
+    while (v.getUint32(q, true) === 0x04034b50) { const size = v.getUint32(q + 18, true), n = v.getUint16(q + 26, true), x = v.getUint16(q + 28, true);
+      out[dec.decode(u.subarray(q + 30, q + 30 + n))] = dec.decode(u.subarray(q + 30 + n + x, q + 30 + n + x + size)); q += 30 + n + x + size; } return out; };
+  const P = parts(hldDocx(rep));
+  assert.match(P["word/header1.xml"], /vCloud<\/w:t>.*One<\/w:t>.*Created with VMware Cloud on AWS Advanced Sizer on <\/w:t>.*<w:hyperlink r:id="rIdBrandLink"[^>]*>.*vCloudOne\.com/s);
+  assert.match(P["word/_rels/header1.xml.rels"], /Id="rIdBrandLink"[^>]*Target="https:\/\/vcloudone\.com\/vmc-sizing\/" TargetMode="External"/);
+  assert.match(P["word/_rels/document.xml.rels"], /Id="rIdHeader"[^>]*Target="header1\.xml"/);
+  assert.match(P["[Content_Types].xml"], /\/word\/header1\.xml/);
+  assert.match(P["word/document.xml"], /<w:headerReference w:type="default" r:id="rIdHeader"\/>/);
+  assert.match(P["word/footer1.xml"], / PAGE .* of .* NUMPAGES /s);
+  assert.ok(P["word/document.xml"].includes("Created with the VMware Cloud on AWS Advanced Sizer on vCloudOne.com"));
+  assert.ok(parts(hldDocx(hr))["word/header1.xml"], "host-based report too");
+  // Design Studio documents (no brand): no header, footer without "of N", the original cover line
+  const plain = parts(hldDocx({ ...rep, brand: undefined }));
+  assert.ok(!plain["word/header1.xml"] && !/headerReference/.test(plain["word/document.xml"]) && !/NUMPAGES/.test(plain["word/footer1.xml"]));
+  assert.ok(plain["word/document.xml"].includes("Prepared with VMware Cloud on AWS Advanced Sizer by vCloudOne"), "Design Studio's cover line");
+  // PDF: page margin boxes with the wordmark, credit and Page X of Y; none without a brand
+  const page2 = reportPage(hldHtml(rep), "T", { brand: rep.brand, footer: "Example Corp: VMware Cloud on AWS sizing report" });
+  assert.match(page2, /@top-left \{ content: url\("data:image\/svg\+xml,/);
+  assert.match(page2, /@top-right \{ content: "Created with VMware Cloud on AWS Advanced Sizer on vCloudOne\.com"/);
+  assert.match(page2, /@bottom-left \{ content: "Example Corp: VMware Cloud on AWS sizing report"/);
+  assert.match(page2, /@bottom-right \{ content: "Page " counter\(page\) " of " counter\(pages\)/);
+  assert.ok(page2.includes("Created with the VMware Cloud on AWS Advanced Sizer on vCloudOne.com"), "cover line");
+  assert.ok(!/@top-left/.test(reportPage("<p></p>", "T")), "no header without a brand");
+  // a customer name can't break out of the CSS string or the style element
+  const evil = reportPage("", "T", { brand: BRAND, footer: 'A"; } </style><script>x</script>' });
+  assert.ok(!evil.includes("</style><script>") && evil.includes('A\\"; } \\3C /style>'));
+  assert.match(page, /RPT\.reportPage\(hldHtml\(rep, charts\), `\$\{rep\.customer\}: \$\{rep\.title\}`, \{ brand: rep\.brand, footer: `\$\{rep\.customer\}: \$\{rep\.title\}` \}\)/);
 });

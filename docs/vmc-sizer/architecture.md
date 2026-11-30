@@ -213,6 +213,7 @@ RVTools groups load back as manual totals (the files aren't stored).
 | Excel | `exportXlsx()` (workload) and `exportHostXlsx()` (host-based), with SheetJS. |
 | Word | `report.js` builds the content model (`vmcReport` / `hostReport`), with `diagram` blocks named `topology`, `limits` and `capacity`; `hldDocx()` from VCF Design Studio writes the `.docx`, embedding each picture as a PNG (`svgToPng`, 2× resolution). |
 | PDF | The same model through `hldHtml()` with the pictures as inline SVG, and `reportPage()`, printed from a hidden iframe (the browser's *Save as PDF*). |
+| Branding | `BRAND` in `report.js` (wordmark, credit, link, cover line) goes on the content model as `brand`. Word: a header part with a hyperlink, and "Page X of Y" in the footer (`hldDocx`, only when `brand` is set, so VCF Design Studio's documents are unchanged). PDF: `reportPage(…, { brand, footer })` writes CSS page margin boxes (`@top-left` etc.), which Chrome and Edge print. |
 | Report pictures | `reportCharts(r)`: `diagramSvg`, `breakdownSvg` and `limitSvg` with `{ print: true }`, which uses `PRINT_COLORS` (the light theme) so a report made in dark mode looks the same. |
 | Diagram | `downloadDiagram("svg" | "png")`. |
 
@@ -251,8 +252,8 @@ Run `npm test` from the repo root (Node 23.6+); `npm run typecheck` for types.
 - **Engine tests** workflow (`.github/workflows/test.yml`) on every push and PR: `npm ci`, checks the vendored SheetJS against
   the official file, runs `npm test` and the type check. A failing test blocks the merge.
 - Release: work on a branch from `main`, open a PR, wait for the tests, merge. GitHub Pages deploys `main`.
-- After changing `regions.js`, update its `?v=` tag in `index.html` (first 8 characters of `sha1sum vmc-sizing/regions.js`), so
-  browsers fetch the new file.
+- After changing `regions.js` or `report.js`, update its `?v=` tag in `index.html` (first 8 characters of `sha1sum` of the file),
+  so browsers fetch the new file. Tests check both tags.
 
 ## 13. Making changes
 

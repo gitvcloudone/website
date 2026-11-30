@@ -2756,7 +2756,7 @@ async function saveFile(name, data, type, msg) {
 async function exportReport(kind) {
   const r = last, msg = $("xlsmsg"); if (!r) return;
   try {
-    if (!RPT) RPT = await import("./report.js");
+    if (!RPT) RPT = await import("./report.js?v=8b4804f1");
     const today = new Date().toISOString().slice(0, 10);
     const srcHead = [...document.querySelectorAll("h3")].find(x => x.textContent.trim() === "Sources and assumptions");
     const sources = srcHead && srcHead.nextElementSibling ? [...srcHead.nextElementSibling.querySelectorAll("li")].map(li => li.textContent) : [];
@@ -2771,14 +2771,14 @@ async function exportReport(kind) {
     } else {
       const { hldHtml } = await import("/vcf-design-studio/app/studio/src/export/html.js");
       const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; document.body.appendChild(f);
-      f.contentDocument.open(); f.contentDocument.write(RPT.reportPage(hldHtml(rep, charts), `${rep.customer}: ${rep.title}`)); f.contentDocument.close();
+      f.contentDocument.open(); f.contentDocument.write(RPT.reportPage(hldHtml(rep, charts), `${rep.customer}: ${rep.title}`, { brand: rep.brand, footer: `${rep.customer}: ${rep.title}` })); f.contentDocument.close();
       f.contentDocument.title = base;
       setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 60000); }, 300);
       msg.textContent = "Opening the print dialog: choose Save as PDF.";
     }
   } catch (e) { msg.textContent = "Couldn't make the report: " + (e && e.message ? e.message : e); }
 }
-import("./report.js").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
+import("./report.js?v=8b4804f1").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
 
 // ---------- settings copy / load ----------
 function settingsJSON() {
