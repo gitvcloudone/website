@@ -797,3 +797,10 @@ test("VMC host card: workload vCPU per core follows the CPU ratio (redrawn with 
   const rf = page.slice(page.indexOf("function refreshForm() {"), page.indexOf("function refreshForm() {") + 300);
   assert.match(rf, /querySelectorAll\("\[data-wlcpu\]"\)\) \{ const h = hostById\(el\.dataset\.wlcpu\); if \(h\) el\.textContent = wlCpuText\(h\); \}/, "refreshForm updates it");
 });
+
+test("VMC host-based Hosts card: no Set n clusters × m hosts row; + Cluster copies the last cluster's hosts", () => {
+  const page = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
+  assert.ok(!/data-hbfill|data-hbn=|data-hbh=|clusters × <input/.test(page), "the Set … Apply row is gone");
+  assert.match(page, /else if \(t\.dataset\.hbadd\) \{ const l = L\[\+t\.dataset\.hbadd\]; l\.push\(l\[l\.length - 1\]\); \}/);
+  assert.match(page, /A new cluster starts with the last cluster's hosts\./);
+});

@@ -92,8 +92,8 @@ host gives in this design. A value above a limit is lowered to it, and the hint 
 
 ![Average VM size card](images/31-host-average-vm.png)
 
-**Hosts.** Hosts per cluster in each SDDC, Cluster-1 first. Add or remove clusters and SDDCs, or fill an SDDC with *Set n clusters
-× m hosts*. Clusters hold 1–16 hosts; stretched clusters need an even number. A value outside the limits is corrected and the
+**Hosts.** Hosts per cluster in each SDDC, Cluster-1 first. Add clusters with *+ Cluster* (a new cluster starts with the last
+cluster's hosts) and remove them with ×; add or remove SDDCs. Clusters hold 1–16 hosts; stretched clusters need an even number. A value outside the limits is corrected and the
 result says what changed.
 
 ![Hosts card](images/32-host-hosts.png)
