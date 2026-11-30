@@ -302,3 +302,8 @@ test("VMC page: regions.js is loaded with a version tag that matches the file, s
   assert.equal(tag![1], createHash("sha1").update(src).digest("hex").slice(0, 8), "update the ?v= tag in index.html after editing regions.js");
   assert.match(page, /<h2>Average VM size<\/h2>/);
 });
+
+test("VMC page header: title, subtitle and notes stacked, aligned with the content", () => {
+  assert.match(page, /<header class="top"><div class="topin">\s*<h1>VMware Cloud on AWS Advanced Sizer<\/h1>\s*<p>[^<]+<\/p>\s*<ul class="notes"><li id="sddcver"><\/li><li>Everything you enter/);
+  assert.match(page, /header\.top \{ display: block;/, "not a flex row that splits the header into columns");
+});
