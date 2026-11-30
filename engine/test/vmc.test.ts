@@ -768,3 +768,13 @@ test("VMC Advanced: a single-AZ cluster's host count can be set (2-16); raised t
   assert.match(page, /S\.sgHosts = Object\.fromEntries\(/); assert.match(page, /\[S\.azSel, S\.stSel, S\.stHosts, S\.sgHosts, S\.hostSel, S\.sddcRegion\]\.some\(/);
   assert.match(page, /S\.stHosts = \{\}; S\.sgHosts = \{\}; S\.hostSel = \{\};/, "Reset all clears them");
 });
+
+test("VMC Sources and assumptions: collapsed card (› to expand, remembered); reports still get every source", () => {
+  const page = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
+  assert.match(page, /<details id="srcbox"><summary class="srcsum"><h3>Sources and assumptions/, "collapsed by default (no open attribute)");
+  const list = page.slice(page.indexOf('<ul id="sources"'), page.indexOf("</details>", page.indexOf('<ul id="sources"')));
+  assert.ok((list.match(/<li>/g) || []).length >= 10, "the list sits inside the card");
+  assert.match(page, /const sources = \[\.\.\.document\.querySelectorAll\("#sources li"\)\]\.map\(li => li\.textContent\);/, "reports read the list whether it's open or not");
+  assert.match(page, /#srcbox\[open\] > \.srcsum::before \{ transform: rotate\(90deg\); \}/);
+  assert.match(page, /localStorage\.getItem\("vmcSizer\.srcOpen"\) === "1"/);
+});

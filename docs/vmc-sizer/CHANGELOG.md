@@ -9,6 +9,8 @@ How to add an entry: under the date, one line per change in plain language, grou
 ## 30 Nov 2026
 
 **Changed**
+- *Sources and assumptions* is collapsed to its heading: click › to expand. The browser remembers if you leave it open, and the
+  report always includes every source.
 - *Use stretched clusters* is gone: stretched SDDCs are set in the Advanced list (SDDC type). With Advanced off every SDDC is
   single AZ. Saved sizings with stretched clusters on open with Advanced on and SDDC 1 stretched.
 - Every SDDC names its region, the project region included: diagram (on screen and in reports), SDDC tables, figure captions,
