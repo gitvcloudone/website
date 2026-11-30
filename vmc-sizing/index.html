@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap">
 <script src="/assets/vendor/xlsx-0.20.3.full.min.js"></script>
-<script src="regions.js"></script>
+<script src="regions.js?v=c727344c"></script>
 <style>
 /* Layout idea: form on the left, live results pinned on the right – an engineer's worksheet. */
 /* Layout idea: form on the left, live results pinned on the right – an engineer's worksheet. Colours follow vcloudone.com. */
@@ -408,7 +408,7 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
   </section>
 
   <section class="card hb-only" id="avgcard">
-    <header><h2>Average VM</h2><span class="hint">Host-based sizing: how many VMs like this fit</span></header>
+    <header><h2>Average VM size</h2><span class="hint">Host-based sizing: how many VMs like this fit</span></header>
     <div class="avg3" id="avgrows">
       <div class="avgc"><label for="avgVcpu" class="k">vCPU per VM</label><div class="v"><input type="number" id="avgVcpu" data-avg="vcpu" min="1" step="1"><span>vCPU</span></div>
         <input type="range" id="avgVcpuR" data-avg="vcpu" min="1" step="1" aria-label="vCPU per VM"><div class="mm"><span>1</span><span id="avgVcpuMax"></span></div></div>
@@ -2440,7 +2440,7 @@ async function exportHostXlsx(r, msg) {
   const wb = XLSX.utils.book_new(), today = new Date().toISOString().slice(0, 10), a = r.avg, fin = (v) => isFinite(v) ? v : "no limit";
   const LIM = { cpu: "CPU", ram: "RAM", stor: "Storage" };
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["VMware Cloud on AWS Advanced Sizer: host-based sizing", ""], ["Customer", S.customer], ["Region", regionLabel(S.region)], ["Date", today], ["Notes", S.notes], [],
-    ["Average VM", `${a.vcpu} vCPU · ${a.ram} GiB RAM · ${a.stor} GiB storage`], ["VMs that fit", r.vms], ["Limited by", r.limiter],
+    ["Average VM size", `${a.vcpu} vCPU · ${a.ram} GiB RAM · ${a.stor} GiB storage`], ["VMs that fit", r.vms], ["Limited by", r.limiter],
     ["VMs CPU allows", fin(r.by.cpu)], ["VMs RAM allows", fin(r.by.ram)], ["VMs storage allows", fin(r.by.stor)],
     ["Host type", r.host.id], ["Hosts", r.hosts], ["SDDCs", r.n], ["Clusters", r.clusters], ["Physical cores", r.cores], ["Sizing assumptions", assumptionSet()],
     ["Stretched clusters", S.stOn ? r.sddcs.map((x, i) => x.stretched ? `SDDC ${i + 1}: ` + x.clusters.map((c, ci) => c.stretched ? `Cluster-${ci + 1}` : "").filter(Boolean).join(", ") : "").filter(Boolean).join("; ") || "none" : "off"],

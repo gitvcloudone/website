@@ -147,7 +147,7 @@ export function hostReport({ S, r, sources = [], today, tool = "VMware Cloud on 
     ...(set ? [`Sizing assumptions: ${set}.`] : []),
     ...(S.stOn ? [`Stretched clusters: ${r.sddcs.map((x, i) => x.stretched ? `SDDC ${i + 1} ${x.clusters.map((c, ci) => (c.stretched ? `Cluster-${ci + 1}` : "")).filter(Boolean).join(", ")}` : "").filter(Boolean).join("; ") || "none"}; each holds its VMs in both AZs.`] : []),
   ];
-  const kv = [...(set ? [["Assumption set", set]] : []), ["Average VM", `${a.vcpu} vCPU · ${nf(a.ram)} GiB · ${nf(a.stor)} GiB`], ["Host type", r.host.id],
+  const kv = [...(set ? [["Assumption set", set]] : []), ["Average VM size", `${a.vcpu} vCPU · ${nf(a.ram)} GiB · ${nf(a.stor)} GiB`], ["Host type", r.host.id],
     ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["Target RAM ratio", `${S.ramRatio}:1`],
     ["VM memory overhead", `${S.vmOverhead}%`], ["Memory fill target", `${S.memFill}%`], ["vSAN memory per host", `${S.vsanMemGiB || 0} GiB`], ["Spare hosts per cluster", `N+${S.haSpare || 0}`],
     ["vSAN free-space reserve", `${S.vsanSlack}%`], ["Compression ratio", `${S.compression}:1`], ["Management cluster", S.mgmtCluster === "dedicated" ? "Cluster-1 runs management only" : "Cluster-1 runs management and workloads"],

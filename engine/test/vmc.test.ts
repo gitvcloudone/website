@@ -180,7 +180,7 @@ test("VMC regions: one data file; every entry well formed; the page loads it and
     assert.ok(!/gov/.test(r.code), "GovCloud is a separate service");
   }
   assert.equal(ctx.L("us-east-1"), "US East (N. Virginia), us-east-1"); assert.equal(ctx.L("my-dc"), "my-dc"); assert.equal(ctx.L(""), "");
-  assert.match(page, /<script src="regions\.js"><\/script>/); assert.match(page, /<select id="p_region" data-k="region"><\/select>/);
+  assert.match(page, /<script src="regions\.js\?v=[0-9a-f]{8}"><\/script>/); assert.match(page, /<select id="p_region" data-k="region"><\/select>/);
   assert.match(page, /\["Region", regionLabel\(S\.region\)\]/); assert.match(page, /region: regionLabel\(S\.region\) \}\)/);
   assert.match(page, /Other: \$\{esc\(S\.region\)\}/, "a free-text region from older saved settings is kept");
 });
@@ -293,4 +293,12 @@ test("VMC host-based: a Hosts card right after Host type; SDDC design has the sa
   assert.match(page, /<section class="card hb-only" id="hostscard">[\s\S]*?<div id="hblayout"><\/div>/);
   for (const id of ["sddcCountWrap", "mgmtHostsWrap", "wlClustersWrap"]) assert.match(page, new RegExp(`<label class="f" id="${id}">`), id);
   assert.match(page, /for \(const id of \["sddcCount", "wlClusters"\]\) \{ \$\(id\)\.disabled = hbm;/);
+});
+
+test("VMC page: regions.js is loaded with a version tag that matches the file, so browsers fetch a new list when it changes", async () => {
+  const { createHash } = await import("node:crypto");
+  const src = readFileSync(new URL("../../vmc-sizing/regions.js", import.meta.url));
+  const tag = page.match(/<script src="regions\.js\?v=([0-9a-f]{8})">/); assert.ok(tag);
+  assert.equal(tag![1], createHash("sha1").update(src).digest("hex").slice(0, 8), "update the ?v= tag in index.html after editing regions.js");
+  assert.match(page, /<h2>Average VM size<\/h2>/);
 });
