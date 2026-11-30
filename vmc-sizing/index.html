@@ -126,6 +126,10 @@ td input[type=text] { min-width: 150px; padding: 3px 6px; }
 .grid2 .h { font-weight: 600; color: var(--muted); font-size: 12px; }
 .grid2 .best { background: var(--good-soft); font-weight: 600; }
 details summary { cursor: pointer; color: var(--accent); font-weight: 500; }
+/* Sources and assumptions: collapsed to its heading; › turns down when open */
+.srcsum { list-style: none; color: inherit; } .srcsum::-webkit-details-marker { display: none; }
+.srcsum h3 { display: inline; margin: 0; } .srcsum::before { content: "›"; display: inline-block; width: 1em; font-weight: 700; transition: transform .15s; }
+#srcbox[open] > .srcsum::before { transform: rotate(90deg); }
 .note { font-size: 12.5px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 8px; }
 .statusline { font-size: 12.5px; color: var(--muted); }
 dialog { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); max-width: 640px; width: 92vw; }
@@ -612,8 +616,8 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
   </section>
 
   <section class="card note">
-    <h3>Sources and assumptions</h3>
-    <ul style="margin:0;padding-left:18px">
+    <details id="srcbox"><summary class="srcsum"><h3>Sources and assumptions <span class="hint" id="srcn"></span></h3></summary>
+    <ul id="sources" style="margin:8px 0 0;padding-left:18px">
       <li>Host types: i4i.metal (64 cores, 1,024 GiB, 8 × 3.75 TB NVMe) and i7i.metal-24xl (48 cores, 768 GiB, 6 × 3.75 TB) per Broadcom VMC docs and the i7i announcement (Apr 2026). i7ie.metal-24xl isn't offered on VMC yet: EC2 specification (48 cores, 768 GiB, 8 × 7.5 TB).</li>
       <li>vSAN: single-AZ SDDCs deploy on ESA (every drive is capacity); stretched SDDCs deploy on OSA (two drives per host for cache), including their single-AZ secondary clusters. i4i raw: 27.28 TiB ESA, 20.46 TiB OSA. Compression is on by default on both (no deduplication).</li>
       <li>Limits: 2–16 hosts per cluster; 10 clusters per SDDC by default, 20 on request; 300 hosts per SDDC. Stretched or single-AZ is chosen per SDDC when it is created; in a stretched SDDC Cluster-1 is stretched and secondary clusters can be single AZ (SDDC 1.24v5+). Stretched clusters grow in pairs; 6+ hosts for the 99.99% SLA. Management CIDR is an output: the smallest range for each SDDC's hosts (/23 = 27 hosts, 22 stretched; /20 = 251, 246; /16 = SDDC maximum), or the next size up when within 20% of that range's limit, since it can't be changed after deployment.</li>
@@ -625,6 +629,7 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
       <li>HA: vSphere HA admission control reserves one host per cluster (its cores after headroom and all its memory), as in Broadcom's sizer; None relies on VMC's auto-remediation instead. Stretched clusters are 2 × (each AZ holds the full workload). Memory tiering* isn't available on VMC yet: the clusters you pick are sized with on-premises vSphere memory tiering limits (one NVMe device per host, or two mirrored; tier up to 400% of DRAM and 4 TB per host; tier drives leave vSAN; no memory overcommit). Workload is spread evenly across SDDCs and clusters unless Place in pins it. Growth is one uplift for the contract term. Data last verified 23 Nov 2026.</li>
       <li>DR: Protect to adds a group's replica storage (and, with Recovery = Full, its CPU and RAM) to the target SDDC; protected VMs set the VMware Live Recovery appliance count.</li>
     </ul>
+    </details>
   </section>
 </main>
 
@@ -3026,8 +3031,7 @@ async function exportReport(kind) {
   try {
     if (!RPT) RPT = await import("./report.js?v=cf572e9d");
     const today = new Date().toISOString().slice(0, 10);
-    const srcHead = [...document.querySelectorAll("h3")].find(x => x.textContent.trim() === "Sources and assumptions");
-    const sources = srcHead && srcHead.nextElementSibling ? [...srcHead.nextElementSibling.querySelectorAll("li")].map(li => li.textContent) : [];
+    const sources = [...document.querySelectorAll("#sources li")].map(li => li.textContent);   // every source, open or closed
     const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "VMware Cloud on AWS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r), cap: capBreakAll(r), topo: topoParts(r) }) : RPT.vmcReport({ S, groups, r, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "VMware Cloud on AWS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), cap: capBreakAll(r), topo: topoParts(r) });
     const charts = reportCharts(r);
     const base = `VMC_${r.mode === "hosts" ? "host_" : ""}sizing_report_${(S.customer || "customer").replace(/[^\w-]+/g, "_")}_${today}`;
@@ -3125,6 +3129,10 @@ const SESSION_KEY = "vmcSizer.session";
 let saveT = 0, booting = true;
 function saveSession() { if (booting) return; clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(SESSION_KEY, settingsJSON()); } catch (e) { /* storage full or unavailable */ } }, 400); }
 let armed = null, armT = 0;
+// Sources and assumptions: collapsed unless this browser left it open
+{ const box = $("srcbox"); $("srcn").textContent = `(${document.querySelectorAll("#sources li").length})`;
+  try { box.open = localStorage.getItem("vmcSizer.srcOpen") === "1"; } catch {}
+  box.addEventListener("toggle", () => { try { localStorage.setItem("vmcSizer.srcOpen", box.open ? "1" : "0"); } catch {} }); }
 // Start new sizing (top of the page and under Settings): click twice to clear the workload, files and settings.
 function startNew(b) {
   if (armed !== b) {
