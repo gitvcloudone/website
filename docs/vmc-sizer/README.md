@@ -24,6 +24,7 @@ until you start a new one.
 
 - Host types: i4i.metal, i7i.metal-24xl, and i7ie.metal-24xl (not offered on VMC yet: estimate only).
 - Single-AZ (vSAN ESA) and stretched (vSAN OSA) SDDCs, stretched clusters picked per SDDC.
+- Advanced settings per SDDC and cluster: region per SDDC, host type per cluster, stretched clusters and their hosts.
 - Default sizing method matches the Broadcom VMware Cloud Sizer's (checked against its reports), every value editable; a VDI preset is one click.
 - Management appliances and add-ons (HCX, VMware Live Recovery, Distributed IDS/IPS, Multi-Edge) are sized into Cluster-1.
 - FSx for NetApp ONTAP as external NFS storage, and memory tiering (an estimate: not on VMC yet).
