@@ -17,12 +17,12 @@
     <description>SAP has granted support for running SAP HANA on VCF 9.1 with vSAN 9.1 ESA native datastore compression, with or without data-at-rest encryption. ESA is the Express Storage Architecture, the single-tier vSAN design, unlike the cache-plus-capacity disk groups of the original architecture (OSA). These…</description>
   </item>
   <item>
-    <title>VMware on Azure, Google Cloud and Oracle Cloud is now bring-your-own-license</title>
+    <title>AVS, GCVE and OCVS are now bring-your-own-license, and Amazon EVS always was</title>
     <link>https://vcloudone.com/articles/vmware-cloud-byol-deadlines/</link>
     <guid isPermaLink="true">https://vcloudone.com/articles/vmware-cloud-byol-deadlines/</guid>
     <pubDate>Tue, 24 Nov 2026 12:00:00 +0000</pubDate>
     <category>Hyperscalers</category><category>VMware</category>
-    <description>Azure VMware Solution, Google Cloud VMware Engine and Oracle Cloud VMware Solution have all moved to customer-bought VCF licenses. Here are the dates, how each one counts what you owe, and what I&#x27;d check first.</description>
+    <description>AVS, GCVE and OCVS have all moved to customer-bought VCF licenses, and Amazon EVS has required them since launch. Here are the dates, how each one counts what you owe, and what I&#x27;d check first.</description>
   </item>
   <item>
     <title>VCF 9.1.2 is out</title>
