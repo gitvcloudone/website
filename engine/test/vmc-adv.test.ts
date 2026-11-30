@@ -1,0 +1,99 @@
+// VMware Cloud on AWS Advanced Sizer, preview (vmc-adv-sizer/): the new app for multi-region and host type per cluster.
+// It starts as a copy of /vmc-sizing/, so until a change is made on purpose its engine must give exactly the VMC Sizing
+// page's locked outputs (golden-vmc). When the preview's results change on purpose, it gets its own locked outputs.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { sanitizedCases } from "../baseline/rvtools-files.mjs";
+import { loadVmc, vmcCases, runVmc } from "../baseline/vmc.mjs";
+
+const html = readFileSync(new URL("../../vmc-adv-sizer/index.html", import.meta.url), "utf8");
+const san = await sanitizedCases(), api = loadVmc(html);
+const gold = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/_rvtools/golden-vmc/${name}.json`, import.meta.url), "utf8"));
+
+for (const c of vmcCases(san.files)) test(`VMC Advanced Sizer preview: ${c.name}`, () => assert.deepStrictEqual(runVmc(api, c, san.files), gold(c.name)));
+
+test("VMC Advanced Sizer preview: unlinked and not indexed; its own saved sizing; its own copies of the data and report files, loaded with matching tags", () => {
+  assert.match(html, /<meta name="robots" content="noindex">/); assert.doesNotMatch(html, /rel="canonical"/);
+  assert.match(html, /const SESSION_KEY = "vmcAdvSizer\.session";/);
+  for (const f of ["regions.js", "report.js"]) {
+    const tag = createHash("sha1").update(readFileSync(new URL(`../../vmc-adv-sizer/${f}`, import.meta.url))).digest("hex").slice(0, 8);
+    const used = [...html.matchAll(new RegExp(`${f.replace(".", "\\.")}\\?v=([0-9a-f]{8})`, "g"))].map(m => m[1]);
+    assert.ok(used.length > 0 && used.every(t => t === tag), `${f}: update its ?v= tag in vmc-adv-sizer/index.html`);
+  }
+  // not linked from anywhere on the site, and not in the sitemap or the blog build's page list
+  for (const f of ["sitemap.xml", "blog/build.py", "index.html", "vmc-sizing/index.html"]) assert.doesNotMatch(readFileSync(new URL(`../../${f}`, import.meta.url), "utf8"), /vmc-adv-sizer/, f);
+});
+
+// ----- Multiple regions and host type per cluster -----
+// The engine with the preview's regions.js (the page loads regions.js before the engine)
+const vmA: any = await import("node:vm");
+const { vmcEngineSource } = await import("../baseline/vmc.mjs");
+const R: any = (() => { const ctx: any = {}; vmA.createContext(ctx);
+  vmA.runInContext(`${readFileSync(new URL("../../vmc-adv-sizer/regions.js", import.meta.url), "utf8")}\n${vmcEngineSource(html)}\nglobalThis.__x = { size, sizeRegion, hostBom, DEFAULTS, HOSTS, VMC_REGIONS };`, ctx); return ctx.__x; })();
+const S1 = (o: any = {}) => ({ ...JSON.parse(JSON.stringify(R.DEFAULTS)), customer: "", region: "us-east-1", notes: "", ...o });
+const grp = (name: string, vms: number, vcpu: number, ram: number, used: number, opts: any = {}) => ({ id: name, name, source: "manual", include: true,
+  values: { vms, vcpu, vramGiB: ram, usedTiB: used, allocTiB: used * 2, templTiB: 0 }, opts: { cpuPeak: 0, ramPeak: 0, cores: 0, stretch: true, tier: false, place: "auto", drTo: "", drMode: "storage", ...opts }, meta: null });
+// an estate across four sites, like the ACME sizing (US East, London, Sydney, Hong Kong)
+const estate = () => [grp("om", 5953, 27535, 112025, 762), grp("uk", 1541, 8023, 34251, 207, { region: "eu-west-2" }),
+  grp("sy", 67, 360, 1432, 9, { region: "ap-southeast-2" }), grp("hk", 423, 2080, 8418, 54, { region: "ap-east-1" })];
+
+test("Regions: each region is sized on its own and the results add up; SDDCs are numbered across regions and tagged", () => {
+  const S = S1(), r = R.size(S, estate());
+  assert.ok(r.multi); assert.equal(JSON.stringify(r.regions.map((x: any) => x.code)), JSON.stringify(["us-east-1", "eu-west-2", "ap-southeast-2", "ap-east-1"]));
+  for (const x of r.regions) {
+    const alone = R.size({ ...S, region: x.code, hostType: x.code === "ap-east-1" ? "i4i.metal" : S.hostType }, estate().filter((g: any) => (g.opts.region || "us-east-1") === x.code).map((g: any) => ({ ...g, opts: { ...g.opts, region: "" } })));
+    assert.equal(JSON.stringify([x.hosts, x.n, x.clusters]), JSON.stringify([alone.hosts, alone.n, alone.clusters]), x.code);
+  }
+  assert.equal(r.hosts, r.regions.reduce((a: number, x: any) => a + x.hosts, 0));
+  assert.equal(r.n, r.sddcs.length); assert.equal(r.clusters, r.sddcs.reduce((a: number, x: any) => a + x.clusters.length, 0));
+  r.sddcs.forEach((x: any, i: number) => { assert.ok(x.region); for (const c of x.clusters) assert.equal(c.sddc, i + 1); });
+  assert.equal(r.cores, r.sddcs.flatMap((x: any) => x.clusters).reduce((a: number, c: any) => a + c.total * c.hostCores, 0));
+  const bom = R.hostBom(r); assert.equal(bom.reduce((a: number, x: any) => a + x.hosts, 0), r.hosts); assert.equal(bom.reduce((a: number, x: any) => a + x.cores, 0), r.cores);
+  // the host type comparison sizes every region on one host type
+  const all4 = R.size(S, estate(), { hostId: "i4i.metal" }); assert.ok(all4.sddcs.every((x: any) => x.hostDefault === "i4i.metal"));
+});
+
+test("Regions: a host type the region doesn't offer falls back to i4i.metal, flagged; a region without stretched clusters runs single AZ; opt-in regions are noted", () => {
+  const r = R.size(S1(), estate());
+  const hk = r.regions.find((x: any) => x.code === "ap-east-1");
+  assert.equal(R.VMC_REGIONS.find((x: any) => x.code === "ap-east-1").i7i, undefined, "Hong Kong isn't on the i7i list");
+  assert.equal(JSON.stringify([hk.host, hk.fallback, hk.wanted]), JSON.stringify(["i4i.metal", true, "i7i.metal-24xl"]));
+  assert.ok(r.sddcs.filter((x: any) => x.region === "ap-east-1").every((x: any) => x.hostDefault === "i4i.metal" && x.clusters.every((c: any) => c.hostCores === 64)));
+  assert.ok(r.warnings.some((w: any) => /Hong Kong.*i7i\.metal-24xl isn't offered in this region.*i4i\.metal/.test(w.t)));
+  assert.ok(r.warnings.some((w: any) => /Hong Kong.*opt-in region/.test(w.t)));
+  // a project in US West (N. California) with stretched clusters on: single AZ, flagged
+  const w1 = R.size(S1({ region: "us-west-1", stOn: true }), [grp("a", 500, 2000, 8000, 50)]);
+  assert.ok(!w1.stAny); assert.ok(w1.warnings.some((w: any) => /doesn't support stretched clusters/.test(w.t)));
+  // other regions: stretched only when set for that region
+  const st = R.size(S1({ stOn: true, regionCfg: { "eu-west-2": { stOn: true } } }), estate());
+  assert.ok(st.sddcs.find((x: any) => x.region === "eu-west-2").stretched); assert.ok(!st.sddcs.find((x: any) => x.region === "ap-southeast-2").stretched);
+  // a region's own host type
+  const i4uk = R.size(S1({ regionCfg: { "eu-west-2": { hostType: "i4i.metal" } } }), estate());
+  assert.ok(i4uk.sddcs.filter((x: any) => x.region === "eu-west-2").every((x: any) => x.hostDefault === "i4i.metal"));
+});
+
+test("Host type per cluster: a group on its own host type gets clusters of that type; Cluster-1 keeps the region's type; no cluster mixes types", () => {
+  const g = [grp("app", 3000, 12000, 48000, 300), grp("sql", 400, 3200, 25600, 80, { host: "i4i.metal" })];
+  const r = R.size(S1(), g), cl = r.sddcs.flatMap((x: any) => x.clusters);
+  assert.ok(!cl[0].host, "Cluster-1 runs the region's host type");
+  const sql = cl.filter((c: any) => c.groups.includes("sql")), app = cl.filter((c: any) => c.groups.includes("app"));
+  assert.ok(sql.length > 0 && sql.every((c: any) => c.host === "i4i.metal" && c.hostCores === 64 && !c.groups.includes("app")));
+  assert.ok(app.every((c: any) => !c.host && c.hostCores === 48));
+  const bom = R.hostBom(r); assert.equal(bom.map((x: any) => x.id).sort().join(","), "i4i.metal,i7i.metal-24xl");
+  assert.equal(bom.reduce((a: number, x: any) => a + x.hosts, 0), r.hosts);
+  // the same host type as the region's is no override; the comparison (hostId) ignores group host types
+  assert.deepStrictEqual(R.size(S1(), [g[0], { ...g[1], opts: { ...g[1].opts, host: "i7i.metal-24xl" } }]).hosts, R.size(S1(), [g[0], { ...g[1], opts: { ...g[1].opts, host: "" } }]).hosts);
+  assert.ok(R.size(S1(), g, { hostId: "i7i.metal-24xl" }).sddcs.flatMap((x: any) => x.clusters).every((c: any) => !c.host));
+  // a group's host type the region doesn't offer: i4i.metal, flagged
+  const hk = R.size(S1({ region: "ap-east-1", hostType: "i4i.metal" }), [grp("a", 1000, 4000, 16000, 100), grp("b", 200, 800, 3200, 20, { host: "i7i.metal-24xl" })]);
+  assert.ok(hk.warnings.some((w: any) => /b: i7i\.metal-24xl isn't offered in Asia Pacific \(Hong Kong\).*i4i\.metal/.test(w.t)));
+  assert.ok(hk.sddcs.flatMap((x: any) => x.clusters).every((c: any) => !c.host || c.host === "i4i.metal"));
+});
+
+test("Regions: a project region that changes nothing gives exactly the VMC sizer's result (no new fields)", () => {
+  const g = estate().slice(0, 1);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(R.size(S1({ region: "us-east-1" }), g))), JSON.parse(JSON.stringify(R.size(S1({ region: "" }), g))));
+  assert.equal(R.size(S1(), g).regions, undefined);
+});
