@@ -96,6 +96,8 @@ function usageBlocks(cap, stretched) {
   return out;
 }
 // a region's name when the page's region list is loaded (the report module runs in the page)
+// an SDDC's region: its own (set per SDDC) or the project region
+const regOf = (x, S) => (x && x.region) || (S && S.region) || "";
 const regionName = (code) => { const l = typeof globalThis !== "undefined" && globalThis.VMC_REGIONS; const x = l && l.find(y => y.code === code); return x ? x.name : code; };
 // The topology: one figure per SDDC (topo: the page's parts, each { id, sddc, cont }), or one figure for every SDDC
 function topoFigs(r, topo, S) {
@@ -104,7 +106,7 @@ function topoFigs(r, topo, S) {
   for (const q of topo) {
     const x = r.sddcs[q.sddc]; if (!x) continue;
     const dr = [...new Set(x.clusters.filter(c => c.dr).flatMap(c => c.groups))];
-    out.push(fig(q.id, `SDDC ${q.sddc + 1}${x.region ? ` (${regionName(x.region)})` : ""}${q.cont ? " (continued)" : ""}: ${nf(x.total)} hosts, ${nf(x.clusters.length)} cluster${x.clusters.length === 1 ? "" : "s"}, ${x.appliance === "large" ? "Large" : "Medium"} appliances${x.stretched ? ", stretched" : S.stOn ? ", single AZ" : ""}${x.cidr ? `, management CIDR ${x.cidr.rec || x.cidr.fit}` : ""}${dr.length ? `; DR replicas of ${dr.join(", ")}` : ""}.`));
+    out.push(fig(q.id, `SDDC ${q.sddc + 1}${regOf(x, S) ? ` (${regionName(regOf(x, S))})` : ""}${q.cont ? " (continued)" : ""}: ${nf(x.total)} hosts, ${nf(x.clusters.length)} cluster${x.clusters.length === 1 ? "" : "s"}, ${x.appliance === "large" ? "Large" : "Medium"} appliances${x.stretched ? ", stretched" : r.stAny ? ", single AZ" : ""}${x.cidr ? `, management CIDR ${x.cidr.rec || x.cidr.fit}` : ""}${dr.length ? `; DR replicas of ${dr.join(", ")}` : ""}.`));
   }
   return out;
 }
@@ -125,7 +127,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
   const h = r.host, inc = groups.filter(g => g.include), w = r.workload;
   const lim = LIMIT[r.limiter] || r.limiter;
   const sddcType = (x) => (x.stretched ? "stretched (two AZs, vSAN OSA)" : "single AZ (vSAN ESA)");
-  const role = (c, i) => (c.role === "mgmt" ? "Cluster-1 (management only)" : c.role === "shared" ? "Cluster-1 (management + workloads)" : `Cluster-${i + 1}`) + (c.hostId ? ` · ${c.hostId}` : "") + (c.dr ? " · DR replica" : "") + (c.stretched ? " · stretched" : S.stOn ? " · single AZ" : "") + (c.setHosts ? " · set hosts" : "");
+  const role = (c, i) => (c.role === "mgmt" ? "Cluster-1 (management only)" : c.role === "shared" ? "Cluster-1 (management + workloads)" : `Cluster-${i + 1}`) + (c.hostId ? ` · ${c.hostId}` : "") + (c.dr ? " · DR replica" : "") + (c.stretched ? " · stretched" : r.stAny ? " · single AZ" : "") + (c.setHosts ? " · set hosts" : "");
   const storPct = S.storPct !== undefined && isFinite(+S.storPct) ? Math.min(100, Math.max(0, +S.storPct)) : (S.storageBasis === "allocated" ? 100 : 0);
   const stor = (x) => x.usedTiB + (x.allocTiB - x.usedTiB) * storPct / 100;
   const stList = r.sddcs.map((x, i) => x.stretched ? `SDDC ${i + 1} ${x.clusters.map((c, ci) => c.stretched ? `Cluster-${ci + 1}${ci === 0 ? (c.role === "mgmt" ? " (management)" : " (management + workloads)") : ""}${c.setHosts ? ` (set ${c.setHosts} hosts)` : ""}` : "").filter(Boolean).join(", ")}` : "").filter(Boolean).join("; ");
@@ -139,13 +141,13 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
   const execItems = [
     `Driven by ${DRIVEN[r.limiter] || r.limiter}.`,
     ...(r.bom ? [`Host types: ${r.bom.map(b => `${nf(b.hosts)} × ${b.id}`).join(" + ")}, set per cluster.`] : []),
-    ...(r.sddcs.some(x => x.region) ? [`Regions: ${r.sddcs.map((x, i) => `SDDC ${i + 1} ${x.region ? regionName(x.region) : "in the project region"}`).join("; ")}.`] : []),
+    ...(r.sddcs.some(x => x.region) ? [`Regions: ${r.sddcs.map((x, i) => `SDDC ${i + 1} ${regionName(regOf(x, S))}`).join("; ")}.`] : []),
     `Recommended: ${nf(r.hosts)} × ${h.id} (${nf(h.cores)} physical cores, ${nf(h.ramGiB)} GiB, ${nf(raw, 2)} TiB raw each)${h.future ? " (not yet offered on VMC: estimate only)" : ""}, ${r.n === 1 ? "one SDDC" : `${nf(r.n)} SDDCs`}, ${nf(r.clusters)} cluster${r.clusters === 1 ? "" : "s"}, ${nf(r.cores)} physical cores.`,
     `The host count is set by ${lim}: CPU needs ${nf(r.need.cpu)} hosts, memory ${nf(r.need.ram)}, storage ${nf(r.need.stor)}${S.haSpare > 0 ? `, plus ${S.haSpare === 1 ? "one host" : `${nf(S.haSpare)} hosts`} per cluster reserved for HA admission control${r.sddcs.some(x => x.stretched) ? " (in each AZ when stretched)" : ""}` : "; no host is reserved for HA admission control (VMC auto-remediation)"}.`,
     `Workload: ${nf(w.vms)} VMs, ${nf(w.vcpu)} vCPU (${nf(r.vcpuPerCore, 2)} per physical core), ${nf(w.vramGiB)} GiB vRAM, ${nf(stor(w), 1)} TiB of storage (${storPct >= 100 ? "allocated" : storPct <= 0 ? "guest used" : `guest used + ${storPct}% of the gap to allocated`})${S.growth ? `, plus ${S.growth}% growth` : ""}.`,
     `Storage: vSAN ${r.vsanPct === null ? "not used for workloads" : `${pct(r.vsanPct)} used (${nf(r.vsanDemand, 1)} of ${nf(r.vsanUsable, 1)} TiB usable)`}${r.fsxTiB ? `; ${nf(r.fsxTiB, 1)} TiB on FSx for NetApp ONTAP` : ""}.`,
     ...(best ? [rankSummary(ranked)] : []),
-    ...(S.stOn ? [`Stretched clusters across two availability zones: ${r.sddcs.map((x, i) => `SDDC ${i + 1} ${sddcType(x)}`).join("; ")}. Stretched clusters: ${stList || "none"}; the other clusters run in one AZ.`] : []),
+    ...(r.stAny ? [`Stretched clusters across two availability zones: ${r.sddcs.map((x, i) => `SDDC ${i + 1} ${sddcType(x)}`).join("; ")}. Stretched clusters: ${stList || "none"}; the other clusters run in one AZ.`] : []),
     ...(set ? [`Sizing assumptions: ${set}.`] : []),
   ];
 
@@ -157,12 +159,12 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
     const kv = [...(set ? [["Assumption set", set]] : []), ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["CPU utilization", `${S.cpuUtil ?? 100}%`], ["Memory utilization", `${S.memUtil ?? 100}%`], ["Host memory overhead (ESA / OSA)", `${S.memOvEsa ?? 0} / ${S.memOvOsa ?? 0} GiB per host`], ["HA admission control", S.haSpare ? `${S.haSpare} host${S.haSpare > 1 ? "s" : ""} per cluster` : "none (VMC auto-remediation)"], ["Max VMs per host", S.maxVmsHost ? nf(S.maxVmsHost) : "no limit"], ["CPU performance (× i4i)", `${h.id} ${nf((Number((S.hostPerf || {})[h.id]) > 0 ? +S.hostPerf[h.id] : (h.perf || 1)), 2)}: workload ${nf(S.cpuRatio * (Number((S.hostPerf || {})[h.id]) > 0 ? +S.hostPerf[h.id] : (h.perf || 1)), 2)} vCPU per core`], ["SDDC appliance vCPU per core", S.mgmtCpuRatio ? `${S.mgmtCpuRatio}:1` : "at the CPU ratio"], ["Target RAM ratio", `${S.ramRatio}:1`], ["Host memory reserve", `${S.memReserve}%`], ["Memory fill target", `${S.memFill}%`],
       ["VM memory overhead", `${S.vmOverhead}%`], ["Growth over the term", `${S.growth}%`], ["Size storage on", storPct >= 100 ? "allocated" : storPct <= 0 ? "guest used" : `guest used + ${storPct}% of the gap to allocated`], ["vSAN overhead (ESA / OSA)", `${S.vsanOvEsa ?? 0}% / ${S.vsanOvOsa ?? 0}% of raw`], ["vSAN free-space reserve", `${S.vsanSlack}%`],
       ["Compression ratio", `${S.compression}:1`], ["Max hosts per cluster", nf(S.maxCluster)], ["Clusters per SDDC (max)", nf(S.maxClusters)], ["Management cluster", S.mgmtCluster === "separate" ? `separate (${S.mgmtHosts} hosts)` : "shared with workloads"],
-      ["SDDC appliance size", S.appliance], ["Stretched clusters", S.stOn ? "on" : "off"], ["FSx for NetApp ONTAP", S.extOn ? `${S.extPct}% of workload storage` : "off"], ["Memory tiering", S.tierOn ? `on (${S.tierRatio}% of DRAM, active ${S.activePct}%)` : "off"],
+      ["SDDC appliance size", S.appliance], ["Stretched clusters", r.stAny ? "on" : "off"], ["FSx for NetApp ONTAP", S.extOn ? `${S.extPct}% of workload storage` : "off"], ["Memory tiering", S.tierOn ? `on (${S.tierRatio}% of DRAM, active ${S.activePct}%)` : "off"],
       ["HCX", S.hcxOn ? `on (${S.hcxNe} Network Extension${S.hcxNe === 1 ? "" : "s"}${S.hcxNeHa ? ", HA" : ""})` : "off"], ["VMware Live Recovery", S.vlrOn ? `on (${nf(r.drVms || S.vlrVms)} protected VMs)` : "off"], ["vDefend distributed IDS/IPS", S.afwOn ? "on" : "off"], ["Extra NSX Edge pairs", S.multiEdge ? nf(S.edgePairs) : "none"]];
     const rows = []; for (let i = 0; i < kv.length; i += 2) rows.push([...kv[i], ...(kv[i + 1] || ["", ""])]); return rows;
   })());
 
-  const sddcRows = r.sddcs.flatMap((x, i) => x.clusters.map((c, ci) => [ci === 0 ? `SDDC ${i + 1}${x.region ? ` (${regionName(x.region)})` : ""}` : "", role(c, ci), c.stretched ? `${nf(c.total)} (${nf(c.total / 2)} per AZ)` : nf(c.total), nf(c.total * c.hostCores), nf(c.total * c.effRamGiB),
+  const sddcRows = r.sddcs.flatMap((x, i) => x.clusters.map((c, ci) => [ci === 0 ? `SDDC ${i + 1}${regOf(x, S) ? ` (${regionName(regOf(x, S))})` : ""}` : "", role(c, ci), c.stretched ? `${nf(c.total)} (${nf(c.total / 2)} per AZ)` : nf(c.total), nf(c.total * c.hostCores), nf(c.total * c.effRamGiB),
     nf(c.vsanUsable, 1), c.atMin ? `minimum (${c.floor})` : (LIMIT[c.limiter] || c.limiter), c.prot]));
   const sddcBlocks = [
     p(`${r.n === 1 ? "One SDDC" : `${nf(r.n)} SDDCs`}${r.n > 1 && r.splitWhy ? ` (split by ${r.splitWhy === "hosts" ? "the hosts-per-SDDC limit" : r.splitWhy})` : ""}. ${r.sddcs.map((x, i) => `SDDC ${i + 1}: ${sddcType(x)}, ${x.appliance === "large" ? "Large" : "Medium"} appliances, management CIDR ${x.cidr.label}`).join("; ")}.`),
@@ -229,24 +231,26 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
 export function hostReport({ S, r, sources = [], today, tool = "VMware Cloud on AWS Advanced Sizer", set = "", region = "", notes = [], deducted = "", cap = null, topo = null }) {
   const a = r.avg, LIM = { cpu: "CPU", ram: "RAM", stor: "Storage" };
   const fin = (v) => (isFinite(v) ? nf(v) : "no limit");
-  const summary = `${nf(r.vms)} VMs of ${a.vcpu} vCPU, ${nf(a.ram)} GiB RAM and ${nf(a.stor)} GiB storage fit on ${nf(r.hosts)} × ${r.host.id} hosts in ${r.n === 1 ? "1 SDDC" : `${nf(r.n)} SDDCs`} (${nf(r.clusters)} cluster${r.clusters === 1 ? "" : "s"}), limited by ${LIMIT[r.limiter] || r.limiter}.`;
+  const summary = `${nf(r.vms)} VMs of ${a.vcpu} vCPU, ${nf(a.ram)} GiB RAM and ${nf(a.stor)} GiB storage fit on ${r.bom ? `${nf(r.hosts)} hosts (${r.bom.map(b => `${nf(b.hosts)} × ${b.id}`).join(" + ")})` : `${nf(r.hosts)} × ${r.host.id} hosts`} in ${r.n === 1 ? "1 SDDC" : `${nf(r.n)} SDDCs`} (${nf(r.clusters)} cluster${r.clusters === 1 ? "" : "s"}), limited by ${LIMIT[r.limiter] || r.limiter}.`;
   const items = [
     `On its own, CPU would allow ${fin(r.by.cpu)} VMs, memory ${fin(r.by.ram)} and storage ${fin(r.by.stor)}.`,
     `Physical cores: ${nf(r.cores)}; at ${nf(r.vms)} VMs that is ${nf(a.vcpu * r.vms / Math.max(1, r.cores), 2)} vCPU per core.`,
     ...(deducted ? [deducted] : []),
     ...(r.vmsToday !== null && r.vmsToday !== undefined ? [`Growth over the term (${S.growth}%) is applied to each VM: ${nf(r.vmsToday)} fit today; ${nf(r.vms)} leaves room for that growth.`] : []),
     ...(r.host.future ? [`${r.host.id} isn't offered on VMware Cloud on AWS yet: these figures use the EC2 specification and are an estimate.`] : []),
+    ...(r.bom ? [`Host types: ${r.bom.map(b => `${nf(b.hosts)} × ${b.id}`).join(" + ")}, set per cluster.`] : []),
+    ...(r.sddcs.some(x => x.region) ? [`Regions: ${r.sddcs.map((x, i) => `SDDC ${i + 1} ${regionName(regOf(x, S))}`).join("; ")}.`] : []),
     ...(set ? [`Sizing assumptions: ${set}.`] : []),
-    ...(S.stOn ? [`Stretched clusters: ${r.sddcs.map((x, i) => x.stretched ? `SDDC ${i + 1} ${x.clusters.map((c, ci) => (c.stretched ? `Cluster-${ci + 1}` : "")).filter(Boolean).join(", ")}` : "").filter(Boolean).join("; ") || "none"}; each holds its VMs in both AZs.`] : []),
+    ...(r.stAny ? [`Stretched clusters: ${r.sddcs.map((x, i) => x.stretched ? `SDDC ${i + 1} ${x.clusters.map((c, ci) => (c.stretched ? `Cluster-${ci + 1}` : "")).filter(Boolean).join(", ")}` : "").filter(Boolean).join("; ") || "none"}; each holds its VMs in both AZs.`] : []),
   ];
   const kv = [...(set ? [["Assumption set", set]] : []), ["Average VM size", `${a.vcpu} vCPU · ${nf(a.ram)} GiB · ${nf(a.stor)} GiB`], ["Host type", r.host.id + (r.host.future ? " (not yet on VMC: estimate)" : "")], ["Growth over the term", `${S.growth || 0}%`],
     ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["Target RAM ratio", `${S.ramRatio}:1`],
     ["VM memory overhead", `${S.vmOverhead}%`], ["Memory fill target", `${S.memFill}%`], ["CPU utilization", `${S.cpuUtil ?? 100}%`], ["Memory utilization", `${S.memUtil ?? 100}%`], ["Host memory overhead (ESA / OSA)", `${S.memOvEsa ?? 0} / ${S.memOvOsa ?? 0} GiB per host`], ["HA admission control", S.haSpare ? `${S.haSpare} host${S.haSpare > 1 ? "s" : ""} per cluster` : "none"], ["Max VMs per host", S.maxVmsHost ? nf(S.maxVmsHost) : "no limit"], ["CPU performance (× i4i)", nf(Number((S.hostPerf || {})[r.host.id]) > 0 ? +S.hostPerf[r.host.id] : (r.host.perf || 1), 2)], ["vSAN overhead (ESA / OSA)", `${S.vsanOvEsa ?? 0}% / ${S.vsanOvOsa ?? 0}% of raw`],
     ["vSAN free-space reserve", `${S.vsanSlack}%`], ["Compression ratio", `${S.compression}:1`], ["Management cluster", S.mgmtCluster === "dedicated" ? "Cluster-1 runs management only" : "Cluster-1 runs management and workloads"],
-    ["Stretched clusters", S.stOn ? "on" : "off"], ["FSx for NetApp ONTAP", S.extOn ? `${S.extPct}% of VM storage` : "off"]];
+    ["Stretched clusters", r.stAny ? "on" : "off"], ["FSx for NetApp ONTAP", S.extOn ? `${S.extPct}% of VM storage` : "off"]];
   const rows2 = []; for (let i = 0; i < kv.length; i += 2) rows2.push([...kv[i], ...(kv[i + 1] || ["", ""])]);
-  const rows = r.sddcs.flatMap((x, i) => x.clusters.map((c, ci) => [ci === 0 ? `SDDC ${i + 1}` : "",
-    (ci === 0 ? (c.role === "mgmt" ? "Cluster-1 (management only)" : "Cluster-1 (management + workloads)") : `Cluster-${ci + 1}`) + (c.stretched ? " · stretched" : S.stOn ? " · single AZ" : ""),
+  const rows = r.sddcs.flatMap((x, i) => x.clusters.map((c, ci) => [ci === 0 ? `SDDC ${i + 1}${regOf(x, S) ? ` (${regionName(regOf(x, S))})` : ""}` : "",
+    (ci === 0 ? (c.role === "mgmt" ? "Cluster-1 (management only)" : "Cluster-1 (management + workloads)") : `Cluster-${ci + 1}`) + (c.hostId ? ` · ${c.hostId}` : "") + (c.stretched ? " · stretched" : r.stAny ? " · single AZ" : ""),
     c.stretched ? `${nf(c.total)} (${nf(c.total / 2)} per AZ)` : nf(c.total), nf(c.vms), pct(c.total ? c.d.cores / (c.total * c.hostCores * ((1 + (S.htWeight || 0) / 100) * (1 - (S.cpuHeadroom || 0) / 100))) : null),
     pct(c.total ? c.d.ram / (c.total * c.effRamGiB) : null), pct(c.vsanUsable ? c.d.vsan / c.vsanUsable : null), c.role === "mgmt" ? "–" : LIM[Object.entries(c.by).sort((p1, q) => p1[1] - q[1])[0][0]], c.prot]));
   return {

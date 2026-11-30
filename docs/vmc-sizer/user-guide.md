@@ -162,8 +162,7 @@ so memory sizing doesn't change.
 
 | Field | Default | Meaning |
 |---|---|---|
-| Use stretched clusters | Off | SDDC 1 stretched, with Cluster-1 stretched (see below). |
-| Advanced: set each SDDC and cluster | Off | Lists every SDDC and cluster to set one by one (see *Advanced* below). |
+| Advanced: set each SDDC and cluster | Off | Off: every SDDC is single AZ, in the project region, on the Host type card's host. On: lists every SDDC and cluster to set one by one, including stretched SDDCs (see *Advanced* below). |
 | SDDC appliance size | Auto | Medium (34 vCPU, 116 GB) or Large (68 vCPU, 240 GB) vCenter, NSX Manager and Edge appliances. Auto picks Large above 30 hosts or 3,000 VMs. |
 | SDDCs | Auto | Fewest SDDCs, or a fixed number to split the estate on purpose. |
 | Cluster-1 | Management + workloads | Or *Management only*, with its own host count (*Management cluster hosts*, default 4). |
@@ -184,11 +183,19 @@ choice made above it and follows it until you change it in the list; changed set
   cluster and SDDC counts can change. The results show the mix ("247 × i7i.metal-24xl + 16 × i4i.metal").
 - Choices follow cluster numbers: if a change renumbers the clusters, a choice stays on its number, and one for a cluster that no
   longer exists is kept and listed in the checks. Each row shows the workload it runs.
-- Turning Advanced off sizes on the choices above again and keeps the list's settings. The Recommendation card still compares every
+- **Hosts per cluster:** leave on Auto, or set it. A single-AZ cluster takes 2–16 hosts (up to *Max hosts per cluster*), a stretched
+  cluster an even 2–16. The set number is the cluster's size; workload that doesn't fit moves to the next cluster, so clusters and
+  SDDCs re-size. A number below VMC's minimum (3 for Cluster-1 with Large appliances or for a single-AZ cluster in a stretched SDDC)
+  or below what Cluster-1's management load needs is raised, and the checks say so.
+- Every SDDC is labelled with its region (the project region unless set here) in the results, diagram, report and Excel.
+- In host-based sizing the list works the same way; host counts come from the layout, and each cluster's VMs are worked out on its
+  own host type. Region, host mix and the region notes show as in workload sizing.
+- Turning Advanced off sizes on the choices above again (every SDDC single AZ) and keeps the list's settings. The Recommendation card still compares every
   host type with all clusters on that type.
 
-**Stretched clusters.** With *Use stretched clusters* on, SDDC 1 is stretched and the other SDDCs start as single AZ; turn on
-*Advanced* to change any SDDC. In a stretched SDDC:
+**Stretched clusters.** Turn on *Advanced* and set an SDDC's type to *Stretched*; every SDDC starts as single AZ. (Saved sizings
+that used the old *Use stretched clusters* checkbox open with Advanced on and SDDC 1 stretched, so they size as before.) In a
+stretched SDDC:
 
 - Cluster-1 is always stretched. Tick other clusters to stretch them too.
 - A stretched cluster holds the full workload in each AZ, up to 16 hosts (8 per AZ). Its host count can be left on Auto or set
