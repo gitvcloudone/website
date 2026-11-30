@@ -33,8 +33,11 @@ export function fieldHtml(f: Field, value: unknown, edit: Record<string, unknown
   const da = `data-edit="${attr({ ...edit, key: f.key })}" data-type="${f.type}"${off ? " disabled" : ""}`;
   const why = f.why ? ` <span class="why" tabindex="0" role="note" title="${esc(f.why)}" aria-label="${esc(f.why)}">?</span>` : "";
   const mark = changed ? ` <span class="chg" title="Changed from the default (${esc(String(f.def))})">changed</span>` : "";
-  const cls = `f${off ? " dim" : ""}${changed ? " changed" : ""}`;
-  if (f.type === "bool") return `<label class="toggle${off ? " dim" : ""}${changed ? " changed" : ""}"><input type="checkbox" ${value ? "checked" : ""} ${da}> ${esc(f.label)}${why}${mark}</label>`;
+  // a dropdown with long choices gets two columns where the row has room (studio.css), so its value isn't cut short
+  const wide = f.type === "select" && Math.max(0, ...(f.choices || []).map(c => String(c[1]).length)) > 18;
+  const cls = `f${off ? " dim" : ""}${changed ? " changed" : ""}${wide ? " wide" : ""}`;
+  const text = labelText(f.label, why + mark);
+  if (f.type === "bool") return `<label class="toggle${off ? " dim" : ""}${changed ? " changed" : ""}"><input type="checkbox" ${value ? "checked" : ""} ${da}> <span>${text}</span></label>`;
   let input: string;
   if (f.type === "select") {
     const num = (f.choices || []).some(c => typeof c[0] === "number");
@@ -42,7 +45,13 @@ export function fieldHtml(f: Field, value: unknown, edit: Record<string, unknown
   } else if (f.type === "textarea") input = `<textarea rows="2" ${da} placeholder="${esc(f.placeholder || "")}">${esc(value)}</textarea>`;
   else if (f.type === "number") input = `<input type="number" value="${esc(value)}" ${f.min !== undefined ? `min="${f.min}"` : ""} ${f.max !== undefined ? `max="${f.max}"` : ""} step="${f.step ?? 1}" ${da}>`;
   else input = `<input type="text" value="${esc(value)}" placeholder="${esc(f.placeholder || "")}" ${da}>`;
-  return `<label class="${cls}"><span class="lbl">${esc(f.label)}${why}${mark}</span>${input}</label>`;
+  return `<label class="${cls}"><span class="lbl">${text}</span>${input}</label>`;
+}
+/** A label with its marks (? and "changed") joined to the last word, so the marks wrap with it instead of onto a line alone. */
+export function labelText(label: string, marks: string): string {
+  if (!marks) return esc(label);
+  const i = label.lastIndexOf(" ");
+  return i < 0 ? `<span class="nw">${esc(label)}${marks}</span>` : `${esc(label.slice(0, i))} <span class="nw">${esc(label.slice(i + 1))}${marks}</span>`;
 }
 export const fields = (fs: Field[], obj: Record<string, unknown>, edit: Record<string, unknown>) => fs.map(f => fieldHtml(f, obj[f.key], edit)).join("");
 export const btn = (act: string, label: string, o: Record<string, unknown> = {}, cls = "link") => `<button type="button" class="${cls}" data-xact="${attr({ act, ...o })}">${esc(label)}</button>`;
@@ -207,7 +216,7 @@ function treeHtml(d: Design, r: SizingResult, sel: string) {
 function instPanel(d: Design, inst: Instance) {
   const ii = d.topology.instances.indexOf(inst);
   const prof: Field = ii === 0
-    ? { key: "profile", label: "Deployment model", type: "select", choices: [["", `${d.fleet.profile} (the fleet model, under Fleet management)`]], on: false }
+    ? { key: "profile", label: "Deployment model", type: "select", choices: [["", `${d.fleet.profile} (set in Fleet management)`]], on: false }
     : { key: "profile", label: "Deployment model", type: "select", choices: [["", `Same as fleet (${d.fleet.profile})`], ...Object.keys(PROFILES).map(k => [k, k] as Choice)], why: "An additional instance can use a different model from the fleet, e.g. a smaller remote site." };
   return `<h3>${esc(inst.name)} <span class="hint">instance${ii === 0 ? " · fleet management runs here" : ""}</span></h3>
     <div class="grid">${fieldHtml({ key: "name", label: "Instance name", type: "text" }, inst.name, { t: "node", id: inst.id })}${fieldHtml(prof, ii === 0 ? "" : inst.profile || "", { t: "node", id: inst.id })}</div>

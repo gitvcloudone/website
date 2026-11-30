@@ -29,7 +29,8 @@ header.top p { margin: 0; color: var(--muted); font-size: 13px; }
 .card > header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .hint { color: var(--muted); font-size: 12.5px; }
 .results { position: sticky; top: 72px; max-height: calc(100vh - 84px); overflow: auto; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 14px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 14px; container-type: inline-size; }
+@container (min-width: 354px) { .grid > label.f.wide { grid-column: span 2; } }   /* two columns fit: long dropdowns take both */
 label.f { display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); }
 /* form fields: label text on top, control pinned to the bottom of the row at one height */
 .grid > label.f { grid-template-rows: 1fr auto; align-items: end; }
@@ -37,7 +38,12 @@ label.f { display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); }
 label.f span.u { color: var(--muted); }
 input[type=number], input[type=text], select, textarea {
   font: 14px var(--mono); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; width: 100%; }
-input[type=text], textarea { font-family: var(--body); }
+input[type=text], textarea, select { font-family: var(--body); }   /* numbers keep the monospace font; words in it ran long and cut dropdown values short */
+@media (max-width: 480px) { select { font-size: 13px; padding-left: 6px; padding-right: 2px; } }
+/* notes take the whole row, with room to read them; checkboxes in a field row line up with the inputs beside them */
+.grid > label.f:has(> textarea) { grid-column: 1 / -1; grid-template-rows: auto; }
+.grid > label.f > textarea { min-height: 60px; resize: vertical; }
+.grid > label.toggle { align-self: end; min-height: 34px; }
 input:focus-visible, select:focus-visible, button:focus-visible, textarea:focus-visible, .hostcard:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
 .toggle { display: inline-flex; gap: 8px; align-items: center; font-weight: 500; cursor: pointer; }
@@ -154,12 +160,15 @@ a.btn.ghost { background: transparent; color: var(--accent); }
 .xsec > summary .step { margin-left: auto; font-size: 12px; }
 .xbody { display: grid; gap: 12px; margin-top: 12px; min-width: 0; }
 .xhead header { flex-wrap: wrap; gap: 6px 12px; }
-.lbl { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-.why { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--line); font: 600 10px var(--body); color: var(--muted); cursor: help; }
+/* a field label is plain text: its ? and "changed" marks follow the last word (kept together by .nw), so they never sit on a line of their own */
+.lbl { display: block; }
+.lbl .why, .lbl .chg, .toggle .why, .toggle .chg { margin-left: 4px; vertical-align: 1px; }
+.nw { white-space: nowrap; }
+.why { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--muted) 55%, transparent); font: 600 10px var(--body); color: var(--muted); cursor: help; }
 .why:hover, .why:focus { color: var(--accent); border-color: var(--accent); outline: none; }
 .chg { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .3px; color: var(--accent); }
 label.changed > select, label.changed > input[type=number], label.changed > input[type=text] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
-.dim { opacity: .5; }
+.dim { opacity: .7; }   /* greyed out but still readable */
 .ht, .addon { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
 .ht:first-child, .addon:first-child { border-top: 0; padding-top: 0; }
 .dh { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
@@ -178,7 +187,7 @@ label.changed > select, label.changed > input[type=number], label.changed > inpu
 .panel .reason { margin: 0; font-weight: 600; }
 table.groups input[type=number] { width: 84px; }
 table.groups input[type=text] { min-width: 140px; }
-table.groups select { max-width: 200px; }
+table.groups select { min-width: 150px; max-width: 220px; }
 table.edges label.f { gap: 2px; }
 table.edges .lbl .why { display: none; }
 @media (max-width: 720px) {
