@@ -805,7 +805,7 @@ test("VMC host card: workload vCPU per core follows the CPU ratio (redrawn with 
 test("VMC host-based Hosts card: no Set n clusters × m hosts row; + Cluster copies the last cluster's hosts", () => {
   const page = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
   assert.ok(!/data-hbfill|data-hbn=|data-hbh=|clusters × <input/.test(page), "the Set … Apply row is gone");
-  assert.match(page, /else if \(t\.dataset\.hbadd\) \{ const l = L\[\+t\.dataset\.hbadd\]; l\.push\(l\[l\.length - 1\]\); \}/);
+  assert.match(page, /else if \(t\.dataset\.hbadd\) \{ const l = L\[\+t\.dataset\.hbadd\]; l\.push\(l\.length \? l\[l\.length - 1\] : 4\); \}/);
   assert.match(page, /A new cluster starts with the last cluster's hosts\./);
 });
 
@@ -823,4 +823,28 @@ test("VMC matches Broadcom's VMware Cloud Sizer (v5.7.1, run 30 Nov 2026 at its 
     ["i7i.metal-24xl", [300, 4, 8, 100], "4"], ["i7i.metal-24xl", [3001, 1, 1, 10], "16"],
   ];
   for (const [h, w, want] of BROADCOM) assert.equal(run(h, w), want, `${h} ${w.join("/")}`);
+});
+
+test("VMC host-based Hosts card: a new sizing has no clusters (only + Cluster); the first cluster is 4 hosts; nothing sized or exported while empty", () => {
+  const page = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
+  assert.match(page, /const S = \{ \.\.\.DEFAULTS, hbLayout: \[\[\]\],/, "first visit");
+  assert.match(page, /\{ customer: "", region: "", notes: "", hbLayout: \[\[\]\],/, "Start new");
+  assert.match(page, /l\.push\(l\.length \? l\[l\.length - 1\] : 4\);/, "first + Cluster: 4 hosts, then copies the last");
+  assert.match(page, /if \(t\.id === "hbaddsddc"\) L\.push\(\[4\]\);/);
+  assert.match(page, /\$\{hbEmpty\(\) \? "<span><\/span>" : `<button type="button" class="ghost" id="hbaddsddc">\+ SDDC<\/button>`\}/, "+ SDDC once there's a cluster");
+  assert.match(page, /\$\{list\.length > 1 \|\| L\.length === 1 \? `<button type="button" class="link" data-hbrm=/, "the last cluster can go with one SDDC");
+  const rh = page.slice(page.indexOf("function recalcHosts() {"), page.indexOf("function recalcHosts() {") + 900);
+  assert.match(rh, /if \(hbEmpty\(\)\) \{/); assert.match(rh, /Add a cluster to see how many VMs fit\./); assert.match(rh, /<button type="button" disabled>Report \(Word\)<\/button>/);
+  assert.match(page, /if \(!S\.hbLayout\.length\) S\.hbLayout = \[\[\]\];   \/\/ saved with no clusters/, "a saved empty layout stays empty");
+  assert.match(page, /\(Array\.isArray\(src\.hbLayout\) \? src\.hbLayout : DEFAULTS\.hbLayout\)/, "old saves without a layout keep 4 hosts");
+});
+
+test("VMC host-based average VM: vCPU slider stops stay inside one socket (NUMA node), then go on in 8s; a note past one socket", () => {
+  const page = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
+  const src = page.slice(page.indexOf("const perSocket = "), page.indexOf("function renderAvg"));
+  const f = new Function(src + "; return { vcpuSteps, perSocket };")();
+  assert.deepEqual(f.vcpuSteps({ cores: 48, sockets: 2 }, 48), [1, 2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48], "i7i: 24 per socket");
+  assert.deepEqual(f.vcpuSteps({ cores: 64, sockets: 2 }, 64), [1, 2, 4, 6, 8, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64], "i4i: 32 per socket");
+  assert.match(page, /const stp = k === "vcpu" \? vcpuSteps\(hostById\(S\.hostType\), cap\[k\]\)/);
+  assert.match(page, /cores per socket on \$\{h\.id\}: a VM above \$\{perSocket\(h\)\} vCPU spans both NUMA nodes\./);
 });
