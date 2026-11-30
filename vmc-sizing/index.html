@@ -420,7 +420,7 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
   </section>
 
   <section class="card">
-    <header><h2>Sizing policy</h2><button class="link" type="button" id="resetpol">Reset to defaults</button></header>
+    <header><h2>Sizing policy</h2><span class="row" style="gap:14px"><button class="link" type="button" id="vdipol" title="Sizing policy for VDI desktops (Horizon, Citrix)">VDI desktops</button><button class="link" type="button" id="resetpol">Reset to defaults</button></span></header>
     <div class="grid">
       <label class="f">CPU ratio (vCPU : physical core)<input type="number" id="cpuRatio" data-k="cpuRatio" step="0.1" min="0.5"></label>
       <label class="f">Target RAM ratio (vRAM : host RAM)<input type="number" id="ramRatio" data-k="ramRatio" step="0.05" min="1" max="2"></label>
@@ -1395,11 +1395,18 @@ const S = { ...DEFAULTS, tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, custome
 // RAM ratio 1.25, 20% slack, 1.25 storage efficiency). Its other allowances are zero, so this calculator's memory reserve and fill go to 0% and 100%.
 const BROADCOM_SIZER = { cpuRatio: 4, htWeight: 25, cpuHeadroom: 15, vsanMemGiB: 18, memReserve: 0, memFill: 100, ramRatio: 1.25, vsanSlack: 20, compression: 1.25 };
 // This calculator's earlier defaults (until Nov 2026): physical cores only at 3:1, 8% host memory reserve, RAM filled to 90%, no overcommit, 25% slack.
+// VDI desktops: fitted to the Broadcom VMC Sizer's VDI results (quick sizer, Instant and Full Clone, i4i; measured 29 Nov 2026):
+// it sizes desktops without memory overcommit, with ~10% memory overhead per desktop, and CPU at about 154 two-vCPU desktops per
+// i4i host. The other policy values stay at their defaults. Its CPU cost has a fixed part per desktop, so desktops of 4+ vCPU
+// come out larger here than in Broadcom's sizer, and 1-vCPU desktops slightly smaller.
+const VDI_POLICY = { cpuRatio: 4.6, ramRatio: 1, vmOverhead: 10, memFill: 95 };
 const CONSERVATIVE = { cpuRatio: 3, htWeight: 0, cpuHeadroom: 0, vsanMemGiB: 0, memReserve: 8, memFill: 90, ramRatio: 1, vsanSlack: 25, compression: 1.25 };
 const POLICY_KEYS = ["cpuRatio", "ramRatio", "memReserve", "memFill", "vmOverhead", "growth", "htWeight", "cpuHeadroom", "vsanMemGiB", "haSpare"];
 function assumptionSet() {
   const same = (o) => Object.keys(BROADCOM_SIZER).every(k => Math.abs((+S[k] || 0) - (+o[k] || 0)) < 1e-9);
-  return same(BROADCOM_SIZER) ? "Default sizing policy" : same(CONSERVATIVE) ? "Conservative policy (this calculator's defaults until Nov 2026)" : "Custom sizing policy";
+  const vdi = { ...Object.fromEntries(POLICY_KEYS.map(k => [k, DEFAULTS[k]])), ...BROADCOM_SIZER, ...VDI_POLICY };
+  if ([...Object.keys(BROADCOM_SIZER), "vmOverhead"].every(k => Math.abs((+S[k] || 0) - (+vdi[k] || 0)) < 1e-9)) return "VDI sizing policy";   // growth and N+# aren't part of a policy
+  return same(BROADCOM_SIZER) && S.vmOverhead === DEFAULTS.vmOverhead ? "Default sizing policy" : same(CONSERVATIVE) ? "Conservative policy (this calculator's defaults until Nov 2026)" : "Custom sizing policy";
 }
 let groups = [];
 let files = [];
@@ -1518,7 +1525,7 @@ function refreshForm() {
   }
   const h = hostById(S.hostType), st = !!S.stOn, arch = archFor(S);
   const set = assumptionSet(), ce = coreEff(S);
-  $("polset").innerHTML = `<b>${set}</b> · ${nf(S.cpuRatio * ce, 2)} vCPU per physical core${ce !== 1 ? ` (each core counts as ${nf(ce, 3)}: hyper-threading less headroom)` : ""}.`;
+  $("polset").innerHTML = `<b>${set}</b> · ${nf(S.cpuRatio * ce, 2)} vCPU per physical core${ce !== 1 ? ` (each core counts as ${nf(ce, 3)}: hyper-threading less headroom)` : ""}${set === "VDI sizing policy" ? ". Fitted to the Broadcom VMC Sizer's VDI results for 2-vCPU desktops (about 154 per i4i host, no memory overcommit); desktops with 4 or more vCPU come out larger than in Broadcom's sizer" : ""}.`;
   renderStorPct();
   $("extPctV").textContent = S.extPct + "%";
   $("extPct").disabled = !S.extOn;
@@ -1565,6 +1572,10 @@ document.addEventListener("input", e => {
   else if (el.type === "number" || el.type === "range" || el.dataset.num) { const v = parseFloat(el.value); if (isFinite(v)) S[k] = v; else return; }
   else S[k] = el.value;
   refreshForm(); if (k === "stOn") renderGroups(); recalc();
+});
+$("vdipol").addEventListener("click", () => {
+  for (const k of new Set([...POLICY_KEYS, ...Object.keys(BROADCOM_SIZER)])) S[k] = DEFAULTS[k];
+  Object.assign(S, VDI_POLICY); refreshForm(); recalc();
 });
 $("resetpol").addEventListener("click", () => {
   for (const k of new Set([...POLICY_KEYS, ...Object.keys(BROADCOM_SIZER)])) S[k] = DEFAULTS[k];   // also the slack and storage efficiency the presets set

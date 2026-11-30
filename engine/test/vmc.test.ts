@@ -225,3 +225,15 @@ test("VMC page: Sizing policy comes before Host type", () => {
   const order = [...page.matchAll(/<section class="card">\s*<header><h2>([^<]+)<\/h2>/g)].map(m => m[1]);
   assert.ok(order.indexOf("Sizing policy") >= 0 && order.indexOf("Sizing policy") < order.indexOf("Host type"), order.join(" > "));
 });
+
+test("VMC VDI desktops button: fitted to the Broadcom VMC Sizer's VDI results (quick sizer, Instant Clone, i4i, measured 29 Nov 2026)", () => {
+  const m = page.match(/const VDI_POLICY = (\{[^}]+\})/); assert.ok(m); const VDI = Function(`return ${m![1]}`)();
+  assert.deepStrictEqual(VDI, { cpuRatio: 4.6, ramRatio: 1, vmOverhead: 10, memFill: 95 });
+  const S = S0({ ...VDI, hostType: "i4i.metal" });
+  const desk = (n: number, v: number, r: number) => [{ id: 1, name: "vdi", source: "manual", include: true, values: { vms: n, vcpu: n * v, vramGiB: n * r, usedTiB: n * 20 / 1024, allocTiB: n * 20 / 1024, templTiB: 0 }, over: new Set(), opts: { cpuPeak: 0, ramPeak: 0, cores: 0, stretch: false, tier: false, place: "auto", drTo: "", drMode: "storage" }, meta: null }];
+  // [desktops, vCPU, GiB, Broadcom hosts]: 2-vCPU desktops within one host, the memory-bound case exact
+  for (const [n, v, r, bc] of [[1000, 2, 4, 7], [2000, 2, 4, 13], [3000, 2, 4, 19], [4000, 2, 4, 26], [2000, 1, 16, 38]]) {
+    const h = api.size(S, desk(n, v, r)).hosts; assert.ok(Math.abs(h - bc) <= 1, `${n} × ${v} vCPU / ${r} GiB: ${h} hosts vs Broadcom ${bc}`);
+  }
+  assert.match(page, /id="vdipol"[^>]*>VDI desktops<\/button>/); assert.match(page, /return "VDI sizing policy"/);
+});
