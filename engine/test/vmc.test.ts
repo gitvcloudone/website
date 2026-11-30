@@ -186,7 +186,7 @@ test("VMC regions: one data file; every entry well formed; the page loads it and
   }
   assert.equal(ctx.L("us-east-1"), "US East (N. Virginia), us-east-1"); assert.equal(ctx.L("my-dc"), "my-dc"); assert.equal(ctx.L(""), "");
   assert.match(page, /<script src="regions\.js\?v=[0-9a-f]{8}"><\/script>/); assert.match(page, /<select id="p_region" data-k="region"><\/select>/);
-  assert.match(page, /\["Region", regionLabel\(S\.region\)\]/); assert.match(page, /region: regionLabel\(S\.region\)(, cap: capBreakAll\(r\))? \}\)/);
+  assert.match(page, /\["Region", regionLabel\(S\.region\)\]/); assert.match(page, /region: regionLabel\(S\.region\)(, cap: capBreakAll\(r\)(, topo: topoParts\(r\))?)? \}\)/);
   assert.match(page, /Other: \$\{esc\(S\.region\)\}/, "a free-text region from older saved settings is kept");
 });
 
@@ -598,4 +598,30 @@ test("VMC CPU performance per host type: i7i counts 1.23 × an i4i core (AWS), s
   const hk: any[] = (rankOptions as any)(api.size, api.HOSTS, S0(), g, (id: string) => id !== "i7i.metal-24xl");
   assert.equal(hk.find((o: any) => o.best)!.host, "i4i.metal"); assert.ok(hk.some((o: any) => !o.offered));
   assert.match(page, /function offeredHere\(id\)/); assert.equal((page.match(/RPT\.rankOptions\(size, HOSTS, S, groups, offeredHere\)/g) || []).length, 2);
+});
+
+test("VMC report topology: one figure per SDDC, split between cluster rows when taller than a page; 2-host cluster checks", async () => {
+  const vm = await import("node:vm");
+  const { vmcEngineSource } = await import("../baseline/vmc.mjs");
+  const grab = (re: RegExp) => { const m = page.match(re); assert.ok(m, String(re)); return m![0]; };
+  const ctx: any = { groups: [] }; vm.createContext(ctx);
+  vm.runInContext(`${vmcEngineSource()}\nvar groups = [];\n${grab(/const TOPO_ROWS = \d+;\n/)}${grab(/function topoParts\(r\) \{[\s\S]*?\n\}\n/)}\nglobalThis.__t = { topoParts };`, ctx);
+  // a big estate: SDDCs with many clusters
+  const c = vmcCases(san.files).find(k => k.name.endsWith("-tight") && k.files.length > 1)!, st = stateOf(c);
+  const parts = ctx.__t.topoParts(st.r);
+  assert.equal(new Set(parts.map((q: any) => q.sddc)).size, st.r.n, "every SDDC has a figure");
+  for (const q of parts) assert.ok(q.rows[1] - q.rows[0] <= 6, "at most 6 rows of cluster boxes per figure");
+  for (const [i, x] of st.r.sddcs.entries()) { const n = parts.filter((q: any) => q.sddc === i).length; assert.equal(n, Math.ceil(Math.ceil(x.clusters.length / 3) / 6), `SDDC ${i + 1}`); }
+  const rep: any = vmcReport({ ...st, ranked: [], today: "2026-11-30", topo: parts });
+  const figs = rep.sections.find((s: any) => s.id === "sddcs").blocks.filter((b: any) => b.t === "diagram");
+  assert.equal(JSON.stringify(figs.map((b: any) => b.id)), JSON.stringify(parts.map((q: any) => q.id)));
+  assert.match(figs[0].caption, /^SDDC 1: [\d,]+ hosts, \d+ clusters?, (Large|Medium) appliances/);
+  assert.match(page, /diagramSvg\(r, 680, \{ print: true, only: q\.sddc, rows: q\.rows \}\)/); assert.match(page, /if \(opts\.only !== undefined && ii !== opts\.only\) return;/);
+  assert.equal((page.match(/topo: topoParts\(r\)/g) || []).length, 2, "both reports");
+  // 2-host clusters: HCX best-effort, Live Recovery reservation, Elastic DRS Baseline only
+  const small = api.size(S0({ hcxOn: true, vlrOn: true, haSpare: 0 }), [manual(40, 100, false)]);
+  assert.equal(small.sddcs[0].clusters[0].total, 2);
+  const t = small.warnings.map((w: any) => w.t).join(" ");
+  assert.match(t, /HCX on a 2-host Cluster-1 \(SDDC 1\) is supported best-effort only/); assert.match(t, /at least 64 MHz of CPU reservation must be free/); assert.match(t, /only the Baseline policy is available/);
+  assert.doesNotMatch(api.size(S0({ hcxOn: true }), [manual(20000, 80000, false)]).warnings.map((w: any) => w.t).join(" "), /best-effort/);
 });

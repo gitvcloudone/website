@@ -25,6 +25,14 @@ How to add an entry: under the date, one line per change in plain language, grou
 - CPU-bound i7i sizings need fewer hosts (a CPU-heavy example: 66 → 54 hosts). None of the 25 locked test cases moves: they're
   memory- or storage-bound, and the one CPU-bound case stays at 3 hosts. The Broadcom calibration case is checked with i7i at
   1.00 and still matches Broadcom's report.
+- **Reports: one topology figure per SDDC**, so a figure no longer breaks across pages in the PDF; an SDDC with more than 18
+  clusters continues in a second figure ("SDDC 1 (continued)"), split between rows of clusters. Each figure is titled with the
+  SDDC's hosts, clusters, appliance size, stretched or single AZ, management CIDR and DR replicas. The page's diagram and its
+  SVG/PNG downloads stay one picture.
+- **Checks for 2-host clusters** (Broadcom, *Entry-level Clusters on VMware Cloud on AWS* and *Feature Brief: Cluster Types and
+  Sizes*): HCX on a 2-host Cluster-1 is supported best-effort only; VMware Live Recovery needs 64 MHz of CPU reservation free in
+  the primary cluster before activation; Elastic DRS offers only the Baseline policy in 2-host SDDCs and stretched clusters under
+  6 hosts.
 - **Saved sizings on i7i get 1.23 too** when they load (changed the same day: they first loaded at 1.00). A saved CPU-bound
   sizing on i7i or i7ie can need fewer hosts than when it was saved; memory- and storage-bound ones don't move. A factor set
   by hand on a host card is kept.

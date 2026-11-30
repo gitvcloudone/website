@@ -95,6 +95,17 @@ function usageBlocks(cap, stretched) {
   else if (per.length > 12) out.push(p("Per cluster: consumed of total."), table(["Cluster", "Hosts", "Cores", "Memory (GiB)", "Storage (TiB)"], per.map(q => { const r = usageRows(q.b); return [q.name + (q.c.stretched ? " · stretched" : ""), nf(q.c.total), ...[0, 1, 2].map(i => `${nf(r.used[i], UNIT_D[i])} of ${nf(r.cap[i], UNIT_D[i])}`)]; }), [1]));
   return out;
 }
+// The topology: one figure per SDDC (topo: the page's parts, each { id, sddc, cont }), or one figure for every SDDC
+function topoFigs(r, topo, S) {
+  if (!topo || !topo.length) return [fig("topology", CAP.topology)];
+  const out = [p(CAP.topology + (r.sddcs.some(x => x.stretched) ? " Stretched clusters (thick outline) split their hosts across AZ-a and AZ-b; each AZ can run the full workload." : ""))];
+  for (const q of topo) {
+    const x = r.sddcs[q.sddc]; if (!x) continue;
+    const dr = [...new Set(x.clusters.filter(c => c.dr).flatMap(c => c.groups))];
+    out.push(fig(q.id, `SDDC ${q.sddc + 1}${q.cont ? " (continued)" : ""}: ${nf(x.total)} hosts, ${nf(x.clusters.length)} cluster${x.clusters.length === 1 ? "" : "s"}, ${x.appliance === "large" ? "Large" : "Medium"} appliances${x.stretched ? ", stretched" : S.stOn ? ", single AZ" : ""}${x.cidr ? `, management CIDR ${x.cidr.rec || x.cidr.fit}` : ""}${dr.length ? `; DR replicas of ${dr.join(", ")}` : ""}.`));
+  }
+  return out;
+}
 // The report's branding: a header on every page (wordmark, and the credit with a link), "Page X of Y" in the footer, the cover line
 export const BRAND = {
   mark: [{ text: "vCloud", color: "#0f1923" }, { text: "One", color: "#ff9900" }],
@@ -108,7 +119,7 @@ const plain = (t) => String(t).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").r
  * The sizing report as a document content model (the same shape VCF Design Studio's HLD uses), for Word and PDF.
  * @param {object} x { S, groups, r, ranked, scope, files, sources, today, tool }
  */
-export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], sources = [], today, tool = "VMware Cloud on AWS Advanced Sizer", set = "", region = "", cap = null }) {
+export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], sources = [], today, tool = "VMware Cloud on AWS Advanced Sizer", set = "", region = "", cap = null, topo = null }) {
   const h = r.host, inc = groups.filter(g => g.include), w = r.workload;
   const lim = LIMIT[r.limiter] || r.limiter;
   const sddcType = (x) => (x.stretched ? "stretched (two AZs, vSAN OSA)" : "single AZ (vSAN ESA)");
@@ -151,7 +162,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
     nf(c.vsanUsable, 1), c.atMin ? `minimum (${c.floor})` : (LIMIT[c.limiter] || c.limiter), c.prot]));
   const sddcBlocks = [
     p(`${r.n === 1 ? "One SDDC" : `${nf(r.n)} SDDCs`}${r.n > 1 && r.splitWhy ? ` (split by ${r.splitWhy === "hosts" ? "the hosts-per-SDDC limit" : r.splitWhy})` : ""}. ${r.sddcs.map((x, i) => `SDDC ${i + 1}: ${sddcType(x)}, ${x.appliance === "large" ? "Large" : "Medium"} appliances, management CIDR ${x.cidr.label}`).join("; ")}.`),
-    fig("topology", CAP.topology),
+    ...topoFigs(r, topo, S),
     table(["SDDC", "Cluster", "Hosts", "Cores", "RAM GiB", "vSAN usable TiB", "Hosts set by", "vSAN policy"], sddcRows, [2, 3, 4, 5]),
   ];
 
@@ -211,7 +222,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
 }
 
 /** Host-based report: how many average VMs fit on the hosts set per cluster (r from hostCapacity). Same shape as vmcReport. */
-export function hostReport({ S, r, sources = [], today, tool = "VMware Cloud on AWS Advanced Sizer", set = "", region = "", notes = [], deducted = "", cap = null }) {
+export function hostReport({ S, r, sources = [], today, tool = "VMware Cloud on AWS Advanced Sizer", set = "", region = "", notes = [], deducted = "", cap = null, topo = null }) {
   const a = r.avg, LIM = { cpu: "CPU", ram: "RAM", stor: "Storage" };
   const fin = (v) => (isFinite(v) ? nf(v) : "no limit");
   const summary = `${nf(r.vms)} VMs of ${a.vcpu} vCPU, ${nf(a.ram)} GiB RAM and ${nf(a.stor)} GiB storage fit on ${nf(r.hosts)} × ${r.host.id} hosts in ${r.n === 1 ? "1 SDDC" : `${nf(r.n)} SDDCs`} (${nf(r.clusters)} cluster${r.clusters === 1 ? "" : "s"}), limited by ${LIMIT[r.limiter] || r.limiter}.`;
@@ -242,7 +253,7 @@ export function hostReport({ S, r, sources = [], today, tool = "VMware Cloud on 
       sec("summary", "Executive summary", [p(summary), list(items), ...(S.notes ? [p(`Notes: ${S.notes}`)] : [])]),
       sec("assumptions", "Sizing assumptions", [table(["Setting", "Value", "Setting", "Value"], rows2)]),
       sec("sddcs", "SDDCs and clusters", [p("Each cluster holds as many average VMs as fit with the same rules as workload-based sizing: the sizing policy, Cluster-1 management and add-ons, the vSAN policy, compression and free-space reserve, stretched clusters and HA admission control. Use is at that number of VMs."),
-        fig("topology", CAP.topology),
+        ...topoFigs(r, topo, S),
         table(["SDDC", "Cluster", "Hosts", "VMs", "CPU", "RAM", "vSAN", "Limited by", "vSAN policy"], rows, [2, 3, 4, 5, 6])]),
       sec("capacity", "Capacity breakdown", [fig("limits", "VMs each resource would allow on its own: the shortest sets how many fit."), fig("capacity", CAP.capacity), ...usageBlocks(cap, r.stAny)]),
       ...(notes.length ? [sec("checks", "Checks", [list(notes.map(plain))])] : []),
@@ -289,7 +300,8 @@ export function reportPage(bodyHtml, title, opts = {}) {
   .hld-table .n { text-align: right; font-variant-numeric: tabular-nums; }
   .hld-table tr { break-inside: avoid; }
   ul { margin: 4px 0 8px; padding-left: 18px; }
-  .hld-fig { margin: 8px 0 12px; break-inside: avoid; }
+  .hld-fig { margin: 8px 0 12px; break-inside: avoid; page-break-inside: avoid; }
+  thead { display: table-header-group; } tr { break-inside: avoid; } h2, h3 { break-after: avoid; }
   .hld-fig svg { width: 100%; height: auto; display: block; }
   .hld-fig figcaption { color: #5b6b7c; font-size: 9pt; margin-top: 4px; }
 </style></head><body>${bodyHtml}</body></html>`;

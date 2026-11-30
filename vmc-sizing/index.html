@@ -1367,6 +1367,13 @@ function warnings(r, s, groups) {
     if (r.sddcs.some(x => x.stretched && x.clusters.some(c => !c.stretched && c.share > 1e-9))) w.push({ lvl: "info", t: "Groups without AZ resilience run on non-stretched secondary clusters in a stretched SDDC (one AZ, still vSAN OSA, hosts added one at a time). These need SDDC 1.24v5 or later." });
   }
   if (false) w.push({ lvl: "info", t: "Custom CPU core count applies to secondary clusters only, so those groups get their own clusters; Cluster-1 always uses every core." });
+  // Entry-level (2-host) clusters (Broadcom: Entry-level Clusters on VMware Cloud on AWS; Feature Brief: Cluster Types and Sizes)
+  const two = r.sddcs.map((x, i) => x.clusters[0] && x.clusters[0].total === 2 ? i + 1 : 0).filter(Boolean);
+  const nm = (l) => l.length === 1 ? `SDDC ${l[0]}` : `SDDCs ${l.join(", ")}`;
+  if (two.length && s.hcxOn) w.push({ lvl: "info", t: `HCX on a 2-host Cluster-1 (${nm(two)}) is supported best-effort only. Plan migration waves and appliance count with that in mind.` });
+  if (two.length && s.vlrOn) w.push({ lvl: "info", t: `VMware Live Recovery on a 2-host Cluster-1 (${nm(two)}): at least 64 MHz of CPU reservation must be free in the primary cluster before it's activated, and its appliances take reservation from the management pool. Check the reservation before activating.` });
+  const ebase = r.sddcs.map((x, i) => x.total === 2 || x.clusters.some(c => c.stretched && c.total < 6) ? i + 1 : 0).filter(Boolean);
+  if (ebase.length) w.push({ lvl: "info", t: `Elastic DRS: ${nm(ebase)} ${ebase.length > 1 ? "have" : "has"} a 2-host SDDC or a stretched cluster under 6 hosts, where only the Baseline policy is available (hosts are added when vSAN reaches 80% used); Optimize for Rapid Scale-Out needs larger clusters.` });
   if (r.sddcs.some(x => x.clusters.some(c => c.total === 2 && !c.stretched))) w.push({ lvl: "info", t: "2-host clusters mirror data (RAID-1) across both hosts, with a VMware-managed witness as tie-breaker. Large appliances aren't supported on them." });
   const big = r.sddcs.filter(x => x.appliance === "large").length;
   if (big && s.appliance === "auto" && !s.multiEdge) w.push({ lvl: "info", t: `Large SDDC appliances (68 vCPU, 240 GB reserved in Cluster-1) chosen for ${big === r.n ? "every SDDC" : big + " SDDC(s)"}: recommended above 30 hosts or 3,000 VMs.` });
@@ -2464,19 +2471,25 @@ function diagramSvg(r, width, opts = {}) {
     const src = r.sddcs.map((sd, i) => sd.clusters.some(c => !c.dr && c.groups.includes(g.name)) ? i + 1 : 0).filter(k => k && k !== tgt);
     for (const s0 of src) if (!drL.some(d => d[0] === s0 && d[1] === tgt)) drL.push([s0, tgt]);
   }
+  if (opts.only !== undefined) drL.length = 0;   // one SDDC per figure (the report): DR targets are named in its title instead
   const gut = drL.length ? 10 + drL.length * 12 : 0;
   const SX = PAD, SW = W - SX - PAD - gut;
   const perRow = Math.max(1, Math.floor((SW - 16 + GAP) / (TW + GAP)));
   const app = (x0) => [x0.appliance === "large" ? "Large appliances" : "Medium appliances", ...x0.mgmt.items.slice(1).map(i => i.name.replace(/ \(.*\)/, ""))].join(" · ");
   const sdTops = [];
-  r.sddcs.forEach((sd, ii) => {
+  r.sddcs.forEach((sd0, ii) => {
+    if (opts.only !== undefined && ii !== opts.only) return;
+    // opts.rows [from, to): only those rows of cluster boxes (an SDDC too tall for one page is split between rows)
+    const r0 = opts.rows ? opts.rows[0] : 0, r1 = opts.rows ? opts.rows[1] : Infinity;
+    const keep = sd0.clusters.map((c, k) => Math.floor(k / perRow) >= r0 && Math.floor(k / perRow) < r1);
+    const sd = { ...sd0, clusters: sd0.clusters.filter((c, k) => keep[k]) }, kOff = sd0.clusters.findIndex((c, k) => keep[k]);
     const startY = y, rows = Math.ceil(sd.clusters.length / perRow);
     const nS = sd.clusters.filter(c => c.stretched).length, nA = sd.clusters.length - nS;
-    const info = `${sd.total} hosts · ${S.stOn && sd.stretched ? [nS ? `${nS} stretched` : "", nA ? `${nA} single-AZ` : ""].filter(Boolean).join(" + ") + ` cluster${sd.clusters.length > 1 ? "s" : ""}` : `${sd.clusters.length} cluster${sd.clusters.length > 1 ? "s" : ""}`}${S.haSpare > 0 ? ` · N+${S.haSpare}` : ""} · mgmt CIDR ${sd.cidr.rec}`;
+    const info = `${sd0.total} hosts · ${S.stOn && sd.stretched ? [nS ? `${nS} stretched` : "", nA ? `${nA} single-AZ` : ""].filter(Boolean).join(" + ") + ` cluster${sd.clusters.length > 1 ? "s" : ""}` : `${sd.clusters.length} cluster${sd.clusters.length > 1 ? "s" : ""}`}${S.haSpare > 0 ? ` · N+${S.haSpare}` : ""} · mgmt CIDR ${sd.cidr.rec}`;
     const hh = 40, sh = hh + rows * (TH + GAP) + 6;
     const body = [];
-    sd.clusters.forEach((c, k) => {
-      const cx = SX + 8 + (k % perRow) * (TW + GAP), cy = startY + hh + Math.floor(k / perRow) * (TH + GAP);
+    sd.clusters.forEach((c, k0) => {
+      const k = k0 + Math.max(0, kOff), cx = SX + 8 + (k0 % perRow) * (TW + GAP), cy = startY + hh + Math.floor(k0 / perRow) * (TH + GAP);
       const c1 = c.role !== "work", name = c1 ? "Cluster-1" : `Cluster-${k + 1}`;
       const tag = c.role === "mgmt" ? "mgmt only" : c.role === "shared" ? "mgmt + wl" : c.dr ? "DR replica" : c.own ? "own" : "";
       body.push(`<g data-cl="${ii + 1}-${k + 1}"><title>${x(`SDDC ${ii + 1} ${name}: ${c.total} hosts, ${c.prot}, limited by ${c.limiter}${c.groups.length ? ". Groups: " + c.groups.join(", ") : ""}`)}</title>`,
@@ -2491,7 +2504,7 @@ function diagramSvg(r, width, opts = {}) {
         txt(cx + TW / 4, o + 60, "AZ-a", { anchor: "middle", size: 9, fill: C.ink }), txt(cx + 3 * TW / 4, o + 60, "AZ-b", { anchor: "middle", size: 9, fill: C.ink }));
       else body.push(txt(cx + 8, o + 54, String(c.total), { mono: true, bold: true, size: 19 }), txt(cx + 12 + String(c.total).length * 11.5, o + 54, "hosts", { size: 10, fill: C.muted }));
       if (c.tier) body.push(txt(cx + TW - 8, o + 54, "tier*", { anchor: "end", size: 10, bold: true, fill: C.warn }));
-      const cbk = capBreak(c, k === 0 && c.role !== "work" ? sd.mgmt : null, sd.arch);
+      const cbk = capBreak(c, k === 0 && c.role !== "work" ? sd0.mgmt : null, sd0.arch);
       const SC = { hd: "url(#hatch)", pol: C.segPol, ov: C.segOv, vo: C.segOv, ac: C.segAc, mg: C.segMg, wl: C.accent, fr: C.bg };
       ["cpu", "ram", "stor"].forEach((key, j) => {
         const b = cbk[key], use = capUse(b);
@@ -2507,7 +2520,7 @@ function diagramSvg(r, width, opts = {}) {
     });
     const two = 10 + 70 + info.length * 5.8 > SW - 16;
     out.push(box(SX, startY, SW, sh, { rx: 8, stroke: C.accent, sw: 1.4 }),
-      txt(SX + 10, startY + 17, `SDDC ${ii + 1}${S.stOn ? (sd.stretched ? " · stretched" : " · single AZ") : ""}`, { bold: true, size: 13 }),
+      txt(SX + 10, startY + 17, `SDDC ${ii + 1}${S.stOn ? (sd.stretched ? " · stretched" : " · single AZ") : ""}${r0 > 0 ? " (continued)" : ""}`, { bold: true, size: 13 }),
       txt(two ? SX + 10 : SX + SW - 10, two ? startY + 31 : startY + 17, info, { anchor: two ? "" : "end", size: 10.5, fill: C.muted }),
       two ? "" : txt(SX + 10, startY + 31, cut("Cluster-1: " + app(sd), Math.floor((SW - 20) / 5.6)), { size: 9.5, fill: C.muted }), ...body);
     sdTops.push(startY + 17);
@@ -2520,7 +2533,7 @@ function diagramSvg(r, width, opts = {}) {
       `<path d="M${SX + SW + 7} ${yb - 4} L${SX + SW + 1} ${yb} L${SX + SW + 7} ${yb + 4}" fill="none" stroke="${C.warn}" stroke-width="1.4"/>`,
       `<text x="${xa + 3}" y="${(ya + yb) / 2}" font-family="${F}" font-size="9" font-weight="600" fill="${C.warn}" transform="rotate(90 ${xa + 3} ${(ya + yb) / 2})" text-anchor="middle">DR</text>`);
   });
-  if (r.sddcs.some(sd => sd.stretched)) {   // legend
+  if (r.sddcs.some(sd => sd.stretched) && opts.only === undefined) {   // legend (the report's per-SDDC figures say it in the caption)
     const lw = Math.floor((SW - 40) / 5.3);
     out.push(`<rect x="${SX + 2}" y="${y}" width="22" height="12" rx="3" fill="${C.soft}" stroke="${C.accent}" stroke-width="2"/>`,
       txt(SX + 30, y + 10, cut("Stretched: hosts split across AZ-a and AZ-b, each AZ able to run the full workload; up to 8 hosts per AZ.", lw), { size: 9.5, fill: C.muted }),
@@ -2622,7 +2635,20 @@ function svgToPng(svg) {
   });
 }
 // The report's pictures, in the light theme: { topology, capacity, limits } as SVG text
-function reportCharts(r) { return { topology: diagramSvg(r, 680, { print: true }), capacity: breakdownSvg(r, 680, { print: true }), limits: limitSvg(r, 680, { print: true }) }; }
+// The report's topology: one figure per SDDC, so a figure never breaks across pages. An SDDC with more cluster rows than fit on a
+// page is split between rows (TOPO_ROWS rows of 3 cluster boxes per figure at the report's width).
+const TOPO_ROWS = 6;
+function topoParts(r) {
+  const parts = [];
+  r.sddcs.forEach((sd, i) => { const rows = Math.ceil(sd.clusters.length / 3);
+    for (let a = 0; a < rows; a += TOPO_ROWS) parts.push({ id: `topology-${i + 1}${a ? `-${a / TOPO_ROWS + 1}` : ""}`, sddc: i, rows: [a, a + TOPO_ROWS], cont: a > 0 }); });
+  return parts;
+}
+function reportCharts(r) {
+  const out = { capacity: breakdownSvg(r, 680, { print: true }), limits: limitSvg(r, 680, { print: true }) };
+  for (const q of topoParts(r)) out[q.id] = diagramSvg(r, 680, { print: true, only: q.sddc, rows: q.rows });
+  return out;
+}
 async function downloadDiagram(kind, from) {
   const svg = (from || $("diagram")).querySelector("svg"); if (!svg) return;
   const t = new XMLSerializer().serializeToString(svg);
@@ -2834,11 +2860,11 @@ async function saveFile(name, data, type, msg) {
 async function exportReport(kind) {
   const r = last, msg = $("xlsmsg"); if (!r) return;
   try {
-    if (!RPT) RPT = await import("./report.js?v=07e7215c");
+    if (!RPT) RPT = await import("./report.js?v=d02515ab");
     const today = new Date().toISOString().slice(0, 10);
     const srcHead = [...document.querySelectorAll("h3")].find(x => x.textContent.trim() === "Sources and assumptions");
     const sources = srcHead && srcHead.nextElementSibling ? [...srcHead.nextElementSibling.querySelectorAll("li")].map(li => li.textContent) : [];
-    const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "VMware Cloud on AWS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r), cap: capBreakAll(r) }) : RPT.vmcReport({ S, groups, r, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "VMware Cloud on AWS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), cap: capBreakAll(r) });
+    const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "VMware Cloud on AWS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r), cap: capBreakAll(r), topo: topoParts(r) }) : RPT.vmcReport({ S, groups, r, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "VMware Cloud on AWS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), cap: capBreakAll(r), topo: topoParts(r) });
     const charts = reportCharts(r);
     const base = `VMC_${r.mode === "hosts" ? "host_" : ""}sizing_report_${(S.customer || "customer").replace(/[^\w-]+/g, "_")}_${today}`;
     if (kind === "docx") {
@@ -2856,7 +2882,7 @@ async function exportReport(kind) {
     }
   } catch (e) { msg.textContent = "Couldn't make the report: " + (e && e.message ? e.message : e); }
 }
-import("./report.js?v=07e7215c").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
+import("./report.js?v=d02515ab").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
 
 // ---------- settings copy / load ----------
 function settingsJSON() {
