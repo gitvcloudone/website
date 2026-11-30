@@ -20,7 +20,7 @@ sources:
 ---
 For years, Azure VMware Solution (AVS), Google Cloud VMware Engine (GCVE) and Oracle Cloud VMware Solution (OCVS) sold you hosts with the VMware licenses built in. That model is ending on all three. You now buy a VCF subscription from Broadcom and register it with the cloud, and the cloud bills you for the infrastructure. With the Google Cloud VMware Engine announcement on November 24, all three now have firm end dates. I'm dating this article to that announcement, since it's the one that completed the set.
 
-Amazon Elastic VMware Service (Amazon EVS) never had that model. It went GA in August 2025 requiring your own VCF subscription, and AWS doesn't sell VCF licenses at all. So EVS already works the way the other three now do, and it's a useful reference point if you're comparing all four.
+Amazon Elastic VMware Service (Amazon EVS) never had that model. It went GA in August 2025 requiring your own VCF subscription, and you can't buy VCF licenses through AWS. So EVS already works the way the other three now do, which makes it the easiest baseline if you're comparing all four. The AWS bill covers the EC2 hosts, on demand or on 1-year or 3-year terms, plus the VPC Route Server endpoints and the EVS control plane.
 
 The idea is the same everywhere. The details aren't: the deadlines, what you count and where you register all differ. If you run VCF on more than one of these clouds, or you're choosing between them, those details decide your licensing bill and your calendar for the next year.
 
@@ -46,7 +46,7 @@ The idea is the same everywhere. The details aren't: the deadlines, what you cou
 
 **Amazon EVS:**
 
-- **August 5, 2025:** generally available, with VCF license portability from Broadcom as the only option. There was never a license-included phase, so there's no deadline to plan around.
+- **August 5, 2025:** generally available, with VCF license portability from Broadcom as the only option. There was never a license-included phase, so there's no licensing deadline. Environments on VCF 5.2 still reach end of service on October 11, 2027 (see below).
 
 ## How each cloud counts what you owe
 
@@ -58,27 +58,27 @@ On **GCVE** the requirement is worked out per Cloud Billing account and covers s
 
 On **OCVS** licenses are bought by OCPU or TiB. You register them in the tenancy's home region and create allocations in each region where you deploy. Once an SDDC is created on BYOL, every host added to it after that must be BYOL too.
 
-On **Amazon EVS** you bring an active VCF subscription with license portability. Perpetual vSphere licenses aren't supported. What you hand over depends on the VCF version. On VCF 5.2, where EVS deploys VCF for you, you pass a VCF solution key and a vSAN key when you create the environment, sized for the four initial hosts: 256 cores and 110 TiB on i4i.metal, for example. Each key can be used in only one EVS environment. On VCF 9, you install VCF yourself in evaluation mode and add your keys in the VCF management appliance before the evaluation period ends. The AWS bill covers the EC2 hosts, on demand or on 1-year or 3-year terms, plus the VPC Route Server endpoints and the EVS control plane.
+On **Amazon EVS** you bring an active VCF subscription with license portability, and perpetual vSphere licenses aren't supported. On VCF 5.2, where EVS deploys VCF for you, you pass a VCF solution key and a vSAN key when you create the environment, sized for the four initial hosts: 256 cores and 110 TiB on i4i.metal, for example. Each key can be used in only one EVS environment. On VCF 9, you install VCF yourself in evaluation mode and add your keys in the VCF management appliance before the evaluation period ends.
 
 On AVS and GCVE, a shortfall makes the environment noncompliant and can end in suspension. On OCVS, keeping your registrations accurate is your job, and a compliance violation restricts service limits and management capabilities. On Amazon EVS, keys aren't validated by the service, and unlicensed hosts aren't supported. On VCF 5.2, removing the keys from SDDC Manager, or swapping in one that's in use elsewhere, fails the environment status check and blocks adding hosts.
 
 ## The date behind the dates
 
-October 11, 2027 is when Broadcom ends service for vSphere 8, NSX 4 and ESXi 8. That's the date behind every VCF 9 plan here, and VCF 9 means BYOL on every one of them:
+October 11, 2027 is when Broadcom ends service for vSphere 8, NSX 4, ESXi 8 and VCF 5.2. That's the date behind every VCF 9 plan here. On AVS, GCVE and OCVS, VCF 9 also means BYOL. On Amazon EVS, every version already does:
 
 - **AVS:** private clouds are planned to move to VCF 9.1 (still pre-GA, planned on 9.1.2), BYOL only. A private cloud not on 9.1 by October 11, 2027 is unsupported. I wrote that up in [this AVS post](/updates/#avs-vcf-9-1-byol).
 - **OCVS:** any upgrade to a newer VCF release, including VCF 9, requires moving remaining license-included capacity to BYOL. BYOL deployments run VCF 5.2.x today.
 - **GCVE:** managed GCVE runs VCF 5.2. The VCF 9.x option is the separate, self-managed VMware solution on Google Cloud, which is BYOL from day one. See [that post](/updates/#gcve-vmware-solution-ga).
-- **Amazon EVS:** VCF 9.0 and 9.1 are already supported, alongside 5.2.1 and 5.2.2, and every version needs your own VCF subscription. I covered the VCF 9 deployment model in [this EVS post](/updates/#evs-vcf-9).
+- **Amazon EVS:** VCF 9.0 and 9.1 are already supported, alongside 5.2.1 and 5.2.2, and every version needs your own VCF subscription. There's no license change to make, but environments on VCF 5.2 reach end of service on October 11, 2027, and upgrading the VCF stack is your job, so plan the move to VCF 9. I covered the VCF 9 deployment model in [this EVS post](/updates/#evs-vcf-9).
 
 So even where the license deadline looks comfortable, the version deadline pulls the decision forward.
 
 ## What I'd do now
 
 1. List every host or node, per cloud, with its licensing model and commitment end date. That list is your purchasing schedule.
-2. Convert the list into the unit each cloud uses: cores per private cloud on AVS, cores plus vSAN per billing account on GCVE, OCPUs or TiB registered in the tenancy's home region and allocated per region on OCVS, cores and vSAN capacity per environment on Amazon EVS.
+2. Convert the list into the unit each cloud uses: cores per private cloud on AVS, cores plus vSAN per billing account on GCVE, OCPUs or TiB registered in the tenancy's home region and allocated per region on OCVS, and on Amazon EVS, cores and vSAN TiB per environment on VCF 5.2, or the keys your VCF 9 deployment needs.
 3. Compare the total with your Broadcom entitlement, including add-ons like vDefend.
 4. Tackle pay-as-you-go capacity first (on AVS it should already have moved), since commitments and reservations generally buy you time.
 5. Line the licensing work up with the VCF 9 plan for each cloud, so you only go through a renewal and an upgrade window once.
 
-None of this changes how the services run day to day. What changes is who holds the license, and that's now you.
+None of this changes how the services run day to day. What changes on AVS, GCVE and OCVS is who holds the license, and that's now you, as it always was on EVS.
