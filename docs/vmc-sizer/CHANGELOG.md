@@ -9,6 +9,18 @@ How to add an entry: under the date, one line per change in plain language, grou
 ## 30 Nov 2026
 
 **Added**
+- **Advanced: set each SDDC and cluster** (SDDC design). A list of every SDDC and cluster where each SDDC can get its own AWS region
+  and type, and each cluster its own host type, stretching and (stretched) hosts. Every setting inherits the top-level choice
+  (project region, Host type card, Use stretched clusters) until changed; changes are highlighted and *Reset all* clears them.
+  Each cluster is sized on its own host type (cores, memory, drives, CPU performance, ESA/OSA overheads) and the rest re-sizes.
+  An SDDC in another region takes only groups placed in it; its region's rules apply (i4i where i7i isn't offered, single AZ where
+  stretched clusters aren't). Results, diagram, report and Excel show regions and host types; the results give the mix by type.
+  The per-SDDC stretched picks moved here from under *Use stretched clusters*.
+
+**Results**: unchanged without Advanced settings (all locked cases identical). Saved sizings with per-SDDC stretched picks open
+with Advanced on, so they size as before.
+
+**Added**
 - **CPU performance per host type.** Each host card shows its CPU performance relative to i4i.metal (1.00): 1.23 for
   i7i.metal-24xl and i7ie.metal-24xl, AWS's "23% improved compute performance" over I4i. The workload runs at the CPU ratio ×
   that factor in vCPU per core (4.92 on i7i). It's set on the host card for that host type only, not in Sizing policy; 1.00
@@ -24,8 +36,18 @@ How to add an entry: under the date, one line per change in plain language, grou
 **Results**
 - CPU-bound i7i sizings need fewer hosts (a CPU-heavy example: 66 → 54 hosts). None of the 25 locked test cases moves: they're
   memory- or storage-bound, and the one CPU-bound case stays at 3 hosts. The Broadcom calibration case is checked with i7i at
-  1.00 and still matches Broadcom's report. Sizings saved before this change load with every host type at 1.00, so their
-  numbers don't move.
+  1.00 and still matches Broadcom's report.
+- **Reports: one topology figure per SDDC**, so a figure no longer breaks across pages in the PDF; an SDDC with more than 18
+  clusters continues in a second figure ("SDDC 1 (continued)"), split between rows of clusters. Each figure is titled with the
+  SDDC's hosts, clusters, appliance size, stretched or single AZ, management CIDR and DR replicas. The page's diagram and its
+  SVG/PNG downloads stay one picture.
+- **Checks for 2-host clusters** (Broadcom, *Entry-level Clusters on VMware Cloud on AWS* and *Feature Brief: Cluster Types and
+  Sizes*): HCX on a 2-host Cluster-1 is supported best-effort only; VMware Live Recovery needs 64 MHz of CPU reservation free in
+  the primary cluster before activation; Elastic DRS offers only the Baseline policy in 2-host SDDCs and stretched clusters under
+  6 hosts.
+- **Saved sizings on i7i get 1.23 too** when they load (changed the same day: they first loaded at 1.00). A saved CPU-bound
+  sizing on i7i or i7ie can need fewer hosts than when it was saved; memory- and storage-bound ones don't move. A factor set
+  by hand on a host card is kept.
 
 **Changed**
 - **The default sizing method is the Broadcom VMware Cloud Sizer's**, checked against its reports (v5.7.1). Every value is a
