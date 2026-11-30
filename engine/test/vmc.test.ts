@@ -778,3 +778,22 @@ test("VMC Sources and assumptions: collapsed card (› to expand, remembered); r
   assert.match(page, /#srcbox\[open\] > \.srcsum::before \{ transform: rotate\(90deg\); \}/);
   assert.match(page, /localStorage\.getItem\("vmcSizer\.srcOpen"\) === "1"/);
 });
+
+test("VMC CPU ratio shown as Broadcom does: the policy (on vCPU in use) beside the allocated vCPU per physical core, explained", () => {
+  const page = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
+  const rs = readFileSync(new URL("../../vmc-sizing/report.js", import.meta.url), "utf8");
+  assert.match(page, /allocated vCPU per core \$\{tip\(`\$\{allocNote\(h\)\} Policy: \$\{cpuPolicyText\(h\)\}\.`\)\}<br>policy \$\{\+S\.cpuRatio\}:1 on \$\{nf\(S\.cpuUtil \?\? 100\)\}% in use/, "host-based tile");
+  assert.match(page, /<tr><td>CPU policy<\/td>/); assert.match(page, /Allocated vCPU per physical core \(all hosts\) \$\{tip\(allocNote\(h\)\)\}/, "workload table");
+  assert.match(page, /\["CPU policy", cpuPolicyText\(r\.host\)\], \["Allocated vCPU per physical core \(all hosts\)"/, "Excel");
+  assert.ok(!/vCPU per core at that count|>vCPU per physical core \(all hosts\)|"vCPU per core \(all hosts\)"/.test(page), "no bare ratio that reads like the policy");
+  assert.match(rs, /allocated per physical core; the CPU policy's/); assert.match(rs, /allocated vCPU per physical core\. The CPU policy's/);
+  // the explanation's estimate: 4 × 1.23 ÷ 30% ≈ 16.4 allocated per core before HT, headroom, HA and management
+  assert.match(page, /nf\(S\.cpuRatio \* pf \* 100 \/ Math\.max\(1, cu\), 1\)/);
+});
+
+test("VMC host card: workload vCPU per core follows the CPU ratio (redrawn with the policy, not only with the host cards)", () => {
+  const page = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
+  assert.match(page, /<small class="hint" data-wlcpu="\$\{h\.id\}">\$\{wlCpuText\(h\)\}<\/small>/);
+  const rf = page.slice(page.indexOf("function refreshForm() {"), page.indexOf("function refreshForm() {") + 300);
+  assert.match(rf, /querySelectorAll\("\[data-wlcpu\]"\)\) \{ const h = hostById\(el\.dataset\.wlcpu\); if \(h\) el\.textContent = wlCpuText\(h\); \}/, "refreshForm updates it");
+});
