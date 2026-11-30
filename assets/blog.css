@@ -154,6 +154,32 @@ a.topic:hover { text-decoration: underline; }
 .diag { margin: 20px 0; padding: 18px; background: #f7f9fb; border: 1px solid var(--line); border-radius: 12px; }
 .diag svg { width: 100%; height: auto; display: block; }
 .diag figcaption { font-size: 13px; color: #6b7280; text-align: center; margin-top: 10px; }
+/* Dark theme: the diagram SVGs use a small fixed palette, so each colour is remapped here
+   instead of drawing every diagram twice. Light theme is unchanged. */
+[data-theme="dark"] .diag, [data-theme="dark"] .hero .art-pic { background: var(--card); }
+[data-theme="dark"] .diag figcaption { color: var(--muted); }
+[data-theme="dark"] :is(.diag, .art-pic) svg {
+  --d-ink: #e6eaf0; --d-muted: #9aa5b4; --d-line: #334155; --d-box: #182230; --d-band: #1d2836;
+  --d-evs: #f5a623; --d-evs-bg: rgba(255,153,0,.13); --d-vmc: #4ea3e3; --d-vmc-bg: rgba(78,163,227,.14);
+  --d-you: #34c08e; --d-you-bg: rgba(52,192,142,.13); --d-vcf: #a78bfa; --d-vcf-bg: rgba(167,139,250,.15); }
+[data-theme="dark"] :is(.diag, .art-pic) svg [fill="#1a1a2e"] { fill: var(--d-ink); }
+[data-theme="dark"] :is(.diag, .art-pic) svg [fill="#6b7280"] { fill: var(--d-muted); }
+[data-theme="dark"] :is(.diag, .art-pic) svg [stroke="#6b7280"] { stroke: var(--d-muted); }
+[data-theme="dark"] :is(.diag, .art-pic) svg [stroke="#cbd5e1"] { stroke: var(--d-line); }
+[data-theme="dark"] :is(.diag, .art-pic) svg [fill="#cbd5e1"] { fill: var(--d-line); }
+[data-theme="dark"] :is(.diag, .art-pic) svg [stroke="#1a1a2e"] { stroke: var(--d-muted); }
+[data-theme="dark"] :is(.diag, .art-pic) svg :is([fill="#fff"], [fill="#ffffff"]) { fill: var(--d-box); }
+[data-theme="dark"] :is(.diag, .art-pic) svg :is([fill="#f8fafc"], [fill="#eef1f5"]) { fill: var(--d-band); }
+[data-theme="dark"] :is(.diag, .art-pic) svg [fill="#fff4e0"] { fill: var(--d-evs-bg); }
+[data-theme="dark"] :is(.diag, .art-pic) svg [stroke="#ff9900"] { stroke: var(--d-evs); }
+[data-theme="dark"] :is(.diag, .art-pic) svg [fill="#ff9900"] { fill: var(--d-evs); }
+[data-theme="dark"] :is(.diag, .art-pic) svg [fill="#e8f4fd"] { fill: var(--d-vmc-bg); }
+[data-theme="dark"] :is(.diag, .art-pic) svg [stroke="#0073bb"] { stroke: var(--d-vmc); }
+[data-theme="dark"] :is(.diag, .art-pic) svg [fill="#0073bb"] { fill: var(--d-vmc); }
+[data-theme="dark"] :is(.diag, .art-pic) svg [fill="#e5f7ef"] { fill: var(--d-you-bg); }
+[data-theme="dark"] :is(.diag, .art-pic) svg [stroke="#0f9f6e"] { stroke: var(--d-you); }
+[data-theme="dark"] :is(.diag, .art-pic) svg [fill="#f3e8ff"] { fill: var(--d-vcf-bg); }
+[data-theme="dark"] :is(.diag, .art-pic) svg [stroke="#7c3aed"] { stroke: var(--d-vcf); }
 
 /* ── Article page ── */
 .art-head .meta { color: rgba(255,255,255,.62); margin-top: 22px; font-size: 14px; }
