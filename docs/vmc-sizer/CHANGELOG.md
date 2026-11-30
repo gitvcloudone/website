@@ -8,6 +8,17 @@ How to add an entry: under the date, one line per change in plain language, grou
 
 ## 30 Nov 2026
 
+**Changed (results)**
+- Checked against Broadcom's VMware Cloud Sizer (v5.7.1) on 30 Nov 2026, run at its defaults with vSAN only: 17 workloads on i4i
+  and i7i (i7i at Broadcom's 1.00) now give the same hosts and the same cluster split. Locked as a test.
+- The 200 VMs per host cap counts every host, the HA admission-control host too, as Broadcom's sizer does: 3,000 small VMs need
+  15 hosts with N+1 (was 16); 3,001 need 16. Only clusters the VM cap sizes move, by one host fewer.
+- Clusters are balanced across each workload group, Cluster-1 included, larger first (16 + 5 -> 11 + 10; 16 + 14 + 14 -> 15 + 15 + 14).
+  Host totals never go up. Sizings with the method from before Dec 2026 keep the old split.
+
+**Results**: the VM cap: one host fewer per cluster it sizes (3,000 VMs of 1 vCPU / 1 GiB on i4i: 16 -> 15). Cluster splits change
+in 14 of the 25 locked cases; their host, SDDC, cluster and core totals are all unchanged.
+
 **Fixed**
 - The host card's "workload N vCPU per core" (CPU ratio × performance) now follows the CPU ratio; it kept the value from
   when the cards were drawn. Display only: sizing always used the current ratio.
