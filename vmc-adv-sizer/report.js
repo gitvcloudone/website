@@ -1,0 +1,237 @@
+// VMware Cloud on AWS Advanced Sizer: the ranked recommendation across host types and storage, and the sizing report (one content
+// model, rendered by VCF Design Studio's exporters to Word and to HTML for printing to PDF). Pure functions:
+// the page passes its engine (size, HOSTS) and state in; tested with the page's own engine on real exports.
+
+const nf = (n, d = 0) => (Number(n) || 0).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const pct = (x) => (x === null || x === undefined ? "–" : `${Math.round(x * 100)}%`);
+const LIMIT = { CPU: "CPU", RAM: "memory", Storage: "storage", Minimum: "the minimum host count" };
+
+/** Every host type with vSAN only and with vSAN + FSx for NetApp ONTAP, sized on the same workload and settings,
+ *  ranked by fewest hosts, then fewest physical cores. Host types not yet offered on VMC are listed but not recommended. */
+export function rankOptions(size, HOSTS, S, groups) {
+  const fsxPct = S.extOn ? S.extPct : 100;
+  const modes = [{ key: "vsan", label: "vSAN only", extOn: false }, { key: "fsxn", label: `vSAN + FSxN (${fsxPct}% of workload storage)`, extOn: true }];
+  const s = { ...S, extPct: fsxPct };
+  const out = [];
+  for (const h of HOSTS) for (const m of modes) {
+    const r = size(s, groups, { hostId: h.id, extOn: m.extOn });
+    out.push({ host: h.id, future: !!h.future, storage: m.key, storageLabel: m.label, hosts: r.hosts, cores: r.cores, n: r.n, clusters: r.clusters,
+      limiter: r.limiter, feasible: r.feasible !== false, fsxTiB: r.fsxTiB || 0, current: h.id === S.hostType && m.extOn === !!S.extOn });
+  }
+  out.sort((a, b) => (b.feasible - a.feasible) || (a.future - b.future) || (a.hosts - b.hosts) || (a.cores - b.cores) || (a.storage === "vsan" ? -1 : 1));
+  const best = out.find(o => o.feasible && !o.future) || out[0];
+  for (const o of out) o.best = o === best;
+  // FSxN only helps a storage-bound design: say so when it changes nothing
+  for (const o of out) if (o.storage === "fsxn") { const v = out.find(x => x.host === o.host && x.storage === "vsan"); o.sameAsVsan = !!v && v.hosts === o.hosts; }
+  return out;
+}
+
+/** One line on the ranking: the best option and how the current selection compares. */
+export function rankSummary(ranked) {
+  const best = ranked.find(o => o.best), cur = ranked.find(o => o.current);
+  if (!best) return "";
+  const b = `${nf(best.hosts)} × ${best.host} with ${best.storageLabel} (${nf(best.cores)} cores, limited by ${LIMIT[best.limiter] || best.limiter})`;
+  if (!cur || cur === best) return `Fewest hosts: ${b}. This is the selected configuration.`;
+  return `Fewest hosts: ${b}. The selected ${cur.host} with ${cur.storageLabel} needs ${nf(cur.hosts)} hosts (${cur.hosts - best.hosts >= 0 ? "+" : ""}${nf(cur.hosts - best.hosts)}).`;
+}
+
+const table = (head, rows, num = []) => ({ t: "table", head, rows: rows.map(r => r.map(c => (c === null || c === undefined ? "–" : String(c)))), num });
+const p = (text) => ({ t: "p", text });
+const list = (items) => ({ t: "list", items });
+const sec = (id, title, blocks, sub) => ({ id, title, blocks, ...(sub ? { sub } : {}) });
+const fig = (id, caption) => ({ t: "diagram", id, caption });   // the page supplies the picture: SVG for the PDF, PNG for Word
+const CAP = {
+  topology: "Topology: SDDCs and clusters with hosts per cluster (both AZs for stretched clusters). Under each cluster: CPU, RAM and vSAN use after headroom.",
+  capacity: "Capacity breakdown: where CPU, RAM and storage go (reserved headroom, vSAN policy copies, management, workload and free), in total and per cluster.",
+};
+// The report's branding: a header on every page (wordmark, and the credit with a link), "Page X of Y" in the footer, the cover line
+export const BRAND = {
+  mark: [{ text: "vCloud", color: "#0f1923" }, { text: "One", color: "#ff9900" }],
+  credit: "Created with VMware Cloud on AWS Advanced Sizer on",
+  link: { text: "vCloudOne.com", url: "https://vcloudone.com/vmc-sizing/" },
+  cover: "Created with the VMware Cloud on AWS Advanced Sizer on vCloudOne.com (vcloudone.com/vmc-sizing), an independent tool not affiliated with or endorsed by Broadcom or AWS. Sizing figures are estimates to confirm before ordering.",
+};
+const plain = (t) => String(t).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+
+/**
+ * The sizing report as a document content model (the same shape VCF Design Studio's HLD uses), for Word and PDF.
+ * @param {object} x { S, groups, r, ranked, scope, files, sources, today, tool }
+ */
+export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], sources = [], today, tool = "VMware Cloud on AWS Advanced Sizer", set = "", region = "" }) {
+  const h = r.host, inc = groups.filter(g => g.include), w = r.workload;
+  const lim = LIMIT[r.limiter] || r.limiter;
+  const sddcType = (x) => (x.stretched ? "stretched (two AZs, vSAN OSA)" : "single AZ (vSAN ESA)");
+  const role = (c, i) => (c.role === "mgmt" ? "Cluster-1 (management only)" : c.role === "shared" ? "Cluster-1 (management + workloads)" : `Cluster-${i + 1}`) + (c.dr ? " · DR replica" : "") + (c.stretched ? " · stretched" : S.stOn ? " · single AZ" : "") + (c.setHosts ? " · set hosts" : "");
+  const storPct = S.storPct !== undefined && isFinite(+S.storPct) ? Math.min(100, Math.max(0, +S.storPct)) : (S.storageBasis === "allocated" ? 100 : 0);
+  const stor = (x) => x.usedTiB + (x.allocTiB - x.usedTiB) * storPct / 100;
+  const stList = r.sddcs.map((x, i) => x.stretched ? `SDDC ${i + 1} ${x.clusters.map((c, ci) => c.stretched ? `Cluster-${ci + 1}${ci === 0 ? (c.role === "mgmt" ? " (management)" : " (management + workloads)") : ""}${c.setHosts ? ` (set ${c.setHosts} hosts)` : ""}` : "").filter(Boolean).join(", ")}` : "").filter(Boolean).join("; ");
+  const summary = `${nf(r.hosts)} × ${h.id} hosts in ${r.n === 1 ? "1 SDDC" : `${nf(r.n)} SDDCs`} (${nf(r.clusters)} cluster${r.clusters === 1 ? "" : "s"}), limited by ${lim}, for ${nf(w.vms)} VMs with ${nf(w.vcpu)} vCPU and ${nf(w.vramGiB)} GiB of memory.`;
+
+  const best = ranked.find(o => o.best);
+  const execItems = [
+    `Recommended: ${nf(r.hosts)} × ${h.id}${h.future ? " (not yet offered on VMC: estimate only)" : ""}, ${r.n === 1 ? "one SDDC" : `${nf(r.n)} SDDCs`}, ${nf(r.clusters)} clusters, ${nf(r.cores)} physical cores.`,
+    `The host count is set by ${lim}: CPU needs ${nf(r.need.cpu)} hosts, memory ${nf(r.need.ram)}, storage ${nf(r.need.stor)}.`,
+    `Workload: ${nf(w.vms)} VMs, ${nf(w.vcpu)} vCPU (${nf(r.vcpuPerCore, 2)} per physical core), ${nf(w.vramGiB)} GiB vRAM, ${nf(stor(w), 1)} TiB of storage (${storPct >= 100 ? "allocated" : storPct <= 0 ? "guest used" : `guest used + ${storPct}% of the gap to allocated`})${S.growth ? `, plus ${S.growth}% growth` : ""}.`,
+    `Storage: vSAN ${r.vsanPct === null ? "not used for workloads" : `${pct(r.vsanPct)} used (${nf(r.vsanDemand, 1)} of ${nf(r.vsanUsable, 1)} TiB usable)`}${r.fsxTiB ? `; ${nf(r.fsxTiB, 1)} TiB on FSx for NetApp ONTAP` : ""}.`,
+    ...(best ? [rankSummary(ranked)] : []),
+    ...(S.stOn ? [`Stretched clusters across two availability zones: ${r.sddcs.map((x, i) => `SDDC ${i + 1} ${sddcType(x)}`).join("; ")}. Stretched clusters: ${stList || "none"}; the other clusters run in one AZ.`] : []),
+    ...(set ? [`Sizing assumptions: ${set}.`] : []),
+  ];
+
+  const groupsTable = table(["Workload group", "VMs", "vCPU", "vRAM GiB", "Used TiB", "Allocated TiB"],
+    [...inc.map(g => [g.name, nf(g.values.vms), nf(g.values.vcpu), nf(g.values.vramGiB), nf(g.values.usedTiB, 1), nf(g.values.allocTiB, 1)]),
+      ["Total", nf(w.vms), nf(w.vcpu), nf(w.vramGiB), nf(w.usedTiB, 1), nf(w.allocTiB, 1)]], [1, 2, 3, 4, 5]);
+
+  const assumptions = table(["Setting", "Value", "Setting", "Value"], (() => {
+    const kv = [...(set ? [["Assumption set", set]] : []), ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["vSAN memory per host", `${S.vsanMemGiB || 0} GiB`], ["Spare hosts per cluster", `N+${S.haSpare || 0}${S.haSpare ? "" : " (VMC HA, auto-remediation)"}`], ["Target RAM ratio", `${S.ramRatio}:1`], ["Host memory reserve", `${S.memReserve}%`], ["Memory fill target", `${S.memFill}%`],
+      ["VM memory overhead", `${S.vmOverhead}%`], ["Growth over the term", `${S.growth}%`], ["Size storage on", storPct >= 100 ? "allocated" : storPct <= 0 ? "guest used" : `guest used + ${storPct}% of the gap to allocated`], ["vSAN free-space reserve", `${S.vsanSlack}%`],
+      ["Compression ratio", `${S.compression}:1`], ["Max hosts per cluster", nf(S.maxCluster)], ["Clusters per SDDC (max)", nf(S.maxClusters)], ["Management cluster", S.mgmtCluster === "separate" ? `separate (${S.mgmtHosts} hosts)` : "shared with workloads"],
+      ["SDDC appliance size", S.appliance], ["Stretched clusters", S.stOn ? "on" : "off"], ["FSx for NetApp ONTAP", S.extOn ? `${S.extPct}% of workload storage` : "off"], ["Memory tiering", S.tierOn ? `on (${S.tierRatio}% of DRAM, active ${S.activePct}%)` : "off"],
+      ["HCX", S.hcxOn ? `on (${S.hcxNe} Network Extension${S.hcxNe === 1 ? "" : "s"}${S.hcxNeHa ? ", HA" : ""})` : "off"], ["VMware Live Recovery", S.vlrOn ? `on (${nf(r.drVms || S.vlrVms)} protected VMs)` : "off"], ["vDefend distributed IDS/IPS", S.afwOn ? "on" : "off"], ["Extra NSX Edge pairs", S.multiEdge ? nf(S.edgePairs) : "none"]];
+    const rows = []; for (let i = 0; i < kv.length; i += 2) rows.push([...kv[i], ...(kv[i + 1] || ["", ""])]); return rows;
+  })());
+
+  const sddcRows = r.sddcs.flatMap((x, i) => x.clusters.map((c, ci) => [ci === 0 ? `SDDC ${i + 1}` : "", role(c, ci), c.stretched ? `${nf(c.total)} (${nf(c.total / 2)} per AZ)` : nf(c.total), nf(c.total * c.hostCores), nf(c.total * c.effRamGiB),
+    nf(c.vsanUsable, 1), c.atMin ? `minimum (${c.floor})` : (LIMIT[c.limiter] || c.limiter), c.prot]));
+  const sddcBlocks = [
+    p(`${r.n === 1 ? "One SDDC" : `${nf(r.n)} SDDCs`}${r.n > 1 && r.splitWhy ? ` (split by ${r.splitWhy === "hosts" ? "the hosts-per-SDDC limit" : r.splitWhy})` : ""}. ${r.sddcs.map((x, i) => `SDDC ${i + 1}: ${sddcType(x)}, ${x.appliance === "large" ? "Large" : "Medium"} appliances, management CIDR ${x.cidr.label}`).join("; ")}.`),
+    fig("topology", CAP.topology),
+    table(["SDDC", "Cluster", "Hosts", "Cores", "RAM GiB", "vSAN usable TiB", "Hosts set by", "vSAN policy"], sddcRows, [2, 3, 4, 5]),
+  ];
+
+  const needBlocks = [
+    fig("limits", "Hosts each resource needs across workload clusters: the longest sets the host count."),
+    table(["Resource", "Demand (incl. management)", "Hosts needed"], [
+      ["CPU", `${nf(r.D.vcpu)} vCPU`, nf(r.need.cpu)], ["Memory", `${nf(r.D.ram)} GiB`, nf(r.need.ram)], ["Storage", `${nf(r.D.stor, 1)} TiB`, nf(r.need.stor)]], [2]),
+    p(`The largest of the three sets the host count (${lim}). Physical cores: ${nf(r.cores)}; ${nf(r.vcpuPerCore, 2)} vCPU per core across all hosts.`),
+  ];
+
+  const optBlocks = ranked.length ? [
+    p("Every host type, with vSAN only and with part of the workload storage on FSx for NetApp ONTAP, sized on the same workload and settings and ranked by fewest hosts, then fewest cores."),
+    table(["Rank", "Host type", "Storage", "Hosts", "SDDCs", "Clusters", "Cores", "Set by", "Note"], ranked.map((o, i) => [String(i + 1), o.host, o.storageLabel, nf(o.hosts), nf(o.n), nf(o.clusters), nf(o.cores), LIMIT[o.limiter] || o.limiter,
+      [o.best ? "recommended" : "", o.current ? "selected" : "", o.future ? "not yet on VMC" : "", o.storage === "fsxn" && o.sameAsVsan ? "no gain: not storage-bound" : "", o.feasible ? "" : "doesn't fit the limits"].filter(Boolean).join(", ")]), [3, 4, 5, 6]),
+  ] : [];
+
+  const mgmt = r.sddcs[0] && r.sddcs[0].mgmt;
+  const mgmtBlocks = mgmt ? [
+    p(`Management and add-on load in Cluster-1${r.n > 1 ? " of each SDDC (SDDC 1 shown)" : ""}.`),
+    table(["Component", "vCPU", "RAM GB", "Disk GB"], mgmt.items.map(i => [i.name, nf(i.vcpu), nf(i.ram), nf(i.stor * 1024)]), [1, 2, 3]),
+  ] : [];
+
+  const checks = (r.warnings || []).map(x => `${x.lvl === "crit" ? "Action: " : x.lvl === "warn" ? "Check: " : ""}${plain(x.t)}`);
+  const big = (r.fit || []).slice(0, 25).map(f => [f.name, f.group, nf(f.cpus), nf(f.memGiB, 1), f.lvl, nf(f.cores), nf(f.threads)]);
+  const checkBlocks = [
+    checks.length ? list(checks) : p("No checks raised."),
+    ...(big.length ? [p(`Large VMs against ${h.id} (${nf(h.cores)} cores, ${nf(h.threads)} threads per host)${r.fit.length > 25 ? `: the first 25 of ${nf(r.fit.length)}, all in the Excel export` : ""}:`),
+      table(["VM", "Group", "vCPU", "vRAM GiB", "Level", "Host cores", "Host threads"], big, [2, 3, 5, 6])] : []),
+  ];
+
+  const srcBlocks = [
+    ...(files.length ? [p(`RVTools exports: ${files.map(f => f.fileName).join(", ")}. Scope: ${scope.includeOff === false ? "powered-off VMs left out" : "powered-off VMs included"}; templates ${scope.templatesStorage === false ? "not counted" : "count as storage only"}; grouped by ${scope.groupBy || "file"}${scope.patterns ? `; excluded names matching ${scope.patterns}` : ""}.`)] : []),
+    ...(sources.length ? [list(sources.map(plain))] : []),
+    p("Sizing figures are estimates to confirm with Broadcom and AWS before ordering. Prepared with the vCloudOne VMware Cloud on AWS Advanced Sizer, an independent tool not affiliated with or endorsed by Broadcom or AWS."),
+  ];
+
+  return {
+    tool, title: "VMware Cloud on AWS sizing report", customer: S.customer || "Customer", site: region || S.region || "", version: "VMware Cloud on AWS", date: today, status: "Draft for review",
+    cover: [["AWS region", region || S.region || "–"], ["Service", "VMware Cloud on AWS"], ["Date", today], ["Status", "Draft for review"]],
+    brand: BRAND, summary,
+    sections: [
+      sec("summary", "Executive summary", [p(summary), list(execItems), ...(S.notes ? [p(`Notes: ${S.notes}`)] : [])]),
+      sec("workload", "Workload", [groupsTable]),
+      sec("assumptions", "Sizing assumptions", [assumptions]),
+      sec("sddcs", "Recommended configuration", sddcBlocks),
+      sec("need", "Resource demand and the deciding factor", needBlocks),
+      sec("capacity", "Capacity breakdown", [fig("capacity", CAP.capacity)]),
+      ...(optBlocks.length ? [sec("options", "Options compared", optBlocks)] : []),
+      ...(mgmtBlocks.length ? [sec("mgmt", "Management and add-ons", mgmtBlocks)] : []),
+      sec("checks", "Checks and large VMs", checkBlocks),
+      sec("sources", "Sources and assumptions", srcBlocks),
+    ],
+  };
+}
+
+/** Host-based report: how many average VMs fit on the hosts set per cluster (r from hostCapacity). Same shape as vmcReport. */
+export function hostReport({ S, r, sources = [], today, tool = "VMware Cloud on AWS Advanced Sizer", set = "", region = "", notes = [], deducted = "" }) {
+  const a = r.avg, LIM = { cpu: "CPU", ram: "RAM", stor: "Storage" };
+  const fin = (v) => (isFinite(v) ? nf(v) : "no limit");
+  const summary = `${nf(r.vms)} VMs of ${a.vcpu} vCPU, ${nf(a.ram)} GiB RAM and ${nf(a.stor)} GiB storage fit on ${nf(r.hosts)} × ${r.host.id} hosts in ${r.n === 1 ? "1 SDDC" : `${nf(r.n)} SDDCs`} (${nf(r.clusters)} cluster${r.clusters === 1 ? "" : "s"}), limited by ${LIMIT[r.limiter] || r.limiter}.`;
+  const items = [
+    `On its own, CPU would allow ${fin(r.by.cpu)} VMs, memory ${fin(r.by.ram)} and storage ${fin(r.by.stor)}.`,
+    `Physical cores: ${nf(r.cores)}; at ${nf(r.vms)} VMs that is ${nf(a.vcpu * r.vms / Math.max(1, r.cores), 2)} vCPU per core.`,
+    ...(deducted ? [deducted] : []),
+    ...(r.vmsToday !== null && r.vmsToday !== undefined ? [`Growth over the term (${S.growth}%) is applied to each VM: ${nf(r.vmsToday)} fit today; ${nf(r.vms)} leaves room for that growth.`] : []),
+    ...(r.host.future ? [`${r.host.id} isn't offered on VMware Cloud on AWS yet: these figures use the EC2 specification and are an estimate.`] : []),
+    ...(set ? [`Sizing assumptions: ${set}.`] : []),
+    ...(S.stOn ? [`Stretched clusters: ${r.sddcs.map((x, i) => x.stretched ? `SDDC ${i + 1} ${x.clusters.map((c, ci) => (c.stretched ? `Cluster-${ci + 1}` : "")).filter(Boolean).join(", ")}` : "").filter(Boolean).join("; ") || "none"}; each holds its VMs in both AZs.`] : []),
+  ];
+  const kv = [...(set ? [["Assumption set", set]] : []), ["Average VM size", `${a.vcpu} vCPU · ${nf(a.ram)} GiB · ${nf(a.stor)} GiB`], ["Host type", r.host.id + (r.host.future ? " (not yet on VMC: estimate)" : "")], ["Growth over the term", `${S.growth || 0}%`],
+    ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["Target RAM ratio", `${S.ramRatio}:1`],
+    ["VM memory overhead", `${S.vmOverhead}%`], ["Memory fill target", `${S.memFill}%`], ["vSAN memory per host", `${S.vsanMemGiB || 0} GiB`], ["Spare hosts per cluster", `N+${S.haSpare || 0}`],
+    ["vSAN free-space reserve", `${S.vsanSlack}%`], ["Compression ratio", `${S.compression}:1`], ["Management cluster", S.mgmtCluster === "dedicated" ? "Cluster-1 runs management only" : "Cluster-1 runs management and workloads"],
+    ["Stretched clusters", S.stOn ? "on" : "off"], ["FSx for NetApp ONTAP", S.extOn ? `${S.extPct}% of VM storage` : "off"]];
+  const rows2 = []; for (let i = 0; i < kv.length; i += 2) rows2.push([...kv[i], ...(kv[i + 1] || ["", ""])]);
+  const rows = r.sddcs.flatMap((x, i) => x.clusters.map((c, ci) => [ci === 0 ? `SDDC ${i + 1}` : "",
+    (ci === 0 ? (c.role === "mgmt" ? "Cluster-1 (management only)" : "Cluster-1 (management + workloads)") : `Cluster-${ci + 1}`) + (c.stretched ? " · stretched" : S.stOn ? " · single AZ" : ""),
+    c.stretched ? `${nf(c.total)} (${nf(c.total / 2)} per AZ)` : nf(c.total), nf(c.vms), pct(c.total ? c.d.cores / (c.total * c.hostCores * ((1 + (S.htWeight || 0) / 100) * (1 - (S.cpuHeadroom || 0) / 100))) : null),
+    pct(c.total ? c.d.ram / (c.total * c.effRamGiB) : null), pct(c.vsanUsable ? c.d.vsan / c.vsanUsable : null), c.role === "mgmt" ? "–" : LIM[Object.entries(c.by).sort((p1, q) => p1[1] - q[1])[0][0]], c.prot]));
+  return {
+    tool, title: "VMware Cloud on AWS host-based sizing report", customer: S.customer || "Customer", site: region || S.region || "", version: "VMware Cloud on AWS", date: today, status: "Draft for review",
+    cover: [["AWS region", region || S.region || "–"], ["Service", "VMware Cloud on AWS"], ["Date", today], ["Status", "Draft for review"]],
+    brand: BRAND, summary,
+    sections: [
+      sec("summary", "Executive summary", [p(summary), list(items), ...(S.notes ? [p(`Notes: ${S.notes}`)] : [])]),
+      sec("assumptions", "Sizing assumptions", [table(["Setting", "Value", "Setting", "Value"], rows2)]),
+      sec("sddcs", "SDDCs and clusters", [p("Each cluster holds as many average VMs as fit with the same rules as workload-based sizing: the sizing policy, Cluster-1 management and add-ons, the vSAN policy, compression and free-space reserve, stretched clusters and spare hosts. Use is at that number of VMs."),
+        fig("topology", CAP.topology),
+        table(["SDDC", "Cluster", "Hosts", "VMs", "CPU", "RAM", "vSAN", "Limited by", "vSAN policy"], rows, [2, 3, 4, 5, 6])]),
+      sec("capacity", "Capacity breakdown", [fig("limits", "VMs each resource would allow on its own: the shortest sets how many fit."), fig("capacity", CAP.capacity)]),
+      ...(notes.length ? [sec("checks", "Checks", [list(notes.map(plain))])] : []),
+      sec("sources", "Sources and assumptions", [list(sources.map(plain))]),
+    ],
+  };
+}
+
+// a CSS string for content: "…"
+const cssStr = (t) => `"${String(t).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\n\r]+/g, " ").replace(/</g, "\\3C ")}"`;   // \3C: a "<" can't end the style element
+// the wordmark as a small SVG picture, so it keeps its two colours in the page header
+const markSvg = (mark) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="74" height="13"><text x="0" y="13" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">${mark.map(m => `<tspan fill="${m.color}">${m.text}</tspan>`).join("")}</text></svg>`);
+
+/** A standalone HTML page for the report, styled for screen and print (the PDF is the browser printing it).
+ *  opts.brand and opts.footer: a header and footer on every printed page (page margin boxes: Chrome and Edge; elsewhere the cover line still credits it). */
+export function reportPage(bodyHtml, title, opts = {}) {
+  const B = opts.brand, mbox = "font: 7.5pt \"Segoe UI\", Arial, sans-serif; color: #5b6b7c;";
+  const margins = B ? `
+    @top-left { content: url("${markSvg(B.mark)}"); vertical-align: bottom; padding-bottom: 2.5mm; margin-bottom: 4mm; border-bottom: 0.75pt solid #0b6fb8; }
+    @top-center { content: ""; margin-bottom: 4mm; border-bottom: 0.75pt solid #0b6fb8; }
+    @top-right { content: ${cssStr(`${B.credit} ${B.link.text}`)}; ${mbox} vertical-align: bottom; padding-bottom: 2.5mm; margin-bottom: 4mm; border-bottom: 0.75pt solid #0b6fb8; }
+    @bottom-left { content: ${cssStr(opts.footer || title)}; ${mbox} vertical-align: top; padding-top: 2.5mm; margin-top: 4mm; border-top: 0.5pt solid #cfd8e3; }
+    @bottom-center { content: ""; margin-top: 4mm; border-top: 0.5pt solid #cfd8e3; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); ${mbox} vertical-align: top; padding-top: 2.5mm; margin-top: 4mm; border-top: 0.5pt solid #cfd8e3; }` : "";
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title.replace(/</g, "&lt;")}</title>
+<style>
+  @page { size: A4; margin: ${B ? "24mm 14mm 22mm" : "16mm 14mm"};${margins}
+  }
+  body { font: 10.5pt/1.45 "Segoe UI", Arial, sans-serif; color: #1a2430; margin: 0; }
+  .hld { max-width: 180mm; margin: 0 auto; }
+  .hld-cover { border-bottom: 2px solid #1f5fa6; padding-bottom: 10px; margin-bottom: 14px; }
+  .hld-kicker { color: #1f5fa6; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: 9pt; margin: 0; }
+  .hld-cover h2 { font-size: 20pt; margin: 4px 0 8px; }
+  .hld-cover dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0 0 8px; }
+  .hld-cover dt { color: #5b6b7c; } .hld-cover dd { margin: 0; }
+  .hint { color: #5b6b7c; font-size: 9pt; }
+  .hld-toc ol { margin: 4px 0 12px; padding-left: 20px; columns: 2; }
+  .hld-toc h3 { font-size: 11pt; margin: 8px 0 0; }
+  .hld-sec h3 { font-size: 13pt; color: #1f5fa6; margin: 16px 0 6px; break-after: avoid; }
+  .hld-sec h4 { font-size: 11pt; margin: 12px 0 4px; break-after: avoid; }
+  table.hld-table { border-collapse: collapse; width: 100%; font-size: 9pt; margin: 6px 0 10px; }
+  .hld-table th { background: #eef3f9; text-align: left; font-weight: 600; }
+  .hld-table th, .hld-table td { border: 1px solid #cfd8e3; padding: 3px 6px; vertical-align: top; }
+  .hld-table .n { text-align: right; font-variant-numeric: tabular-nums; }
+  .hld-table tr { break-inside: avoid; }
+  ul { margin: 4px 0 8px; padding-left: 18px; }
+  .hld-fig { margin: 8px 0 12px; break-inside: avoid; }
+  .hld-fig svg { width: 100%; height: auto; display: block; }
+  .hld-fig figcaption { color: #5b6b7c; font-size: 9pt; margin-top: 4px; }
+</style></head><body>${bodyHtml}</body></html>`;
+}
