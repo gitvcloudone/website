@@ -346,3 +346,28 @@ test("VMC capacity breakdown: segments in order (headroom first) add up to capac
   assert.equal((page.match(/\$\{breakdownCard\(r\)\}/g) || []).length, 2, "the card is in both modes");
   assert.match(page, /<summary>Per cluster \(\$\{t\.per\.length\}\)<\/summary>/); assert.match(page, /class="tierzone"/);
 });
+
+test("VMC page: text, controls and chart colours stay visible in light and dark mode", () => {
+  const html = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
+  const theme = readFileSync(new URL("../../assets/theme-sizer.css", import.meta.url), "utf8");
+  // the shared sizer theme gives every button dark text in dark mode; buttons that sit on the panel must get the normal text colour back
+  assert.match(theme, /\[data-theme="dark"\] button:not\(/, "the shared rule this guards against is still there (update this test if it changes)");
+  assert.match(html, /\[data-theme="dark"\] #form \.tdd, \[data-theme="dark"\] #form \.seg button\[aria-pressed="false"\] \{ color: var\(--ink\); \}/);
+  assert.match(html, /\[data-theme="dark"\] #form \.seg button\[aria-pressed="true"\] \.hint \{/);
+  // chart colours: 3:1 against the bar track (--bg) in both themes
+  const hex = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const lum = (c: number[]) => { const f = (v: number) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); };
+  const cr = (a: string, b: string) => { const x = lum(hex(a)), y = lum(hex(b)); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  const light = { bg: /--bg: (#[0-9a-f]{6}); --panel: #ffffff;/.exec(html)![1], mg: /--seg-mg: (#[0-9a-f]{6}); --seg-pol: (#[0-9a-f]{6}); --tier: (#[0-9a-f]{6});   \/\*/.exec(html)!, muted: /--muted: (#[0-9a-f]{6}); --line/.exec(html)![1] };
+  const dark = { bg: /--bg: (#[0-9a-f]{6}); --panel: (#[0-9a-f]{6}); --ink/.exec(theme)!, seg: /\[data-theme="dark"\] \{ --seg-mg: (#[0-9a-f]{6}); --seg-pol: (#[0-9a-f]{6}); --tier: (#[0-9a-f]{6}); \}/.exec(html)! };
+  for (const c of [light.mg[1], light.mg[2], light.mg[3]]) assert.ok(cr(c, light.bg) >= 3, `light chart colour ${c}: ${cr(c, light.bg).toFixed(2)}:1`);
+  for (const c of [dark.seg[1], dark.seg[2], dark.seg[3]]) assert.ok(cr(c, dark.bg[1]) >= 3, `dark chart colour ${c}: ${cr(c, dark.bg[1]).toFixed(2)}:1`);
+  assert.ok(cr(light.muted, "#ffffff") >= 4.5 && cr(light.muted, light.bg) >= 4.5, "light muted text 4.5:1");
+  // the diagram uses the same chart colours and reads them from the theme
+  assert.match(html, /const SC = \{ hd: "url\(#hatch\)", pol: C\.segPol, mg: C\.segMg, wl: C\.accent, fr: C\.bg \};/);
+  assert.ok(!/#7c3aed" stroke-width/.test(html) && !/\.sg-mg\{background:var\(--orange\)\}/.test(html));
+  // greyed-out fields are dimmed to at least 70%, never 50%
+  const dim = +/const DIM = ([\d.]+);/.exec(html)![1];
+  assert.ok(dim >= .7, `DIM ${dim}`);
+  assert.ok(!/style\.opacity = [^;]*\.5\b/.test(html), "no field dimmed to 50%");
+});

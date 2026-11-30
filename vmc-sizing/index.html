@@ -26,7 +26,8 @@
 /* Layout idea: form on the left, live results pinned on the right – an engineer's worksheet. */
 /* Layout idea: form on the left, live results pinned on the right – an engineer's worksheet. Colours follow vcloudone.com. */
 :root {
-  --bg: #f8fafc; --panel: #ffffff; --ink: #1a1a2e; --muted: #6b7280; --line: #e5e7eb;
+  --bg: #f8fafc; --panel: #ffffff; --ink: #1a1a2e; --muted: #5b6472; --line: #e5e7eb;
+  --seg-mg: #cc6a00; --seg-pol: #7b8594; --tier: #7c3aed;   /* chart colours with 3:1 contrast on the bar track */
   --accent: #0073bb; --accent-soft: #e8f4fd; --orange: #ff9900; --orange-dk: #e68900; --orange-soft: #fff4e0;
   --nav-bg: #161f2c; --primary: #0f1923; --white: #ffffff;
   --good: #1f7a45; --warn: #b45309; --crit: #b42318;
@@ -104,7 +105,7 @@ td input[type=text] { min-width: 150px; padding: 3px 6px; }
 .bar { display: grid; grid-template-columns: 92px 1fr 64px; gap: 8px; align-items: center; font-size: 12.5px; }
 .bar .t { height: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
 .bar .t i { display: block; height: 100%; background: var(--accent); }
-.bar.lim .t i { background: var(--orange); }
+.bar.lim .t i { background: var(--seg-mg); }
 .warns { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .warns li { padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 4px; font-size: 13px; }
 .warns li.warn { border-color: var(--warn); background: var(--warn-soft); } .warns li.crit { border-color: var(--crit); background: var(--crit-soft); }
@@ -279,6 +280,11 @@ dialog::backdrop { background: rgb(0 0 0 / .35); }
 .seg button{border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:7px 14px;font:inherit;cursor:pointer;display:flex;gap:6px;align-items:baseline}
 .seg button:first-of-type{border-radius:8px 0 0 8px}.seg button:last-of-type{border-radius:0 8px 8px 0;border-left:0}
 .seg button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}.seg button[aria-pressed="true"] .hint{color:#e8f4fd}
+/* dark mode: assets/theme-sizer.css gives every button dark text (meant for solid accent buttons); buttons on the panel keep the normal text colour */
+[data-theme="dark"] #form .tdd, [data-theme="dark"] #form .seg button[aria-pressed="false"] { color: var(--ink); }
+[data-theme="dark"] #form .seg button[aria-pressed="true"] .hint { color: rgb(10 16 23 / .75); }
+[data-theme="dark"] { --seg-mg: #ff9900; --seg-pol: #8a94a3; --tier: #a78bfa; }
+[data-theme="dark"] .pill:not(.good):not(.warn):not(.crit) { color: #8cc8f5; }
 .avg3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 22px;margin:2px 0 8px}@media (max-width:700px){.avg3{grid-template-columns:1fr}}
 .avgc{display:flex;flex-direction:column;gap:4px;min-width:0}.avgc .k{font-size:13px;color:var(--muted)}
 .avgc .v{display:flex;align-items:baseline;gap:6px}.avgc .v input{width:92px;font:600 22px/1.2 var(--mono);padding:4px 8px}.avgc .v span{color:var(--muted);font-size:14px}
@@ -289,10 +295,10 @@ dialog::backdrop { background: rgb(0 0 0 / .35); }
 .cbrow{display:grid;grid-template-columns:64px 1fr;gap:4px 10px;align-items:center;margin:10px 0 2px}.cbrow .k{font-weight:600;font-size:13px}
 .cb{display:flex;height:16px;border-radius:5px;overflow:hidden;background:var(--bg);border:1px solid var(--line)}.cb i{display:block;height:100%}
 .cbrow .lab{grid-column:2;font-size:12px;color:var(--muted)}.cbrow .lab b{color:var(--ink);font-weight:600}
-.sg-wl{background:var(--accent)}.sg-mg{background:var(--orange)}.sg-pol{background:#8a94a3}.sg-hd{background:repeating-linear-gradient(45deg,#b9c0ca 0 4px,#dde1e7 4px 8px)}.sg-fr{background:var(--bg)}
+.sg-wl{background:var(--accent)}.sg-mg{background:var(--seg-mg)}.sg-pol{background:var(--seg-pol)}.sg-hd{background:repeating-linear-gradient(45deg,#b9c0ca 0 4px,#dde1e7 4px 8px)}.sg-fr{background:var(--bg)}
 .cblegend{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:10px;font-size:12px;color:var(--muted)}.cblegend span{display:flex;align-items:center;gap:6px}.cblegend i{width:14px;height:10px;border-radius:2px;display:inline-block;border:1px solid var(--line)}
-.cb{position:relative}.tierzone{position:absolute;top:-1px;bottom:-1px;right:-1px;border:2px dashed #7c3aed;border-radius:0 5px 5px 0;pointer-events:none}
-.tierkey{border:2px dashed #7c3aed!important;background:transparent}.cbper{margin-top:12px}.cbper summary{cursor:pointer;font-weight:600;font-size:13px}
+.cb{position:relative}.tierzone{position:absolute;top:-1px;bottom:-1px;right:-1px;border:2px dashed var(--tier);border-radius:0 5px 5px 0;pointer-events:none}
+.tierkey{border:2px dashed var(--tier)!important;background:transparent}.cbper{margin-top:12px}.cbper summary{cursor:pointer;font-weight:600;font-size:13px}
 .cbtab td{vertical-align:middle;padding:4px 8px}.cbtab td:first-child{white-space:nowrap;font-size:12.5px}.cbtab td .hint{font-size:11px}.cb.mini{height:8px;border-radius:3px;min-width:90px;margin-bottom:2px}
 .cbrow .k small{display:block;font-weight:400;font-size:11px;color:var(--muted)}.cbrow{grid-template-columns:96px 1fr}
 </style>
@@ -1513,6 +1519,7 @@ if (typeof module !== "undefined") module.exports = { parseRVTools, buildGroups,
 </script>
 <script>
 "use strict";
+const DIM = .7;   // opacity of greyed-out fields: still readable (3:1) in both themes
 const S = { ...DEFAULTS, tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, customer: "", region: "", notes: "" };
 // The Broadcom VMC Sizer's default assumptions (CPU headroom 15%, hyper-threading 25%, 4 vCPU per core, 18 GiB vSAN memory per i4i host,
 // RAM ratio 1.25, 20% slack, 1.25 storage efficiency). Its other allowances are zero, so this calculator's memory reserve and fill go to 0% and 100%.
@@ -1653,11 +1660,11 @@ function refreshForm() {
   const set = assumptionSet(), ce = coreEff(S);
   $("polset").innerHTML = `<b>${set}</b> · ${nf(S.cpuRatio * ce, 2)} vCPU per physical core${ce !== 1 ? ` (each core counts as ${nf(ce, 3)}: hyper-threading less headroom)` : ""}${set === "VDI sizing policy" ? ". Fitted to the Broadcom VMC Sizer's VDI results for 2-vCPU desktops (about 154 per i4i host, no memory overcommit); desktops with 4 or more vCPU come out larger than in Broadcom's sizer" : ""}.`;
   renderStorPct();
-  { const hbm = S.sizeBy === "hosts"; $("storPct").disabled = hbm; $("storPct").closest("label").style.opacity = hbm ? .5 : 1;
+  { const hbm = S.sizeBy === "hosts"; $("storPct").disabled = hbm; $("storPct").closest("label").style.opacity = hbm ? DIM : 1;
     if (hbm) $("storPctT").textContent = "Not used in host-based sizing: storage per VM is set in Average VM size."; }
   $("extPctV").textContent = S.extPct + "%";
   $("extPct").disabled = !S.extOn;
-  $("extPctWrap").style.opacity = S.extOn ? 1 : .5;
+  $("extPctWrap").style.opacity = S.extOn ? 1 : DIM;
   $("storhint").textContent = S.extOn
     ? `${S.extPct}% of workload storage (VMs and templates) goes to an external NFS datastore. vSAN stays the principal storage and holds the management appliances and the rest.`
     : `Principal storage is vSAN ${st ? "OSA in stretched SDDCs and ESA in single-AZ SDDCs" : arch.toUpperCase()} on the hosts' local drives (minus memory-tier drives on tiered clusters).`;
@@ -1670,7 +1677,7 @@ function refreshForm() {
   const cfg = hostConfig(h, S, true, arch);
   $("tierinv").textContent = `This host: ${cfg.capDrives} vSAN capacity drive${cfg.capDrives === 1 ? "" : "s"} of ${h.driveTB} TB (${nf(h.driveGiB)} GiB each) under ${arch.toUpperCase()}. A tiered host gives ${cfg.tierDrives === 2 ? "2 (mirrored)" : "1"} to the memory tier and keeps ${cfg.vsanDrives} in vSAN.`;
   const anyTier = S.tierOn;
-  $("tierfields").style.opacity = anyTier ? 1 : .5;
+  $("tierfields").style.opacity = anyTier ? 1 : DIM;
   for (const id of ["tierDrives", "tierRatio", "activePct"]) $(id).disabled = !anyTier;
   $("tierhint").textContent = `Each tiered host gets ${nf(cfg.tierGiB)} GiB of NVMe memory (${nf(cfg.effRamGiB)} GiB total) and keeps ${cfg.vsanDrives} drive${cfg.vsanDrives === 1 ? "" : "s"} (${nf(cfg.rawVsanTiB, 1)} TiB raw) for vSAN.`
     + (cfg.tierShort ? ` One drive can't hold the full ${nf(cfg.wantGiB)} GiB the ratio asks for.` : "") + " Tiered clusters don't overcommit memory."
@@ -1679,12 +1686,12 @@ function refreshForm() {
   $("afwtip").innerHTML = tip("vDefend Firewall, including Distributed IDS/IPS, is included with VMC. Turning IDS/IPS on deducts 2 GB of RAM per host for its engine; its CPU (up to 5 cores per host) depends on how much traffic your policies inspect and comes out of the CPU ratio's headroom, so for heavy inspection lower the CPU ratio. Advanced Threat Prevention (Malware Prevention, NDR) isn't included and has no appliances here.");
   updateTips();
   const ded = S.mgmtCluster === "dedicated", hbm = S.sizeBy === "hosts";
-  $("mgmtHosts").disabled = !ded || hbm; $("mgmtHostsWrap").style.opacity = ded && !hbm ? 1 : .5;
+  $("mgmtHosts").disabled = !ded || hbm; $("mgmtHostsWrap").style.opacity = ded && !hbm ? 1 : DIM;
   if (!ded || hbm) { $("mgmtHosts").value = ""; $("mgmtHosts").placeholder = hbm ? "set in Hosts" : "set by workload"; }
   // host-based sizing: the Hosts card sets the SDDCs, clusters and Cluster-1's hosts
-  for (const id of ["sddcCount", "wlClusters"]) { $(id).disabled = hbm; $(id + "Wrap").style.opacity = hbm ? .5 : 1; }
+  for (const id of ["sddcCount", "wlClusters"]) { $(id).disabled = hbm; $(id + "Wrap").style.opacity = hbm ? DIM : 1; }
   for (const el of document.querySelectorAll("[data-for]")) {
-    const on = !!S[el.dataset.for]; el.style.opacity = on ? 1 : .5;
+    const on = !!S[el.dataset.for]; el.style.opacity = on ? 1 : DIM;
     el.querySelectorAll("input,select").forEach(i => i.disabled = !on);
   }
   $("growthhint").textContent = S.growth > 0 ? `Sized for +${nf(S.growth)}% over today's workload (e.g. the growth expected over a 1- or 3-year term). Management isn't grown.` : "No growth applied: sized for today's workload.";
@@ -2355,7 +2362,7 @@ $("azsel").addEventListener("click", e => {
 function diagramSvg(r, width) {
   const cs = getComputedStyle(document.documentElement), v = (n, d) => (cs.getPropertyValue(n) || d).trim() || d;
   const C = { panel: v("--panel", "#fff"), bg: v("--bg", "#f4f6f8"), ink: v("--ink", "#16202b"), muted: v("--muted", "#5b6876"), line: v("--line", "#d8dee5"),
-    accent: v("--accent", "#1d6a86"), orange: v("--orange", "#ff9900"), soft: v("--accent-soft", "#e3f0f5"), warn: v("--warn", "#9a5b00"), warnSoft: v("--warn-soft", "#fbefdc"), crit: v("--crit", "#b0261c"), good: v("--good", "#2b7a4b") };
+    accent: v("--accent", "#1d6a86"), orange: v("--orange", "#ff9900"), segMg: v("--seg-mg", "#cc6a00"), segPol: v("--seg-pol", "#7b8594"), tier: v("--tier", "#7c3aed"), soft: v("--accent-soft", "#e3f0f5"), warn: v("--warn", "#9a5b00"), warnSoft: v("--warn-soft", "#fbefdc"), crit: v("--crit", "#b0261c"), good: v("--good", "#2b7a4b") };
   const F = "IBM Plex Sans, Segoe UI, Arial, sans-serif", M = "IBM Plex Mono, Menlo, monospace";
   const W = Math.max(380, Math.round(width || 660)), PAD = 10, TW = 158, OFF = S.stOn ? 13 : 0, TH = 96 + OFF, GAP = 8;   // OFF: a row for "Stretched / Single AZ" when stretched clusters are on
   const cut = (t, n) => { t = String(t); return t.length > n ? t.slice(0, Math.max(1, n - 1)) + "…" : t; };
@@ -2396,18 +2403,18 @@ function diagramSvg(r, width) {
       const o = cy + OFF;
       if (c.stretched) body.push(`<rect x="${cx + 6}" y="${o + 34}" width="${TW - 12}" height="29" rx="4" fill="${C.soft}"/>`, line(cx + TW / 2, o + 34, cx + TW / 2, o + 63, { stroke: C.accent, sw: 1, dash: "3 2" }),
         txt(cx + TW / 4, o + 50, String(c.total / 2), { anchor: "middle", mono: true, bold: true, size: 15 }), txt(cx + 3 * TW / 4, o + 50, String(c.total / 2), { anchor: "middle", mono: true, bold: true, size: 15 }),
-        txt(cx + TW / 4, o + 60, "AZ-a", { anchor: "middle", size: 9, fill: C.muted }), txt(cx + 3 * TW / 4, o + 60, "AZ-b", { anchor: "middle", size: 9, fill: C.muted }));
+        txt(cx + TW / 4, o + 60, "AZ-a", { anchor: "middle", size: 9, fill: C.ink }), txt(cx + 3 * TW / 4, o + 60, "AZ-b", { anchor: "middle", size: 9, fill: C.ink }));
       else body.push(txt(cx + 8, o + 54, String(c.total), { mono: true, bold: true, size: 19 }), txt(cx + 12 + String(c.total).length * 11.5, o + 54, "hosts", { size: 10, fill: C.muted }));
       if (c.tier) body.push(txt(cx + TW - 8, o + 54, "tier*", { anchor: "end", size: 10, bold: true, fill: C.warn }));
       const cbk = capBreak(c, k === 0 && c.role !== "work" ? sd.mgmt : null, sd.arch);
-      const SC = { hd: "url(#hatch)", pol: "#8a94a3", mg: C.orange, wl: C.accent, fr: C.bg };
+      const SC = { hd: "url(#hatch)", pol: C.segPol, mg: C.segMg, wl: C.accent, fr: C.bg };
       u.forEach((val, j) => {
         if (val === null) return;
         const bx = cx + 8 + j * 48, by = cy + OFF + 70, b = cbk[["cpu", "ram", "stor"][j]];
         body.push(`<rect x="${bx}" y="${by}" width="42" height="5" rx="2" fill="${C.bg}" stroke="${C.line}" stroke-width=".6"/>`);
         let px = bx;
         for (const sg of b.segs) { const w = b.cap > 0 ? 42 * sg.v / b.cap : 0; if (w > 0.05 && sg.k !== "fr") body.push(`<rect x="${px.toFixed(2)}" y="${by}" width="${w.toFixed(2)}" height="5" fill="${SC[sg.k]}"/>`); px += w; }
-        if (j === 1 && b.tier > 0) { const tw = 42 * b.tier / b.cap; body.push(`<rect x="${(bx + 42 - tw).toFixed(2)}" y="${by - 1}" width="${tw.toFixed(2)}" height="7" rx="1" fill="none" stroke="#7c3aed" stroke-width=".9" stroke-dasharray="2 1.5"/>`); }
+        if (j === 1 && b.tier > 0) { const tw = 42 * b.tier / b.cap; body.push(`<rect x="${(bx + 42 - tw).toFixed(2)}" y="${by - 1}" width="${tw.toFixed(2)}" height="7" rx="1" fill="none" stroke="${C.tier}" stroke-width=".9" stroke-dasharray="2 1.5"/>`); }
         body.push(txt(bx, by + 15, `${["CPU", "RAM", "vSAN"][j]} ${Math.round(val * 100)}%`, { size: 8.5, fill: C.muted }));
       });
       body.push(`</g>`);
