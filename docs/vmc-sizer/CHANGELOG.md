@@ -13,6 +13,7 @@ How to add an entry: under the date, one line per change in plain language, grou
   when the cards were drawn. Display only: sizing always used the current ratio.
 
 **Changed**
+- Host-based Hosts card: the *Set n clusters × m hosts* row is gone; *+ Cluster* (copies the last cluster's hosts) and × do it.
 - The vCPU-per-core figure in results, report and Excel is labelled *allocated vCPU per physical core* and shown next to the CPU
   policy as Broadcom's sizer states it (e.g. 4:1 on the 30% of vCPU in use, × 1.23 on i7i), with a note on why the allocated
   figure is higher. Labels only.
