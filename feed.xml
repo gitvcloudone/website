@@ -6,8 +6,16 @@
   <atom:link href="https://vcloudone.com/feed.xml" rel="self" type="application/rss+xml"/>
   <description>David Chung on AI, cloud and infrastructure</description>
   <language>en-us</language>
-  <lastBuildDate>Tue, 24 Nov 2026 12:00:00 +0000</lastBuildDate>
+  <lastBuildDate>Mon, 30 Nov 2026 12:00:00 +0000</lastBuildDate>
   <image><url>https://vcloudone.com/vcloudone_button.png</url><title>vCloudOne</title><link>https://vcloudone.com/</link></image>
+  <item>
+    <title>SAP HANA on VCF 9.1 now supported with vSAN ESA compression and encryption</title>
+    <link>https://vcloudone.com/updates/#vcf-9-1-sap-hana-esa</link>
+    <guid isPermaLink="true">https://vcloudone.com/updates/#vcf-9-1-sap-hana-esa</guid>
+    <pubDate>Mon, 30 Nov 2026 12:00:00 +0000</pubDate>
+    <category>VMware</category>
+    <description>SAP has granted support for running SAP HANA on VCF 9.1 with vSAN 9.1 ESA native datastore compression, with or without data-at-rest encryption. ESA is the Express Storage Architecture, the single-tier vSAN design, unlike the cache-plus-capacity disk groups of the original architecture (OSA). These…</description>
+  </item>
   <item>
     <title>VMware on Azure, Google Cloud and Oracle Cloud is now bring-your-own-license</title>
     <link>https://vcloudone.com/articles/vmware-cloud-byol-deadlines/</link>
@@ -239,14 +247,6 @@
     <pubDate>Tue, 05 May 2026 12:00:00 +0000</pubDate>
     <category>VMware</category><category>AI</category>
     <description>Broadcom announced VCF 9.1 on May 5, the first feature release after 9.0. These are the parts I&#x27;d look at first. Memory tiering grows up. Memory tiering lets ESX use local NVMe as a second, slower tier of memory. A tiering engine watches which memory pages VMs actually use. Busy (&quot;hot&quot;) pages stay…</description>
-  </item>
-  <item>
-    <title>Amazon EVS adds the i7i.metal-24xl</title>
-    <link>https://vcloudone.com/updates/#evs-i7i-24xl</link>
-    <guid isPermaLink="true">https://vcloudone.com/updates/#evs-i7i-24xl</guid>
-    <pubDate>Mon, 27 Apr 2026 12:00:00 +0000</pubDate>
-    <category>Hyperscalers</category><category>VMware</category>
-    <description>Amazon EVS now supports i7i.metal-24xl, a smaller host than the i4i.metal it launched with, on a newer CPU. How they compare: i4i.metal: 3rd Gen Intel Xeon (Ice Lake), 64 physical cores, 1,024 GiB of memory and eight 3.75 TB NVMe drives. i7i.metal-24xl: 5th Gen Xeon (Emerald Rapids), 48 physical…</description>
   </item>
 </channel>
 </rss>
