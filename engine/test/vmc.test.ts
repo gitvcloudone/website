@@ -124,7 +124,7 @@ test("VMC defaults are the Broadcom VMC Sizer's assumptions; conservative preset
   assert.deepStrictEqual(Object.fromEntries(["cpuRatio", "htWeight", "cpuHeadroom", "vsanMemGiB", "ramRatio", "vsanSlack", "compression"].map(k => [k, (BROADCOM_SIZER as any)[k]])),
     { cpuRatio: 4, htWeight: 25, cpuHeadroom: 15, vsanMemGiB: 18, ramRatio: 1.25, vsanSlack: 20, compression: 1.25 }, "Broadcom's seven values");
   assert.match(page, /\(o\.v \|\| 0\) < 6 \? CONSERVATIVE : \{\}/, "settings saved before v6 load with the conservative values they were sized with");
-  assert.match(page, /JSON\.stringify\(\{ v: 6, tool: "vmc"/);
+  assert.match(page, /JSON\.stringify\(\{ v: [67], tool: "vmc"/);
   // the conservative case reproduces the earlier default results (proved file by file when the defaults changed; locked here for vc01–vc05)
   for (const l of ["vc01", "vc02", "vc03", "vc04", "vc05"]) assert.ok(gold(`vmc-${l}-conservative`).result.hosts > gold(`vmc-${l}-default`).result.hosts, l);
   // CPU-bound: hosts = vCPU ÷ (cores × 1.25 × 0.85 × 4)
@@ -184,7 +184,7 @@ test("VMC regions: one data file; every entry well formed; the page loads it and
 });
 
 test("VMC stretched: single-AZ SDDCs get their share of the workload alongside stretched SDDCs; always-stretched workload stays in stretched SDDCs", () => {
-  const g = [manual(8000, 32000, false)], S = S0({ stOn: true, sddcCount: 4, azSel: { 3: "single", 4: "single" } });
+  const g = [manual(8000, 32000, false)], S = S0({ stOn: true, sddcCount: 4, azSel: { 2: "stretched", 3: "single", 4: "single" } });
   const r = api.size(S, g);
   assert.equal(JSON.stringify(r.sddcs.map((x: any) => x.stretched)), "[true,true,false,false]");
   for (const x of r.sddcs.slice(2)) assert.ok(x.clusters.length > 1 || x.clusters[0].role !== "mgmt", `single-AZ SDDC runs workload: ${shape({ sddcs: [x] })}`);
@@ -202,4 +202,21 @@ test("VMC storage slider: guest used (0%) to allocated (100%); older Guest used 
   assert.match(page, /<input type="range" id="storPct" data-k="storPct" min="0" max="100" step="5"/);
   assert.match(page, /if \(src\.storPct === undefined\) S\.storPct = src\.storageBasis === "allocated" \? 100 : 0;/, "saved settings keep their basis");
   assert.match(page, /<button type="button" class="ghost startnew" id="startnewtop"/); assert.match(page, /document\.querySelectorAll\("\.startnew"\)\) b\.addEventListener/);
+});
+
+test("VMC stretched: only SDDC 1 starts stretched; other SDDCs are single AZ unless set; saves before v7 keep every SDDC stretched", () => {
+  const g = [manual(30000, 120000, false)];
+  const r = api.size(S0({ stOn: true, sddcCount: 3 }), g);
+  assert.equal(JSON.stringify(r.sddcs.map((x: any) => x.stretched)), "[true,false,false]");
+  const two = api.size(S0({ stOn: true, sddcCount: 3, azSel: { 2: "stretched" } }), g);
+  assert.equal(JSON.stringify(two.sddcs.map((x: any) => x.stretched)), "[true,true,false]", "SDDC 2 set to stretched");
+  const one = api.size(S0({ stOn: true, sddcCount: 3, azSel: { 1: "single" } }), g);
+  assert.ok(!one.sddcs[0].stretched, "SDDC 1 can be set to single AZ");
+  const old = api.size(S0({ stOn: true, sddcCount: 3, azDefault: "all" }), g);
+  assert.ok(old.sddcs.every((x: any) => x.stretched), "the earlier default: every SDDC stretched");
+  // always-stretched workload bigger than SDDC 1: reported, no runaway SDDCs
+  const big = api.size(S0({ stOn: true }), [manual(60000, 240000, true)]);
+  assert.ok(big.n < 10 && big.stLeft && big.warnings.some((w: any) => /set to always run stretched but the stretched SDDCs are full/.test(w.t)), `${big.n} SDDCs`);
+  assert.match(page, /S\.azDefault = \(o\.v \|\| 0\) < 7 \? "all"/); assert.match(page, /JSON\.stringify\(\{ v: 7, tool: "vmc"/);
+  assert.equal(api.DEFAULTS.azDefault, "first");
 });
