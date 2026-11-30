@@ -66,6 +66,8 @@ label.f span.u { color: var(--muted); }
 input[type=number], input[type=text], select, textarea {
   font: 14px var(--mono); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; width: 100%; }
 input[type=text], textarea { font-family: var(--body); }
+.hostcard .perf { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.hostcard .perf input { width: 70px; padding: 2px 6px; height: 28px; }
 input:focus-visible, select:focus-visible, button:focus-visible, textarea:focus-visible, .hostcard:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
 .toggle { display: inline-flex; gap: 8px; align-items: center; font-weight: 500; cursor: pointer; }
@@ -89,7 +91,7 @@ td input.ov { border-color: var(--warn); background: var(--warn-soft); }
 td input[type=text] { min-width: 150px; padding: 3px 6px; }
 .hosts { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
 .hostcard { border: 1px solid var(--line); border-radius: 7px; padding: 9px 11px; display: grid; gap: 3px; cursor: pointer; position: relative; }
-.hostcard input { position: absolute; opacity: 0; }
+.hostcard input[type=radio] { position: absolute; opacity: 0; }
 .hostcard.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
 .hostcard b { font-family: var(--mono); font-size: 13.5px; }
 .hostcard small { color: var(--muted); font-size: 12px; }
@@ -651,13 +653,18 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
 const TIB = 1024 ** 4, GIB = 1024 ** 3;
 
 // Host types. Drive sizes in decimal TB as published; OSA claims 2 drives per host for cache (2 disk groups).
+// perf: CPU performance per core relative to i4i (the baseline, where Broadcom's sizer's defaults apply as they are); workload vCPU per
+// core on a host type = CPU ratio × perf. s.hostPerf overrides it per host type. rank: platform generation (higher is newer).
 // coreOpts: Custom CPU Core Count options for secondary clusters (two = 2-host / stretched 2-4 host, three = 3+ host / stretched 6+).
 const HOSTS = [
   { id: "i4i.metal", cpu: "Intel Xeon 8375C (Ice Lake)", gen: "AWS 4th-gen instance · Intel 3rd-gen Xeon", sockets: 2, cores: 64, threads: 128, ramGiB: 1024,
+    perf: 1, perfSrc: "baseline", platform: "3rd-gen Xeon (Ice Lake), DDR4, 3.5 GHz all-core turbo", rank: 1,
     drives: 8, driveTB: 3.75, osaCache: 2, future: false, coreOpts: { two: [16, 24, 30, 36, 48], three: [8, 16, 24, 30, 36, 48] } },
   { id: "i7i.metal-24xl", cpu: "Intel Xeon (Emerald Rapids)", gen: "AWS 7th-gen instance · Intel 5th-gen Xeon", sockets: 2, cores: 48, threads: 96, ramGiB: 768,
+    perf: 1.23, perfSrc: "AWS: 23% improved compute performance over I4i (aws.amazon.com/ec2/instance-types/i7i)", platform: "5th-gen Xeon (Emerald Rapids), DDR5, 3.2 GHz all-core turbo", rank: 2,
     drives: 6, driveTB: 3.75, osaCache: 2, future: false, coreOpts: { two: [16, 24, 30, 36], three: [8, 16, 24, 30, 36] } },
   { id: "i7ie.metal-24xl", cpu: "Intel Xeon (Emerald Rapids)", gen: "AWS 7th-gen instance · Intel 5th-gen Xeon", sockets: 2, cores: 48, threads: 96, ramGiB: 768,
+    perf: 1.23, perfSrc: "AWS: same 5th-gen Xeon as I7i, 23% improved compute performance over I4i", platform: "5th-gen Xeon (Emerald Rapids), DDR5, 3.2 GHz all-core turbo", rank: 2,
     drives: 8, driveTB: 7.5, osaCache: 2, future: true, coreOpts: { two: [16, 24, 30, 36], three: [8, 16, 24, 30, 36] } },
 ];
 for (const h of HOSTS) { h.driveTiB = h.driveTB * 1e12 / TIB; h.driveGiB = h.driveTB * 1e12 / GIB; }
@@ -697,6 +704,7 @@ const DEFAULTS = {
   acFullHost: true,   // a reserved host holds back all its memory (Broadcom); false: only its usable memory (this sizer before Dec 2026)
   mgmtCpuRatio: 1,    // SDDC appliance and add-on vCPU per core (fully reserved: 1); 0 = at the workload CPU ratio (before Dec 2026)
   maxVmsHost: 200,    // VMs per host at most (0 = no limit)
+  hostPerf: {},       // per host type: CPU performance relative to i4i, overriding HOSTS[].perf ({ "<host id>": factor })
   sddcCount: 0, mgmtCluster: "shared", mgmtHosts: 4, wlClusters: 0, maxCluster: 16, maxClusters: 20, mgmtStorTiB: 5.92,
   // storPct: size storage on guest used + this % of the gap to allocated (0 = guest used, 100 = allocated)
   storPct: 0, vsanSlack: 20, compression: 1.25, extOn: false, extPct: 100,
@@ -718,9 +726,13 @@ const DEFAULTS = {
 // At most 200 VMs per host. SDDC appliances (Medium): 34 vCPU, 116 GiB, 5.92 TiB before compression and policy (7.1 TiB consumed).
 // CLASSIC: the values that give this sizer's results from before Dec 2026 (saved sizings from then load with them).
 const CLASSIC = { cpuUtil: 100, memUtil: 100, memOvEsa: 18, memOvOsa: 18, vsanOvEsa: 0, vsanOvOsa: 0, haSpare: 0, acFullHost: false, mgmtCpuRatio: 0, maxVmsHost: 0, vmOverhead: 3, mgmtStorTiB: 10.1 };
+// Every host type at 1.00: the CPU performance factor's neutral setting (Broadcom's sizer counts every generation's cores the same).
+// Sizings saved before v9 load with it, so their numbers don't move.
+const PERF_NEUTRAL = { "i4i.metal": 1, "i7i.metal-24xl": 1, "i7ie.metal-24xl": 1 };
 const memOvOf = (s, arch) => Math.max(0, Number(s[arch === "osa" ? "memOvOsa" : "memOvEsa"]) || 0);
 const vsanOvOf = (s, arch) => Math.min(90, Math.max(0, Number(s[arch === "osa" ? "vsanOvOsa" : "vsanOvEsa"]) || 0)) / 100;
 const pctOf = (v, d) => { const x = Number(v); return (isFinite(x) && v !== undefined && v !== "" ? Math.min(100, Math.max(0, x)) : d) / 100; };
+const perfOf = (s, h) => { const v = Number(((s && s.hostPerf) || {})[h.id]); return v > 0 ? Math.min(3, v) : (h.perf || 1); };
 const mgmtCores = (s, vcpu) => vcpu / (Number(s.mgmtCpuRatio) > 0 ? Number(s.mgmtCpuRatio) : s.cpuRatio);
 
 function hostById(id) { return HOSTS.find(h => h.id === id); }
@@ -857,7 +869,7 @@ function buildPools(s, groups, h, cfgs, maxPin) {
   };
   get({ stretched: st });                                   // the main pool always exists (Cluster-1); with stretched clusters on, single-AZ groups get a second main pool
   const pinOf = (v) => { const m = /^sddc:(\d+)$/.exec(v || ""); return m ? +m[1] : 0; };
-  const ramRatio = Math.max(1, s.ramRatio), cpuU = pctOf(s.cpuUtil, 100), memU = pctOf(s.memUtil, 100);
+  const ramRatio = Math.max(1, s.ramRatio), cpuU = pctOf(s.cpuUtil, 100), memU = pctOf(s.memUtil, 100), pf = perfOf(s, h);
   for (const gr of groups) {
     if (!gr.include) continue;
     const v = gr.values, o = gr.opts || {};
@@ -867,7 +879,8 @@ function buildPools(s, groups, h, cfgs, maxPin) {
     const p = get({ stretched, own, pin });
     const vcpu = (Number(v.vcpu) || 0) * g, vram = (Number(v.vramGiB) || 0) * (1 + s.vmOverhead / 100) * g;
     // CPU and memory utilization (policy) scale the demand; a group's measured peak replaces them
-    const cores = o.cpuPeak > 0 ? vcpu * (o.cpuPeak / 100) / CPU_PEAK_TARGET : vcpu * cpuU / s.cpuRatio;
+    // a faster host core does more of the work: workload vCPU per core is the CPU ratio × the host's performance factor
+    const cores = (o.cpuPeak > 0 ? vcpu * (o.cpuPeak / 100) / CPU_PEAK_TARGET : vcpu * cpuU / s.cpuRatio) / pf;
     const ram = o.ramPeak > 0 ? vram * (o.ramPeak / 100) : vram * memU / ramRatio;
     const ramT = o.ramPeak > 0 ? vram * (o.ramPeak / 100) : vram * memU;          // on tiered clusters memory isn't overcommitted
     const stor = storBasis(s, Number(v.usedTiB) || 0, Number(v.allocTiB) || 0) * g + (Number(v.templTiB) || 0);
@@ -1240,8 +1253,8 @@ function hostCapacity(s, opts = {}) {
   const cfg = { esa: mk("esa"), osa: mk("osa") };
   // growth over the term: each VM needs that much more (vCPU, RAM, storage), so fewer fit; opts.noGrowth sizes for today
   const g = opts.noGrowth ? 1 : 1 + (Number(s.growth) || 0) / 100;
-  const vram = ramG * (1 + s.vmOverhead / 100) * g, ramRatio = Math.max(1, s.ramRatio), cpuU = pctOf(s.cpuUtil, 100), memU = pctOf(s.memUtil, 100);
-  const per = (tier, part) => ({ cores: part.c ? vcpu * g * cpuU / s.cpuRatio : 0, vcpu: part.c ? vcpu * g : 0, ram: part.r ? (tier ? vram * memU : vram * memU / ramRatio) : 0, vram: part.r ? vram : 0, vsan: part.s ? storG * g / 1024 * (1 - ext) : 0,
+  const vram = ramG * (1 + s.vmOverhead / 100) * g, ramRatio = Math.max(1, s.ramRatio), cpuU = pctOf(s.cpuUtil, 100), memU = pctOf(s.memUtil, 100), pf = perfOf(s, h);
+  const per = (tier, part) => ({ cores: part.c ? vcpu * g * cpuU / s.cpuRatio / pf : 0, vcpu: part.c ? vcpu * g : 0, ram: part.r ? (tier ? vram * memU : vram * memU / ramRatio) : 0, vram: part.r ? vram : 0, vsan: part.s ? storG * g / 1024 * (1 - ext) : 0,
     ...(part.v && s.maxVmsHost > 0 ? { vms: 1 } : {}) });
   const ALL = { c: 1, r: 1, s: 1, v: 1 }, PARTS = { cpu: { c: 1 }, ram: { r: 1 }, stor: { s: 1 } };
   const scale = (d, x) => ({ cores: d.cores * x, vcpu: d.vcpu * x, ram: d.ram * x, vram: d.vram * x, vsan: d.vsan * x, ...(d.vms ? { vms: d.vms * x } : {}) });
@@ -1591,6 +1604,7 @@ const FIELDS = [["vms", "VMs", 0], ["vcpu", "vCPU", 0], ["vramGiB", "vRAM GiB", 
 const tip = (t, id) => `<span class="tip" tabindex="0" role="button"${id ? ` id="${id}"` : ""} aria-label="${esc(t.replace(/<[^>]+>/g, ""))}" data-tip="${esc(t)}">i</span>`;
 const ast = (t) => `<span class="tip ast" tabindex="0" role="button" aria-label="Not yet available on VMC: ${esc(t.replace(/<[^>]+>/g, ""))}" data-tip="${esc(t)}">*</span>`;
 const SOON_TIER = "<b>Not available on VMC yet.</b> Sized with on-premises vSphere memory tiering limits: one NVMe drive per host, or two mirrored; tier up to 400% of DRAM and at most 4 TB per host; tier drives leave vSAN; no memory overcommit on tiered clusters.";
+const PERF_TIP = (h) => `CPU performance per core relative to i4i.metal (1.00, where Broadcom's sizer's defaults apply as they are). ${h.perf !== 1 ? `${h.perf} is AWS's published figure (${h.perfSrc.replace(/^AWS: /, "")}). ` : ""}Workload vCPU per core on this host type = CPU ratio × this factor. It applies to the workload only (including groups sized on peak CPU %); SDDC appliances, headroom and HA admission control stay in physical cores. Set 1.00 to count cores as Broadcom's sizer does. Real gains depend on the workload.`;
 const soonHost = (h) => `<b>Not offered on VMC yet.</b> Figures use the EC2 specification (${h.cores} cores, ${nf(h.ramGiB)} GiB, ${h.drives} × ${h.driveTB} TB NVMe) and the same vSAN layout as i7i.`;
 {
   const box = $("tipbox"); let cur = null;
@@ -1668,8 +1682,15 @@ function renderHosts() {
       <small>${h.cores} cores · ${nf(h.ramGiB)} GiB RAM · ${h.cpu}</small>
       <small>${h.gen}</small>
       <small>${h.drives} × ${h.driveTB} TB NVMe (${nf(h.driveTiB, 2)} TiB each)</small>
+      <small>${esc(h.platform || "")}</small>
+      <span class="perf"><small>CPU performance ×</small><input type="number" class="perfin" data-host="${h.id}" step="0.01" min="0.5" max="3" value="${perfOf(S, h)}" aria-label="CPU performance of ${h.id}, relative to i4i.metal"${perfOf(S, h) !== (h.perf || 1) ? ' title="Changed from the published value"' : ""}>${tip(PERF_TIP(h))}${perfOf(S, h) !== (h.perf || 1) ? `<button type="button" class="link perfreset" data-host="${h.id}">reset to ${h.perf}</button>` : ""}</span>
+      <small class="hint">${perfOf(S, h) === 1 ? "baseline" : `workload ${nf(S.cpuRatio * perfOf(S, h), 2)} vCPU per core`}</small>
     </label>`).join("");
   document.querySelectorAll('input[name=host]').forEach(r => r.addEventListener("change", e => { S.hostType = e.target.value; renderHosts(); refreshForm(); renderGroups(); recalc(); }));
+  // a host type's CPU performance factor: its own value, not a global policy (stored only when it differs from the published one)
+  document.querySelectorAll(".perfin").forEach(el => el.addEventListener("change", () => { const h = hostById(el.dataset.host), v = Math.min(3, Math.max(0.5, +el.value || h.perf || 1));
+    const t = { ...(S.hostPerf || {}) }; if (Math.abs(v - (h.perf || 1)) < 1e-9) delete t[h.id]; else t[h.id] = v; S.hostPerf = t; renderHosts(); refreshForm(); recalc(); }));
+  document.querySelectorAll(".perfreset").forEach(b => b.addEventListener("click", (e) => { e.preventDefault(); const t = { ...(S.hostPerf || {}) }; delete t[b.dataset.host]; S.hostPerf = t; renderHosts(); refreshForm(); recalc(); }));
 }
 $("sddcCount").innerHTML = `<option value="0">Auto (fewest that fit)</option>` + Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join("");
 $("wlClusters").innerHTML = `<option value="0">Auto (fill each to max hosts)</option>` + Array.from({ length: 20 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join("");
@@ -1703,7 +1724,7 @@ function refreshForm() {
   }
   const h = hostById(S.hostType), st = !!S.stOn, arch = archFor(S);
   const set = assumptionSet(), ce = coreEff(S);
-  $("polset").innerHTML = `<b>${set}</b> · ${nf(S.cpuRatio * ce, 2)} vCPU per physical core${ce !== 1 ? ` (each core counts as ${nf(ce, 3)}: hyper-threading less headroom)` : ""}${set === "VDI sizing policy" ? ". Fitted to the Broadcom VMC Sizer's VDI results for 2-vCPU desktops (about 154 per i4i host, no memory overcommit); desktops with 4 or more vCPU come out larger than in Broadcom's sizer" : ""}.`;
+  $("polset").innerHTML = `<b>${set}</b> · ${nf(S.cpuRatio * ce, 2)} vCPU per physical core${ce !== 1 ? ` (each core counts as ${nf(ce, 3)}: hyper-threading less headroom)` : ""}${perfOf(S, h) !== 1 ? ` · workload ${nf(S.cpuRatio * perfOf(S, h), 2)} vCPU per core on ${h.id} (CPU performance ${nf(perfOf(S, h), 2)} × i4i, set on the host card)` : ""}${set === "VDI sizing policy" ? ". Fitted to the Broadcom VMC Sizer's VDI results for 2-vCPU desktops (about 154 per i4i host, no memory overcommit); desktops with 4 or more vCPU come out larger than in Broadcom's sizer" : ""}.`;
   renderStorPct();
   { const hbm = S.sizeBy === "hosts"; $("storPct").disabled = hbm; $("storPct").closest("label").style.opacity = hbm ? DIM : 1;
     if (hbm) $("storPctT").textContent = "Not used in host-based sizing: storage per VM is set in Average VM size."; }
@@ -2040,7 +2061,7 @@ function recalc() {
       ${comp.map(({ x, rr }) => `<tr class="${x.id === S.hostType ? "sel" : ""}"><td>${x.id}${x.future ? ast(soonHost(x)) : ""}${rr.hosts === best ? ' <span class="pill good">fewest</span>' : ""}</td><td class="n num">${nf(rr.hosts)}</td><td class="n num">${nf(rr.n)}</td><td class="n num">${nf(rr.clusters)}</td><td class="n num">${nf(rr.cores)}</td><td>${rr.limiter}</td><td class="n num">${pct(rr.vsanPct)}</td></tr>`).join("")}
     </tbody></table></div>
   </section>
-${RPT ? recCard(RPT.rankOptions(size, HOSTS, S, groups)) : ""}
+${RPT ? recCard(RPT.rankOptions(size, HOSTS, S, groups, offeredHere)) : ""}
   <section class="card">
     <header><h3>Checks</h3></header>
     <ul class="warns">${regionWarnings(r.warnings).map(w => `<li class="${w.lvl}">${esc(w.t)}</li>`).join("") || "<li>No issues found.</li>"}</ul>
@@ -2768,9 +2789,9 @@ async function exportXlsx() {
     ...r.fit.map(f => [f.name, f.group, f.cpus, +f.memGiB.toFixed(1), f.lvl, f.cores, f.threads, Math.round(f.ramCap)])]), "Large VMs");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Host type", "Hosts", "SDDCs", "Clusters", "Cores", "Limited by", "vSAN used %"],
     ...HOSTS.map(x => { const rr = size(S, groups, { hostId: x.id }); return [x.id + (x.future ? " (not yet on VMC)" : ""), rr.hosts, rr.n, rr.clusters, rr.cores, rr.limiter, rr.vsanPct === null ? "" : +(rr.vsanPct * 100).toFixed(1)]; })]), "Host comparison");
-  if (RPT) { const rk = RPT.rankOptions(size, HOSTS, S, groups);
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[RPT.rankSummary(rk)], [], ["Rank", "Host type", "Storage", "Hosts", "SDDCs", "Clusters", "Cores", "Limited by", "FSxN TiB", "Note"],
-      ...rk.map((o, i) => [i + 1, o.host, o.storageLabel, o.hosts, o.n, o.clusters, o.cores, o.limiter, +o.fsxTiB.toFixed(1), [o.best ? "recommended" : "", o.current ? "selected" : "", o.future ? "not yet on VMC" : "", o.storage === "fsxn" && o.sameAsVsan ? "no gain: not storage-bound" : "", o.feasible ? "" : "doesn't fit the limits"].filter(Boolean).join(", ")])]), "Recommendation"); }
+  if (RPT) { const rk = RPT.rankOptions(size, HOSTS, S, groups, offeredHere);
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[RPT.rankSummary(rk)], [], ["Rank", "Host type", "Platform", "CPU performance (× i4i)", "Storage", "Hosts", "SDDCs", "Clusters", "Cores", "Limited by", "FSxN TiB", "Note"],
+      ...rk.map((o, i) => [i + 1, o.host, o.platform, o.perf, o.storageLabel, o.hosts, o.n, o.clusters, o.cores, o.limiter, +o.fsxTiB.toFixed(1), [o.best ? "recommended" : "", o.current ? "selected" : "", o.future ? "not yet on VMC" : "", o.storage === "fsxn" && o.sameAsVsan ? "no gain: not storage-bound" : "", o.feasible ? "" : "doesn't fit the limits"].filter(Boolean).join(", ")])]), "Recommendation"); }
   const inp = Object.entries(S).filter(([k]) => !["customer", "region", "notes"].includes(k)).map(([k, v]) => [k, v]);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Setting", "Value"], ...inp, [], ["RVTools scope", ""], ["Include powered-off", scope.includeOff], ["Templates storage only", scope.templatesStorage], ["Exclude vCLS", scope.exVcls], ["Exclude patterns", scope.patterns], ["Group by", scope.groupBy],
     [], ["Files", ""], ...files.map(f => [f.fileName, f.status + (f.vms ? ` (${f.vms.length} VMs)` : "")]),
@@ -2788,16 +2809,18 @@ async function exportXlsx() {
 
 // ---------- recommendation and report (vmc-sizing/report.js; Word and PDF via VCF Design Studio's exporters) ----------
 let RPT = null;
+// host types the chosen region offers (Broadcom's i7i region list; every type when no region is chosen)
+function offeredHere(id) { const rg = (typeof VMC_REGIONS !== "undefined" ? VMC_REGIONS : []).find(x => x.code === S.region); return !rg || id !== "i7i.metal-24xl" || !!rg.i7i; }
 function recCard(rk) {
   const note = (o) => [o.best ? '<span class="pill good">recommended</span>' : "", o.current ? '<span class="pill">selected</span>' : "", o.future ? '<span class="pill warn">not yet on VMC</span>' : "",
-    o.storage === "fsxn" && o.sameAsVsan ? '<span class="hint">no gain: not storage-bound</span>' : "", o.feasible ? "" : '<span class="pill warn">doesn\'t fit the limits</span>'].filter(Boolean).join(" ");
+    o.offered ? "" : '<span class="pill warn">not offered in this region</span>', o.storage === "fsxn" && o.sameAsVsan ? '<span class="hint">no gain: not storage-bound</span>' : "", o.feasible ? "" : '<span class="pill warn">doesn\'t fit the limits</span>'].filter(Boolean).join(" ");
   return `<section class="card">
     <header><h3>Recommendation: host type and storage</h3><span class="hint">Every host type, with vSAN only and with FSx for NetApp ONTAP, on the same workload and settings</span></header>
     <p style="margin:0 0 8px">${esc(RPT.rankSummary(rk))}</p>
-    <div class="tablewrap"><table><thead><tr><th class="n">#</th><th>Host type</th><th>Storage</th><th class="n">Hosts</th><th class="n">SDDCs</th><th class="n">Clusters</th><th class="n">Cores</th><th>Limited by</th><th></th></tr></thead><tbody>
-      ${rk.map((o, i) => `<tr class="${o.current ? "sel" : ""}"><td class="n num">${i + 1}</td><td>${esc(o.host)}</td><td>${esc(o.storageLabel)}</td><td class="n num">${nf(o.hosts)}</td><td class="n num">${nf(o.n)}</td><td class="n num">${nf(o.clusters)}</td><td class="n num">${nf(o.cores)}</td><td>${esc(o.limiter)}</td><td>${note(o)}</td></tr>`).join("")}
+    <div class="tablewrap"><table><thead><tr><th class="n">#</th><th>Host type</th><th>Platform</th><th class="n">CPU perf.</th><th>Storage</th><th class="n">Hosts</th><th class="n">SDDCs</th><th class="n">Clusters</th><th class="n">Cores</th><th>Limited by</th><th></th></tr></thead><tbody>
+      ${rk.map((o, i) => `<tr class="${o.current ? "sel" : ""}"><td class="n num">${i + 1}</td><td>${esc(o.host)}</td><td class="hint">${esc((o.platform || "").replace(/ \([^)]*\)/, "").replace(/, [\d.]+ GHz all-core turbo/, ""))}</td><td class="n num">${nf(o.perf, 2)}</td><td>${esc(o.storageLabel)}</td><td class="n num">${nf(o.hosts)}</td><td class="n num">${nf(o.n)}</td><td class="n num">${nf(o.clusters)}</td><td class="n num">${nf(o.cores)}</td><td>${esc(o.limiter)}</td><td>${note(o)}</td></tr>`).join("")}
     </tbody></table></div>
-    <p class="hint" style="margin:6px 0 0">Ranked by fewest hosts, then fewest cores. Prices aren't public, so cost isn't ranked: compare the options with your pricing.</p>
+    <p class="hint" style="margin:6px 0 0">Ranked newest platform first (among host types the region offers), then fewest hosts. A previous-generation host with more cores and memory per host isn't the better design just because it needs fewer hosts: each host type is sized with its CPU performance factor, and VMC is priced per host, so compare the options on price.</p>
   </section>`;
 }
 async function saveFile(name, data, type, msg) {
@@ -2812,7 +2835,7 @@ async function saveFile(name, data, type, msg) {
 async function exportReport(kind) {
   const r = last, msg = $("xlsmsg"); if (!r) return;
   try {
-    if (!RPT) RPT = await import("./report.js?v=fae3bf5b");
+    if (!RPT) RPT = await import("./report.js?v=07e7215c");
     const today = new Date().toISOString().slice(0, 10);
     const srcHead = [...document.querySelectorAll("h3")].find(x => x.textContent.trim() === "Sources and assumptions");
     const sources = srcHead && srcHead.nextElementSibling ? [...srcHead.nextElementSibling.querySelectorAll("li")].map(li => li.textContent) : [];
@@ -2834,11 +2857,11 @@ async function exportReport(kind) {
     }
   } catch (e) { msg.textContent = "Couldn't make the report: " + (e && e.message ? e.message : e); }
 }
-import("./report.js?v=fae3bf5b").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
+import("./report.js?v=07e7215c").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
 
 // ---------- settings copy / load ----------
 function settingsJSON() {
-  return JSON.stringify({ v: 8, tool: "vmc", settings: S, scope, groups: groups.map(g => ({ name: g.name, source: g.source, include: g.include, values: g.values, opts: g.opts, meta: g.meta })) });
+  return JSON.stringify({ v: 9, tool: "vmc", settings: S, scope, groups: groups.map(g => ({ name: g.name, source: g.source, include: g.include, values: g.values, opts: g.opts, meta: g.meta })) });
 }
 $("copyset").addEventListener("click", async () => {
   const txt = settingsJSON();
@@ -2860,6 +2883,8 @@ function applySettings(o) {
   // keeps its numbers: missing values take the defaults of its time, and the one vSAN memory figure becomes both host memory overheads.
   Object.assign(S, DEFAULTS, { customer: "", region: "", notes: "" }, (o.v || 0) < 8 ? CLASSIC : {}, (o.v || 0) < 6 ? CONSERVATIVE : {}, keep);
   if ((o.v || 0) < 8 && src.vsanMemGiB !== undefined) S.memOvEsa = S.memOvOsa = Math.max(0, +src.vsanMemGiB || 0);
+  // before v9 (Dec 2026) every host type's cores counted the same; a saved per-host factor is kept if valid
+  S.hostPerf = (o.v || 0) < 9 ? { ...PERF_NEUTRAL } : Object.fromEntries(Object.entries(src.hostPerf && typeof src.hostPerf === "object" ? src.hostPerf : {}).filter(([k, v]) => hostById(k) && +v > 0).map(([k, v]) => [k, Math.min(3, +v)]));
   if (!hostById(S.hostType)) S.hostType = DEFAULTS.hostType;
   // earlier versions: a global tiering switch, then Cluster-1 / per-group tiering, and any number of tier drives
   const old = (o.v || 0) < 4, oldTier = old && (src.tierOn || src.tierC1), oldGroups = old ? (o.groups || []).filter(g => g.opts && g.opts.tier).map(g => g.name) : [];

@@ -104,7 +104,7 @@ Word and PDF exporters are imported on demand from `/vcf-design-studio/app/`.
 
 | Resource | Formula (per host) |
 |---|---|
-| CPU | `perHostCores = cores × (1 + htWeight) × (1 − cpuHeadroom)`; demand cores = vCPU × cpuUtil ÷ cpuRatio (a group's Peak CPU % replaces both). SDDC appliances and add-ons: vCPU ÷ mgmtCpuRatio (1 = fully reserved). |
+| CPU | `perHostCores = cores × (1 + htWeight) × (1 − cpuHeadroom)`; demand cores = vCPU × cpuUtil ÷ (cpuRatio × perf) (a group's Peak CPU % replaces cpuUtil and cpuRatio, not perf). perf = the host type's CPU performance relative to i4i (`HOSTS[].perf`, overridden per host type by `hostPerf`; saves before v9 load at 1.00). SDDC appliances and add-ons: vCPU ÷ mgmtCpuRatio (1 = fully reserved). |
 | RAM | `memUsable = ((RAM − IDS/IPS 2 GiB) × (1 − memReserve) − memOv + tierGiB) × memFill`, memOv = memOvEsa or memOvOsa by vSAN architecture; demand = vRAM × (1 + vmOverhead) × memUtil ÷ ramRatio (tiered clusters: no ratio). |
 | Storage | raw = capacity drives × drive TiB (OSA: drives − 2 cache); usable = raw × (1 − vsanOv) × (1 − slack) × compression ÷ policy factor *f*, vsanOv = vsanOvEsa or vsanOvOsa. |
 

@@ -141,13 +141,20 @@ With the defaults, each host gives cores × 1.25 × 0.85 × 4 = 4.25 vCPU per ph
 
 ![Host type card](images/05-host-type.png)
 
-| Host | Cores | RAM | vSAN drives | Notes |
-|---|---|---|---|---|
-| i4i.metal | 64 | 1,024 GiB | 8 × 3.75 TB | |
-| i7i.metal-24xl | 48 | 768 GiB | 6 × 3.75 TB | Default. Not offered in every region. |
-| i7ie.metal-24xl | 48 | 768 GiB | 8 × 7.5 TB | Not offered on VMC yet: EC2 specification, estimate only (marked \*). |
+| Host | Cores | RAM | vSAN drives | Platform | CPU performance | Notes |
+|---|---|---|---|---|---|---|
+| i4i.metal | 64 | 1,024 GiB | 8 × 3.75 TB | 3rd-gen Xeon (Ice Lake), DDR4 | 1.00 (baseline) | Previous generation. |
+| i7i.metal-24xl | 48 | 768 GiB | 6 × 3.75 TB | 5th-gen Xeon (Emerald Rapids), DDR5 | 1.23 | Default. Not offered in every region. |
+| i7ie.metal-24xl | 48 | 768 GiB | 8 × 7.5 TB | 5th-gen Xeon (Emerald Rapids), DDR5 | 1.23 | Not offered on VMC yet: EC2 specification, estimate only (marked \*). |
 
 All hosts in a cluster use one type. The results compare the same workload on every type (section 11).
+
+**CPU performance** is set on each host card, for that host type only. It's how much work one core does compared with an i4i
+core: 1.23 for i7i is AWS's figure ("23% improved compute performance" over I4i). The workload then runs at the CPU ratio × that
+factor in vCPU per core: 4 × 1.23 = 4.92 on i7i. It applies to the workload only (groups sized on peak CPU % too); SDDC appliances,
+CPU headroom and HA admission control stay in physical cores, and the large-VM check stays on threads. Set it to 1.00 to count
+cores as the Broadcom VMware Cloud Sizer does; *reset* puts the published value back. DDR5 memory is faster but holds the same GiB,
+so memory sizing doesn't change.
 
 ## 7. SDDC design and stretched clusters
 
@@ -308,8 +315,11 @@ fit), or more vCPU than physical cores (relies on hyper-threads).
 
 ![Recommendation](images/17-recommendation.png)
 
-The recommendation sizes every host type with vSAN only and with FSxN, and ranks them by fewest hosts, then fewest cores. Host
-types not yet on VMC are listed but never recommended. Prices aren't public, so cost isn't ranked.
+The recommendation sizes every host type with vSAN only and with FSxN, each with its CPU performance, and ranks them newest
+platform first (among the host types the chosen region offers), then fewest hosts. A previous-generation host with more cores and
+memory per host isn't the better design just because it needs fewer hosts, so i7i is recommended wherever the region offers it and
+i4i is listed as the alternative; where i7i isn't offered (Hong Kong), i4i is recommended and the table says why. Host types not
+yet on VMC are listed but never recommended. VMC is priced per host and prices aren't public, so compare the options on price.
 
 ### Checks
 
