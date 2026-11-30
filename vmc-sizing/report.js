@@ -137,17 +137,20 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
 }
 
 /** Host-based report: how many average VMs fit on the hosts set per cluster (r from hostCapacity). Same shape as vmcReport. */
-export function hostReport({ S, r, sources = [], today, tool = "VMware Cloud on AWS Advanced Sizer", set = "", region = "", notes = [] }) {
+export function hostReport({ S, r, sources = [], today, tool = "VMware Cloud on AWS Advanced Sizer", set = "", region = "", notes = [], deducted = "" }) {
   const a = r.avg, LIM = { cpu: "CPU", ram: "RAM", stor: "Storage" };
   const fin = (v) => (isFinite(v) ? nf(v) : "no limit");
   const summary = `${nf(r.vms)} VMs of ${a.vcpu} vCPU, ${nf(a.ram)} GiB RAM and ${nf(a.stor)} GiB storage fit on ${nf(r.hosts)} × ${r.host.id} hosts in ${r.n === 1 ? "1 SDDC" : `${nf(r.n)} SDDCs`} (${nf(r.clusters)} cluster${r.clusters === 1 ? "" : "s"}), limited by ${LIMIT[r.limiter] || r.limiter}.`;
   const items = [
     `On its own, CPU would allow ${fin(r.by.cpu)} VMs, memory ${fin(r.by.ram)} and storage ${fin(r.by.stor)}.`,
     `Physical cores: ${nf(r.cores)}; at ${nf(r.vms)} VMs that is ${nf(a.vcpu * r.vms / Math.max(1, r.cores), 2)} vCPU per core.`,
+    ...(deducted ? [deducted] : []),
+    ...(r.vmsToday !== null && r.vmsToday !== undefined ? [`Growth over the term (${S.growth}%) is applied to each VM: ${nf(r.vmsToday)} fit today; ${nf(r.vms)} leaves room for that growth.`] : []),
+    ...(r.host.future ? [`${r.host.id} isn't offered on VMware Cloud on AWS yet: these figures use the EC2 specification and are an estimate.`] : []),
     ...(set ? [`Sizing assumptions: ${set}.`] : []),
     ...(S.stOn ? [`Stretched clusters: ${r.sddcs.map((x, i) => x.stretched ? `SDDC ${i + 1} ${x.clusters.map((c, ci) => (c.stretched ? `Cluster-${ci + 1}` : "")).filter(Boolean).join(", ")}` : "").filter(Boolean).join("; ") || "none"}; each holds its VMs in both AZs.`] : []),
   ];
-  const kv = [...(set ? [["Assumption set", set]] : []), ["Average VM size", `${a.vcpu} vCPU · ${nf(a.ram)} GiB · ${nf(a.stor)} GiB`], ["Host type", r.host.id],
+  const kv = [...(set ? [["Assumption set", set]] : []), ["Average VM size", `${a.vcpu} vCPU · ${nf(a.ram)} GiB · ${nf(a.stor)} GiB`], ["Host type", r.host.id + (r.host.future ? " (not yet on VMC: estimate)" : "")], ["Growth over the term", `${S.growth || 0}%`],
     ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["Target RAM ratio", `${S.ramRatio}:1`],
     ["VM memory overhead", `${S.vmOverhead}%`], ["Memory fill target", `${S.memFill}%`], ["vSAN memory per host", `${S.vsanMemGiB || 0} GiB`], ["Spare hosts per cluster", `N+${S.haSpare || 0}`],
     ["vSAN free-space reserve", `${S.vsanSlack}%`], ["Compression ratio", `${S.compression}:1`], ["Management cluster", S.mgmtCluster === "dedicated" ? "Cluster-1 runs management only" : "Cluster-1 runs management and workloads"],

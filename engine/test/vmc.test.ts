@@ -307,3 +307,18 @@ test("VMC page header: title, subtitle and notes stacked, aligned with the conte
   assert.match(page, /<header class="top"><div class="topin">\s*<h1>VMware Cloud on AWS Advanced Sizer<\/h1>\s*<p>[^<]+<\/p>\s*<ul class="notes"><li id="sddcver"><\/li><li>Everything you enter/);
   assert.match(page, /header\.top \{ display: block;/, "not a flex row that splits the header into columns");
 });
+
+test("VMC host-based fixes: growth applied per VM; future host flagged; host counts corrected out loud; storage basis not used; region-specific check; management line", () => {
+  const base = api.hostCapacity(S0({ hbLayout: [[16, 16, 16]] })), grown = api.hostCapacity(S0({ hbLayout: [[16, 16, 16]], growth: 20 }));
+  assert.equal(base.vmsToday, null); assert.equal(grown.vmsToday, base.vms, "VMs today = the no-growth result");
+  assert.ok(grown.vms < base.vms && grown.vms >= Math.floor(base.vms / 1.2) - 2, `20% growth: ${base.vms} → ${grown.vms}`);
+  assert.equal(api.hostCapacity(S0({ hbLayout: [[16]], storPct: 100 })).vms, api.hostCapacity(S0({ hbLayout: [[16]], storPct: 0 })).vms, "the storage-basis slider doesn't touch host-based sizing");
+  assert.ok(api.hostCapacity(S0({ hostType: "i7ie.metal-24xl" })).host.future);
+  assert.match(page, /if \(r\.host\.future\) notes\.push\(`\$\{r\.host\.id\} isn't offered on VMC yet/);
+  assert.match(page, /isn't possible \(1–16 hosts\), so it's \$\{v\}/); assert.match(page, /\$\{q\.set\} host\$\{q\.set === 1 \? "" : "s"\}/);
+  assert.match(page, /\$\("storPct"\)\.disabled = hbm;/);
+  assert.match(page, /function regionWarnings\(list\)/); assert.match(page, /\$\{regionWarnings\(r\.warnings\)\.map/);
+  assert.match(page, /<p class="deduct">\$\{esc\(hostDeducted\(r\)\)\}<\/p>/); assert.match(page, /After management and overheads: Cluster-1 in each SDDC reserves/);
+  const rep: any = hostReport({ S: S0({ growth: 20 }), r: grown, today: "2026-11-30", deducted: "After management and overheads: test." } as any);
+  const txt = JSON.stringify(rep); assert.match(txt, /fit today/); assert.match(txt, /After management and overheads: test\./);
+});
