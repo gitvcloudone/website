@@ -1,6 +1,6 @@
 // VMware Cloud on AWS Advanced Sizer, preview (vmc-adv-sizer/): the new app for multi-region and host type per cluster.
 // It starts as a copy of /vmc-sizing/, so until a change is made on purpose its engine must give exactly the VMC Sizing
-// page's locked outputs (golden-vmc). When the preview's results change on purpose, it gets its own locked outputs.
+// page's locked outputs from before the Broadcom method (Dec 2026), kept in golden-vmc-classic: the preview still sizes that way.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -10,9 +10,11 @@ import { loadVmc, vmcCases, runVmc } from "../baseline/vmc.mjs";
 
 const html = readFileSync(new URL("../../vmc-adv-sizer/index.html", import.meta.url), "utf8");
 const san = await sanitizedCases(), api = loadVmc(html);
-const gold = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/_rvtools/golden-vmc/${name}.json`, import.meta.url), "utf8"));
+const gold = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/_rvtools/golden-vmc-classic/${name}.json`, import.meta.url), "utf8"));
 
-for (const c of vmcCases(san.files)) test(`VMC Advanced Sizer preview: ${c.name}`, () => assert.deepStrictEqual(runVmc(api, c, san.files), gold(c.name)));
+// the preview predates the Broadcom method: its one vSAN memory field is the cases' host memory overhead
+const asPreview = (st: any) => { const { memOvEsa, memOvOsa, ...rest } = st; return memOvEsa !== undefined ? { ...rest, vsanMemGiB: memOvEsa } : st; };
+for (const c of vmcCases(san.files)) test(`VMC Advanced Sizer preview: ${c.name}`, () => assert.deepStrictEqual(runVmc(api, { ...c, settings: asPreview(c.settings) }, san.files), gold(c.name)));
 
 test("VMC Advanced Sizer preview: unlinked and not indexed; its own saved sizing; its own copies of the data and report files, loaded with matching tags", () => {
   assert.match(html, /<meta name="robots" content="noindex">/); assert.doesNotMatch(html, /rel="canonical"/);

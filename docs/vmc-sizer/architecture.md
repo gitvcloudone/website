@@ -104,9 +104,16 @@ Word and PDF exporters are imported on demand from `/vcf-design-studio/app/`.
 
 | Resource | Formula (per host) |
 |---|---|
-| CPU | `perHostCores = cores × (1 + htWeight) × (1 − cpuHeadroom)`; demand cores = vCPU ÷ cpuRatio. Defaults: 4 × 1.25 × 0.85 = 4.25 vCPU per physical core. |
-| RAM | `memUsable = ((RAM − IDS/IPS 2 GiB) × (1 − memReserve) − vsanMemGiB + tierGiB) × memFill`; demand = vRAM × (1 + vmOverhead) ÷ ramRatio (tiered clusters: no ratio). |
-| Storage | raw = capacity drives × drive TiB (OSA: drives − 2 cache); usable = raw × (1 − slack) × compression ÷ policy factor *f*. |
+| CPU | `perHostCores = cores × (1 + htWeight) × (1 − cpuHeadroom)`; demand cores = vCPU × cpuUtil ÷ cpuRatio (a group's Peak CPU % replaces both). SDDC appliances and add-ons: vCPU ÷ mgmtCpuRatio (1 = fully reserved). |
+| RAM | `memUsable = ((RAM − IDS/IPS 2 GiB) × (1 − memReserve) − memOv + tierGiB) × memFill`, memOv = memOvEsa or memOvOsa by vSAN architecture; demand = vRAM × (1 + vmOverhead) × memUtil ÷ ramRatio (tiered clusters: no ratio). |
+| Storage | raw = capacity drives × drive TiB (OSA: drives − 2 cache); usable = raw × (1 − vsanOv) × (1 − slack) × compression ÷ policy factor *f*, vsanOv = vsanOvEsa or vsanOvOsa. |
+
+The defaults are the Broadcom VMware Cloud Sizer's method (`DEFAULTS`, explained in `METHOD` in the engine): 30% CPU and 100%
+memory utilization, 56.3 / 78.9 GiB host memory overhead (ESA / OSA), 23.1% / 9.7% vSAN overhead, one host reserved for HA
+admission control, at most 200 VMs per host, appliances at 1 vCPU per core, 5.92 TiB management storage, no VM memory overhead.
+They're checked against a Broadcom report (test *VMC method calibration*). The ESA overhead matches Broadcom's documented ESA
+capacity overheads (about 10% metadata + 13% log-structured filesystem). `CLASSIC` holds the values that give this sizer's
+results from before Dec 2026; settings saved before v8 load with them, and `golden-vmc-classic` locks those results.
 
 Storage demand = (guest used + storPct × (allocated − guest used)) × growth + templates, less the FSxN share.
 
@@ -114,13 +121,15 @@ Storage demand = (guest used + storPct × (allocated − guest used)) × growth 
 
 ```
 cpuH    = ceil(d.cores / perHostCores)
-ramH    = ceil(d.ram / memUsable)
-compute = max(cpuH, ramH, 1)
-crTotal = compute + spare               (stretched: 2 × (compute + spare))
+ramH    = ceil((d.ram + spare × host RAM) / memUsable) − spare   (acFullHost: a reserved host holds back all its memory;
+          classic: ceil(d.ram / memUsable))
+vmH     = ceil(d.vms / maxVmsHost)        (when maxVmsHost > 0)
+compute = max(cpuH, ramH, vmH, 1)
+crTotal = compute + spare               (spare = haSpare, HA admission control; stretched: 2 × (compute + spare))
 storH   = smallest n (step 2 when stretched) with n × usablePerHost(n) ≥ d.vsan
 total   = max(crTotal, storH, floor), rounded up to even when stretched
 then add hosts until storage fits at the final size (the policy changes with n)
-limiter = CPU | RAM | Storage | Minimum
+limiter = CPU | RAM | VMs | Storage | Minimum
 ```
 
 ### 4.4 vSAN policy (VMC Managed Storage Policy)
@@ -144,7 +153,7 @@ limiter = CPU | RAM | Storage | Minimum
   per SDDC (`SDDC_MAX`).
 - Large appliances when *Auto* and the SDDC passes 30 hosts or 3,000 VMs, or with Multi-Edge.
 - Management CIDR (`cidrFor`): /23, /20 or /16 by host count; the next size up is recommended within 20% of a range's limit.
-- Spare hosts (N+#) on top of compute, in each AZ when stretched.
+- HA admission control (`haSpare`, 1 by default) reserves hosts on top of compute, in each AZ when stretched.
 
 ### 4.6 Result object (workload mode)
 
@@ -241,7 +250,7 @@ Run `npm test` from the repo root (Node 23.6+); `npm run typecheck` for types.
 - **Golden tests**: 25 cases (each of five sanitized exports, all together, and settings sets: default, conservative, tight,
   i4i, stretched variants, FSxN, tiering, add-ons) compared with `engine/fixtures/_rvtools/golden-vmc/`. Re-record with
   `npm run golden:record` only for an intended change, and call it out in the change log.
-- **Feature tests** (`engine/test/vmc.test.ts`): recommendation ranking, report sections, stretched rules, N+#, regions and the
+- **Feature tests** (`engine/test/vmc.test.ts`): the Broadcom calibration, the classic results, recommendation ranking, report sections, stretched rules, HA admission control, regions and the
   `?v=` tag, storage slider and migrations, VDI preset values, host-based agreement with workload sizing, capacity breakdown
   sums, page layout checks.
 - Private RVTools exports can be added locally in `engine/test/private.local.json` (never committed).

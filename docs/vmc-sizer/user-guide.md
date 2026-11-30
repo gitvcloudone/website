@@ -105,26 +105,36 @@ that fit are what's left after Cluster-1's management load and all overheads.
 
 ![Sizing policy card](images/04-sizing-policy.png)
 
-The defaults are the Broadcom VMC Sizer's published assumptions. The line under the fields names the set in use: *Default
-sizing policy*, *VDI sizing policy*, or *Custom sizing policy*.
+The defaults are the Broadcom VMware Cloud Sizer's method, checked against its reports, and every field can be changed. The line
+under the fields names the set in use: *Broadcom VMware Cloud Sizer method*, *VDI sizing policy*, *This sizer's method before Dec
+2026* (sizings saved before then), or *Custom sizing policy*.
 
 | Field | Default | Meaning |
 |---|---|---|
 | CPU ratio (vCPU : physical core) | 4 | vCPU per physical core before hyper-threading and headroom. |
+| CPU utilization (%) | 30 | Share of each vCPU that's busy: cores = vCPU × utilization ÷ CPU ratio. A group's Peak CPU % replaces it. |
 | Target RAM ratio (vRAM : host RAM) | 1.25 | Memory overcommit. 1 = none. Not applied on memory-tiered clusters. |
+| Memory utilization (%) | 100 | Share of vRAM to size on. A group's Peak RAM % replaces it. |
 | Host memory reserve (%) | 0 | Host RAM held back before sizing. |
 | Memory fill target (%) | 100 | How full usable RAM may get. |
-| VM memory overhead (%) | 3 | Added to each VM's vRAM. |
+| VM memory overhead (%) | 0 | Added to each VM's vRAM (Broadcom counts it in the host memory overhead). |
 | Growth over contract term (%) | 0 | Added to vCPU, vRAM, storage and VM count. |
 | Hyper-threading weight (%) | 25 | Extra CPU capacity credited for hyper-threads. |
 | CPU headroom (%) | 15 | CPU capacity kept free. |
-| vSAN memory per host (GiB) | 18 | Host RAM vSAN uses. |
-| Spare hosts per cluster (N+#) | N+0 | Spare hosts on top of CPU and RAM (in each AZ when stretched). N+0 matches VMC, where auto-remediation replaces a failed host. |
+| Host memory overhead, ESA / OSA (GiB per host) | 56.3 / 78.9 | ESXi and vSAN memory on every host, the reserved one too. |
+| HA admission control (hosts reserved) | 1 host | One host per cluster (per AZ when stretched) held back: its cores after headroom and all its memory. *None* relies on VMC's auto-remediation. |
+| Max VMs per host | 200 | 0 = no limit. |
+| SDDC appliance vCPU per core | 1 | The appliances are fully reserved. 0 = at the CPU ratio. |
 
-With the defaults, each host gives cores × 1.25 × 0.85 × 4 = **4.25 vCPU per physical core**.
+Under Storage: **vSAN overhead, ESA / OSA (% of raw)**, 23.1 / 9.7, comes off raw capacity before the free-space reserve. The ESA
+figure matches Broadcom's documented ESA overheads (about 10% metadata + 13% log-structured filesystem). **Mgmt storage per SDDC**
+is 5.92 TiB, which consumes the 7.1 TiB Broadcom's sizer shows for the appliances.
 
-- **VDI desktops** sets the policy fitted to the Broadcom VMC Sizer's VDI results: 4.6 vCPU per core, no memory overcommit,
-  10% memory overhead per desktop, 95% memory fill.
+With the defaults, each host gives cores × 1.25 × 0.85 × 4 = 4.25 vCPU per physical core, and each vCPU counts at 30%.
+
+- **VDI desktops** sets the policy fitted to the Broadcom VMC Sizer's VDI results (all five measured cases exact): 4.8 vCPU per
+  core at full vCPU (100%), no memory overcommit, 90% memory fill, no host reserved for HA.
+- Sizings saved before Dec 2026 load with the values they were sized with, so their numbers don't change.
 - **Reset to defaults** puts every policy field back.
 
 ## 6. Host type
@@ -242,9 +252,11 @@ Where each resource goes, across all clusters. Each bar, left to right:
 
 | Segment | CPU | RAM | Storage |
 |---|---|---|---|
-| Reserved headroom (hatched) | CPU headroom | vSAN memory, host reserve, fill target | Free-space reserve |
+| Overheads (dark grey) | – | System overheads (host memory overhead on every host) | vSAN overheads |
+| Headroom and slack (hatched) | CPU headroom | Host reserve and fill target | Slack (free-space reserve) |
+| HA admission control (teal) | The reserved hosts' cores after headroom | The reserved hosts' memory | – |
 | vSAN policy copies (grey) | – | – | Extra copies the vSAN policy keeps, including a stretched cluster's other-AZ mirror |
-| Management (orange) | SDDC appliances and add-ons | same | same |
+| SDDC appliances (orange) | SDDC appliances and add-ons | same | same |
 | Workload (blue) | Your VMs | same | same |
 | Free | Room left | same | same |
 
@@ -313,7 +325,7 @@ At the bottom of the results:
 | Button | Output |
 |---|---|
 | Export to Excel | Workload-based: *Summary*, *SDDCs & clusters*, *Workload*, *Management load*, *Large VMs* (when any), *Host comparison*, *Recommendation*, *Inputs*. Host-based: *Summary*, *SDDCs & clusters*, *Inputs*. |
-| Report (Word) | A `.docx` report: executive summary, workload, sizing assumptions, recommended configuration with the topology diagram, resource demand and the deciding factor with the "limited by" chart, the capacity breakdown chart (totals and per cluster), options compared, management and add-ons, checks and sources. The host-based report is shorter but has the same three pictures. Pictures are always in the light colours, whatever theme the page is in. |
+| Report (Word) | A `.docx` report: executive summary, workload, sizing assumptions, recommended configuration with the topology diagram, resource demand and the deciding factor with the "limited by" chart, the capacity breakdown chart (totals and per cluster) with Broadcom-style *Total resources and usage* tables (consumed: workloads and SDDC appliances; reserved: headroom, HA admission control, system overheads, slack, vSAN overheads; free; total, for cores, memory and storage), options compared, management and add-ons, checks and sources. The host-based report is shorter but has the same three pictures. Pictures are always in the light colours, whatever theme the page is in. |
 | Report (PDF) | The same report, with the pictures as sharp vector graphics, in your browser's print dialog: choose *Save as PDF*. |
 
 Every page of the report has a header with the vCloudOne wordmark and "Created with VMware Cloud on AWS Advanced Sizer on
@@ -341,8 +353,8 @@ the official sizer for a quote.
 is a workload cluster too and fills to the maximum. Set its hosts in the stretched-cluster list, or set Cluster-1 to
 *Management only*.
 
-**Why are there spare hosts?** There aren't by default (N+0): VMC replaces a failed host automatically. Choose N+1 or more under
-Sizing policy if you want them.
+**Why is one host per cluster reserved?** That's HA admission control, as in Broadcom's sizer: the cluster keeps a host's worth
+of capacity free for a host failure. Set *HA admission control* to *None* to rely on VMC's auto-remediation instead (fewer hosts).
 
 **Why did FSxN not reduce the host count?** FSxN only helps when storage is the limit. The recommendation marks such options
 *no gain*.
