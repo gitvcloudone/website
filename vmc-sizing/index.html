@@ -277,7 +277,10 @@ dialog::backdrop { background: rgb(0 0 0 / .35); }
 .seg button{border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:7px 14px;font:inherit;cursor:pointer;display:flex;gap:6px;align-items:baseline}
 .seg button:first-of-type{border-radius:8px 0 0 8px}.seg button:last-of-type{border-radius:0 8px 8px 0;border-left:0}
 .seg button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}.seg button[aria-pressed="true"] .hint{color:#e8f4fd}
-.avg{display:grid;gap:10px}.avg .row{gap:10px;align-items:center;flex-wrap:nowrap}.avg input[type=range]{flex:1;min-width:0}.avg input[type=number]{width:96px}
+.avg3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 22px;margin:2px 0 8px}@media (max-width:700px){.avg3{grid-template-columns:1fr}}
+.avgc{display:flex;flex-direction:column;gap:4px;min-width:0}.avgc .k{font-size:13px;color:var(--muted)}
+.avgc .v{display:flex;align-items:baseline;gap:6px}.avgc .v input{width:92px;font:600 22px/1.2 var(--mono);padding:4px 8px}.avgc .v span{color:var(--muted);font-size:14px}
+.avgc input[type=range]{width:100%;max-width:240px;margin:4px 0 0}.avgc .mm{display:flex;justify-content:space-between;max-width:240px;font-size:11.5px;color:var(--muted)}
 .hbs{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0;background:var(--bg)}.hbs .cl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
 .hbs .cl label{display:flex;flex-direction:column;font-size:12px;color:var(--muted)}.hbs .cl input{width:72px}.hbs .fill{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}.hbs .fill input{width:60px}
 .top .privacy{margin:6px 0 0;font-size:13px;opacity:.85}
@@ -406,10 +409,13 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
 
   <section class="card hb-only" id="avgcard">
     <header><h2>Average VM</h2><span class="hint">Host-based sizing: how many VMs like this fit</span></header>
-    <div class="avg" id="avgrows">
-      <label class="f">vCPU per VM <span class="row"><input type="range" id="avgVcpuR" data-avg="vcpu" min="1" step="1"><input type="number" id="avgVcpu" data-avg="vcpu" min="1" step="1"></span></label>
-      <label class="f">RAM per VM (GiB) <span class="row"><input type="range" id="avgRamR" data-avg="ram" min="1" step="1"><input type="number" id="avgRam" data-avg="ram" min="1" step="1"></span></label>
-      <label class="f">Storage per VM (GiB) <span class="row"><input type="range" id="avgStorR" data-avg="stor" min="1" step="1"><input type="number" id="avgStor" data-avg="stor" min="1" step="1"></span></label>
+    <div class="avg3" id="avgrows">
+      <div class="avgc"><label for="avgVcpu" class="k">vCPU per VM</label><div class="v"><input type="number" id="avgVcpu" data-avg="vcpu" min="1" step="1"><span>vCPU</span></div>
+        <input type="range" id="avgVcpuR" data-avg="vcpu" min="1" step="1" aria-label="vCPU per VM"><div class="mm"><span>1</span><span id="avgVcpuMax"></span></div></div>
+      <div class="avgc"><label for="avgRam" class="k">RAM per VM</label><div class="v"><input type="number" id="avgRam" data-avg="ram" min="1" step="1"><span>GiB</span></div>
+        <input type="range" id="avgRamR" data-avg="ram" min="0" step="1" aria-label="RAM per VM"><div class="mm"><span>1 GiB</span><span id="avgRamMax"></span></div></div>
+      <div class="avgc"><label for="avgStor" class="k">Storage per VM</label><div class="v"><input type="number" id="avgStor" data-avg="stor" min="1" step="1"><span>GiB</span></div>
+        <input type="range" id="avgStorR" data-avg="stor" min="0" step="1" aria-label="Storage per VM"><div class="mm"><span>10 GiB</span><span id="avgStorMax"></span></div></div>
     </div>
     <p class="hint" style="margin:0" id="avghint"></p>
   </section>
@@ -1990,11 +1996,21 @@ function avgCaps(r) {
   const stor = r && r.sddcs ? Math.max(0, ...r.sddcs.flatMap(x => x.clusters.map(c => c.total ? c.vsanUsable / c.total : 0))) * 1024 : 0;
   return { vcpu: h.cores, ram: h.ramGiB, stor: Math.max(1, Math.floor(stor)) };
 }
+// RAM and storage sliders move through common sizes (more travel for small values); the box takes any exact value
+const AVG_STEPS = { ram: [1, 2, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024],
+  stor: [10, 20, 25, 40, 50, 60, 80, 100, 120, 150, 200, 250, 300, 400, 500, 600, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10000, 12500, 15000, 20000, 25000] };
+function avgSteps(k, cap) { const l = AVG_STEPS[k].filter(v => v < cap); return [...l, cap]; }
+const gib = (v) => v >= 1024 ? `${nf(v / 1024, v % 1024 ? 1 : 0)} TiB` : `${nf(v)} GiB`;
 function renderAvg(r) {
   const cap = avgCaps(r), a = { ...(S.avg || {}) }, capped = [];
   for (const [k, id] of [["vcpu", "avgVcpu"], ["ram", "avgRam"], ["stor", "avgStor"]]) {
     if ((+a[k] || 0) > cap[k]) { a[k] = cap[k]; capped.push(k); }
-    for (const el of [$(id), $(id + "R")]) { el.max = cap[k]; if (document.activeElement !== el) el.value = a[k]; }
+    const box = $(id), rng = $(id + "R");
+    box.max = cap[k]; if (document.activeElement !== box) box.value = a[k];
+    if (AVG_STEPS[k]) { const st = avgSteps(k, cap[k]); rng._steps = st; rng.max = st.length - 1;
+      if (document.activeElement !== rng) rng.value = st.reduce((bi, v, i) => Math.abs(v - a[k]) < Math.abs(st[bi] - a[k]) ? i : bi, 0); }
+    else { rng.max = cap[k]; if (document.activeElement !== rng) rng.value = a[k]; }
+    $(id + "Max").textContent = k === "vcpu" ? `${cap[k]}` : gib(cap[k]);
   }
   if (capped.length) S.avg = a;
   const h = hostById(S.hostType);
@@ -2005,9 +2021,10 @@ function renderAvg(r) {
 document.addEventListener("input", e => {
   const el = e.target.closest && e.target.closest("[data-avg]"); if (!el) return;
   e.stopPropagation();
-  const k = el.dataset.avg, v = Math.max(1, Math.round(+el.value || 1));
+  const k = el.dataset.avg, v = el.type === "range" && el._steps ? el._steps[+el.value] : Math.max(1, Math.round(+el.value || 1));
   S.avg = { ...(S.avg || {}), [k]: v };
-  const other = el.type === "range" ? $(el.id.slice(0, -1)) : $(el.id + "R"); if (other) other.value = v;
+  if (el.type === "range") $(el.id.slice(0, -1)).value = v;
+  else { const rng = $(el.id + "R"); if (rng) rng.value = rng._steps ? rng._steps.reduce((bi, x, i) => Math.abs(x - v) < Math.abs(rng._steps[bi] - v) ? i : bi, 0) : v; }
   clearTimeout(window.__avgT); window.__avgT = setTimeout(recalc, el.type === "range" ? 60 : 250);
 }, true);
 function renderLayout(r) {

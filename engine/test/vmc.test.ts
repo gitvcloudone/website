@@ -278,3 +278,11 @@ test("VMC host-based report and page name: Advanced Sizer, client-side note, hos
   assert.ok(rep.summary.startsWith(`${r.vms.toLocaleString("en-US")} VMs of 4 vCPU`));
   const docx = hldDocx(rep); assert.equal(String.fromCharCode(docx[0], docx[1]), "PK");
 });
+
+test("VMC host-based Average VM: compact three-column card; RAM and storage sliders step through common sizes up to the host limit", () => {
+  assert.match(page, /<div class="avg3" id="avgrows">/);
+  const m = page.match(/const AVG_STEPS = (\{[\s\S]*?\});/); assert.ok(m); const st = Function(`return ${m![1]}`)();
+  for (const k of ["ram", "stor"]) for (let i = 1; i < st[k].length; i++) assert.ok(st[k][i] > st[k][i - 1], `${k} steps rise`);
+  assert.ok(st.ram.includes(8) && st.stor.includes(200), "the defaults are on a step");
+  assert.match(page, /function avgSteps\(k, cap\) \{ const l = AVG_STEPS\[k\]\.filter\(v => v < cap\); return \[\.\.\.l, cap\]; \}/, "the last step is the host limit");
+});
