@@ -9,6 +9,16 @@ How to add an entry: under the date, one line per change in plain language, grou
 ## 29 Nov 2026
 
 **Added**
+- Report branding: every page of the Word and PDF reports has a header with the vCloudOne wordmark and "Created with VMware
+  Cloud on AWS Advanced Sizer on vCloudOne.com" (a link to the sizer), and a footer with the customer, the report name and
+  "Page X of Y". The cover names vCloudOne.com too. The PDF header and footer need Chrome or Edge; other browsers print the
+  cover line only.
+
+**Fixed**
+- Browsers could keep an old copy of the report code for a while after an update, so a new report came out without its new
+  parts (the charts). `report.js` now loads with a version tag that changes with the file.
+
+**Added**
 - The Word and PDF reports now include the topology diagram, the "limited by" chart and the capacity breakdown chart (totals
   and per cluster), in both workload-based and host-based reports, always in the light colours. New report section:
   *Capacity breakdown*.

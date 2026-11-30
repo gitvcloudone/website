@@ -32,6 +32,15 @@ export interface Hld {
   summary: string; sections: Section[];
   /** cover lines in place of Site / VCF version / Date / Status (other documents made with these exporters, e.g. the VMC sizing report) */
   cover?: [label: string, value: string][];
+  /** optional branding for other documents made with these exporters (the VMC sizing report): a header on every page with
+   *  the wordmark and a credit line ending in a link, a footer with "Page X of Y", and the cover's credit sentence */
+  brand?: Brand;
+}
+export interface Brand {
+  mark: { text: string; color: string }[];   // the wordmark, in coloured parts (e.g. "vCloud" navy + "One" orange)
+  credit: string;                            // header text before the link, e.g. "Created with … on"
+  link: { text: string; url: string };
+  cover: string;                             // the cover's credit sentence
 }
 
 // ---------- helpers ----------
