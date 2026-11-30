@@ -1786,7 +1786,7 @@ function renderHosts() {
       <small>${h.drives} × ${h.driveTB} TB NVMe (${nf(h.driveTiB, 2)} TiB each)</small>
       <small>${esc(h.platform || "")}</small>
       <span class="perf"><small>CPU performance ×</small><input type="number" class="perfin" data-host="${h.id}" step="0.01" min="0.5" max="3" value="${perfOf(S, h)}" aria-label="CPU performance of ${h.id}, relative to i4i.metal"${perfOf(S, h) !== (h.perf || 1) ? ' title="Changed from the published value"' : ""}>${tip(PERF_TIP(h))}${perfOf(S, h) !== (h.perf || 1) ? `<button type="button" class="link perfreset" data-host="${h.id}">reset to ${h.perf}</button>` : ""}</span>
-      <small class="hint">${perfOf(S, h) === 1 ? "baseline" : `workload ${nf(S.cpuRatio * perfOf(S, h), 2)} vCPU per core`}</small>
+      <small class="hint" data-wlcpu="${h.id}">${wlCpuText(h)}</small>
     </label>`).join("");
   document.querySelectorAll('input[name=host]').forEach(r => r.addEventListener("change", e => { S.hostType = e.target.value; renderHosts(); refreshForm(); renderGroups(); recalc(); }));
   // a host type's CPU performance factor: its own value, not a global policy (stored only when it differs from the published one)
@@ -1818,8 +1818,11 @@ function renderRegions() {
     S.hostType === "i7i.metal-24xl" && !r.i7i ? `${r.name} isn't on Broadcom's i7i.metal-24xl region list (April 2026; checked ${VMC_REGIONS_VERIFIED}): confirm availability, or pick another host type.` : "",
     r.optIn ? "The customer must enable (opt in to) this region in their AWS account first." : ""].filter(Boolean).join(" ");
 }
+// a host card's workload vCPU per core (CPU ratio × its performance); kept current when the policy changes
+function wlCpuText(h) { return perfOf(S, h) === 1 ? "baseline" : `workload ${nf(S.cpuRatio * perfOf(S, h), 2)} vCPU per core`; }
 function refreshForm() {
   renderRegions();
+  for (const el of document.querySelectorAll("[data-wlcpu]")) { const h = hostById(el.dataset.wlcpu); if (h) el.textContent = wlCpuText(h); }
   for (const el of document.querySelectorAll("[data-k]")) {
     const k = el.dataset.k;
     if (el.type === "checkbox") el.checked = !!S[k]; else el.value = S[k];

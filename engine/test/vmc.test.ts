@@ -790,3 +790,10 @@ test("VMC CPU ratio shown as Broadcom does: the policy (on vCPU in use) beside t
   // the explanation's estimate: 4 × 1.23 ÷ 30% ≈ 16.4 allocated per core before HT, headroom, HA and management
   assert.match(page, /nf\(S\.cpuRatio \* pf \* 100 \/ Math\.max\(1, cu\), 1\)/);
 });
+
+test("VMC host card: workload vCPU per core follows the CPU ratio (redrawn with the policy, not only with the host cards)", () => {
+  const page = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
+  assert.match(page, /<small class="hint" data-wlcpu="\$\{h\.id\}">\$\{wlCpuText\(h\)\}<\/small>/);
+  const rf = page.slice(page.indexOf("function refreshForm() {"), page.indexOf("function refreshForm() {") + 300);
+  assert.match(rf, /querySelectorAll\("\[data-wlcpu\]"\)\) \{ const h = hostById\(el\.dataset\.wlcpu\); if \(h\) el\.textContent = wlCpuText\(h\); \}/, "refreshForm updates it");
+});

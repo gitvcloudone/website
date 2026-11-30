@@ -8,6 +8,10 @@ How to add an entry: under the date, one line per change in plain language, grou
 
 ## 30 Nov 2026
 
+**Fixed**
+- The host card's "workload N vCPU per core" (CPU ratio × performance) now follows the CPU ratio; it kept the value from
+  when the cards were drawn. Display only: sizing always used the current ratio.
+
 **Changed**
 - The vCPU-per-core figure in results, report and Excel is labelled *allocated vCPU per physical core* and shown next to the CPU
   policy as Broadcom's sizer states it (e.g. 4:1 on the 30% of vCPU in use, × 1.23 on i7i), with a note on why the allocated
