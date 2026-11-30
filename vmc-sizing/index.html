@@ -420,6 +420,25 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
   </section>
 
   <section class="card">
+    <header><h2>Sizing policy</h2><button class="link" type="button" id="resetpol">Reset to defaults</button></header>
+    <div class="grid">
+      <label class="f">CPU ratio (vCPU : physical core)<input type="number" id="cpuRatio" data-k="cpuRatio" step="0.1" min="0.5"></label>
+      <label class="f">Target RAM ratio (vRAM : host RAM)<input type="number" id="ramRatio" data-k="ramRatio" step="0.05" min="1" max="2"></label>
+      <label class="f">Host memory reserve (%)<input type="number" id="memReserve" data-k="memReserve" step="1" min="0" max="50"></label>
+      <label class="f">Memory fill target (%)<input type="number" id="memFill" data-k="memFill" step="1" min="10" max="100"></label>
+      <label class="f">VM memory overhead (%)<input type="number" id="vmOverhead" data-k="vmOverhead" step="1" min="0" max="30"></label>
+      <label class="f">Growth over contract term (%)<input type="number" id="growth" data-k="growth" step="1" min="0"></label>
+      <label class="f">Hyper-threading weight (%)<input type="number" id="htWeight" data-k="htWeight" step="1" min="0" max="100"></label>
+      <label class="f">CPU headroom (%)<input type="number" id="cpuHeadroom" data-k="cpuHeadroom" step="1" min="0" max="90"></label>
+      <label class="f">vSAN memory per host (GiB)<input type="number" id="vsanMemGiB" data-k="vsanMemGiB" step="1" min="0" max="256"></label>
+      <label class="f">Spare hosts per cluster (N+#)<select id="haSpare" data-k="haSpare" data-num="1"><option value="0">N+0 (VMC HA, auto-remediation)</option><option value="1">N+1</option><option value="2">N+2</option><option value="3">N+3</option><option value="4">N+4</option></select></label>
+    </div>
+    <p class="hint" style="margin:0" id="polset"></p>
+    <p class="hint" style="margin:0" id="growthhint"></p>
+    <p class="hint" style="margin:0" id="ramhint"></p>
+  </section>
+
+  <section class="card">
     <header><h2>Host type</h2><span class="hint">All hosts in a cluster use one type</span></header>
     <div class="hosts" id="hosts"></div>
   </section>
@@ -475,24 +494,6 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
     <div id="addonload"></div>
   </section>
 
-  <section class="card">
-    <header><h2>Sizing policy</h2><button class="link" type="button" id="resetpol">Reset to defaults</button></header>
-    <div class="grid">
-      <label class="f">CPU ratio (vCPU : physical core)<input type="number" id="cpuRatio" data-k="cpuRatio" step="0.1" min="0.5"></label>
-      <label class="f">Target RAM ratio (vRAM : host RAM)<input type="number" id="ramRatio" data-k="ramRatio" step="0.05" min="1" max="2"></label>
-      <label class="f">Host memory reserve (%)<input type="number" id="memReserve" data-k="memReserve" step="1" min="0" max="50"></label>
-      <label class="f">Memory fill target (%)<input type="number" id="memFill" data-k="memFill" step="1" min="10" max="100"></label>
-      <label class="f">VM memory overhead (%)<input type="number" id="vmOverhead" data-k="vmOverhead" step="1" min="0" max="30"></label>
-      <label class="f">Growth over contract term (%)<input type="number" id="growth" data-k="growth" step="1" min="0"></label>
-      <label class="f">Hyper-threading weight (%)<input type="number" id="htWeight" data-k="htWeight" step="1" min="0" max="100"></label>
-      <label class="f">CPU headroom (%)<input type="number" id="cpuHeadroom" data-k="cpuHeadroom" step="1" min="0" max="90"></label>
-      <label class="f">vSAN memory per host (GiB)<input type="number" id="vsanMemGiB" data-k="vsanMemGiB" step="1" min="0" max="256"></label>
-      <label class="f">Spare hosts per cluster (N+#)<select id="haSpare" data-k="haSpare" data-num="1"><option value="0">N+0 (VMC HA, auto-remediation)</option><option value="1">N+1</option><option value="2">N+2</option><option value="3">N+3</option><option value="4">N+4</option></select></label>
-    </div>
-    <p class="hint" style="margin:0" id="polset"></p>
-    <p class="hint" style="margin:0" id="growthhint"></p>
-    <p class="hint" style="margin:0" id="ramhint"></p>
-  </section>
 
   <section class="card">
     <header><h2>Storage</h2></header>

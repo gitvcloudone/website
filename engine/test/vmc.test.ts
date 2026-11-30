@@ -220,3 +220,8 @@ test("VMC stretched: only SDDC 1 starts stretched; other SDDCs are single AZ unl
   assert.match(page, /S\.azDefault = \(o\.v \|\| 0\) < 7 \? "all"/); assert.match(page, /JSON\.stringify\(\{ v: 7, tool: "vmc"/);
   assert.equal(api.DEFAULTS.azDefault, "first");
 });
+
+test("VMC page: Sizing policy comes before Host type", () => {
+  const order = [...page.matchAll(/<section class="card">\s*<header><h2>([^<]+)<\/h2>/g)].map(m => m[1]);
+  assert.ok(order.indexOf("Sizing policy") >= 0 && order.indexOf("Sizing policy") < order.indexOf("Host type"), order.join(" > "));
+});
