@@ -838,3 +838,13 @@ test("VMC host-based Hosts card: a new sizing has no clusters (only + Cluster); 
   assert.match(page, /if \(!S\.hbLayout\.length\) S\.hbLayout = \[\[\]\];   \/\/ saved with no clusters/, "a saved empty layout stays empty");
   assert.match(page, /\(Array\.isArray\(src\.hbLayout\) \? src\.hbLayout : DEFAULTS\.hbLayout\)/, "old saves without a layout keep 4 hosts");
 });
+
+test("VMC host-based average VM: vCPU slider stops stay inside one socket (NUMA node), then go on in 8s; a note past one socket", () => {
+  const page = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
+  const src = page.slice(page.indexOf("const perSocket = "), page.indexOf("function renderAvg"));
+  const f = new Function(src + "; return { vcpuSteps, perSocket };")();
+  assert.deepEqual(f.vcpuSteps({ cores: 48, sockets: 2 }, 48), [1, 2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48], "i7i: 24 per socket");
+  assert.deepEqual(f.vcpuSteps({ cores: 64, sockets: 2 }, 64), [1, 2, 4, 6, 8, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64], "i4i: 32 per socket");
+  assert.match(page, /const stp = k === "vcpu" \? vcpuSteps\(hostById\(S\.hostType\), cap\[k\]\)/);
+  assert.match(page, /cores per socket on \$\{h\.id\}: a VM above \$\{perSocket\(h\)\} vCPU spans both NUMA nodes\./);
+});
