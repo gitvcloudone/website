@@ -1725,7 +1725,7 @@ if (typeof module !== "undefined") module.exports = { parseRVTools, buildGroups,
 <script>
 "use strict";
 const DIM = .7;   // opacity of greyed-out fields: still readable (3:1) in both themes
-const S = { ...DEFAULTS, tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, sgHosts: {}, hostSel: {}, sddcRegion: {}, adv: false, customer: "", region: "", notes: "" };
+const S = { ...DEFAULTS, hbLayout: [[]], tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, sgHosts: {}, hostSel: {}, sddcRegion: {}, adv: false, customer: "", region: "", notes: "" };   // host-based starts with no clusters
 // The Broadcom VMware Cloud Sizer's method (the defaults; see METHOD in the engine). Its other allowances are zero, so this calculator's
 // memory reserve and fill are 0% and 100%.
 const BROADCOM_SIZER = { cpuRatio: 4, cpuUtil: 30, memUtil: 100, htWeight: 25, cpuHeadroom: 15, memOvEsa: 56.3, memOvOsa: 78.9, vsanOvEsa: 23.1, vsanOvOsa: 9.7, haSpare: 1, acFullHost: true, maxVmsHost: 200, mgmtCpuRatio: 1, memReserve: 0, memFill: 100, ramRatio: 1.25, vmOverhead: 0, vsanSlack: 20, compression: 1.25, mgmtStorTiB: 5.92 };
@@ -2327,12 +2327,14 @@ function breakdownCard(r) {
 
 // ---------- host-based sizing ----------
 for (const b of document.querySelectorAll("[data-sizeby]")) b.addEventListener("click", () => { S.sizeBy = b.dataset.sizeby; refreshForm(); recalc(); });
-function hbLayout() { return (Array.isArray(S.hbLayout) && S.hbLayout.length ? S.hbLayout : [[4]]).map(l => (Array.isArray(l) && l.length ? l : [4]).slice()); }
+// host layout on the page: [[]] (one SDDC, no clusters) is a new sizing: only + Cluster shows and nothing is sized
+function hbLayout() { const L = (Array.isArray(S.hbLayout) && S.hbLayout.length ? S.hbLayout : [[]]).map(l => (Array.isArray(l) ? l : []).slice()); return L; }
+const hbEmpty = () => !hbLayout().some(l => l.length);
 let hbMsg = "";
 function setLayout(l) {
   const fixed = [];
   S.hbLayout = l.filter(x => x.length).map((x, i) => x.map((n, j) => { const v = Math.max(1, Math.min(16, Math.round(+n || 0))); if (String(v) !== String(n).trim()) fixed.push(`SDDC ${i + 1} Cluster-${j + 1}: ${String(n).trim() === "" ? "blank" : n} isn't possible (1–16 hosts), so it's ${v}`); return v; }));
-  if (!S.hbLayout.length) S.hbLayout = [[4]];
+  if (!S.hbLayout.length) S.hbLayout = [[]];
   hbMsg = fixed.join(". ") + (fixed.length ? "." : "");
 }
 // slider limits follow the host: vCPU up to its physical cores, RAM up to its memory, storage up to the most usable vSAN a host gives in this design
@@ -2378,9 +2380,9 @@ function renderLayout(r) {
     const x = r && r.sddcs[i];
     return `<div class="hbs"><div class="row" style="justify-content:space-between"><b>SDDC ${i + 1}${x ? ` <span class="hint">· ${nf(x.total)} hosts · ${nf(x.vms)} VMs</span>` : ""}</b>
       ${L.length > 1 ? `<button type="button" class="link" data-hbdel="${i}">Remove SDDC</button>` : ""}</div>
-      <div class="cl">${list.map((n, j) => `<label>Cluster-${j + 1}<span class="row" style="gap:4px"><input type="number" min="1" max="16" step="1" value="${n}" data-hb="${i}:${j}" aria-label="SDDC ${i + 1} Cluster-${j + 1} hosts">${list.length > 1 ? `<button type="button" class="link" data-hbrm="${i}:${j}" aria-label="Remove Cluster-${j + 1}">×</button>` : ""}</span></label>`).join("")}
+      <div class="cl">${list.map((n, j) => `<label>Cluster-${j + 1}<span class="row" style="gap:4px"><input type="number" min="1" max="16" step="1" value="${n}" data-hb="${i}:${j}" aria-label="SDDC ${i + 1} Cluster-${j + 1} hosts">${list.length > 1 || L.length === 1 ? `<button type="button" class="link" data-hbrm="${i}:${j}" aria-label="Remove Cluster-${j + 1}">×</button>` : ""}</span></label>`).join("")}
         ${list.length < S.maxClusters ? `<button type="button" class="ghost" data-hbadd="${i}">+ Cluster</button>` : ""}</div></div>`;
-  }).join("") + (hbMsg ? `<p class="hint" style="color:var(--warn);margin:4px 0">${esc(hbMsg)}</p>` : "") + `<div class="row" style="justify-content:space-between"><button type="button" class="ghost" id="hbaddsddc">+ SDDC</button><span class="hint">Hosts per cluster, 1–16 (stretched clusters: an even number, both AZs). A new cluster starts with the last cluster's hosts.</span></div>`;
+  }).join("") + (hbMsg ? `<p class="hint" style="color:var(--warn);margin:4px 0">${esc(hbMsg)}</p>` : "") + `<div class="row" style="justify-content:space-between">${hbEmpty() ? "<span></span>" : `<button type="button" class="ghost" id="hbaddsddc">+ SDDC</button>`}<span class="hint">Hosts per cluster, 1–16 (stretched clusters: an even number, both AZs). A new cluster starts with the last cluster's hosts.</span></div>`;
 }
 $("hblayout").addEventListener("change", e => {
   const t = e.target, L = hbLayout();
@@ -2391,13 +2393,22 @@ $("hblayout").addEventListener("click", e => {
   const L = hbLayout(); hbMsg = "";
   if (t.id === "hbaddsddc") L.push([4]);
   else if (t.dataset.hbdel) L.splice(+t.dataset.hbdel, 1);
-  else if (t.dataset.hbadd) { const l = L[+t.dataset.hbadd]; l.push(l[l.length - 1]); }
+  else if (t.dataset.hbadd) { const l = L[+t.dataset.hbadd]; l.push(l.length ? l[l.length - 1] : 4); }   // the first cluster: 4 hosts
   else if (t.dataset.hbrm) { const [i, j] = t.dataset.hbrm.split(":").map(Number); L[i].splice(j, 1); }
   else return;
   setLayout(L); recalc();
 });
 function recalcHosts() {
   saveSession();
+  if (hbEmpty()) {   // a new host-based sizing: no clusters yet
+    last = null; renderLayout(null); renderTierSel(null); renderAzSel(null);
+    $("storneed").innerHTML = ""; $("vlrhint").textContent = ""; $("addonload").innerHTML = "";
+    $("results").innerHTML = `<section class="card"><header><h2>Results</h2><span class="hint">Host-based: how many average VMs fit</span></header>
+      <p class="hint" style="margin:0">Add a cluster to see how many VMs fit.</p>
+      <div class="row" style="margin-top:12px"><button type="button" disabled>Export to Excel</button><button type="button" disabled>Report (Word)</button><button type="button" disabled>Report (PDF)</button></div></section>`;
+    if (ov.open) closeOv();
+    return;
+  }
   let r = hostCapacity(S);
   if (renderAvg(r)) r = hostCapacity(S);   // an average VM larger than the host allows was lowered: size again
   last = r;
@@ -2486,7 +2497,7 @@ function setTierSel(k, list) { const t = { ...(S.tierSel || {}) }; if (list.leng
 function renderTierSel(r) {
   const el = $("tiersel");
   if (!S.tierOn) { el.innerHTML = ""; return; }
-  if (!r) { el.innerHTML = `<p class="hint" style="margin:6px 0 0">Add a workload to pick clusters.</p>`; return; }
+  if (!r) { el.innerHTML = `<p class="hint" style="margin:6px 0 0">${S.sizeBy === "hosts" ? "Add a cluster" : "Add a workload"} to pick clusters.</p>`; return; }
   const keys = new Set([...r.sddcs.map((_, i) => i + 1), ...Object.keys(S.tierSel || {}).map(Number)]);
   el.innerHTML = [...keys].sort((a, b) => a - b).map(k => {
     const x = r.sddcs[k - 1], sel = tierSelOf(k), n = x ? x.clusters.length : 0;
@@ -2545,7 +2556,7 @@ function regionOpts(v) {
 function renderAzSel(r) {
   const el = $("azsel");
   if (!S.adv) { el.innerHTML = `<p class="hint" style="margin:6px 0 0">Every SDDC is single AZ (vSAN ESA) in the project region, on the host type above. Turn on <b>Advanced</b> to stretch an SDDC across two AZs, or to set each SDDC's region and each cluster's host type.</p>`; return; }
-  if (!r || !r.sddcs) { el.innerHTML = `<p class="hint" style="margin:6px 0 0">Add a workload to set each SDDC and cluster.</p>`; return; }
+  if (!r || !r.sddcs) { el.innerHTML = `<p class="hint" style="margin:6px 0 0">${S.sizeBy === "hosts" ? "Add a cluster" : "Add a workload"} to set each SDDC and cluster.</p>`; return; }
   const keys = new Set([...r.sddcs.map((_, i) => i + 1), ...[S.azSel, S.sddcRegion, S.hostSel, S.stSel].flatMap(o => Object.keys(o || {}).map(Number))]), budget = { n: 24 };
   const h0 = hostById(S.hostType), hb = S.sizeBy === "hosts";
   el.innerHTML = `<div class="row" style="justify-content:space-between;margin:8px 0 2px"><span class="hint">Settings start at the choices above and follow them until changed here (changed ones are highlighted).</span><button type="button" class="link" data-advreset>Reset all</button></div>` + [...keys].sort((a, b) => a - b).map(k => {
@@ -3161,7 +3172,7 @@ function applySettings(o) {
   S.sizeBy = src.sizeBy === "hosts" ? "hosts" : "workload";
   { const a = src.avg && typeof src.avg === "object" ? src.avg : {}, d = DEFAULTS.avg; S.avg = { vcpu: Math.max(1, Math.round(+a.vcpu || d.vcpu)), ram: Math.max(1, Math.round(+a.ram || d.ram)), stor: Math.max(1, Math.round(+a.stor || d.stor)) }; }
   S.hbLayout = (Array.isArray(src.hbLayout) ? src.hbLayout : DEFAULTS.hbLayout).filter(Array.isArray).map(l => l.map(n => Math.max(1, Math.min(16, Math.round(+n || 4))))).filter(l => l.length);
-  if (!S.hbLayout.length) S.hbLayout = [[4]];
+  if (!S.hbLayout.length) S.hbLayout = [[]];   // saved with no clusters (a new host-based sizing)
   if (src.storPct === undefined) S.storPct = src.storageBasis === "allocated" ? 100 : 0;   // before the slider: Guest used / Allocated
   delete S.storageBasis;
   if (src.tierMirror) S.tierDrives = 2;
@@ -3202,7 +3213,7 @@ function startNew(b) {
   clearTimeout(armT); armed = null; b.textContent = "Start new sizing";
   try { localStorage.removeItem(SESSION_KEY); } catch (e) { /* ignore */ }
   for (const k of Object.keys(S)) delete S[k];
-  Object.assign(S, JSON.parse(JSON.stringify(DEFAULTS)), { customer: "", region: "", notes: "", sgHosts: {}, hostSel: {}, sddcRegion: {}, adv: false }); S.tierSel = {};
+  Object.assign(S, JSON.parse(JSON.stringify(DEFAULTS)), { customer: "", region: "", notes: "", hbLayout: [[]], sgHosts: {}, hostSel: {}, sddcRegion: {}, adv: false }); S.tierSel = {};
   groups = []; files = [];
   renderFiles(); renderHosts(); refreshForm(); renderGroups(); recalc();
   $("setmsg").textContent = $("startmsg").textContent = "Started a new sizing.";

@@ -24,6 +24,7 @@ in 9 of the 25 locked cases; their host, SDDC, cluster and core totals are all u
   when the cards were drawn. Display only: sizing always used the current ratio.
 
 **Changed**
+- Host-based Hosts card starts empty on a first visit and after *Start new*: only *+ Cluster* (the first cluster is 4 hosts) until there is a cluster; results and exports wait for one. The last cluster can be removed again. Saved sizings keep their layouts.
 - Host-based Hosts card: the *Set n clusters × m hosts* row is gone; *+ Cluster* (copies the last cluster's hosts) and × do it.
 - The vCPU-per-core figure in results, report and Excel is labelled *allocated vCPU per physical core* and shown next to the CPU
   policy as Broadcom's sizer states it (e.g. 4:1 on the 30% of vCPU in use, × 1.23 on i7i), with a note on why the allocated
