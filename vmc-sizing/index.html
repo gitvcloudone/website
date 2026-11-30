@@ -420,6 +420,25 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
   </section>
 
   <section class="card">
+    <header><h2>Sizing policy</h2><button class="link" type="button" id="resetpol">Reset to defaults</button></header>
+    <div class="grid">
+      <label class="f">CPU ratio (vCPU : physical core)<input type="number" id="cpuRatio" data-k="cpuRatio" step="0.1" min="0.5"></label>
+      <label class="f">Target RAM ratio (vRAM : host RAM)<input type="number" id="ramRatio" data-k="ramRatio" step="0.05" min="1" max="2"></label>
+      <label class="f">Host memory reserve (%)<input type="number" id="memReserve" data-k="memReserve" step="1" min="0" max="50"></label>
+      <label class="f">Memory fill target (%)<input type="number" id="memFill" data-k="memFill" step="1" min="10" max="100"></label>
+      <label class="f">VM memory overhead (%)<input type="number" id="vmOverhead" data-k="vmOverhead" step="1" min="0" max="30"></label>
+      <label class="f">Growth over contract term (%)<input type="number" id="growth" data-k="growth" step="1" min="0"></label>
+      <label class="f">Hyper-threading weight (%)<input type="number" id="htWeight" data-k="htWeight" step="1" min="0" max="100"></label>
+      <label class="f">CPU headroom (%)<input type="number" id="cpuHeadroom" data-k="cpuHeadroom" step="1" min="0" max="90"></label>
+      <label class="f">vSAN memory per host (GiB)<input type="number" id="vsanMemGiB" data-k="vsanMemGiB" step="1" min="0" max="256"></label>
+      <label class="f">Spare hosts per cluster (N+#)<select id="haSpare" data-k="haSpare" data-num="1"><option value="0">N+0 (VMC HA, auto-remediation)</option><option value="1">N+1</option><option value="2">N+2</option><option value="3">N+3</option><option value="4">N+4</option></select></label>
+    </div>
+    <p class="hint" style="margin:0" id="polset"></p>
+    <p class="hint" style="margin:0" id="growthhint"></p>
+    <p class="hint" style="margin:0" id="ramhint"></p>
+  </section>
+
+  <section class="card">
     <header><h2>Host type</h2><span class="hint">All hosts in a cluster use one type</span></header>
     <div class="hosts" id="hosts"></div>
   </section>
@@ -475,24 +494,6 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
     <div id="addonload"></div>
   </section>
 
-  <section class="card">
-    <header><h2>Sizing policy</h2><button class="link" type="button" id="resetpol">Reset to defaults</button></header>
-    <div class="grid">
-      <label class="f">CPU ratio (vCPU : physical core)<input type="number" id="cpuRatio" data-k="cpuRatio" step="0.1" min="0.5"></label>
-      <label class="f">Target RAM ratio (vRAM : host RAM)<input type="number" id="ramRatio" data-k="ramRatio" step="0.05" min="1" max="2"></label>
-      <label class="f">Host memory reserve (%)<input type="number" id="memReserve" data-k="memReserve" step="1" min="0" max="50"></label>
-      <label class="f">Memory fill target (%)<input type="number" id="memFill" data-k="memFill" step="1" min="10" max="100"></label>
-      <label class="f">VM memory overhead (%)<input type="number" id="vmOverhead" data-k="vmOverhead" step="1" min="0" max="30"></label>
-      <label class="f">Growth over contract term (%)<input type="number" id="growth" data-k="growth" step="1" min="0"></label>
-      <label class="f">Hyper-threading weight (%)<input type="number" id="htWeight" data-k="htWeight" step="1" min="0" max="100"></label>
-      <label class="f">CPU headroom (%)<input type="number" id="cpuHeadroom" data-k="cpuHeadroom" step="1" min="0" max="90"></label>
-      <label class="f">vSAN memory per host (GiB)<input type="number" id="vsanMemGiB" data-k="vsanMemGiB" step="1" min="0" max="256"></label>
-      <label class="f">Spare hosts per cluster (N+#)<select id="haSpare" data-k="haSpare" data-num="1"><option value="0">N+0 (VMC HA, auto-remediation)</option><option value="1">N+1</option><option value="2">N+2</option><option value="3">N+3</option><option value="4">N+4</option></select></label>
-    </div>
-    <p class="hint" style="margin:0" id="polset"></p>
-    <p class="hint" style="margin:0" id="growthhint"></p>
-    <p class="hint" style="margin:0" id="ramhint"></p>
-  </section>
 
   <section class="card">
     <header><h2>Storage</h2></header>
@@ -623,7 +624,7 @@ function cidrFor(hosts, stretched) {
 }
 
 const DEFAULTS = {
-  hostType: "i7i.metal-24xl", stOn: false, azSel: {}, appliance: "auto",   // azSel: { "<SDDC number>": "single" } (unlisted SDDCs are stretched when stOn)
+  hostType: "i7i.metal-24xl", stOn: false, azSel: {}, azDefault: "first", appliance: "auto",   // azSel: { "<SDDC number>": "single" } (unlisted SDDCs are stretched when stOn)
   stSel: {}, stHosts: {},   // stretched cluster picks: stSel { "<SDDC>": [cluster numbers] }, stHosts { "<SDDC>": { "<cluster>": hosts } }
   // Sizing policy: the Broadcom VMC Sizer's assumptions (4 vCPU per core, 25% hyper-threading weight, 15% CPU headroom, 18 GiB vSAN
   // memory per host, RAM ratio 1.25, 20% slack, 1.25 storage efficiency); this calculator's own reserve and fill are then 0% and 100%.
@@ -654,7 +655,10 @@ function workloadTotals(groups) {
 // Stretched clusters are chosen per SDDC. An SDDC is single-AZ or stretched from creation and can't be converted.
 // In a stretched SDDC Cluster-1 is stretched and secondary clusters may be single-AZ (SDDC 1.24v5+); a single-AZ SDDC has no stretched clusters.
 // Which clusters in a stretched SDDC are stretched follows the groups: those that need AZ resilience run on stretched clusters.
-function sddcStretched(s, k) { return !!s.stOn && ((s.azSel || {})[String(k)] || "stretched") !== "single"; }
+// SDDC type when not set: SDDC 1 stretched and the rest single AZ ("first", the default), or every SDDC stretched ("all": settings
+// saved before Nov 2026). s.azSel holds the SDDCs set by hand: { "<SDDC number>": "stretched" | "single" }.
+function azDefaultOf(s, k) { return s.azDefault === "all" || +k === 1 ? "stretched" : "single"; }
+function sddcStretched(s, k) { return !!s.stOn && ((s.azSel || {})[String(k)] || azDefaultOf(s, k)) === "stretched"; }
 function singleNums(s) { return s.stOn ? Object.entries(s.azSel || {}).filter(([, v]) => v === "single").map(([k]) => +k) : []; }
 // Can pool p go into SDDC k? Groups that need AZ resilience only go to stretched SDDCs (unless pinned). Single-AZ groups go to
 // single-AZ SDDCs when any are set; otherwise (or relax) to single-AZ clusters in a stretched SDDC.
@@ -990,6 +994,7 @@ function planSddcs(pools, cfg, s, n) {
     // nothing else fits this SDDC: single-AZ groups waiting for a single-AZ SDDC use its single-AZ clusters instead of leaving it empty
     if (!placeable && rem.some(r => nowOK(r, true))) { relax = true; placeable = true; }
     if (!placeable && !later && sd.length >= Math.max(1, n)) break;
+    if (!placeable && later && sd.length >= Math.max(1, n) && !rem.some(r => r.x > 1e-6 && Array.from({ length: 64 - i }, (_, d) => i + 2 + d).some(k => eligAt(s, r.p, r.pin, k, false)))) { stuck = true; break; }
     let ap = s.multiEdge ? "large" : (s.appliance === "auto" ? "medium" : s.appliance);
     const fill = (a, over) => fillSddc(rem, cfg, s, a, lim, over, i, relax);
     let x = fill(ap, false);
@@ -1001,7 +1006,7 @@ function planSddcs(pools, cfg, s, n) {
     // a pinned group that doesn't fit its SDDC continues in the next one (reported)
     for (const r of rem) if (r.pin === i + 1 && r.x > 1e-6) { if (!spill.some(q => q.p === r.p)) spill.push({ p: r.p, from: i + 1 }); r.pin = i + 2; }
   }
-  return { sd, spill, stuck: stuck || rem.some(r => r.x > 1e-6), tooMany: sd.length >= 64 && rem.some(r => r.x > 1e-6) };
+  return { sd, spill, stuck: stuck || rem.some(r => r.x > 1e-6), tooMany: sd.length >= 64 && rem.some(r => r.x > 1e-6), left: rem.filter(r => r.x > 1e-6).map(r => r.p) };
 }
 
 function sddcCap() { return SDDC_MAX; }
@@ -1100,6 +1105,8 @@ function size(s, groups, opts = {}) {
     fit: fitCheck(groups, h, s, cfg),
     feasible: all.every(c => c.storOK && c.total <= s.maxCluster) && !plan.stuck,
   };
+  const stLeft = s.stOn ? (plan.left || []).filter(p => p.stretched && !p.dr).flatMap(p => p.groups) : [];
+  if (stLeft.length) res.stLeft = stLeft;
   res.warnings = warnings(res, s, groups);
   // ⚠ on the SDDCs tile only when the result goes past a value you set
   const why = [];
@@ -1131,6 +1138,7 @@ function fitCheck(groups, h, s, cfg) {
 
 function warnings(r, s, groups) {
   const w = [], st = r.stAny;
+  if (r.stLeft) w.unshift({ lvl: "crit", t: `${r.stLeft.join(", ")} ${r.stLeft.length > 1 ? "are" : "is"} set to always run stretched but the stretched SDDCs are full, so part of ${r.stLeft.length > 1 ? "them isn't" : "it isn't"} placed. Set another SDDC to Stretched under SDDC design.` });
   if (r.tooMany) w.push({ lvl: "crit", t: "This needs more than 64 SDDCs, so the result is incomplete. Raise Clusters per SDDC (or set it to Auto) or Max hosts per cluster." });
   else if (!r.feasible) w.push({ lvl: "crit", t: "This configuration doesn't fit VMC limits or vSAN can't hold the storage. Reduce the memory tier, add external storage or raise Clusters per SDDC." });
   if (r.sddcs.some(x => x.forced)) w.unshift({ lvl: "warn", t: `Clusters per SDDC is ${r.N}, but single-AZ groups can't share a stretched cluster, so ${r.sddcs.filter(x => x.forced).length} SDDC(s) got one extra cluster for them.` });
@@ -1428,7 +1436,7 @@ const soonHost = (h) => `<b>Not offered on VMC yet.</b> Figures use the EC2 spec
 }
 // Field tips: what the field does, why the default is what it is, and when to change it. Functions so they can show current values.
 const TIPS = {
-  stOn: () => "Off: every SDDC is single AZ on vSAN ESA. On: choose Stretched or Single AZ for each SDDC below (it's fixed when the SDDC is created). In a stretched SDDC, Cluster-1 is stretched, and you pick which other clusters are stretched (below each stretched SDDC): hosts split evenly across two AZs on vSAN OSA, each AZ holding the full workload, so about twice the hosts. Unpicked clusters run in one AZ: workload goes to single-AZ SDDCs, or to single-AZ clusters (3+ hosts) in a stretched SDDC (SDDC 1.24v5+). Stretched clusters hold up to 16 hosts (8 per AZ); 6+ hosts per stretched cluster qualify for the 99.99% SLA.",
+  stOn: () => "Off: every SDDC is single AZ on vSAN ESA. On: SDDC 1 is stretched and the other SDDCs start as single AZ; change any of them below (an SDDC's type is fixed when it's created). In a stretched SDDC, Cluster-1 is stretched, and you pick which other clusters are stretched (below each stretched SDDC): hosts split evenly across two AZs on vSAN OSA, each AZ holding the full workload, so about twice the hosts. Unpicked clusters run in one AZ: workload goes to single-AZ SDDCs, or to single-AZ clusters (3+ hosts) in a stretched SDDC (SDDC 1.24v5+). Stretched clusters hold up to 16 hosts (8 per AZ); 6+ hosts per stretched cluster qualify for the 99.99% SLA.",
   appliance: () => "vCenter, NSX Managers and NSX Edges, fully reserved in Cluster-1. <b>Auto</b> picks Large above 30 hosts or 3,000 VMs, the size Broadcom recommends there. Large needs 3+ hosts in Cluster-1 (6+ stretched) and is required for Multi-Edge.",
   sddcCount: () => "<b>Auto</b> uses as few SDDCs as VMC's limits allow (300 hosts, up to 20 clusters per SDDC) and spreads the workload evenly over them. Set a number to split an estate on purpose, e.g. per business unit or to spread north-south traffic over more Edges. Each SDDC adds its own management appliances.",
   mgmtHosts: () => `Host count for a management-only Cluster-1. Default 4 keeps management on its own failure domain with room for add-ons; it's raised automatically if the management load or the Large-appliance minimum needs more.`,
@@ -1563,7 +1571,7 @@ $("resetpol").addEventListener("click", () => {
   refreshForm(); recalc();
 });
 $("resetsddc").addEventListener("click", () => {
-  for (const k of ["stOn", "azSel", "stSel", "stHosts", "appliance", "sddcCount", "mgmtCluster", "mgmtHosts", "wlClusters", "maxCluster"]) S[k] = JSON.parse(JSON.stringify(DEFAULTS[k]));
+  for (const k of ["stOn", "azSel", "azDefault", "stSel", "stHosts", "appliance", "sddcCount", "mgmtCluster", "mgmtHosts", "wlClusters", "maxCluster"]) S[k] = JSON.parse(JSON.stringify(DEFAULTS[k]));
   refreshForm(); recalc();
 });
 
@@ -1892,12 +1900,12 @@ $("tiersel").addEventListener("change", e => {
 document.addEventListener("click", e => { if (tierOpen && e.target.isConnected && !e.target.closest("#tiersel")) { tierOpen = 0; renderTierSel(last); } });
 
 // ---------- stretched clusters: SDDC type per SDDC ----------
-function setAz(k, v) { const t = { ...(S.azSel || {}) }; if (v === "single") t[String(k)] = "single"; else delete t[String(k)]; S.azSel = t; }
+function setAz(k, v) { const t = { ...(S.azSel || {}) }; if (v && v !== azDefaultOf(S, k)) t[String(k)] = v; else delete t[String(k)]; S.azSel = t; }
 function renderAzSel(r) {
   const el = $("azsel");
   if (!S.stOn) { el.innerHTML = ""; return; }
   if (!r) { el.innerHTML = `<p class="hint" style="margin:6px 0 0">Add a workload to choose each SDDC's type.</p>`; return; }
-  const keys = new Set([...r.sddcs.map((_, i) => i + 1), ...singleNums(S)]), budget = { n: 30 };
+  const keys = new Set([...r.sddcs.map((_, i) => i + 1), ...Object.keys(S.azSel || {}).map(Number)]), budget = { n: 30 };
   el.innerHTML = [...keys].sort((a, b) => a - b).map(k => {
     const x = r.sddcs[k - 1], v = sddcStretched(S, k) ? "stretched" : "single";
     const ns = x ? x.clusters.filter(c => c.stretched).length : 0, na = x ? x.clusters.length - ns : 0;
@@ -1905,7 +1913,7 @@ function renderAzSel(r) {
     return `<div class="tsel"><div class="nm"><b>SDDC ${k}</b><span>${info}</span></div><div class="row" style="gap:8px;flex-wrap:nowrap">
       <select data-az="${k}" aria-label="SDDC ${k} type"><option value="stretched" ${v === "stretched" ? "selected" : ""}>Stretched (two AZs, vSAN OSA)</option><option value="single" ${v === "single" ? "selected" : ""}>Single AZ (vSAN ESA)</option></select>
       ${x ? "" : `<button type="button" class="link" data-azclear="${k}">Clear</button>`}</div></div>${x && x.stretched ? stretchPicks(r, k, x, budget) : ""}`;
-  }).join("") + `<p class="hint" style="margin:4px 0 0">SDDC type is set when the SDDC is created and can't be changed later. In a stretched SDDC, Cluster-1 is stretched; tick other clusters to stretch them (each AZ then runs that cluster's full workload, up to 16 hosts, 8 per AZ). Unticked clusters run in one AZ (3–16 hosts, 99.9% SLA). With Cluster-1 set to Management + workloads, it's a stretched workload cluster too and fills up to 16 hosts (8 per AZ); set its hosts to keep it smaller, or set Cluster-1 to Management only. Clusters are numbered as sized, so a pick follows the cluster number.</p>`;
+  }).join("") + `<p class="hint" style="margin:4px 0 0">SDDC 1 is stretched and the other SDDCs start as single AZ; change any of them above. SDDC type is set when the SDDC is created and can't be changed later. In a stretched SDDC, Cluster-1 is stretched; tick other clusters to stretch them (each AZ then runs that cluster's full workload, up to 16 hosts, 8 per AZ). Unticked clusters run in one AZ (3–16 hosts, 99.9% SLA). With Cluster-1 set to Management + workloads, it's a stretched workload cluster too and fills up to 16 hosts (8 per AZ); set its hosts to keep it smaller, or set Cluster-1 to Management only. Clusters are numbered as sized, so a pick follows the cluster number.</p>`;
 }
 // Stretched clusters, picked per SDDC from the clusters this sizing builds. Cluster-1 is always stretched in a stretched SDDC.
 // Each line shows what stretching that cluster adds (a re-size with only that pick changed) and an optional host count.
@@ -1956,9 +1964,10 @@ $("azsel").addEventListener("change", e => {
   const c = e.target.closest("[data-az]"); if (!c) return; setAz(+c.dataset.az, c.value); recalc();
 });
 $("azsel").addEventListener("click", e => {
+  const z = e.target.closest("[data-azclear]");
+  if (z) { const t = { ...(S.azSel || {}) }; delete t[z.dataset.azclear]; S.azSel = t; recalc(); return; }
   const x = e.target.closest("[data-stclr]");
   if (x) { const [k, c] = x.dataset.stclr.split(":").map(Number); setPick(k, c, false); recalc(); return; }
-  const c = e.target.closest("[data-azclear]"); if (!c) return; setAz(+c.dataset.azclear, "stretched"); recalc();
 });
 
 // ---------- topology diagram (SVG, colours inlined so downloads match the screen) ----------
@@ -2254,7 +2263,7 @@ import("./report.js").then(m => { RPT = m; if (last) recalc(); }).catch(() => { 
 
 // ---------- settings copy / load ----------
 function settingsJSON() {
-  return JSON.stringify({ v: 6, tool: "vmc", settings: S, scope, groups: groups.map(g => ({ name: g.name, source: g.source, include: g.include, values: g.values, opts: g.opts, meta: g.meta })) });
+  return JSON.stringify({ v: 7, tool: "vmc", settings: S, scope, groups: groups.map(g => ({ name: g.name, source: g.source, include: g.include, values: g.values, opts: g.opts, meta: g.meta })) });
 }
 $("copyset").addEventListener("click", async () => {
   const txt = settingsJSON();
@@ -2284,7 +2293,8 @@ function applySettings(o) {
   S.stSel = Object.fromEntries(Object.entries(src.stSel && typeof src.stSel === "object" ? src.stSel : {}).filter(([k]) => +k > 0).map(([k, v]) => [k, nums(v)]).filter(([, v]) => v.length));
   S.stHosts = Object.fromEntries(Object.entries(src.stHosts && typeof src.stHosts === "object" ? src.stHosts : {}).filter(([k, v]) => +k > 0 && v && typeof v === "object")
     .map(([k, v]) => [k, Object.fromEntries(Object.entries(v).filter(([c, n]) => +c > 0 && +n > 0).map(([c, n]) => [c, Math.round(+n)]))]));
-  S.azSel = Object.fromEntries(Object.entries(src.azSel && typeof src.azSel === "object" ? src.azSel : {}).filter(([k, v]) => +k > 0 && v === "single"));
+  S.azSel = Object.fromEntries(Object.entries(src.azSel && typeof src.azSel === "object" ? src.azSel : {}).filter(([k, v]) => +k > 0 && (v === "single" || v === "stretched")));
+  S.azDefault = (o.v || 0) < 7 ? "all" : (src.azDefault === "all" ? "all" : "first");   // before v7 every SDDC was stretched unless set to single AZ
   if (src.storPct === undefined) S.storPct = src.storageBasis === "allocated" ? 100 : 0;   // before the slider: Guest used / Allocated
   delete S.storageBasis;
   if (src.tierMirror) S.tierDrives = 2;

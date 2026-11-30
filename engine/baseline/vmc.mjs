@@ -29,12 +29,13 @@ const SCOPE = { includeOff: true, templatesStorage: true, exVcls: true, patterns
 export const VMC_SETTINGS = {
   default: {},
   i4i: { hostType: "i4i.metal" },
-  stretched: { stOn: true },
+  stretched: { stOn: true, azDefault: "all" },   // every SDDC stretched (the default before Nov 2026)
   fsxn: { extOn: true, extPct: 60 },
   tiering: { tierOn: true, tierRatio: 100, activePct: 20 },
   addons: { hcxOn: true, hcxNe: 2, hcxNeHa: true, vlrOn: true, afwOn: true, multiEdge: true, edgePairs: 2 },
   tight: { cpuRatio: 4, growth: 20, memFill: 85, maxCluster: 8, mgmtCluster: "separate", storPct: 100 },
-  "stretched-c1": { stOn: true },
+  "stretched-c1": { stOn: true, azDefault: "all" },
+  "stretched-first": { stOn: true },   // the default since Nov 2026: SDDC 1 stretched, the rest single AZ
   // this calculator's defaults until Nov 2026 (the page's CONSERVATIVE preset); the defaults are now the Broadcom VMC Sizer's
   conservative: { cpuRatio: 3, htWeight: 0, cpuHeadroom: 0, vsanMemGiB: 0, memReserve: 8, memFill: 90, ramRatio: 1, vsanSlack: 25, compression: 1.25 },
 };
