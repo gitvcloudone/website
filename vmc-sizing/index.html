@@ -473,17 +473,21 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
     <div class="hosts" id="hosts"></div>
   </section>
 
+  <section class="card hb-only" id="hostscard">
+    <header><h2>Hosts</h2><span class="hint">Hosts per cluster in each SDDC</span></header>
+    <div id="hblayout"></div>
+  </section>
+
   <section class="card">
     <header><h2>SDDC design</h2><button class="link" type="button" id="resetsddc">Reset to defaults</button></header>
     <div class="row"><label class="toggle"><span><input type="checkbox" id="stOn" data-k="stOn"> Use stretched clusters</span></label></div>
-    <div id="hblayout" class="hb-only"></div>
     <div id="azsel"></div>
     <div class="grid">
       <label class="f">SDDC appliance size<select id="appliance" data-k="appliance"><option value="auto">Auto (Large above 30 hosts or 3,000 VMs)</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
-      <label class="f wl-only">SDDCs<select id="sddcCount" data-k="sddcCount" data-num="1"></select></label>
-      <label class="f wl-only" id="mgmtHostsWrap">Management cluster hosts<input type="number" id="mgmtHosts" data-k="mgmtHosts" step="1" min="2" max="16"></label>
+      <label class="f" id="sddcCountWrap">SDDCs<select id="sddcCount" data-k="sddcCount" data-num="1"></select><span class="hint hb-only">set in Hosts</span></label>
+      <label class="f" id="mgmtHostsWrap">Management cluster hosts<input type="number" id="mgmtHosts" data-k="mgmtHosts" step="1" min="2" max="16"></label>
       <label class="f">Cluster-1<select id="mgmtCluster" data-k="mgmtCluster"><option value="shared">Management + workloads</option><option value="dedicated">Management only</option></select></label>
-      <label class="f wl-only">Clusters per SDDC (incl. Cluster-1)<select id="wlClusters" data-k="wlClusters" data-num="1"></select></label>
+      <label class="f" id="wlClustersWrap">Clusters per SDDC (incl. Cluster-1)<select id="wlClusters" data-k="wlClusters" data-num="1"></select><span class="hint hb-only">set in Hosts</span></label>
       <label class="f">Max hosts per cluster<input type="number" id="maxCluster" data-k="maxCluster" step="1" min="2" max="16"></label>
     </div>
     <div class="mgmt" id="mgmtnote"></div>
@@ -1659,9 +1663,11 @@ function refreshForm() {
   $("tierast").innerHTML = ast(SOON_TIER);
   $("afwtip").innerHTML = tip("vDefend Firewall, including Distributed IDS/IPS, is included with VMC. Turning IDS/IPS on deducts 2 GB of RAM per host for its engine; its CPU (up to 5 cores per host) depends on how much traffic your policies inspect and comes out of the CPU ratio's headroom, so for heavy inspection lower the CPU ratio. Advanced Threat Prevention (Malware Prevention, NDR) isn't included and has no appliances here.");
   updateTips();
-  const ded = S.mgmtCluster === "dedicated";
-  $("mgmtHosts").disabled = !ded; $("mgmtHostsWrap").style.opacity = ded ? 1 : .5;
-  if (!ded) { $("mgmtHosts").value = ""; $("mgmtHosts").placeholder = "set by workload"; }
+  const ded = S.mgmtCluster === "dedicated", hbm = S.sizeBy === "hosts";
+  $("mgmtHosts").disabled = !ded || hbm; $("mgmtHostsWrap").style.opacity = ded && !hbm ? 1 : .5;
+  if (!ded || hbm) { $("mgmtHosts").value = ""; $("mgmtHosts").placeholder = hbm ? "set in Hosts" : "set by workload"; }
+  // host-based sizing: the Hosts card sets the SDDCs, clusters and Cluster-1's hosts
+  for (const id of ["sddcCount", "wlClusters"]) { $(id).disabled = hbm; $(id + "Wrap").style.opacity = hbm ? .5 : 1; }
   for (const el of document.querySelectorAll("[data-for]")) {
     const on = !!S[el.dataset.for]; el.style.opacity = on ? 1 : .5;
     el.querySelectorAll("input,select").forEach(i => i.disabled = !on);

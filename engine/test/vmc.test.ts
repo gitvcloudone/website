@@ -286,3 +286,11 @@ test("VMC host-based Average VM: compact three-column card; RAM and storage slid
   assert.ok(st.ram.includes(8) && st.stor.includes(200), "the defaults are on a step");
   assert.match(page, /function avgSteps\(k, cap\) \{ const l = AVG_STEPS\[k\]\.filter\(v => v < cap\); return \[\.\.\.l, cap\]; \}/, "the last step is the host limit");
 });
+
+test("VMC host-based: a Hosts card right after Host type; SDDC design has the same fields in both modes", () => {
+  const order = [...page.matchAll(/<section class="card[^"]*"(?: id="[^"]*")?>\s*<header><h2>([^<]+)<\/h2>/g)].map(m => m[1]);
+  assert.equal(order[order.indexOf("Host type") + 1], "Hosts", order.join(" > "));
+  assert.match(page, /<section class="card hb-only" id="hostscard">[\s\S]*?<div id="hblayout"><\/div>/);
+  for (const id of ["sddcCountWrap", "mgmtHostsWrap", "wlClustersWrap"]) assert.match(page, new RegExp(`<label class="f" id="${id}">`), id);
+  assert.match(page, /for \(const id of \["sddcCount", "wlClusters"\]\) \{ \$\(id\)\.disabled = hbm;/);
+});
