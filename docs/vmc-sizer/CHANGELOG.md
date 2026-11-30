@@ -24,8 +24,10 @@ How to add an entry: under the date, one line per change in plain language, grou
 **Results**
 - CPU-bound i7i sizings need fewer hosts (a CPU-heavy example: 66 → 54 hosts). None of the 25 locked test cases moves: they're
   memory- or storage-bound, and the one CPU-bound case stays at 3 hosts. The Broadcom calibration case is checked with i7i at
-  1.00 and still matches Broadcom's report. Sizings saved before this change load with every host type at 1.00, so their
-  numbers don't move.
+  1.00 and still matches Broadcom's report.
+- **Saved sizings on i7i get 1.23 too** when they load (changed the same day: they first loaded at 1.00). A saved CPU-bound
+  sizing on i7i or i7ie can need fewer hosts than when it was saved; memory- and storage-bound ones don't move. A factor set
+  by hand on a host card is kept.
 
 **Changed**
 - **The default sizing method is the Broadcom VMware Cloud Sizer's**, checked against its reports (v5.7.1). Every value is a

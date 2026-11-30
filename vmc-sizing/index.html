@@ -727,7 +727,6 @@ const DEFAULTS = {
 // CLASSIC: the values that give this sizer's results from before Dec 2026 (saved sizings from then load with them).
 const CLASSIC = { cpuUtil: 100, memUtil: 100, memOvEsa: 18, memOvOsa: 18, vsanOvEsa: 0, vsanOvOsa: 0, haSpare: 0, acFullHost: false, mgmtCpuRatio: 0, maxVmsHost: 0, vmOverhead: 3, mgmtStorTiB: 10.1 };
 // Every host type at 1.00: the CPU performance factor's neutral setting (Broadcom's sizer counts every generation's cores the same).
-// Sizings saved before v9 load with it, so their numbers don't move.
 const PERF_NEUTRAL = { "i4i.metal": 1, "i7i.metal-24xl": 1, "i7ie.metal-24xl": 1 };
 const memOvOf = (s, arch) => Math.max(0, Number(s[arch === "osa" ? "memOvOsa" : "memOvEsa"]) || 0);
 const vsanOvOf = (s, arch) => Math.min(90, Math.max(0, Number(s[arch === "osa" ? "vsanOvOsa" : "vsanOvEsa"]) || 0)) / 100;
@@ -2883,8 +2882,8 @@ function applySettings(o) {
   // keeps its numbers: missing values take the defaults of its time, and the one vSAN memory figure becomes both host memory overheads.
   Object.assign(S, DEFAULTS, { customer: "", region: "", notes: "" }, (o.v || 0) < 8 ? CLASSIC : {}, (o.v || 0) < 6 ? CONSERVATIVE : {}, keep);
   if ((o.v || 0) < 8 && src.vsanMemGiB !== undefined) S.memOvEsa = S.memOvOsa = Math.max(0, +src.vsanMemGiB || 0);
-  // before v9 (Dec 2026) every host type's cores counted the same; a saved per-host factor is kept if valid
-  S.hostPerf = (o.v || 0) < 9 ? { ...PERF_NEUTRAL } : Object.fromEntries(Object.entries(src.hostPerf && typeof src.hostPerf === "object" ? src.hostPerf : {}).filter(([k, v]) => hostById(k) && +v > 0).map(([k, v]) => [k, Math.min(3, +v)]));
+  // each host type's published CPU performance applies (i7i 1.23), also to sizings saved before it existed; a factor set by hand is kept
+  S.hostPerf = Object.fromEntries(Object.entries(src.hostPerf && typeof src.hostPerf === "object" ? src.hostPerf : {}).filter(([k, v]) => hostById(k) && +v > 0).map(([k, v]) => [k, Math.min(3, +v)]));
   if (!hostById(S.hostType)) S.hostType = DEFAULTS.hostType;
   // earlier versions: a global tiering switch, then Cluster-1 / per-group tiering, and any number of tier drives
   const old = (o.v || 0) < 4, oldTier = old && (src.tierOn || src.tierC1), oldGroups = old ? (o.groups || []).filter(g => g.opts && g.opts.tier).map(g => g.name) : [];

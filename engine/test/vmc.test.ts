@@ -572,7 +572,7 @@ test("VMC report: Broadcom's 'Total resources and usage' lines, from the capacit
   assert.equal((page.match(/cap: capBreakAll\(r\)/g) || []).length, 2);
 });
 
-test("VMC CPU performance per host type: i7i counts 1.23 × an i4i core (AWS), set on the host card, workload only; 1.00 is Broadcom's method; older saves stay neutral", () => {
+test("VMC CPU performance per host type: i7i counts 1.23 × an i4i core (AWS), set on the host card, workload only; 1.00 is Broadcom's method; 1.23 for every sizing, saved ones too", () => {
   const i4i = api.HOSTS.find((x: any) => x.id === "i4i.metal"), i7i = api.HOSTS.find((x: any) => x.id === "i7i.metal-24xl"), i7ie = api.HOSTS.find((x: any) => x.id === "i7ie.metal-24xl");
   assert.deepStrictEqual([i4i.perf, i7i.perf, i7ie.perf], [1, 1.23, 1.23]); assert.match(i7i.perfSrc, /23% improved compute performance over I4i/);
   assert.match(i7i.platform, /DDR5/); assert.match(i4i.platform, /DDR4/); assert.ok(i7i.rank > i4i.rank, "i7i is the newer platform");
@@ -588,7 +588,9 @@ test("VMC CPU performance per host type: i7i counts 1.23 × an i4i core (AWS), s
   assert.ok(Math.abs(custom.pools[0].cores * 1.5 - off.pools[0].cores) < 1e-9);
   // the page: on the host cards, not in Sizing policy; saves before v9 load at 1.00 for every host type
   assert.match(page, /class="perfin" data-host="\$\{h\.id\}"/); assert.doesNotMatch(page, /data-k="hostPerf"/);
-  assert.match(page, /S\.hostPerf = \(o\.v \|\| 0\) < 9 \? \{ \.\.\.PERF_NEUTRAL \}/);
+  // the published factor is the default for every sizing, saved ones too; only a factor set by hand is kept from a save
+  assert.match(page, /S\.hostPerf = Object\.fromEntries\(Object\.entries\(src\.hostPerf/); assert.doesNotMatch(page, /\? \{ \.\.\.PERF_NEUTRAL \}/);
+  assert.equal(JSON.stringify(api.DEFAULTS.hostPerf), "{}");
   assert.deepStrictEqual(JSON.parse(JSON.stringify(api.PERF_NEUTRAL)), { "i4i.metal": 1, "i7i.metal-24xl": 1, "i7ie.metal-24xl": 1 });
   // the recommendation: i7i where the region offers it, i4i where it doesn't (with the reason)
   const rk: any[] = rankOptions(api.size, api.HOSTS, S0(), g), best: any = rk.find((o: any) => o.best);
