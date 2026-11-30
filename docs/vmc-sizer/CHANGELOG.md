@@ -17,7 +17,7 @@ How to add an entry: under the date, one line per change in plain language, grou
   Host totals never go up. Sizings with the method from before Dec 2026 keep the old split.
 
 **Results**: the VM cap: one host fewer per cluster it sizes (3,000 VMs of 1 vCPU / 1 GiB on i4i: 16 -> 15). Cluster splits change
-in 14 of the 25 locked cases; their host, SDDC, cluster and core totals are all unchanged.
+in 9 of the 25 locked cases; their host, SDDC, cluster and core totals are all unchanged.
 
 **Fixed**
 - The host card's "workload N vCPU per core" (CPU ratio × performance) now follows the CPU ratio; it kept the value from
