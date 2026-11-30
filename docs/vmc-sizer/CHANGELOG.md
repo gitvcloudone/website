@@ -8,6 +8,20 @@ How to add an entry: under the date, one line per change in plain language, grou
 
 ## 29 Nov 2026
 
+**Fixed**
+- Dark mode: the cluster pickers in Memory tiering and the unselected *Size by* button (Workload or Hosts) had black text on
+  the dark background, and the hint in the selected *Size by* button was faint. The shared sizer theme gives every button dark
+  text in dark mode; these buttons now keep the normal text colour.
+- Both themes: the management (orange) and vSAN policy (grey) chart colours, the limiting-resource bar and the NVMe tier
+  outline now have at least 3:1 contrast against the bar track. The diagram uses the same colours. Light-mode grey text is a
+  little darker (4.5:1 on the tiles), the diagram's AZ-a / AZ-b labels use the main text colour, and the dark-mode "selected"
+  label is lighter.
+- Greyed-out fields (add-on options while the add-on is off, host-based-only fields) are dimmed to 70% instead of 50%, so
+  their labels stay readable.
+- A test checks these colours and rules.
+
+**Results**: unchanged (display only).
+
 **Docs**
 - Added this documentation: [overview](README.md), [user guide](user-guide.md) with screenshots, [architecture](architecture.md)
   and this change log.
