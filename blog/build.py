@@ -131,6 +131,13 @@ def diagram(name):
     return f'<figure class="diag">{svg}{fc}</figure>'
 
 
+def image(name, alt=""):
+    """A photo or illustration from images/blog/, shown full width in an article."""
+    if not os.path.exists(os.path.join(ROOT, "images", "blog", name)):
+        sys.exit(f"image '{name}' not found in images/blog/")
+    return f'<figure class="pic"><img src="/images/blog/{esc(name)}" alt="{esc(alt)}" loading="lazy" decoding="async"></figure>'
+
+
 def slugify(s):
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:60]
 
@@ -159,6 +166,9 @@ def blocks(md, h2="h2", h3="h3"):
         m = re.fullmatch(r"\{\{\s*diagram:\s*([\w-]+)\s*\}\}", s)
         if m:
             flush(); out.append(diagram(m.group(1))); continue
+        m = re.fullmatch(r"\{\{\s*image:\s*([\w.-]+)\s*(?:\|\s*(.*?))?\s*\}\}", s)
+        if m:
+            flush(); out.append(image(m.group(1), m.group(2) or "")); continue
         if s.startswith("### "):
             flush(); out.append(f"<{h3}>{inline(s[4:])}</{h3}>"); continue
         if s.startswith("## "):
