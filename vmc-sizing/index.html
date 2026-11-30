@@ -2141,7 +2141,8 @@ function recalc() {
     <div class="tablewrap"><table><tbody>
       <tr><td>Demand (incl. management${S.growth ? `, +${S.growth}% growth` : ""}${r.drVms ? ", DR replicas" : ""})</td><td class="n num">${nf(r.D.vcpu)} vCPU · ${nf(r.D.ram)} GiB · ${nf(r.D.stor, 1)} TiB</td></tr>
       <tr><td>Physical cores</td><td class="n num">${nf(r.cores)}</td></tr>
-      <tr><td>vCPU per physical core (all hosts)</td><td class="n num">${nf(r.vcpuPerCore, 2)} : 1</td></tr>
+      <tr><td>CPU policy</td><td class="n">${esc(cpuPolicyText(h))}</td></tr>
+      <tr><td>Allocated vCPU per physical core (all hosts) ${tip(allocNote(h))}</td><td class="n num">${nf(r.vcpuPerCore, 2)} : 1</td></tr>
       <tr><td>RAM demand ÷ physical RAM${r.tierAny ? " (DRAM + NVMe tier*)" : ""}</td><td class="n num">${pct(r.D.ram / physRam)}</td></tr>
       ${r.tierAny ? `<tr><td>Active memory ÷ DRAM in tiered clusters (keep under ~50%)</td><td class="n num">${pct(r.activePctOfDram)}</td></tr>` : ""}
       <tr><td>vSAN usable / used</td><td class="n num">${nf(r.vsanUsable, 0)} TiB / ${nf(r.vsanDemand, 0)} TiB (${pct(r.vsanPct)})</td></tr>
@@ -2373,7 +2374,7 @@ function recalcHosts() {
       <div class="tile"><span class="k">Limited by</span><span class="big" style="font-size:22px">${r.limiter}</span><span class="d">across the clusters</span></div>
       <div class="tile"><span class="k">VMC hosts</span><span class="big">${nf(r.hosts)}</span><span class="d">${r.bom ? r.bom.map(b => `${nf(b.hosts)} × ${b.id}`).join(" + ") : h.id}${h.future ? ast(soonHost(h)) : ""}</span></div>
       <div class="tile"><span class="k">SDDCs</span><span class="big">${nf(r.n)}</span><span class="d">${nf(r.clusters)} cluster${r.clusters > 1 ? "s" : ""}</span></div>
-      <div class="tile"><span class="k">Physical cores</span><span class="big">${nf(r.cores)}</span><span class="d">${nf(a.vcpu * r.vms / Math.max(1, r.cores), 2)} vCPU per core at that count</span></div>
+      <div class="tile"><span class="k">Physical cores</span><span class="big">${nf(r.cores)}</span><span class="d">${nf(a.vcpu * r.vms / Math.max(1, r.cores), 2)} allocated vCPU per core ${tip(`${allocNote(h)} Policy: ${cpuPolicyText(h)}.`)}<br>policy ${+S.cpuRatio}:1 on ${nf(S.cpuUtil ?? 100)}% in use</span></div>
     </div>
     <p class="deduct">${esc(hostDeducted(r))}</p>
     <div class="bars"><span class="hint">VMs each resource would allow on its own</span>${bar("CPU", "cpu")}${bar("RAM", "ram")}${bar("Storage", "stor")}</div>
@@ -2464,6 +2465,12 @@ document.addEventListener("click", e => { if (tierOpen && e.target.isConnected &
 
 // ---------- stretched clusters: SDDC type per SDDC ----------
 // stretched SDDCs are set in the Advanced list; with Advanced off every SDDC is single AZ
+// how the CPU policy reads, as Broadcom's sizer states it: the ratio applies to the vCPU in use, on this host type's performance
+function cpuPolicyText(h) { const pf = perfOf(S, h), cu = S.cpuUtil ?? 100;
+  return `${+S.cpuRatio} vCPU per core on the vCPU in use (${nf(cu)}%)${pf !== 1 ? ` × ${nf(pf, 2)} ${h.id} CPU performance` : ""}`; }
+// allocated vCPU per physical core, explained: why it's higher than the policy ratio
+function allocNote(h) { const pf = perfOf(S, h), cu = S.cpuUtil ?? 100;
+  return cu < 100 || pf !== 1 ? `Every vCPU allocated ÷ every physical core. Higher than the policy's ${+S.cpuRatio}:1 because that ratio applies to the ${nf(cu)}% of vCPU in use${pf !== 1 ? `, on ${h.id} cores worth ${nf(pf, 2)} × i4i` : ""} (≈ ${nf(S.cpuRatio * pf * 100 / Math.max(1, cu), 1)} allocated per core before hyper-threading, headroom, HA and management).` : `Every vCPU allocated ÷ every physical core.`; }
 function stNow() { return !!S.stOn && S.adv !== false; }
 // an SDDC's region for labels: its own (Advanced) or the project region
 function sddcRegName(x) { const c = (x && x.region) || S.region || ""; return c ? (regionInfoOf(c) || { name: c }).name : ""; }
@@ -2957,7 +2964,7 @@ async function exportXlsx() {
   const sum = [["VMware Cloud on AWS Advanced Sizer", ""], ["Customer", S.customer], ["Region", regionLabel(S.region)], ["Date", today], ["Notes", S.notes], [],
     ["Host type", r.host.id + (r.host.future ? " (not yet offered on VMC: estimate)" : "")], ["Sizing assumptions", assumptionSet()], ["Stretched clusters", stNow() ? r.sddcs.map((x, i) => x.stretched ? `SDDC ${i + 1}: ` + x.clusters.map((c, ci) => c.stretched ? `Cluster-${ci + 1}${c.setHosts ? " (set)" : ""}` : "").filter(Boolean).join(", ") : "").filter(Boolean).join("; ") || "none" : "off"], ["SDDC types", r.sddcs.map((x, i) => `SDDC ${i + 1}: ${x.stretched ? "stretched (vSAN OSA)" : "single AZ (vSAN ESA)"}`).join("; ")],
     ["VMC hosts", r.hosts], ["SDDCs", r.n], ["SDDCs needed by limits", r.nNeed], ["Management CIDR per SDDC", r.sddcs.map(x => x.cidr.label).join("; ")], ["Clusters", r.clusters], ["Limited by", r.limiter], ["SDDC appliances", r.sddcs.map(x => x.appliance).join(", ")],
-    ["Physical cores", r.cores], ["Distributed IDS/IPS (vDefend, included)", S.afwOn ? "on: 2 GB RAM per host" : "off"], ["vCPU per core (all hosts)", +r.vcpuPerCore.toFixed(2)], ["vSAN used %", r.vsanPct === null ? "n/a" : +(r.vsanPct * 100).toFixed(1)], ["External NFS TiB", +r.fsxTiB.toFixed(1)],
+    ["Physical cores", r.cores], ["Distributed IDS/IPS (vDefend, included)", S.afwOn ? "on: 2 GB RAM per host" : "off"], ["CPU policy", cpuPolicyText(r.host)], ["Allocated vCPU per physical core (all hosts)", +r.vcpuPerCore.toFixed(2)], ["vSAN used %", r.vsanPct === null ? "n/a" : +(r.vsanPct * 100).toFixed(1)], ["External NFS TiB", +r.fsxTiB.toFixed(1)],
     ["Memory tiering (not yet on VMC)", r.tierAny ? `${r.tierHosts} hosts in tiered clusters (on-premises vSphere memory tiering limits)` : "off"], ["Protected VMs (VMware Live Recovery)", r.drVms || (S.vlrOn ? S.vlrVms : "off")], [],
     ["Demand vCPU", Math.round(r.D.vcpu)], ["Demand RAM GiB", Math.round(r.D.ram)], ["Demand storage TiB", +r.D.stor.toFixed(1)], [], ["Checks"], ...regionWarnings(r.warnings).map(w => [w.lvl, w.t])];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sum), "Summary");
@@ -3029,7 +3036,7 @@ async function saveFile(name, data, type, msg) {
 async function exportReport(kind) {
   const r = last, msg = $("xlsmsg"); if (!r) return;
   try {
-    if (!RPT) RPT = await import("./report.js?v=cf572e9d");
+    if (!RPT) RPT = await import("./report.js?v=60dffa15");
     const today = new Date().toISOString().slice(0, 10);
     const sources = [...document.querySelectorAll("#sources li")].map(li => li.textContent);   // every source, open or closed
     const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "VMware Cloud on AWS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r), cap: capBreakAll(r), topo: topoParts(r) }) : RPT.vmcReport({ S, groups, r, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "VMware Cloud on AWS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), cap: capBreakAll(r), topo: topoParts(r) });
@@ -3050,7 +3057,7 @@ async function exportReport(kind) {
     }
   } catch (e) { msg.textContent = "Couldn't make the report: " + (e && e.message ? e.message : e); }
 }
-import("./report.js?v=cf572e9d").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
+import("./report.js?v=60dffa15").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
 
 // ---------- settings copy / load ----------
 function settingsJSON() {

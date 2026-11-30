@@ -9,6 +9,9 @@ How to add an entry: under the date, one line per change in plain language, grou
 ## 30 Nov 2026
 
 **Changed**
+- The vCPU-per-core figure in results, report and Excel is labelled *allocated vCPU per physical core* and shown next to the CPU
+  policy as Broadcom's sizer states it (e.g. 4:1 on the 30% of vCPU in use, × 1.23 on i7i), with a note on why the allocated
+  figure is higher. Labels only.
 - *Sources and assumptions* is collapsed to its heading: click › to expand. The browser remembers if you leave it open, and the
   report always includes every source.
 - *Use stretched clusters* is gone: stretched SDDCs are set in the Advanced list (SDDC type). With Advanced off every SDDC is
