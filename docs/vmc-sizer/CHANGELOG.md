@@ -18,7 +18,11 @@ How to add an entry: under the date, one line per change in plain language, grou
   settings kept for clusters not in the layout); the Advanced list shows each cluster's layout host count instead of "Auto".
 - Diagram: a cluster's own host type moves under its name when a tag (mgmt + wl, DR replica) takes the right side.
 
-**Results**: unchanged. Every locked case is identical, and saved sizings with stretched clusters size as before.
+- Advanced: a single-AZ cluster's host count can be set (2–16), like a stretched cluster's. Workload past it moves to the next
+  cluster; a count below a minimum is raised with a check. Counts for single-AZ and stretched clusters are kept apart, so an old
+  stretched count on a cluster that's now single AZ stays unused.
+
+**Results**: unchanged without set counts. Every locked case is identical, and saved sizings with stretched clusters size as before.
 
 **Added**
 - **Advanced: set each SDDC and cluster** (SDDC design). A list of every SDDC and cluster where each SDDC can get its own AWS region

@@ -674,7 +674,7 @@ test("VMC Advanced: host type per cluster and region per SDDC; settings inherit 
   assert.match(page, /<input type="checkbox" id="adv" data-k="adv"> Advanced: set each SDDC and cluster/);
   for (const a of ["data-reg=", "data-hsel=", "data-az=", "data-stp=", "data-sth=", "data-advreset"]) assert.ok(page.includes(a), a);
   assert.match(page, /Default \(\$\{esc\(dh\.id\)\}\)/); assert.match(page, /Project region\$\{proj \? ` \(\$\{esc\(proj\.name\)\}\)` : ""\}/);
-  assert.match(page, /S\.adv = \(src\.adv !== undefined && !!src\.adv\) \|\| !!S\.stOn \|\| \[S\.azSel, S\.stSel, S\.stHosts, S\.hostSel, S\.sddcRegion\]/);
+  assert.match(page, /S\.adv = \(src\.adv !== undefined && !!src\.adv\) \|\| !!S\.stOn \|\| \[S\.azSel, S\.stSel, S\.stHosts, S\.sgHosts, S\.hostSel, S\.sddcRegion\]/);
 });
 
 test("VMC Advanced follow-ups: stretching set in the Advanced list (no checkbox); every SDDC names its region; host-based sizing records regions, host mix and notes", async () => {
@@ -728,4 +728,43 @@ test("VMC Advanced follow-ups: stretching set in the Advanced list (no checkbox)
   // Advanced off in host-based sizing: single AZ, project region, one host type
   const hoff = A.hostCapacity({ ...hbS, adv: false, stOn: true, sddcRegion: { 2: "ap-east-1" }, hostSel: { 1: { 2: "i4i.metal" } } });
   assert.equal(hoff.vms, hb0.vms); assert.ok(!hoff.bom && !hoff.stAny);
+});
+
+test("VMC Advanced: a single-AZ cluster's host count can be set (2-16); raised to a minimum with a check; workload past it moves on; none set = identical", async () => {
+  const vm = await import("node:vm");
+  const { vmcEngineSource } = await import("../baseline/vmc.mjs");
+  const ctx: any = {}; vm.createContext(ctx);
+  vm.runInContext(`${readFileSync(new URL("../../vmc-sizing/regions.js", import.meta.url), "utf8")}\n${vmcEngineSource()}\nglobalThis.A = { size, DEFAULTS, hostCapacity };`, ctx);
+  const A = ctx.A, J = (x: any) => JSON.parse(JSON.stringify(x));
+  const page = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
+  const S = (o: object = {}) => ({ ...J(A.DEFAULTS), tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, region: "us-east-1", adv: true, ...o });
+  const G = (n: string, vcpu: number, ram: number, tib: number) => ({ id: n, name: n, include: true, values: { vms: Math.round(vcpu / 4), vcpu, vramGiB: ram, usedTiB: tib, allocTiB: tib, templTiB: 0 }, opts: { place: "auto", drTo: "" } });
+  const g = [G("app", 16000, 64000, 200)];
+  const base = A.size(S(), g), tot = (r: any) => r.sddcs[0].clusters.map((c: any) => c.total);
+  assert.equal(JSON.stringify(A.size(S({ sgHosts: {} }), g)), JSON.stringify(base), "none set: identical");
+  assert.ok(base.sddcs[0].clusters.length >= 2 && base.sddcs[0].clusters[1].total > 5, `workload cluster big enough to test (${tot(base)})`);
+  // Cluster-2 set to 5: it's 5 (odd counts allowed), the rest of the workload moves to more clusters, same or more hosts
+  const five = A.size(S({ sgHosts: { 1: { 2: 5 } } }), g), c2 = five.sddcs[0].clusters[1];
+  assert.equal(c2.total, 5); assert.equal(c2.setHosts, 5);
+  assert.ok(five.clusters > base.clusters || five.n > base.n, `the workload moved on (${tot(base)} -> ${tot(five)})`);
+  assert.ok(five.hosts >= base.hosts);
+  // below a minimum: Cluster-1 with Large appliances needs 3; raised and said
+  const low = A.size(S({ appliance: "large", sgHosts: { 1: { 1: 2 } } }), g), l1 = low.sddcs[0].clusters[0];
+  assert.equal(l1.total >= 3, true); assert.ok(low.warnings.some((w: any) => /SDDC 1 Cluster-1 is set to 2 hosts, but/.test(w.t)), "the check says so");
+  // a single-AZ count never applies to a stretched cluster (and the stretched count never to a single-AZ one)
+  assert.equal(A.size(S({ stOn: true, sgHosts: { 1: { 1: 5 } } }), g).sddcs[0].clusters[0].total, A.size(S({ stOn: true }), g).sddcs[0].clusters[0].total);
+  assert.equal(A.size(S({ stHosts: { 1: { 2: 6 } } }), g).hosts, base.hosts, "old stretched count on a single-AZ cluster stays inert");
+  // capped at the max hosts per cluster; Advanced off: not used; kept for clusters the sizing doesn't have
+  assert.ok(A.size(S({ maxCluster: 8, sgHosts: { 1: { 2: 12 } } }), g).sddcs[0].clusters[1].total <= 8);
+  assert.equal(A.size(S({ adv: false, sgHosts: { 1: { 2: 5 } } }), g).hosts, A.size(S({ adv: false }), g).hosts);
+  const miss = A.size(S({ sgHosts: { 1: { 40: 4 } } }), g);
+  assert.ok(miss.pickMiss.some((q: any) => q.cl === 40 && q.hosts === 4) && miss.warnings.some((w: any) => /Cluster-40 \(4 hosts\)/.test(w.t)));
+  // host-based sizing: counts come from the layout
+  const hbS = S({ sizeBy: "hosts", avg: { vcpu: 4, ram: 16, stor: 100 }, hbLayout: [[4, 6]] });
+  assert.equal(A.hostCapacity({ ...hbS, sgHosts: { 1: { 2: 3 } } }).vms, A.hostCapacity(hbS).vms);
+  // the page: the field, the setter, loading and clearing
+  assert.match(page, /data-sgh="\$\{k\}:\$\{c\}" min="2" max="\$\{Math\.min\(16, S\.maxCluster\)\}" step="1"/);
+  assert.match(page, /: on && x\.stretched \? field\(c\) : sgField\(c\)\}/);
+  assert.match(page, /S\.sgHosts = Object\.fromEntries\(/); assert.match(page, /\[S\.azSel, S\.stSel, S\.stHosts, S\.sgHosts, S\.hostSel, S\.sddcRegion\]\.some\(/);
+  assert.match(page, /S\.stHosts = \{\}; S\.sgHosts = \{\}; S\.hostSel = \{\};/, "Reset all clears them");
 });

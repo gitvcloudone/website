@@ -137,7 +137,8 @@ limiter = CPU | RAM | VMs | Storage | Minimum
 `advOf(s)`: with `s.adv === false` the per-SDDC and per-cluster settings (`azSel`, `stSel`, `stHosts`, `hostSel`, `sddcRegion`) are
 ignored and `stOn` is off (every SDDC single AZ). The page has no stretched checkbox: `stOn` is set by the SDDC type picks in the
 Advanced list (`setAz`), and labels use `stNow()` (`stOn` with Advanced on). `advMark` / `advSum` / `advNotes` serve both
-`size()` and `hostCapacity()` (region, host mix `bom`, `pickMiss`, notes). Labels name every SDDC's region with
+`size()` and `hostCapacity()` (region, host mix `bom`, `pickMiss`, notes). `sgHosts[sddc][cluster]` sets a single-AZ cluster's size (2–16, capped at
+`maxCluster`) through the same `setAt` path as `stHosts` (stretched only). Labels name every SDDC's region with
 `sddcRegName(x)` (page) and `regOf(x, S)` (report): `x.region` or the project region. `sddcRegion["k"]` puts SDDC k in another region: `eligAt` keeps unpinned workload out of it, a region without i7i gives
 its clusters i4i (`defaultHostAt`), and a region without stretched clusters makes it single AZ. `hostSel["k"]["c"]` sets cluster
 c's host type: `fillSddc` sizes that position with the host's own config (`cfg.at`), and workload cores are scaled by

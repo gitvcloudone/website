@@ -183,6 +183,10 @@ choice made above it and follows it until you change it in the list; changed set
   cluster and SDDC counts can change. The results show the mix ("247 × i7i.metal-24xl + 16 × i4i.metal").
 - Choices follow cluster numbers: if a change renumbers the clusters, a choice stays on its number, and one for a cluster that no
   longer exists is kept and listed in the checks. Each row shows the workload it runs.
+- **Hosts per cluster:** leave on Auto, or set it. A single-AZ cluster takes 2–16 hosts (up to *Max hosts per cluster*), a stretched
+  cluster an even 2–16. The set number is the cluster's size; workload that doesn't fit moves to the next cluster, so clusters and
+  SDDCs re-size. A number below VMC's minimum (3 for Cluster-1 with Large appliances or for a single-AZ cluster in a stretched SDDC)
+  or below what Cluster-1's management load needs is raised, and the checks say so.
 - Every SDDC is labelled with its region (the project region unless set here) in the results, diagram, report and Excel.
 - In host-based sizing the list works the same way; host counts come from the layout, and each cluster's VMs are worked out on its
   own host type. Region, host mix and the region notes show as in workload sizing.
