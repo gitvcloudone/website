@@ -8,6 +8,18 @@ How to add an entry: under the date, one line per change in plain language, grou
 
 ## 30 Nov 2026
 
+**Changed**
+- *Use stretched clusters* is gone: stretched SDDCs are set in the Advanced list (SDDC type). With Advanced off every SDDC is
+  single AZ. Saved sizings with stretched clusters on open with Advanced on and SDDC 1 stretched.
+- Every SDDC names its region, the project region included: diagram (on screen and in reports), SDDC tables, figure captions,
+  report and Excel. On a narrow diagram the region moves to the line under the SDDC name.
+- Host-based sizing: SDDCs in another region record and show it; the hosts tile, report and Excel give the mix by host type and
+  each cluster's host type; the checks include the Advanced notes (i4i where i7i isn't offered, no stretched clusters, opt-in,
+  settings kept for clusters not in the layout); the Advanced list shows each cluster's layout host count instead of "Auto".
+- Diagram: a cluster's own host type moves under its name when a tag (mgmt + wl, DR replica) takes the right side.
+
+**Results**: unchanged. Every locked case is identical, and saved sizings with stretched clusters size as before.
+
 **Added**
 - **Advanced: set each SDDC and cluster** (SDDC design). A list of every SDDC and cluster where each SDDC can get its own AWS region
   and type, and each cluster its own host type, stretching and (stretched) hosts. Every setting inherits the top-level choice

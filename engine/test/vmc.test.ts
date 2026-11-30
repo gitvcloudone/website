@@ -141,7 +141,7 @@ test("VMC report and Excel name the assumption set and the stretched clusters", 
   const rep: any = vmcReport({ ...st, ranked: rankOptions(api.size, api.HOSTS, st.S, st.groups), today: "2026-11-30", set: "Broadcom VMC Sizer assumptions" });
   const text = JSON.stringify(rep);
   assert.match(text, /Stretched clusters: SDDC 1 Cluster-1 \(management \+ workloads\)/); assert.match(text, /Assumption set/); assert.match(text, /· single AZ/); assert.match(text, /\(\d+ per AZ\)/);
-  assert.match(page, /\["Sizing assumptions", assumptionSet\(\)\]/); assert.match(page, /\["Stretched clusters", S\.stOn \? r\.sddcs\.map/);
+  assert.match(page, /\["Sizing assumptions", assumptionSet\(\)\]/); assert.match(page, /\["Stretched clusters", stNow\(\) \? r\.sddcs\.map/);
 });
 
 test("VMC: every cluster in every locked case has enough vSAN at its final size (the policy changes with the host count)", () => {
@@ -615,7 +615,7 @@ test("VMC report topology: one figure per SDDC, split between cluster rows when 
   const rep: any = vmcReport({ ...st, ranked: [], today: "2026-11-30", topo: parts });
   const figs = rep.sections.find((s: any) => s.id === "sddcs").blocks.filter((b: any) => b.t === "diagram");
   assert.equal(JSON.stringify(figs.map((b: any) => b.id)), JSON.stringify(parts.map((q: any) => q.id)));
-  assert.match(figs[0].caption, /^SDDC 1: [\d,]+ hosts, \d+ clusters?, (Large|Medium) appliances/);
+  assert.match(figs[0].caption, /^SDDC 1 \([^)]+\): [\d,]+ hosts, \d+ clusters?, (Large|Medium) appliances/, "every SDDC names its region, the project region too");
   assert.match(page, /diagramSvg\(r, 680, \{ print: true, only: q\.sddc, rows: q\.rows \}\)/); assert.match(page, /if \(opts\.only !== undefined && ii !== opts\.only\) return;/);
   assert.equal((page.match(/topo: topoParts\(r\)/g) || []).length, 2, "both reports");
   // 2-host clusters: HCX best-effort, Live Recovery reservation, Elastic DRS Baseline only
@@ -674,5 +674,58 @@ test("VMC Advanced: host type per cluster and region per SDDC; settings inherit 
   assert.match(page, /<input type="checkbox" id="adv" data-k="adv"> Advanced: set each SDDC and cluster/);
   for (const a of ["data-reg=", "data-hsel=", "data-az=", "data-stp=", "data-sth=", "data-advreset"]) assert.ok(page.includes(a), a);
   assert.match(page, /Default \(\$\{esc\(dh\.id\)\}\)/); assert.match(page, /Project region\$\{proj \? ` \(\$\{esc\(proj\.name\)\}\)` : ""\}/);
-  assert.match(page, /S\.adv = src\.adv !== undefined \? !!src\.adv : \[S\.azSel, S\.stSel, S\.stHosts, S\.hostSel, S\.sddcRegion\]/);
+  assert.match(page, /S\.adv = \(src\.adv !== undefined && !!src\.adv\) \|\| !!S\.stOn \|\| \[S\.azSel, S\.stSel, S\.stHosts, S\.hostSel, S\.sddcRegion\]/);
+});
+
+test("VMC Advanced follow-ups: stretching set in the Advanced list (no checkbox); every SDDC names its region; host-based sizing records regions, host mix and notes", async () => {
+  const vm = await import("node:vm");
+  const { vmcEngineSource } = await import("../baseline/vmc.mjs");
+  const ctx: any = {}; vm.createContext(ctx);
+  vm.runInContext(`${readFileSync(new URL("../../vmc-sizing/regions.js", import.meta.url), "utf8")}\n${vmcEngineSource()}\nglobalThis.A = { size, DEFAULTS, hostCapacity };`, ctx);
+  const A = ctx.A, J = (x: any) => JSON.parse(JSON.stringify(x));
+  const page = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
+  const S = (o: object = {}) => ({ ...J(A.DEFAULTS), tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, region: "us-east-1", adv: true, ...o });
+  const G = (n: string, vcpu: number, ram: number, tib: number) => ({ id: n, name: n, include: true, values: { vms: Math.round(vcpu / 4), vcpu, vramGiB: ram, usedTiB: tib, allocTiB: tib, templTiB: 0 }, opts: { place: "auto", drTo: "" } });
+  const g = [G("app", 6000, 24000, 100)];
+  // the checkbox is gone; stretching comes from the Advanced list (SDDC type), and Advanced off is single AZ everywhere
+  assert.ok(!page.includes('id="stOn"'), "no Use stretched clusters checkbox");
+  const st = A.size(S({ stOn: true }), g), off = A.size(S({ stOn: true, adv: false }), g), single = A.size(S({ stOn: false }), g);
+  assert.ok(st.sddcs[0].stretched); assert.ok(!off.sddcs.some((x: any) => x.stretched), "Advanced off: single AZ");
+  assert.equal(off.hosts, single.hosts);
+  assert.equal(A.size(S({ stOn: true, adv: undefined }), g).hosts, st.hosts, "settings without the Advanced flag (old saves, tests) size as before");
+  assert.match(page, /function stNow\(\) \{ return !!S\.stOn && S\.adv !== false; \}/);
+  assert.ok(!/[^.\w]S\.stOn \?|S\.stOn &&/.test(page.replace(/function stNow[^\n]*/, "")), "labels follow what's sized (stNow), not a hidden setting");
+  // a save with stretched clusters opens with Advanced on, so it sizes the same
+  assert.match(page, /S\.adv = \(src\.adv !== undefined && !!src\.adv\) \|\| !!S\.stOn/);
+  assert.match(page, /data-advreset\]"\)\) \{ const was = !!S\.stOn; S\.stOn = false;/, "Reset all is single AZ again");
+  // every SDDC names its region: tables, diagram, Excel and reports fall back to the project region
+  assert.match(page, /function sddcRegName\(x\) \{ const c = \(x && x\.region\) \|\| S\.region \|\| "";/);
+  assert.ok((page.match(/sddcRegName\(x\)/g) || []).length >= 6, "workload and host tables, both Excel sheets");
+  assert.match(page, /const rn = sddcRegName\(sd0\)/, "diagram header");
+  assert.match(page, /if \(rn && title\.length \* 7\.6 > SW - 20\) \{ title = `SDDC \$\{ii \+ 1\}\$\{tail\}`; line2 = `\$\{rn\} · \$\{info\}`; \}/, "a long region moves to the line under the title");
+  const rs = readFileSync(new URL("../../vmc-sizing/report.js", import.meta.url), "utf8");
+  assert.ok(!rs.includes("S.stOn"), "the report follows the result (r.stAny)");
+  const hbS = S({ sizeBy: "hosts", avg: { vcpu: 4, ram: 16, stor: 100 }, hbLayout: [[4, 6], [4]] });
+  const hb0 = A.hostCapacity(hbS);
+  const rep = hostReport({ S: hbS, r: hb0, today: "2026-11-30" });
+  assert.ok(JSON.stringify(rep).includes("SDDC 1 (us-east-1)"), "host report names the project region");
+  // host-based: an SDDC in another region records it; a region without i7i gets i4i with the note; mix by host type
+  const uk = A.hostCapacity({ ...hbS, sddcRegion: { 2: "eu-west-2" } });
+  assert.equal(uk.sddcs[1].region, "eu-west-2"); assert.ok(!uk.sddcs[0].region); assert.equal(uk.vms, hb0.vms);
+  assert.ok(!uk.adv.some((w: any) => /no workload placed/.test(w.t)), "no placement note in host-based sizing");
+  const hk = A.hostCapacity({ ...hbS, sddcRegion: { 2: "ap-east-1" } });
+  assert.ok(hk.sddcs[1].clusters.every((c: any) => c.hostId === "i4i.metal"));
+  assert.ok(hk.adv.some((w: any) => /SDDC 2 is in Asia Pacific \(Hong Kong\)/.test(w.t)));
+  assert.ok(hk.bom && hk.bom.reduce((a: number, b: any) => a + b.hosts, 0) === hk.hosts, "host mix");
+  assert.ok(JSON.stringify(hostReport({ S: hbS, r: hk, today: "2026-11-30" })).includes("Host types:"), "host report lists the mix");
+  const nc = A.hostCapacity({ ...hbS, stOn: true, azSel: { 2: "stretched" }, sddcRegion: { 2: "us-west-1" }, hbLayout: [[6, 4], [6]] });
+  assert.ok(!nc.sddcs[1].stretched); assert.ok(nc.adv.some((w: any) => /doesn't support stretched clusters, so SDDC 2 is single AZ/.test(w.t)));
+  const miss = A.hostCapacity({ ...hbS, hostSel: { 3: { 1: "i4i.metal" } } });
+  assert.ok(miss.pickMiss && miss.adv.some((w: any) => /kept for when they come back/.test(w.t)));
+  assert.match(page, /for \(const w of r\.adv \|\| \[\]\) notes\.push\(w\.t\);/, "host-based checks list the Advanced notes");
+  assert.match(page, /hb \? `<span class="hint">\$\{nf\(cl\.set\)\} \(layout\)<\/span>`/, "host counts from the layout, not Auto");
+  assert.match(page, /S\.sizeBy === "hosts" \? "Host counts come from the layout above;/);
+  // Advanced off in host-based sizing: single AZ, project region, one host type
+  const hoff = A.hostCapacity({ ...hbS, adv: false, stOn: true, sddcRegion: { 2: "ap-east-1" }, hostSel: { 1: { 2: "i4i.metal" } } });
+  assert.equal(hoff.vms, hb0.vms); assert.ok(!hoff.bom && !hoff.stAny);
 });
