@@ -1,0 +1,83 @@
+# Change log: VMware Cloud on AWS Advanced Sizer
+
+Every change to the sizer (`vmc-sizing/`), newest first. Each entry says whether **results** (host counts, VMs that fit) move.
+Dates are when the change went live on vcloudone.com.
+
+How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
+**Docs**, and a **Results** line. Give before and after numbers when results move.
+
+## 29 Nov 2026
+
+**Docs**
+- Added this documentation: [overview](README.md), [user guide](user-guide.md) with screenshots, [architecture](architecture.md)
+  and this change log.
+
+**Added**
+- **Capacity breakdown** card in both modes. It shows CPU, RAM and storage as stacked bars, with amounts and percentages. Left
+  to right: reserved headroom, vSAN policy copies, management, workload and free. NVMe memory tier is outlined in the RAM bar,
+  and a per-cluster section repeats the bars for each cluster. The diagram's cluster boxes use the same stacked bars.
+- **Host-based sizing:** *Size by: Workload | Hosts*. Set the hosts per cluster and an average VM size (default 4 vCPU,
+  8 GiB, 200 GiB) and get how many VMs fit, limited by CPU, RAM or storage. It uses the same cluster sizing as workload mode,
+  and has its own results, diagram, Excel export and report.
+- Host-based results say what the VMs that fit are net of: Cluster-1's management load, vSAN memory, VM memory overhead, CPU
+  headroom, the vSAN policy and reserve, and spare hosts. Growth is applied to each VM ("n fit today"). i7ie is flagged as an
+  estimate.
+- **Regions:** pick the AWS region from the 24 regions where VMC is offered (Broadcom's region grid, updated 5 Aug 2026).
+  Checks name the region's i7i, stretched-cluster and opt-in facts.
+- Header shows the SDDC version the sizer follows (1.26v5) and that everything stays in the browser.
+- **Spare hosts per cluster (N+#)**, N+0 by default (VMC's own model with auto-remediation).
+- **VDI desktops** button in Sizing policy (4.6 vCPU per core, no memory overcommit, 10% memory overhead, 95% fill). It is
+  fitted to the Broadcom VMC Sizer's VDI results: 1,000 / 2,000 / 3,000 / 4,000 two-vCPU desktops give 7 / 13 / 20 / 26 hosts
+  here, against 7 / 13 / 19 / 26 there.
+- **Stretched clusters picked per SDDC:** Cluster-1 is always stretched; tick other clusters to stretch them and optionally
+  set their hosts. Each row shows what stretching that cluster costs in hosts.
+- **Recommendation card:** every host type, with vSAN only and with FSxN, ranked by fewest hosts. Also added Word and PDF
+  reports, and a Recommendation sheet in Excel.
+- Storage basis slider, from guest used to allocated in 5% steps.
+- *Start new sizing* in the Project card.
+
+**Changed**
+- Renamed to **VMware Cloud on AWS Advanced Sizer**.
+- **Default sizing policy is now the Broadcom VMC Sizer's assumptions:** 4 vCPU per core, 25% hyper-threading weight, 15% CPU
+  headroom, 18 GiB vSAN memory per host, RAM ratio 1.25, 20% free-space reserve and 1.25 storage efficiency. Settings saved
+  before this keep the earlier values.
+- With stretched clusters on, only SDDC 1 starts stretched; the other SDDCs start as single AZ.
+- With *Management + workloads*, a stretched Cluster-1 is a workload cluster and fills to the maximum hosts per cluster (8 | 8),
+  or to its set host count.
+- Sizing policy moved before Host type. The host layout got its own Hosts card in host-based mode. *Reset to defaults*
+  replaces the two preset buttons.
+- Average VM card made compact, with sliders that step through common sizes.
+
+**Fixed**
+- Single-AZ SDDCs got only management (2 hosts) when stretched clusters were on. They now get their share of the workload.
+- A stretched cluster's vSAN is checked again at its final size, because 6+ hosts add local RAID-1 and hold less.
+- The header split into columns when the window was resized.
+- Browsers kept an old region list. `regions.js` now loads with a version tag.
+
+**Results**
+- **New sizings with the default policy give different host counts** than before 29 Nov, because the defaults changed to the
+  Broadcom VMC Sizer's assumptions. Saved settings load with their old values and keep their numbers. The locked test results
+  were re-recorded for this change only.
+- **Stretched Cluster-1 with Management + workloads** now fills to the maximum hosts per cluster. The locked case with every
+  SDDC stretched went from 219 to 223 hosts across all five test exports.
+- Every other change on this date left the locked results unchanged.
+
+## 27 Nov 2026
+
+**Changed**
+- SheetJS (RVTools reading and Excel writing) is served from this site; the page loads no third-party scripts.
+
+**Results**: unchanged.
+
+## 24 Nov 2026
+
+**Changed**
+- Stretched clusters are chosen per SDDC: *Use stretched clusters* replaces the single deployment setting, and each SDDC is
+  stretched (vSAN OSA) or single AZ (vSAN ESA). Settings saved with the old *Stretched* setting load with every SDDC stretched.
+- New site look (light and dark theme, shared menu and footer).
+
+**Results**: unchanged for single-AZ designs.
+
+## Before 24 Nov 2026
+
+The sizer was the *VMC Sizing* page. This change log starts with the 24 Nov 2026 changes; earlier history is in the git log.

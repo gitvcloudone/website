@@ -1,0 +1,260 @@
+# Architecture: VMware Cloud on AWS Advanced Sizer
+
+How the sizer is built, how it sizes, and how to change it safely. For using it, see the [user guide](user-guide.md).
+
+- [1. Overview](#1-overview)
+- [2. Files](#2-files)
+- [3. Runtime structure](#3-runtime-structure)
+- [4. The sizing engine](#4-the-sizing-engine)
+- [5. Host-based sizing](#5-host-based-sizing)
+- [6. RVTools import](#6-rvtools-import)
+- [7. Page state, settings format and migrations](#7-page-state-settings-format-and-migrations)
+- [8. Results, capacity breakdown and diagram](#8-results-capacity-breakdown-and-diagram)
+- [9. Exports](#9-exports)
+- [10. Knowledge and data](#10-knowledge-and-data)
+- [11. Tests](#11-tests)
+- [12. Build, CI and release](#12-build-ci-and-release)
+- [13. Making changes](#13-making-changes)
+
+## 1. Overview
+
+The sizer is a static page on vcloudone.com (GitHub Pages). There's no backend: the browser does the parsing, sizing and
+exporting. Its design rules:
+
+- **Client-side only.** RVTools files and settings never leave the browser. The only scripts are served from this site
+  (SheetJS is vendored in `assets/vendor/`).
+- **A pure engine.** The sizing functions take settings and workload groups and return a result object, with no DOM access, so
+  Node tests run them unchanged.
+- **Locked numbers.** Golden tests run real (sanitized) RVTools exports through the page's own engine and compare every output.
+  A change that moves a customer's number fails CI until it's re-recorded on purpose.
+- **Sources in the page.** Every assumption is listed under *Sources and assumptions* and copied into the report.
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    RV[RVTools .xlsx] -->|SheetJS| P[parseRVTools]
+    P --> B[buildGroups]
+    M[Manual groups] --> G[(groups)]
+    B --> G
+    UI[Form inputs] --> S[(S: settings)]
+    S --> E{{Engine: size / hostCapacity}}
+    G --> E
+    E --> R[(result r)]
+    R --> V[Results cards, breakdown, diagram, checks]
+    R --> X[Excel export]
+    R --> W[report.js → Word / PDF]
+    S --> L[(localStorage: vmcSizer.session)]
+    G --> L
+  end
+```
+
+## 2. Files
+
+| File | What it holds |
+|---|---|
+| `vmc-sizing/index.html` | The page: markup and styles, then three inline scripts (engine, RVTools parsing, UI). |
+| `vmc-sizing/regions.js` | VMC regions (data), the verified date and the SDDC version the sizer follows. Loaded with a `?v=` content hash. |
+| `vmc-sizing/report.js` | ES module: the ranked recommendation (`rankOptions`, `rankSummary`) and the report content model (`vmcReport`, `hostReport`, `reportPage`). |
+| `studio/src/export/docx.ts`, `html.ts` (built to `vcf-design-studio/app/…`) | VCF Design Studio's document exporters, reused for the Word and printable HTML report. |
+| `assets/vendor/xlsx-0.20.3.full.min.js` | SheetJS, for reading RVTools and writing Excel. |
+| `engine/baseline/vmc.mjs` | Test harness: loads the page's engine script into a Node `vm` context, and defines the golden cases. |
+| `engine/test/vmc.test.ts` | Golden tests and the VMC feature tests. |
+| `engine/fixtures/_rvtools/` | Five sanitized RVTools exports and the locked VMC outputs (`golden-vmc/`). |
+| `MAINTAINING.md` | Which file to edit for regions, SDDC version and policy defaults. |
+| `docs/vmc-sizer/` | This documentation and the [change log](CHANGELOG.md). |
+
+## 3. Runtime structure
+
+`index.html` has three inline `<script>` blocks, in order:
+
+1. **Engine** (`// ===== VMware Cloud on AWS sizing engine (pure functions; no DOM) =====`): constants (`HOSTS`, `APPLIANCES`,
+   `ADDON`, `DEFAULTS`, limits) and the sizing functions. Ends with `module.exports` when `module` exists.
+2. **RVTools parsing** (pure): `parseRVTools`, `excludeRules`, `buildGroups`.
+3. **UI** (`"use strict"`): the page state `S`, presets, form rendering, `recalc()`, results rendering, the diagram, exports,
+   settings copy/load and the session.
+
+`regions.js` loads before them; `report.js` is imported dynamically (the recommendation card appears once it has loaded); the
+Word and PDF exporters are imported on demand from `/vcf-design-studio/app/`.
+
+**The update loop.** Every input has `data-k="<setting>"`. One `input` listener writes the value into `S`, calls
+`refreshForm()` (enables/disables dependent fields) and `recalc()`. `recalc()`:
+
+1. Saves the session (debounced 400 ms).
+2. Host-based mode: `recalcHosts()` → `hostCapacity(S)`. Workload mode: `size(S, groups)`.
+3. Renders the results column from the result object `r` (kept in `last` for exports).
+
+## 4. The sizing engine
+
+### 4.1 Pipeline
+
+`size(s, groups, opts)` runs:
+
+1. **Host configuration** – `hostConfig(host, s, tiered, arch)` for vSAN ESA and OSA, plain and tiered.
+2. **Demand pools** – `buildPools()` turns included groups into pools that may share clusters (by stretched need, *Place in*,
+   *Own clusters*, DR replicas), applying growth, VM memory overhead, the ratios or peak values, and the storage basis.
+3. **SDDC plan** – `planSddcs()` fills SDDCs one at a time with `fillSddc()`, which packs pools into clusters up to the cluster
+   and SDDC limits, places the management load in Cluster-1, and handles stretched picks and set host counts. With *SDDCs* on
+   Auto and more than one SDDC needed, a balanced plan over the same number of SDDCs is used when it costs no more than one extra
+   host per SDDC.
+4. **Cluster sizing** – each cluster goes through `sizeCluster()` (below).
+5. **Totals and checks** – hosts, cores, demand, vSAN, the headline limiter (what limits the most workload hosts), `fitCheck()`
+   for large VMs, and `warnings()`.
+
+### 4.2 Per-host capacity
+
+| Resource | Formula (per host) |
+|---|---|
+| CPU | `perHostCores = cores × (1 + htWeight) × (1 − cpuHeadroom)`; demand cores = vCPU ÷ cpuRatio. Defaults: 4 × 1.25 × 0.85 = 4.25 vCPU per physical core. |
+| RAM | `memUsable = ((RAM − IDS/IPS 2 GiB) × (1 − memReserve) − vsanMemGiB + tierGiB) × memFill`; demand = vRAM × (1 + vmOverhead) ÷ ramRatio (tiered clusters: no ratio). |
+| Storage | raw = capacity drives × drive TiB (OSA: drives − 2 cache); usable = raw × (1 − slack) × compression ÷ policy factor *f*. |
+
+Storage demand = (guest used + storPct × (allocated − guest used)) × growth + templates, less the FSxN share.
+
+### 4.3 `sizeCluster(d, ctx, s, floor)`
+
+```
+cpuH    = ceil(d.cores / perHostCores)
+ramH    = ceil(d.ram / memUsable)
+compute = max(cpuH, ramH, 1)
+crTotal = compute + spare               (stretched: 2 × (compute + spare))
+storH   = smallest n (step 2 when stretched) with n × usablePerHost(n) ≥ d.vsan
+total   = max(crTotal, storH, floor), rounded up to even when stretched
+then add hosts until storage fits at the final size (the policy changes with n)
+limiter = CPU | RAM | Storage | Minimum
+```
+
+### 4.4 vSAN policy (VMC Managed Storage Policy)
+
+| Cluster | Policy | Factor *f* |
+|---|---|---|
+| 2 hosts | RAID-1 (FTT=1), managed witness | 2 |
+| 3–5 hosts, ESA | RAID-5 2+1 | 1.5 |
+| 3–5 hosts, OSA | RAID-1 | 2 |
+| 6+ hosts | RAID-6 4+2 (FTT=2) | 1.5 |
+| Stretched, < 6 hosts | Dual site mirroring | 2 |
+| Stretched, 6+ hosts | Dual site mirroring + RAID-1 | 4 |
+
+### 4.5 Rules and limits
+
+- Single-AZ SDDCs use vSAN ESA; stretched SDDCs use OSA, including their single-AZ clusters (`archFor`).
+- In a stretched SDDC, Cluster-1 is stretched; other clusters are stretched when picked (`stSel`) or when their groups must run
+  stretched. Single-AZ clusters there need 3+ hosts (`minHostsFor`).
+- Cluster-1 minimum: 2 hosts (Medium appliances), 3 (Large), 6 (Large, stretched).
+- 2–16 hosts per cluster (`maxCluster`), 20 clusters per SDDC (`maxClusters`; 10 by default on VMC, 20 on request), 300 hosts
+  per SDDC (`SDDC_MAX`).
+- Large appliances when *Auto* and the SDDC passes 30 hosts or 3,000 VMs, or with Multi-Edge.
+- Management CIDR (`cidrFor`): /23, /20 or /16 by host count; the next size up is recommended within 20% of a range's limit.
+- Spare hosts (N+#) on top of compute, in each AZ when stretched.
+
+### 4.6 Result object (workload mode)
+
+Key fields of `size()`'s result: `hosts`, `n` (SDDCs), `clusters`, `cores`, `limiter`, `sddcs[]` (each with `clusters[]`, `mgmt`,
+`appliance`, `stretched`, `arch`, `cidr`), `need` (hosts by CPU, RAM, storage), `D` (demand), `vsanDemand`, `vsanUsable`, `fsxTiB`,
+`fit` (large VMs), `warnings`, `feasible`. Each cluster carries `d` (its demand), `total`, `cpuH`, `ramH`, `storH`, `limiter`,
+`vsanUsable`, `prot`, `stretched`, `tier`, `role` (`shared`, `mgmt`, `work`) and the groups it runs.
+
+## 5. Host-based sizing
+
+`hostCapacity(s, opts)` reverses the question. For each cluster in `s.hbLayout` it finds, by doubling and then binary search,
+the largest whole number of average VMs whose demand (plus Cluster-1's management load) still sizes to the set host count with
+`sizeCluster()`, the same function as workload sizing. It does this for all three resources together and for each alone
+(`by.cpu`, `by.ram`, `by.stor`), so the result names the limiting resource. Growth is applied to each VM; `vmsToday` repeats the
+sizing without growth. A test checks the two modes agree: sizing the VMs that fit gives back the same hosts.
+
+## 6. RVTools import
+
+- Files are read with SheetJS (`vInfo`, `vHost`, `vDisk`, `vPartition`, `vCPU`, `vMemory`).
+- `parseRVTools` finds columns by name (with fallbacks for older RVTools headers and MB/MiB units), joins disk capacity (vDisk)
+  and guest use (vPartition) per VM, and reads the source hosts from vHost.
+- `buildGroups` removes duplicates (VM UUID, else vCenter + name), applies exclusions (vCLS, name patterns) and the powered-off
+  and template options, and groups by file or vSphere cluster. VMs without partition data get their group's used/allocated
+  ratio. VMs of 24+ vCPU or 256+ GiB are kept for the large-VM check.
+
+## 7. Page state, settings format and migrations
+
+The UI keeps everything in `S` (settings, `DEFAULTS` plus `customer`, `region`, `notes`), `groups` (workload groups) and `scope`
+(RVTools options). The settings JSON is:
+
+```json
+{ "v": 7, "tool": "vmc", "settings": { ... }, "scope": { ... }, "groups": [ { "name", "source", "include", "values", "opts", "meta" } ] }
+```
+
+It's what *Copy settings* produces, what the session stores (`localStorage` key `vmcSizer.session`), and what *Load settings*
+reads. `applySettings()` migrates older saves:
+
+| Saved before | Migration |
+|---|---|
+| v4 | One global memory-tiering switch or per-group tiering → tiering picks per cluster. |
+| v5 | One *Deployment* setting → stretched clusters on, with every SDDC stretched. |
+| v6 | The earlier conservative defaults (`CONSERVATIVE`) fill any policy value the save didn't set. |
+| v7 | `azDefault: "all"` (every SDDC stretched when stretched clusters are on). |
+| any | `storageBasis` → `storPct` (0 or 100); `tierMirror` → `tierDrives: 2`; unknown keys dropped; `sizeBy`, `avg`, `hbLayout`, `stSel`, `stHosts`, `azSel` sanitised. |
+
+RVTools groups load back as manual totals (the files aren't stored).
+
+## 8. Results, capacity breakdown and diagram
+
+- `recalc()` (workload) and `recalcHosts()` (host-based) render the result cards from `r`.
+- **Capacity breakdown** – `capBreak(cluster, mgmt, arch)` splits each cluster's CPU, RAM and raw storage into headroom, vSAN
+  policy copies (storage), management, workload and free; `capBreakAll(r)` totals them and keeps the per-cluster list;
+  `breakdownCard(r)` renders the bars, labels, legend, NVMe tier overlay and the per-cluster table. CPU and RAM are per AZ for
+  stretched clusters. The segments always add up to the capacity (tested).
+- **Diagram** – `diagramSvg()` builds one SVG (SDDCs, clusters, AZ split for stretched clusters, stacked bars) used in the card,
+  the zoomable overlay and the SVG/PNG downloads.
+- **Checks** – `warnings()` in the engine, made region-specific by `regionWarnings()` in the UI.
+
+## 9. Exports
+
+| Export | Code |
+|---|---|
+| Excel | `exportXlsx()` (workload) and `exportHostXlsx()` (host-based), with SheetJS. |
+| Word | `report.js` builds the content model (`vmcReport` / `hostReport`); `hldDocx()` from VCF Design Studio writes the `.docx`. |
+| PDF | The same model through `hldHtml()` and `reportPage()`, printed from a hidden iframe (the browser's *Save as PDF*). |
+| Diagram | `downloadDiagram("svg" | "png")`. |
+
+Files are saved with the browser download, or through the app's file API when the page runs inside one.
+
+## 10. Knowledge and data
+
+| Data | Where | Source |
+|---|---|---|
+| Host types | `HOSTS` in the engine | Broadcom VMC docs, i7i announcement (Apr 2026); i7ie from the EC2 specification |
+| Appliances and add-ons | `APPLIANCES`, `ADDON` | Broadcom VMC and HCX/VLR docs |
+| Default sizing policy | `DEFAULTS`, `BROADCOM_SIZER` | Broadcom VMC Sizer default assumptions |
+| VDI preset | `VDI_POLICY` | Fitted to Broadcom VMC Sizer VDI results (measured 29 Nov 2026) |
+| Regions | `regions.js` | Broadcom *AWS Region and Availability Zone Support* grid |
+| SDDC version | `VMC_SDDC_VERSION` in `regions.js` | VMC release notes |
+
+The full list with links is in the page's *Sources and assumptions* card and in every report.
+
+## 11. Tests
+
+Run `npm test` from the repo root (Node 23.6+); `npm run typecheck` for types.
+
+- **Harness** (`engine/baseline/vmc.mjs`): extracts the engine script from `index.html` and runs it in a Node `vm` context, so
+  tests use exactly the code the page runs.
+- **Golden tests**: 25 cases (each of five sanitized exports, all together, and settings sets: default, conservative, tight,
+  i4i, stretched variants, FSxN, tiering, add-ons) compared with `engine/fixtures/_rvtools/golden-vmc/`. Re-record with
+  `npm run golden:record` only for an intended change, and call it out in the change log.
+- **Feature tests** (`engine/test/vmc.test.ts`): recommendation ranking, report sections, stretched rules, N+#, regions and the
+  `?v=` tag, storage slider and migrations, VDI preset values, host-based agreement with workload sizing, capacity breakdown
+  sums, page layout checks.
+- Private RVTools exports can be added locally in `engine/test/private.local.json` (never committed).
+
+## 12. Build, CI and release
+
+- No build step for the page: what's in `vmc-sizing/` is what's served.
+- **Engine tests** workflow (`.github/workflows/test.yml`) on every push and PR: `npm ci`, checks the vendored SheetJS against
+  the official file, runs `npm test` and the type check. A failing test blocks the merge.
+- Release: work on a branch from `main`, open a PR, wait for the tests, merge. GitHub Pages deploys `main`.
+- After changing `regions.js`, update its `?v=` tag in `index.html` (first 8 characters of `sha1sum vmc-sizing/regions.js`), so
+  browsers fetch the new file.
+
+## 13. Making changes
+
+1. Change the engine only in the first script block, and keep it free of DOM access.
+2. Run `npm test`. If goldens fail, decide whether the change is intended; if it is, re-record and say which numbers move.
+3. Add a test that would have caught the bug, or that pins the new behaviour.
+4. Check the page in a browser (both modes, stretched, a phone width).
+5. Add an entry to the [change log](CHANGELOG.md): what changed, why, and whether results moved.
+6. Update this document and the user guide if the behaviour or a screen changed.
