@@ -307,3 +307,42 @@ test("VMC page header: title, subtitle and notes stacked, aligned with the conte
   assert.match(page, /<header class="top"><div class="topin">\s*<h1>VMware Cloud on AWS Advanced Sizer<\/h1>\s*<p>[^<]+<\/p>\s*<ul class="notes"><li id="sddcver"><\/li><li>Everything you enter/);
   assert.match(page, /header\.top \{ display: block;/, "not a flex row that splits the header into columns");
 });
+
+test("VMC host-based fixes: growth applied per VM; future host flagged; host counts corrected out loud; storage basis not used; region-specific check; management line", () => {
+  const base = api.hostCapacity(S0({ hbLayout: [[16, 16, 16]] })), grown = api.hostCapacity(S0({ hbLayout: [[16, 16, 16]], growth: 20 }));
+  assert.equal(base.vmsToday, null); assert.equal(grown.vmsToday, base.vms, "VMs today = the no-growth result");
+  assert.ok(grown.vms < base.vms && grown.vms >= Math.floor(base.vms / 1.2) - 2, `20% growth: ${base.vms} → ${grown.vms}`);
+  assert.equal(api.hostCapacity(S0({ hbLayout: [[16]], storPct: 100 })).vms, api.hostCapacity(S0({ hbLayout: [[16]], storPct: 0 })).vms, "the storage-basis slider doesn't touch host-based sizing");
+  assert.ok(api.hostCapacity(S0({ hostType: "i7ie.metal-24xl" })).host.future);
+  assert.match(page, /if \(r\.host\.future\) notes\.push\(`\$\{r\.host\.id\} isn't offered on VMC yet/);
+  assert.match(page, /isn't possible \(1–16 hosts\), so it's \$\{v\}/); assert.match(page, /\$\{q\.set\} host\$\{q\.set === 1 \? "" : "s"\}/);
+  assert.match(page, /\$\("storPct"\)\.disabled = hbm;/);
+  assert.match(page, /function regionWarnings\(list\)/); assert.match(page, /\$\{regionWarnings\(r\.warnings\)\.map/);
+  assert.match(page, /<p class="deduct">\$\{esc\(hostDeducted\(r\)\)\}<\/p>/); assert.match(page, /After management and overheads: Cluster-1 in each SDDC reserves/);
+  const rep: any = hostReport({ S: S0({ growth: 20 }), r: grown, today: "2026-11-30", deducted: "After management and overheads: test." } as any);
+  const txt = JSON.stringify(rep); assert.match(txt, /fit today/); assert.match(txt, /After management and overheads: test\./);
+});
+
+test("VMC capacity breakdown: segments in order (headroom first) add up to capacity; NVMe tier marked; per-cluster rows; both modes", async () => {
+  const vm = await import("node:vm");
+  const { vmcEngineSource } = await import("../baseline/vmc.mjs");
+  const fn = page.match(/function capBreak\(c, m, arch\) \{[\s\S]*?\n\}\n/); assert.ok(fn, "capBreak in the page");
+  const ctx: any = {}; vm.createContext(ctx);
+  vm.runInContext(`${vmcEngineSource()}\n${fn![0]}\nglobalThis.__t = { DEFAULTS, hostCapacity, capBreak, setS: (x) => { globalThis.S = x; } };`, ctx);
+  const t = ctx.__t;
+  for (const x of [{}, { stOn: true, stSel: { 1: [2] } }, { tierOn: true, tierSel: { 1: [2, 3] } }, { haSpare: 1, extOn: true, extPct: 50 }]) {
+    const S = { ...JSON.parse(JSON.stringify(t.DEFAULTS)), tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, hbLayout: [[16, 16, 16]], ...x };
+    t.setS(S); const r = t.hostCapacity(S);
+    for (const [ii, sd] of r.sddcs.entries()) sd.clusters.forEach((c: any, i: number) => {
+      const b = t.capBreak(c, i === 0 && c.role !== "work" ? sd.mgmt : null, sd.arch);
+      for (const k of ["cpu", "ram", "stor"]) {
+        const sum = b[k].segs.reduce((q: number, sg: any) => q + sg.v, 0);
+        assert.ok(Math.abs(sum - b[k].cap) < 1e-6 * Math.max(1, b[k].cap) || b[k].segs.at(-1).v === 0, `${JSON.stringify(x)} SDDC ${ii + 1} C${i + 1} ${k}: ${sum} vs ${b[k].cap}`);
+        assert.equal(b[k].segs[0].k, "hd", "headroom first"); assert.equal(b[k].segs.at(-1).k, "fr", "free last");
+      }
+      if (c.tier) assert.ok(b.ram.tier > 0 && b.ram.tier < b.ram.cap, "tiered cluster: NVMe tier is part of RAM");
+    });
+  }
+  assert.equal((page.match(/\$\{breakdownCard\(r\)\}/g) || []).length, 2, "the card is in both modes");
+  assert.match(page, /<summary>Per cluster \(\$\{t\.per\.length\}\)<\/summary>/); assert.match(page, /class="tierzone"/);
+});
