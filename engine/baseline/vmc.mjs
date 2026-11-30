@@ -7,7 +7,7 @@ import vm from "node:vm";
 import { canonical } from "./harness.mjs";
 
 const PAGE = fileURLToPath(new URL("../../vmc-sizing/index.html", import.meta.url));
-const NAMES = ["DEFAULTS", "CLASSIC", "HOSTS", "size", "parseRVTools", "buildGroups", "workloadTotals", "hostCapacity"];
+const NAMES = ["DEFAULTS", "CLASSIC", "PERF_NEUTRAL", "HOSTS", "size", "parseRVTools", "buildGroups", "workloadTotals", "hostCapacity"];
 
 /** The engine script block: the first inline script that defines size(). */
 export function vmcEngineSource(html = readFileSync(PAGE, "utf8")) {
@@ -43,7 +43,7 @@ export const VMC_SETTINGS = {
 export const BROADCOM_SIZER = { cpuRatio: 4, cpuUtil: 30, memUtil: 100, htWeight: 25, cpuHeadroom: 15, memOvEsa: 56.3, memOvOsa: 78.9, vsanOvEsa: 23.1, vsanOvOsa: 9.7, haSpare: 1, acFullHost: true, maxVmsHost: 200, mgmtCpuRatio: 1, memReserve: 0, memFill: 100, ramRatio: 1.25, vmOverhead: 0, vsanSlack: 20, compression: 1.25, mgmtStorTiB: 5.92 };
 // The settings that give this sizer's results from before the Broadcom method (Dec 2026): the case's own settings on top, with the one
 // vSAN memory figure of that time as both host memory overheads. golden-vmc-classic holds those results.
-export const classicOf = (api, settings) => { const s = { ...api.CLASSIC, ...settings }; if ("vsanMemGiB" in settings) { s.memOvEsa = s.memOvOsa = settings.vsanMemGiB; delete s.vsanMemGiB; } return s; };
+export const classicOf = (api, settings) => { const s = { ...api.CLASSIC, ...(api.PERF_NEUTRAL ? { hostPerf: { ...api.PERF_NEUTRAL } } : {}), ...settings }; if ("vsanMemGiB" in settings) { s.memOvEsa = s.memOvOsa = settings.vsanMemGiB; delete s.vsanMemGiB; } return s; };
 export const CONSERVATIVE = VMC_SETTINGS.conservative;
 // workload group options per case: "stretched" ticks every group (the page's default before Nov 2026); "stretched-c1" leaves them unticked
 const GROUP_OPTS = { stretched: { stretch: true } };

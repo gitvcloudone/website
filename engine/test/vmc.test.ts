@@ -27,19 +27,20 @@ function stateOf(kase: { files: string[]; settings: object; groupBy: string; opt
   return { S, groups, scope, files: recs, r: api.size(S, groups) };
 }
 
-test("VMC recommendation: every host type with vSAN only and with FSxN, ranked by fewest hosts; one recommended; the engine's own numbers", () => {
+test("VMC recommendation: every host type with vSAN only and with FSxN; newest platform the region offers first, then fewest hosts; one recommended; the engine's own numbers", () => {
   for (const c of vmcCases(san.files)) {
     const { S, groups } = stateOf(c), rk: any[] = rankOptions(api.size, api.HOSTS, S, groups);
     assert.equal(rk.length, api.HOSTS.length * 2, c.name);
     assert.equal(rk.filter(o => o.best).length, 1); assert.ok(!rk.find(o => o.best)!.future, "never recommends a host VMC doesn't offer yet");
     assert.equal(rk.filter(o => o.current).length, 1, "the selected configuration is marked");
-    for (let i = 1; i < rk.length; i++) { const a = rk[i - 1], b = rk[i]; if (a.feasible === b.feasible && a.future === b.future) assert.ok(a.hosts < b.hosts || (a.hosts === b.hosts && a.cores <= b.cores), `${c.name}: ranked`); }
+    for (let i = 1; i < rk.length; i++) { const a = rk[i - 1], b = rk[i]; if (a.feasible === b.feasible && a.future === b.future && a.offered === b.offered) assert.ok(a.gen > b.gen || (a.gen === b.gen && (a.hosts < b.hosts || (a.hosts === b.hosts && a.cores <= b.cores))), `${c.name}: ranked`); }
+    if (rk.some(o => o.host === "i7i.metal-24xl" && o.feasible)) assert.equal(rk.find(o => o.best)!.host, "i7i.metal-24xl", `${c.name}: the current generation is recommended`);
     for (const o of rk) {
       const r = api.size({ ...S, extPct: S.extOn ? S.extPct : 100 }, groups, { hostId: o.host, extOn: o.storage === "fsxn" });
       assert.deepStrictEqual([o.hosts, o.cores, o.n, o.clusters], [r.hosts, r.cores, r.n, r.clusters], `${c.name} ${o.host} ${o.storage}`);
       if (o.storage === "fsxn") assert.equal(o.sameAsVsan, rk.find(x => x.host === o.host && x.storage === "vsan")!.hosts === o.hosts);
     }
-    assert.match(rankSummary(rk), /^Fewest hosts: [\d,]+ × \S+ with /);
+    assert.match(rankSummary(rk), /^Recommended: [\d,]+ × \S+ with /);
   }
 });
 
@@ -124,12 +125,12 @@ test("VMC defaults are the Broadcom VMware Cloud Sizer's method; conservative pr
   assert.deepStrictEqual(Object.fromEntries(["cpuRatio", "cpuUtil", "htWeight", "cpuHeadroom", "memOvEsa", "memOvOsa", "vsanOvEsa", "vsanOvOsa", "haSpare", "maxVmsHost", "ramRatio", "vsanSlack", "compression"].map(k => [k, (BROADCOM_SIZER as any)[k]])),
     { cpuRatio: 4, cpuUtil: 30, htWeight: 25, cpuHeadroom: 15, memOvEsa: 56.3, memOvOsa: 78.9, vsanOvEsa: 23.1, vsanOvOsa: 9.7, haSpare: 1, maxVmsHost: 200, ramRatio: 1.25, vsanSlack: 20, compression: 1.25 }, "Broadcom's values");
   assert.match(page, /\(o\.v \|\| 0\) < 6 \? CONSERVATIVE : \{\}/, "settings saved before v6 load with the conservative values they were sized with");
-  assert.match(page, /JSON\.stringify\(\{ v: 8, tool: "vmc"/);
+  assert.match(page, /JSON\.stringify\(\{ v: 9, tool: "vmc"/);
   // the conservative case reproduces the earlier default results (proved file by file when the defaults changed; locked here for vc01–vc05)
   for (const l of ["vc01", "vc02", "vc03", "vc04", "vc05"]) assert.ok(gold(`vmc-${l}-conservative`).result.hosts > gold(`vmc-${l}-default`).result.hosts, l);
   // CPU-bound: hosts = vCPU × 30% ÷ (cores × 1.25 × 0.85 × 4)
   const S = S0({ mgmtCluster: "dedicated" }), h = api.HOSTS.find((x: any) => x.id === S.hostType), r = api.size(S, [manual(20000, 1000, false)]);
-  assert.equal(r.need.cpu, Math.ceil(20000 * 0.3 / (h.cores * 1.25 * 0.85 * 4) - 1e-9));
+  assert.equal(r.need.cpu, Math.ceil(20000 * 0.3 / (h.cores * 1.25 * 0.85 * 4 * h.perf) - 1e-9));
   for (const k of ["htWeight", "cpuHeadroom", "cpuUtil", "memUtil", "memOvEsa", "memOvOsa", "vsanOvEsa", "vsanOvOsa", "maxVmsHost", "mgmtCpuRatio", "haSpare"]) assert.match(page, new RegExp(`id="${k}" data-k="${k}"`));
   assert.match(page, /id="resetpol">Reset to defaults<\/button>/); assert.doesNotMatch(page, /id="conspol"/, "one reset button");
   assert.match(page, /new Set\(\[\.\.\.POLICY_KEYS, \.\.\.Object\.keys\(BROADCOM_SIZER\)\]\)/, "Reset to defaults restores every value the presets set");
@@ -223,7 +224,7 @@ test("VMC stretched: only SDDC 1 starts stretched; other SDDCs are single AZ unl
   // always-stretched workload bigger than SDDC 1: reported, no runaway SDDCs
   const big = api.size(S0({ stOn: true }), [manual(60000, 240000, true)]);
   assert.ok(big.n < 10 && big.stLeft && big.warnings.some((w: any) => /set to always run stretched but the stretched SDDCs are full/.test(w.t)), `${big.n} SDDCs`);
-  assert.match(page, /S\.azDefault = \(o\.v \|\| 0\) < 7 \? "all"/); assert.match(page, /JSON\.stringify\(\{ v: 8, tool: "vmc"/);
+  assert.match(page, /S\.azDefault = \(o\.v \|\| 0\) < 7 \? "all"/); assert.match(page, /JSON\.stringify\(\{ v: 9, tool: "vmc"/);
   assert.equal(api.DEFAULTS.azDefault, "first");
 });
 
@@ -491,7 +492,7 @@ test("VMC method calibration: the inputs of a Broadcom VMware Cloud Sizer report
   // → 3 × i7i-24xl, driven by CPU; cores: workloads 47.85 + SDDC appliances 34 = 81.85 consumed, headroom 27, admission control 51;
   // memory: workloads 601 + appliances 116 = 717 GiB, system overheads 169 GiB, admission control 768 GiB; storage: workloads
   // 18.48 + appliances 7.1 = 25.59 TiB consumed, vSAN overheads 14.18 TiB, slack 9.44 TiB, of 61.38 TiB raw
-  const S = S0({ hostType: "i7i.metal-24xl", cpuRatio: 2 });
+  const S = S0({ hostType: "i7i.metal-24xl", cpuRatio: 2, hostPerf: { "i7i.metal-24xl": 1 } });   // Broadcom counts every generation's cores the same
   const g = [{ ...manual(319, 752, false, "LO"), values: { vms: 137, vcpu: 319, vramGiB: 752, usedTiB: 15.403, allocTiB: 15.403, templTiB: 0 } }];
   const r = api.size(S, g), c = r.sddcs[0].clusters[0], h = api.HOSTS.find((x: any) => x.id === "i7i.metal-24xl");
   assert.deepStrictEqual([r.hosts, r.n, r.clusters, r.limiter, c.arch ?? r.sddcs[0].arch], [3, 1, 1, "CPU", "esa"]);
@@ -508,7 +509,8 @@ test("VMC method calibration: the inputs of a Broadcom VMware Cloud Sizer report
 });
 
 test("VMC method: the values of this sizer's method before Dec 2026 still give its locked results, file by file (golden-vmc-classic)", () => {
-  const strip = (o: any) => JSON.stringify(o, (k, v) => k === "warnings" ? undefined : v);
+  // warning text and the host types' descriptive data (performance factor, platform) aside: every number must be the same
+  const strip = (o: any) => JSON.stringify(o, (k, v) => ["warnings", "perf", "perfSrc", "platform", "rank"].includes(k) ? undefined : v);
   for (const c of vmcCases(san.files)) {
     const old = JSON.parse(readFileSync(new URL(`../fixtures/_rvtools/golden-vmc-classic/${c.name}.json`, import.meta.url), "utf8"));
     assert.equal(strip(runVmc(api, { ...c, settings: classicOf(api, c.settings) }, san.files)), strip(old), c.name);
@@ -522,10 +524,10 @@ test("VMC method: the values of this sizer's method before Dec 2026 still give i
 test("VMC method: CPU and memory utilization scale demand (a group's peak replaces them); at most 200 VMs per host; vSAN overhead before slack", () => {
   const one = (o: object, v: object = {}) => api.size(S0({ mgmtCluster: "dedicated", ...o }), [{ ...manual(4000, 4000, false), values: { vms: 10, vcpu: 4000, vramGiB: 4000, usedTiB: 1, allocTiB: 1, templTiB: 0, ...v } }]);
   const pool = (r: any) => r.pools[0];
-  assert.ok(Math.abs(pool(one({})).cores - 4000 * 0.3 / 4) < 1e-9); assert.ok(Math.abs(pool(one({ cpuUtil: 100 })).cores - 1000) < 1e-9);
+  assert.ok(Math.abs(pool(one({ hostPerf: { "i7i.metal-24xl": 1 } })).cores - 4000 * 0.3 / 4) < 1e-9); assert.ok(Math.abs(pool(one({ cpuUtil: 100, hostPerf: { "i7i.metal-24xl": 1 } })).cores - 1000) < 1e-9);
   assert.ok(Math.abs(pool(one({ memUtil: 50 })).ram - 4000 * 0.5 / 1.25) < 1e-9);
   const peak = api.size(S0({ mgmtCluster: "dedicated" }), [{ ...manual(4000, 4000, false), opts: { cpuPeak: 40, ramPeak: 0, cores: 0, stretch: false, tier: false, place: "auto", drTo: "", drMode: "storage" } }]);
-  assert.ok(Math.abs(pool(peak).cores - 4000 * 0.4 / 0.8) < 1e-9, "Peak CPU % replaces the utilization");
+  assert.ok(Math.abs(pool(peak).cores - 4000 * 0.4 / 0.8 / 1.23) < 1e-9, "Peak CPU % replaces the utilization (and gets the host's CPU performance factor)");
   // 3,000 small VMs: the VMs-per-host limit decides
   const many = one({}, { vms: 3000, vcpu: 3000, vramGiB: 3000 });
   assert.equal(many.limiter, "VMs"); assert.ok(many.sddcs[0].clusters.filter((c: any) => c.role === "work").reduce((a: number, c: any) => a + c.compute, 0) >= 15);
@@ -545,7 +547,7 @@ test("VMC report: Broadcom's 'Total resources and usage' lines, from the capacit
   const grab = (re: RegExp) => { const m = page.match(re); assert.ok(m, String(re)); return m![0]; };
   const ctx: any = {}; vm.createContext(ctx);
   vm.runInContext(`${vmcEngineSource()}\n${grab(/function capBreak\(c, m, arch\) \{[\s\S]*?\n\}\n/)}\n${grab(/function capBreakAll\(r\) \{[\s\S]*?\n\}\n/)}\nglobalThis.__t = { capBreakAll, setS: (x) => { globalThis.S = x; } };`, ctx);
-  const S = S0({ hostType: "i7i.metal-24xl", cpuRatio: 2, customer: "Calibration" });
+  const S = S0({ hostType: "i7i.metal-24xl", cpuRatio: 2, customer: "Calibration", hostPerf: { "i7i.metal-24xl": 1 } });
   const g = [{ ...manual(319, 752, false, "LO"), values: { vms: 137, vcpu: 319, vramGiB: 752, usedTiB: 15.403, allocTiB: 15.403, templTiB: 0 } }];
   const r = api.size(S, g); ctx.__t.setS(S);
   const rep: any = vmcReport({ S, groups: g, r, ranked: rankOptions(api.size, api.HOSTS, S, g), today: "2026-11-30", cap: ctx.__t.capBreakAll(r) });
@@ -568,4 +570,30 @@ test("VMC report: Broadcom's 'Total resources and usage' lines, from the capacit
   assert.doesNotMatch(JSON.stringify(rep), /reserved headroom, vSAN policy copies, management/);
   // the page passes the chart's numbers to both reports
   assert.equal((page.match(/cap: capBreakAll\(r\)/g) || []).length, 2);
+});
+
+test("VMC CPU performance per host type: i7i counts 1.23 × an i4i core (AWS), set on the host card, workload only; 1.00 is Broadcom's method; older saves stay neutral", () => {
+  const i4i = api.HOSTS.find((x: any) => x.id === "i4i.metal"), i7i = api.HOSTS.find((x: any) => x.id === "i7i.metal-24xl"), i7ie = api.HOSTS.find((x: any) => x.id === "i7ie.metal-24xl");
+  assert.deepStrictEqual([i4i.perf, i7i.perf, i7ie.perf], [1, 1.23, 1.23]); assert.match(i7i.perfSrc, /23% improved compute performance over I4i/);
+  assert.match(i7i.platform, /DDR5/); assert.match(i4i.platform, /DDR4/); assert.ok(i7i.rank > i4i.rank, "i7i is the newer platform");
+  // CPU-bound: workload cores ÷ 1.23 on i7i; i4i untouched; the appliances stay at 1 vCPU per core
+  const g = [manual(20000, 1000, false)], d = { mgmtCluster: "dedicated" };
+  const on = api.size(S0(d), g), off = api.size(S0({ ...d, hostPerf: { "i7i.metal-24xl": 1 } }), g);
+  assert.ok(Math.abs(on.pools[0].cores * 1.23 - off.pools[0].cores) < 1e-9); assert.ok(on.hosts < off.hosts, `${on.hosts} vs ${off.hosts}`);
+  for (const r of [on, off]) assert.equal(r.sddcs[0].clusters[0].d.cores, r.sddcs[0].mgmt.vcpu, "management at 1 vCPU per core, whatever the host's factor");
+  const a4 = api.size(S0({ ...d, hostType: "i4i.metal" }), g), b4 = api.size(S0({ ...d, hostType: "i4i.metal", hostPerf: { "i7i.metal-24xl": 1 } }), g);
+  assert.equal(a4.hosts, b4.hosts, "a factor on i7i doesn't touch i4i");
+  // a host card's value: only that host type
+  const custom = api.size(S0({ ...d, hostPerf: { "i7i.metal-24xl": 1.5 } }), g);
+  assert.ok(Math.abs(custom.pools[0].cores * 1.5 - off.pools[0].cores) < 1e-9);
+  // the page: on the host cards, not in Sizing policy; saves before v9 load at 1.00 for every host type
+  assert.match(page, /class="perfin" data-host="\$\{h\.id\}"/); assert.doesNotMatch(page, /data-k="hostPerf"/);
+  assert.match(page, /S\.hostPerf = \(o\.v \|\| 0\) < 9 \? \{ \.\.\.PERF_NEUTRAL \}/);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(api.PERF_NEUTRAL)), { "i4i.metal": 1, "i7i.metal-24xl": 1, "i7ie.metal-24xl": 1 });
+  // the recommendation: i7i where the region offers it, i4i where it doesn't (with the reason)
+  const rk: any[] = rankOptions(api.size, api.HOSTS, S0(), g), best: any = rk.find((o: any) => o.best);
+  assert.equal(best.host, "i7i.metal-24xl"); assert.match(rankSummary(rk), /the current platform generation/);
+  const hk: any[] = (rankOptions as any)(api.size, api.HOSTS, S0(), g, (id: string) => id !== "i7i.metal-24xl");
+  assert.equal(hk.find((o: any) => o.best)!.host, "i4i.metal"); assert.ok(hk.some((o: any) => !o.offered));
+  assert.match(page, /function offeredHere\(id\)/); assert.equal((page.match(/RPT\.rankOptions\(size, HOSTS, S, groups, offeredHere\)/g) || []).length, 2);
 });

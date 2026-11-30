@@ -6,33 +6,43 @@ const nf = (n, d = 0) => (Number(n) || 0).toLocaleString("en-US", { minimumFract
 const pct = (x) => (x === null || x === undefined ? "–" : `${Math.round(x * 100)}%`);
 const LIMIT = { CPU: "CPU", RAM: "memory", Storage: "storage", VMs: "the VMs-per-host limit", Minimum: "the minimum host count" };
 
-/** Every host type with vSAN only and with vSAN + FSx for NetApp ONTAP, sized on the same workload and settings,
- *  ranked by fewest hosts, then fewest physical cores. Host types not yet offered on VMC are listed but not recommended. */
-export function rankOptions(size, HOSTS, S, groups) {
+/** Every host type with vSAN only and with vSAN + FSx for NetApp ONTAP, sized on the same workload and settings (each host
+ *  type's CPU performance factor included). Ranked by what an architect would pick, not by the most hardware per host: options that
+ *  fit, are offered on VMC and in the region (offered(hostId)) first, then the newer platform generation, then fewest hosts and
+ *  cores. The first is recommended; older-generation hosts are alternatives, recommended only where the newer one isn't offered. */
+/** @param {(hostId: string) => boolean} [offered] */
+export function rankOptions(size, HOSTS, S, groups, offered = (hostId) => true) {
   const fsxPct = S.extOn ? S.extPct : 100;
   const modes = [{ key: "vsan", label: "vSAN only", extOn: false }, { key: "fsxn", label: `vSAN + FSxN (${fsxPct}% of workload storage)`, extOn: true }];
   const s = { ...S, extPct: fsxPct };
   const out = [];
   for (const h of HOSTS) for (const m of modes) {
     const r = size(s, groups, { hostId: h.id, extOn: m.extOn });
+    const pv = Number((S.hostPerf || {})[h.id]), perf = pv > 0 ? pv : (h.perf || 1);
     out.push({ host: h.id, future: !!h.future, storage: m.key, storageLabel: m.label, hosts: r.hosts, cores: r.cores, n: r.n, clusters: r.clusters,
-      limiter: r.limiter, feasible: r.feasible !== false, fsxTiB: r.fsxTiB || 0, current: h.id === S.hostType && m.extOn === !!S.extOn });
+      limiter: r.limiter, feasible: r.feasible !== false, fsxTiB: r.fsxTiB || 0, current: h.id === S.hostType && m.extOn === !!S.extOn,
+      perf, perfCores: r.cores * perf, platform: h.platform || "", gen: h.rank || 0, offered: !!offered(h.id) });
   }
-  out.sort((a, b) => (b.feasible - a.feasible) || (a.future - b.future) || (a.hosts - b.hosts) || (a.cores - b.cores) || (a.storage === "vsan" ? -1 : 1));
-  const best = out.find(o => o.feasible && !o.future) || out[0];
+  out.sort((a, b) => (b.feasible - a.feasible) || (a.future - b.future) || (b.offered - a.offered) || (b.gen - a.gen) || (a.hosts - b.hosts) || (a.cores - b.cores) || (a.storage === "vsan" ? -1 : 1));
+  const best = out.find(o => o.feasible && !o.future && o.offered) || out.find(o => o.feasible && !o.future) || out[0];
   for (const o of out) o.best = o === best;
   // FSxN only helps a storage-bound design: say so when it changes nothing
   for (const o of out) if (o.storage === "fsxn") { const v = out.find(x => x.host === o.host && x.storage === "vsan"); o.sameAsVsan = !!v && v.hosts === o.hosts; }
   return out;
 }
 
-/** One line on the ranking: the best option and how the current selection compares. */
+/** One line on the ranking: the recommendation and why, the previous-generation alternative, and how the selection compares. */
 export function rankSummary(ranked) {
   const best = ranked.find(o => o.best), cur = ranked.find(o => o.current);
   if (!best) return "";
-  const b = `${nf(best.hosts)} × ${best.host} with ${best.storageLabel} (${nf(best.cores)} cores, limited by ${LIMIT[best.limiter] || best.limiter})`;
-  if (!cur || cur === best) return `Fewest hosts: ${b}. This is the selected configuration.`;
-  return `Fewest hosts: ${b}. The selected ${cur.host} with ${cur.storageLabel} needs ${nf(cur.hosts)} hosts (${cur.hosts - best.hosts >= 0 ? "+" : ""}${nf(cur.hosts - best.hosts)}).`;
+  const older = ranked.filter(o => o.feasible && !o.future && o.gen < best.gen && o.storage === best.storage).sort((a, b) => a.hosts - b.hosts)[0];
+  const why = older ? "the current platform generation" : best.offered ? "" : "the newer host type isn't offered in this region";
+  const b = `${nf(best.hosts)} × ${best.host} with ${best.storageLabel} (${best.platform ? `${best.platform}; ` : ""}${nf(best.cores)} cores, limited by ${LIMIT[best.limiter] || best.limiter})`;
+  let t = `Recommended: ${b}${why ? `, ${why}` : ""}.`;
+  if (older) t += ` Alternative: ${nf(older.hosts)} × ${older.host} (previous generation${older.platform ? `: ${older.platform}` : ""}); VMC is priced per host, so compare the two on price.`;
+  if (cur && cur !== best) t += ` The selected ${cur.host} with ${cur.storageLabel} needs ${nf(cur.hosts)} hosts.`;
+  else t += " This is the selected configuration.";
+  return t;
 }
 
 const table = (head, rows, num = []) => ({ t: "table", head, rows: rows.map(r => r.map(c => (c === null || c === undefined ? "–" : String(c)))), num });
@@ -129,7 +139,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
       ["Total", nf(w.vms), nf(w.vcpu), nf(w.vramGiB), nf(w.usedTiB, 1), nf(w.allocTiB, 1)]], [1, 2, 3, 4, 5]);
 
   const assumptions = table(["Setting", "Value", "Setting", "Value"], (() => {
-    const kv = [...(set ? [["Assumption set", set]] : []), ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["CPU utilization", `${S.cpuUtil ?? 100}%`], ["Memory utilization", `${S.memUtil ?? 100}%`], ["Host memory overhead (ESA / OSA)", `${S.memOvEsa ?? 0} / ${S.memOvOsa ?? 0} GiB per host`], ["HA admission control", S.haSpare ? `${S.haSpare} host${S.haSpare > 1 ? "s" : ""} per cluster` : "none (VMC auto-remediation)"], ["Max VMs per host", S.maxVmsHost ? nf(S.maxVmsHost) : "no limit"], ["SDDC appliance vCPU per core", S.mgmtCpuRatio ? `${S.mgmtCpuRatio}:1` : "at the CPU ratio"], ["Target RAM ratio", `${S.ramRatio}:1`], ["Host memory reserve", `${S.memReserve}%`], ["Memory fill target", `${S.memFill}%`],
+    const kv = [...(set ? [["Assumption set", set]] : []), ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["CPU utilization", `${S.cpuUtil ?? 100}%`], ["Memory utilization", `${S.memUtil ?? 100}%`], ["Host memory overhead (ESA / OSA)", `${S.memOvEsa ?? 0} / ${S.memOvOsa ?? 0} GiB per host`], ["HA admission control", S.haSpare ? `${S.haSpare} host${S.haSpare > 1 ? "s" : ""} per cluster` : "none (VMC auto-remediation)"], ["Max VMs per host", S.maxVmsHost ? nf(S.maxVmsHost) : "no limit"], ["CPU performance (× i4i)", `${h.id} ${nf((Number((S.hostPerf || {})[h.id]) > 0 ? +S.hostPerf[h.id] : (h.perf || 1)), 2)}: workload ${nf(S.cpuRatio * (Number((S.hostPerf || {})[h.id]) > 0 ? +S.hostPerf[h.id] : (h.perf || 1)), 2)} vCPU per core`], ["SDDC appliance vCPU per core", S.mgmtCpuRatio ? `${S.mgmtCpuRatio}:1` : "at the CPU ratio"], ["Target RAM ratio", `${S.ramRatio}:1`], ["Host memory reserve", `${S.memReserve}%`], ["Memory fill target", `${S.memFill}%`],
       ["VM memory overhead", `${S.vmOverhead}%`], ["Growth over the term", `${S.growth}%`], ["Size storage on", storPct >= 100 ? "allocated" : storPct <= 0 ? "guest used" : `guest used + ${storPct}% of the gap to allocated`], ["vSAN overhead (ESA / OSA)", `${S.vsanOvEsa ?? 0}% / ${S.vsanOvOsa ?? 0}% of raw`], ["vSAN free-space reserve", `${S.vsanSlack}%`],
       ["Compression ratio", `${S.compression}:1`], ["Max hosts per cluster", nf(S.maxCluster)], ["Clusters per SDDC (max)", nf(S.maxClusters)], ["Management cluster", S.mgmtCluster === "separate" ? `separate (${S.mgmtHosts} hosts)` : "shared with workloads"],
       ["SDDC appliance size", S.appliance], ["Stretched clusters", S.stOn ? "on" : "off"], ["FSx for NetApp ONTAP", S.extOn ? `${S.extPct}% of workload storage` : "off"], ["Memory tiering", S.tierOn ? `on (${S.tierRatio}% of DRAM, active ${S.activePct}%)` : "off"],
@@ -145,20 +155,20 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
     table(["SDDC", "Cluster", "Hosts", "Cores", "RAM GiB", "vSAN usable TiB", "Hosts set by", "vSAN policy"], sddcRows, [2, 3, 4, 5]),
   ];
 
-  const cu = S.cpuUtil ?? 100, mu = S.memUtil ?? 100;
+  const cu = S.cpuUtil ?? 100, mu = S.memUtil ?? 100, pf = Number((S.hostPerf || {})[h.id]) > 0 ? +S.hostPerf[h.id] : (h.perf || 1);
   const needBlocks = [
     fig("limits", "Hosts each resource needs across workload clusters: the longest sets the host count."),
     table(["Resource", "Workload and management", "Sized as", "Hosts needed"], [
-      ["CPU", `${nf(r.D.vcpu)} vCPU`, `${nf(dCores, 2)} cores (vCPU × ${cu}% ÷ ${S.cpuRatio} per core; SDDC appliances ${S.mgmtCpuRatio > 0 ? `at ${S.mgmtCpuRatio} vCPU per core` : "at the same ratio"})`, nf(r.need.cpu)],
+      ["CPU", `${nf(r.D.vcpu)} vCPU`, `${nf(dCores, 2)} cores (vCPU × ${cu}% ÷ ${pf !== 1 ? `${nf(S.cpuRatio * pf, 2)} per core: ${S.cpuRatio} × ${nf(pf, 2)} CPU performance` : `${S.cpuRatio} per core`}; SDDC appliances ${S.mgmtCpuRatio > 0 ? `at ${S.mgmtCpuRatio} vCPU per core` : "at the same ratio"})`, nf(r.need.cpu)],
       ["Memory", `${nf(r.D.ram)} GiB`, `${nf(dRam)} GiB of host memory (vRAM × ${mu}% ÷ ${S.ramRatio}; appliances 1:1)`, nf(r.need.ram)],
       ["Storage", `${nf(r.D.stor, 1)} TiB`, `${nf(r.vsanDemand, 1)} TiB on vSAN, before compression and the vSAN policy${r.fsxTiB ? `; ${nf(r.fsxTiB, 1)} TiB on FSxN` : ""}`, nf(r.need.stor)]], [3]),
     p(`The largest of the three sets the host count (${lim}). Each host gives ${nf(h.cores)} cores × ${nf(1 + (S.htWeight || 0) / 100, 2)} for hyper-threading, less ${S.cpuHeadroom || 0}% headroom; memory less ${nf(r.sddcs[0] && r.sddcs[0].stretched ? (S.memOvOsa ?? 0) : (S.memOvEsa ?? 0), 1)} GiB system overhead per host. Physical cores: ${nf(r.cores)}; ${nf(r.vcpuPerCore, 2)} vCPU per core across all hosts.`),
   ];
 
   const optBlocks = ranked.length ? [
-    p("Every host type, with vSAN only and with part of the workload storage on FSx for NetApp ONTAP, sized on the same workload and settings and ranked by fewest hosts, then fewest cores."),
-    table(["Rank", "Host type", "Storage", "Hosts", "SDDCs", "Clusters", "Cores", "Set by", "Note"], ranked.map((o, i) => [String(i + 1), o.host, o.storageLabel, nf(o.hosts), nf(o.n), nf(o.clusters), nf(o.cores), LIMIT[o.limiter] || o.limiter,
-      [o.best ? "recommended" : "", o.current ? "selected" : "", o.future ? "not yet on VMC" : "", o.storage === "fsxn" && o.sameAsVsan ? "no gain: not storage-bound" : "", o.feasible ? "" : "doesn't fit the limits"].filter(Boolean).join(", ")]), [3, 4, 5, 6]),
+    p("Every host type, with vSAN only and with part of the workload storage on FSx for NetApp ONTAP, sized on the same workload and settings, each with its CPU performance factor. Ranked newest platform first, then fewest hosts: a previous-generation host with more cores and memory per host isn't the better design just because it needs fewer hosts. VMC is priced per host, so compare the options on price."),
+    table(["Rank", "Host type", "Platform", "CPU perf. (× i4i)", "Storage", "Hosts", "Cores", "Set by", "Note"], ranked.map((o, i) => [String(i + 1), o.host, o.platform || "–", nf(o.perf, 2), o.storageLabel, nf(o.hosts), nf(o.cores), LIMIT[o.limiter] || o.limiter,
+      [o.best ? "recommended" : "", o.current ? "selected" : "", o.future ? "not yet on VMC" : "", o.offered ? "" : "not offered in this region", o.storage === "fsxn" && o.sameAsVsan ? "no gain: not storage-bound" : "", o.feasible ? "" : "doesn't fit the limits"].filter(Boolean).join(", ")]), [3, 5, 6]),
   ] : [];
 
   const mgmt = r.sddcs[0] && r.sddcs[0].mgmt;
@@ -216,7 +226,7 @@ export function hostReport({ S, r, sources = [], today, tool = "VMware Cloud on 
   ];
   const kv = [...(set ? [["Assumption set", set]] : []), ["Average VM size", `${a.vcpu} vCPU · ${nf(a.ram)} GiB · ${nf(a.stor)} GiB`], ["Host type", r.host.id + (r.host.future ? " (not yet on VMC: estimate)" : "")], ["Growth over the term", `${S.growth || 0}%`],
     ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["Target RAM ratio", `${S.ramRatio}:1`],
-    ["VM memory overhead", `${S.vmOverhead}%`], ["Memory fill target", `${S.memFill}%`], ["CPU utilization", `${S.cpuUtil ?? 100}%`], ["Memory utilization", `${S.memUtil ?? 100}%`], ["Host memory overhead (ESA / OSA)", `${S.memOvEsa ?? 0} / ${S.memOvOsa ?? 0} GiB per host`], ["HA admission control", S.haSpare ? `${S.haSpare} host${S.haSpare > 1 ? "s" : ""} per cluster` : "none"], ["Max VMs per host", S.maxVmsHost ? nf(S.maxVmsHost) : "no limit"], ["vSAN overhead (ESA / OSA)", `${S.vsanOvEsa ?? 0}% / ${S.vsanOvOsa ?? 0}% of raw`],
+    ["VM memory overhead", `${S.vmOverhead}%`], ["Memory fill target", `${S.memFill}%`], ["CPU utilization", `${S.cpuUtil ?? 100}%`], ["Memory utilization", `${S.memUtil ?? 100}%`], ["Host memory overhead (ESA / OSA)", `${S.memOvEsa ?? 0} / ${S.memOvOsa ?? 0} GiB per host`], ["HA admission control", S.haSpare ? `${S.haSpare} host${S.haSpare > 1 ? "s" : ""} per cluster` : "none"], ["Max VMs per host", S.maxVmsHost ? nf(S.maxVmsHost) : "no limit"], ["CPU performance (× i4i)", nf(Number((S.hostPerf || {})[r.host.id]) > 0 ? +S.hostPerf[r.host.id] : (r.host.perf || 1), 2)], ["vSAN overhead (ESA / OSA)", `${S.vsanOvEsa ?? 0}% / ${S.vsanOvOsa ?? 0}% of raw`],
     ["vSAN free-space reserve", `${S.vsanSlack}%`], ["Compression ratio", `${S.compression}:1`], ["Management cluster", S.mgmtCluster === "dedicated" ? "Cluster-1 runs management only" : "Cluster-1 runs management and workloads"],
     ["Stretched clusters", S.stOn ? "on" : "off"], ["FSx for NetApp ONTAP", S.extOn ? `${S.extPct}% of VM storage` : "off"]];
   const rows2 = []; for (let i = 0; i < kv.length; i += 2) rows2.push([...kv[i], ...(kv[i + 1] || ["", ""])]);

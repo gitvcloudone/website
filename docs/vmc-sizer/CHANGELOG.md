@@ -8,6 +8,25 @@ How to add an entry: under the date, one line per change in plain language, grou
 
 ## 30 Nov 2026
 
+**Added**
+- **CPU performance per host type.** Each host card shows its CPU performance relative to i4i.metal (1.00): 1.23 for
+  i7i.metal-24xl and i7ie.metal-24xl, AWS's "23% improved compute performance" over I4i. The workload runs at the CPU ratio ×
+  that factor in vCPU per core (4.92 on i7i). It's set on the host card for that host type only, not in Sizing policy; 1.00
+  counts cores as Broadcom's sizer does. SDDC appliances, headroom and HA admission control stay in physical cores.
+- Host cards, the recommendation, the report and Excel show each host type's platform (5th-gen Xeon with DDR5 against
+  3rd-gen with DDR4) and its CPU performance.
+
+**Changed**
+- **The recommendation picks the current platform generation**: i7i wherever the region offers it, with i4i listed as the
+  previous-generation alternative to compare on price; i4i where i7i isn't offered. It used to rank by fewest hosts, which
+  favoured i4i for having more cores and memory per host.
+
+**Results**
+- CPU-bound i7i sizings need fewer hosts (a CPU-heavy example: 66 → 54 hosts). None of the 25 locked test cases moves: they're
+  memory- or storage-bound, and the one CPU-bound case stays at 3 hosts. The Broadcom calibration case is checked with i7i at
+  1.00 and still matches Broadcom's report. Sizings saved before this change load with every host type at 1.00, so their
+  numbers don't move.
+
 **Changed**
 - **The default sizing method is the Broadcom VMware Cloud Sizer's**, checked against its reports (v5.7.1). Every value is a
   field you can change. New fields: *CPU utilization* (30%: cores = vCPU × utilization ÷ vCPU per core), *Memory utilization*
