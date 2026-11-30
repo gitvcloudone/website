@@ -11,7 +11,7 @@ const san = await sanitizedCases(), api = loadVmc();
 const gold = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/_rvtools/golden-vmc/${name}.json`, import.meta.url), "utf8"));
 for (const c of vmcCases(san.files)) test(`VMC Sizing page: ${c.name}`, () => assert.deepStrictEqual(runVmc(api, c, san.files), gold(c.name)));
 
-import { rankOptions, rankSummary, vmcReport, reportPage } from "../../vmc-sizing/report.js";
+import { rankOptions, rankSummary, vmcReport, reportPage, hostReport } from "../../vmc-sizing/report.js";
 import { hldDocx } from "../../studio/src/export/docx.ts";
 import { hldHtml } from "../../studio/src/export/html.ts";
 import { existsSync } from "node:fs";
@@ -170,12 +170,14 @@ test("VMC N+#: spare hosts per cluster on top of CPU and RAM, in each AZ when st
 
 test("VMC regions: one data file; every entry well formed; the page loads it and offers them grouped; the label goes into Excel and the report", () => {
   const src = readFileSync(new URL("../../vmc-sizing/regions.js", import.meta.url), "utf8");
-  const ctx: any = {}; Function("ctx", src + "; ctx.R = VMC_REGIONS; ctx.L = regionLabel; ctx.V = VMC_REGIONS_VERIFIED;")(ctx);
-  assert.ok(ctx.R.length >= 20); assert.match(ctx.V, /^\d{1,2} \w{3} \d{4}$/);
+  const ctx: any = {}; Function("ctx", src + "; ctx.R = VMC_REGIONS; ctx.L = regionLabel; ctx.V = VMC_REGIONS_VERIFIED; ctx.SDDC = VMC_SDDC_VERSION;")(ctx);
+  assert.match(ctx.SDDC.version, /^\d+\.\d+(v\d+)?$/); assert.match(ctx.SDDC.released, /^\d{1,2} \w{3} \d{4}$/); assert.match(page, /id="sddcver"/);
+  assert.equal(ctx.R.length, 24, "Broadcom's region grid (5 Aug 2026) lists 24 regions"); assert.match(ctx.V, /^\d{1,2} \w{3} \d{4}$/);
   const codes = new Set();
   for (const r of ctx.R) {
     assert.match(r.code, /^[a-z]{2}(-gov)?-[a-z]+-\d$/, r.code); assert.ok(!codes.has(r.code), `duplicate ${r.code}`); codes.add(r.code);
-    assert.ok(r.name && r.geo, r.code); for (const k of Object.keys(r)) assert.ok(["code", "name", "geo", "i7i", "gov"].includes(k), `${r.code}: unknown field ${k}`);
+    assert.ok(r.name && r.geo, r.code); for (const k of Object.keys(r)) assert.ok(["code", "name", "geo", "i7i", "noStretch", "optIn"].includes(k), `${r.code}: unknown field ${k}`);
+    assert.ok(!/gov/.test(r.code), "GovCloud is a separate service");
   }
   assert.equal(ctx.L("us-east-1"), "US East (N. Virginia), us-east-1"); assert.equal(ctx.L("my-dc"), "my-dc"); assert.equal(ctx.L(""), "");
   assert.match(page, /<script src="regions\.js"><\/script>/); assert.match(page, /<select id="p_region" data-k="region"><\/select>/);
@@ -236,4 +238,43 @@ test("VMC VDI desktops button: fitted to the Broadcom VMC Sizer's VDI results (q
     const h = api.size(S, desk(n, v, r)).hosts; assert.ok(Math.abs(h - bc) <= 1, `${n} × ${v} vCPU / ${r} GiB: ${h} hosts vs Broadcom ${bc}`);
   }
   assert.match(page, /id="vdipol"[^>]*>VDI desktops<\/button>/); assert.match(page, /return "VDI sizing policy"/);
+});
+
+test("VMC host-based sizing: how many average VMs fit; agrees with workload-based sizing; every rule applies", () => {
+  assert.equal(api.DEFAULTS.sizeBy, "workload"); assert.equal(JSON.stringify(api.DEFAULTS.avg), '{"vcpu":4,"ram":8,"stor":200}');
+  const H = (x: object) => api.hostCapacity(S0(x));
+  // forward and reverse agree: the VMs that fit on 3 × 16 hosts size back to at most 48 hosts, and 5% more need more
+  for (const avg of [{ vcpu: 4, ram: 8, stor: 200 }, { vcpu: 2, ram: 32, stor: 100 }, { vcpu: 8, ram: 16, stor: 2000 }]) {
+    const r = H({ avg, hbLayout: [[16, 16, 16]] }); assert.ok(r.vms > 0);
+    const wl = (n: number) => api.size(S0(), [{ ...manual(avg.vcpu * n, avg.ram * n, false), values: { vms: n, vcpu: avg.vcpu * n, vramGiB: avg.ram * n, usedTiB: avg.stor * n / 1024, allocTiB: avg.stor * n / 1024, templTiB: 0 } }]).hosts;
+    assert.ok(wl(r.vms) <= 48, `${JSON.stringify(avg)}: ${r.vms} VMs size to ${wl(r.vms)} hosts`);
+    assert.ok(wl(Math.ceil(r.vms * 1.05)) > 48, `${JSON.stringify(avg)}: 5% more fits in 48 hosts too`);
+    assert.equal(r.limiter, { cpu: "CPU", ram: "RAM", stor: "Storage" }[Object.entries(r.by).sort((p: any, q: any) => p[1] - q[1])[0][0] as "cpu"]);
+  }
+  const base = H({ hbLayout: [[16, 16]] });
+  assert.equal(H({ hbLayout: [[16, 16]], mgmtCluster: "dedicated" }).sddcs[0].clusters[0].vms, 0, "management-only Cluster-1 runs no VMs");
+  assert.ok(H({ hbLayout: [[16, 16]], haSpare: 1 }).vms < base.vms, "N+1 leaves a host per cluster empty");
+  const st = H({ hbLayout: [[16, 16]], stOn: true, stSel: { 1: [2] } });
+  assert.ok(st.vms < base.vms * 0.6, `stretched clusters hold each VM twice: ${st.vms} vs ${base.vms}`);
+  assert.ok(H({ hbLayout: [[1]] }).issues.length, "1 host is below Cluster-1's minimum");
+  assert.equal(H({ hbLayout: [[16, 16]], stOn: true, stSel: { 1: [2] } }).issues.length, 0, "a valid stretched layout has no issues");
+  assert.ok(H({ hbLayout: [[16, 15]], stOn: true, stSel: { 1: [2] } }).issues.some((q: any) => q.cl === 2), "a stretched cluster needs an even host count");
+  assert.ok(H({ avg: { vcpu: 64, ram: 8, stor: 200 } }).tooBig.length, "a VM larger than a host is reported");
+  assert.ok(H({ hostType: "i4i.metal", hbLayout: [[16, 16]] }).vms > base.vms, "i4i hosts hold more than i7i");
+  // the page: toggle in Project, Average VM sliders capped by the host, workload card hidden in host mode
+  assert.match(page, /<button type="button" data-sizeby="workload"/); assert.match(page, /<button type="button" data-sizeby="hosts"/);
+  assert.match(page, /<section class="card hb-only" id="avgcard">/); assert.match(page, /<section class="card wl-only">\s*<header><h2>Workload<\/h2>/);
+  assert.match(page, /return \{ vcpu: h\.cores, ram: h\.ramGiB, stor:/, "slider limits come from the host");
+});
+
+test("VMC host-based report and page name: Advanced Sizer, client-side note, host report sections", () => {
+  assert.match(page, /<h1>VMware Cloud on AWS Advanced Sizer<\/h1>/); assert.match(page, /<title>VMware Cloud on AWS Advanced Sizer \| vCloudOne<\/title>/);
+  assert.match(page, /including RVTools files, is processed and saved in this browser only\. Nothing is uploaded or stored on a server\./);
+  for (const m of page.matchAll(/<script src="([^"]+)"/g)) assert.ok(m[1].startsWith("/") || !m[1].includes("//"), `local script only: ${m[1]}`);
+  const r = api.hostCapacity(S0({ hbLayout: [[16, 16]], customer: "Example" }));
+  const rep: any = hostReport({ S: S0({ customer: "Example" }), r, today: "2026-11-30", notes: ["N+1: test"] } as any);
+  assert.deepStrictEqual(rep.sections.map((s: any) => s.id), ["summary", "assumptions", "sddcs", "checks", "sources"]);
+  assert.doesNotMatch(JSON.stringify(rep), /undefined|NaN|\[object Object\]/);
+  assert.ok(rep.summary.startsWith(`${r.vms.toLocaleString("en-US")} VMs of 4 vCPU`));
+  const docx = hldDocx(rep); assert.equal(String.fromCharCode(docx[0], docx[1]), "PK");
 });

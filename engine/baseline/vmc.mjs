@@ -7,7 +7,7 @@ import vm from "node:vm";
 import { canonical } from "./harness.mjs";
 
 const PAGE = fileURLToPath(new URL("../../vmc-sizing/index.html", import.meta.url));
-const NAMES = ["DEFAULTS", "HOSTS", "size", "parseRVTools", "buildGroups", "workloadTotals"];
+const NAMES = ["DEFAULTS", "HOSTS", "size", "parseRVTools", "buildGroups", "workloadTotals", "hostCapacity"];
 
 /** The engine script block: the first inline script that defines size(). */
 export function vmcEngineSource(html = readFileSync(PAGE, "utf8")) {

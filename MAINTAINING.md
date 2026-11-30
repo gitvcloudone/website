@@ -28,7 +28,8 @@ date with the source, so always run `npm run build` and commit its output with y
 | Change the easy button (options, vSAN floor) | `studio/src/easy.ts` | Its options must meet every Required and Recommended rule (tested) |
 | Change a guided step's screen | `studio/src/guided.ts`, fields in `studio/src/fields.ts`, step list in `studio/src/flow.ts` | Tests, then look at the page |
 | Change the Expert view | `studio/src/expert.ts` | Same |
-| VMC Sizing: add or change an AWS region (or which regions offer i7i) | `vmc-sizing/regions.js`: one line per region, and the verified date at the top | Tests check every entry |
+| VMC Sizing: new SDDC release | `VMC_SDDC_VERSION` in `vmc-sizing/regions.js` (version and release date), then check limits and host types against the release notes | Tests |
+| VMC Sizing: add or change an AWS region (or which regions offer i7i, support stretched clusters or need opt-in) | `vmc-sizing/regions.js`: one line per region from Broadcom's region grid, and the verified date at the top | Tests check every entry and the count |
 | VMC Sizing: change the sizing policy defaults or presets | `DEFAULTS` (engine script), `BROADCOM_SIZER` and `CONSERVATIVE` in `vmc-sizing/index.html`, plus the copies in `engine/baseline/vmc.mjs` | Golden tests flag every sizing that moves; re-record only if intended |
 | Change what the design file holds | `engine/src/design/document.ts`, with a migration in `engine/src/design/migrations.ts` and a bumped format version | Add a fixture in `engine/fixtures/designs/`; old files must still open |
 | Change what the design document (HLD) says | `studio/src/hld.ts`: one content model that the page preview, Word and PDF all render | Tests check every section is there with no blanks; open the Word file to look |
