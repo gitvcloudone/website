@@ -132,6 +132,15 @@ then add hosts until storage fits at the final size (the policy changes with n)
 limiter = CPU | RAM | VMs | Storage | Minimum
 ```
 
+### 4.3a Advanced: region per SDDC, host type per cluster
+
+`advOf(s)`: with `s.adv === false` the per-SDDC and per-cluster settings (`azSel`, `stSel`, `stHosts`, `hostSel`, `sddcRegion`) are
+ignored. `sddcRegion["k"]` puts SDDC k in another region: `eligAt` keeps unpinned workload out of it, a region without i7i gives
+its clusters i4i (`defaultHostAt`), and a region without stretched clusters makes it single AZ. `hostSel["k"]["c"]` sets cluster
+c's host type: `fillSddc` sizes that position with the host's own config (`cfg.at`), and workload cores are scaled by
+`ctx.adj` = default host's CPU performance ÷ this host's. Results carry `x.region`, `c.hostId` and `res.bom` (hosts by type) only
+when they differ from the top-level choices, so sizings without them are unchanged.
+
 ### 4.4 vSAN policy (VMC Managed Storage Policy)
 
 | Cluster | Policy | Factor *f* |

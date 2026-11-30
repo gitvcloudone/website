@@ -162,7 +162,8 @@ so memory sizing doesn't change.
 
 | Field | Default | Meaning |
 |---|---|---|
-| Use stretched clusters | Off | Turns on stretched SDDCs (see below). |
+| Use stretched clusters | Off | SDDC 1 stretched, with Cluster-1 stretched (see below). |
+| Advanced: set each SDDC and cluster | Off | Lists every SDDC and cluster to set one by one (see *Advanced* below). |
 | SDDC appliance size | Auto | Medium (34 vCPU, 116 GB) or Large (68 vCPU, 240 GB) vCenter, NSX Manager and Edge appliances. Auto picks Large above 30 hosts or 3,000 VMs. |
 | SDDCs | Auto | Fewest SDDCs, or a fixed number to split the estate on purpose. |
 | Cluster-1 | Management + workloads | Or *Management only*, with its own host count (*Management cluster hosts*, default 4). |
@@ -171,8 +172,23 @@ so memory sizing doesn't change.
 
 The grey box lists the appliance sizes, Cluster-1 minimums and the management CIDR ranges (/23, /20, /16) the result picks from.
 
-**Stretched clusters.** With *Use stretched clusters* on, SDDC 1 is stretched and the other SDDCs start as single AZ; change
-any SDDC in its drop-down. In a stretched SDDC:
+**Advanced.** Tick *Advanced: set each SDDC and cluster* to list every SDDC and cluster of the sizing. Each setting starts at the
+choice made above it and follows it until you change it in the list; changed settings are highlighted, and *Reset all* clears them.
+
+- **Per SDDC:** its AWS region (*Project region* by default) and its type (stretched or single AZ). An SDDC in another region takes
+  only the groups placed in it with *Place in* or *Protect to*: workload never moves to another region on its own. Each region's
+  rules apply: where i7i isn't offered (Hong Kong) its clusters default to i4i; where stretched clusters aren't offered
+  (N. California) it's single AZ; opt-in regions are noted. An SDDC in another region with nothing placed in it is flagged.
+- **Per cluster:** its host type (*Default* = the Host type card's), whether it's stretched (in a stretched SDDC), and the hosts of a
+  stretched cluster. Each cluster is sized on its own host, with that host's CPU performance; the workload after it re-sizes, so
+  cluster and SDDC counts can change. The results show the mix ("247 × i7i.metal-24xl + 16 × i4i.metal").
+- Choices follow cluster numbers: if a change renumbers the clusters, a choice stays on its number, and one for a cluster that no
+  longer exists is kept and listed in the checks. Each row shows the workload it runs.
+- Turning Advanced off sizes on the choices above again and keeps the list's settings. The Recommendation card still compares every
+  host type with all clusters on that type.
+
+**Stretched clusters.** With *Use stretched clusters* on, SDDC 1 is stretched and the other SDDCs start as single AZ; turn on
+*Advanced* to change any SDDC. In a stretched SDDC:
 
 - Cluster-1 is always stretched. Tick other clusters to stretch them too.
 - A stretched cluster holds the full workload in each AZ, up to 16 hosts (8 per AZ). Its host count can be left on Auto or set

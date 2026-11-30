@@ -9,6 +9,18 @@ How to add an entry: under the date, one line per change in plain language, grou
 ## 30 Nov 2026
 
 **Added**
+- **Advanced: set each SDDC and cluster** (SDDC design). A list of every SDDC and cluster where each SDDC can get its own AWS region
+  and type, and each cluster its own host type, stretching and (stretched) hosts. Every setting inherits the top-level choice
+  (project region, Host type card, Use stretched clusters) until changed; changes are highlighted and *Reset all* clears them.
+  Each cluster is sized on its own host type (cores, memory, drives, CPU performance, ESA/OSA overheads) and the rest re-sizes.
+  An SDDC in another region takes only groups placed in it; its region's rules apply (i4i where i7i isn't offered, single AZ where
+  stretched clusters aren't). Results, diagram, report and Excel show regions and host types; the results give the mix by type.
+  The per-SDDC stretched picks moved here from under *Use stretched clusters*.
+
+**Results**: unchanged without Advanced settings (all locked cases identical). Saved sizings with per-SDDC stretched picks open
+with Advanced on, so they size as before.
+
+**Added**
 - **CPU performance per host type.** Each host card shows its CPU performance relative to i4i.metal (1.00): 1.23 for
   i7i.metal-24xl and i7ie.metal-24xl, AWS's "23% improved compute performance" over I4i. The workload runs at the CPU ratio ×
   that factor in vCPU per core (4.92 on i7i). It's set on the host card for that host type only, not in Sizing policy; 1.00

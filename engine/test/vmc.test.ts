@@ -625,3 +625,54 @@ test("VMC report topology: one figure per SDDC, split between cluster rows when 
   assert.match(t, /HCX on a 2-host Cluster-1 \(SDDC 1\) is supported best-effort only/); assert.match(t, /at least 64 MHz of CPU reservation must be free/); assert.match(t, /only the Baseline policy is available/);
   assert.doesNotMatch(api.size(S0({ hcxOn: true }), [manual(20000, 80000, false)]).warnings.map((w: any) => w.t).join(" "), /best-effort/);
 });
+
+test("VMC Advanced: host type per cluster and region per SDDC; settings inherit the top-level choices; off sizes on those; no settings = identical", async () => {
+  const vm = await import("node:vm");
+  const { vmcEngineSource } = await import("../baseline/vmc.mjs");
+  const ctx: any = {}; vm.createContext(ctx);
+  vm.runInContext(`${readFileSync(new URL("../../vmc-sizing/regions.js", import.meta.url), "utf8")}\n${vmcEngineSource()}\nglobalThis.A = { size, DEFAULTS, hostCapacity };`, ctx);
+  const A = ctx.A, J = (x: any) => JSON.parse(JSON.stringify(x));
+  const S = (o: object = {}) => ({ ...J(A.DEFAULTS), tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, region: "us-east-1", adv: true, ...o });
+  const G = (n: string, vcpu: number, ram: number, tib: number, opts: object = {}) => ({ id: n, name: n, include: true, values: { vms: Math.round(vcpu / 4), vcpu, vramGiB: ram, usedTiB: tib, allocTiB: tib, templTiB: 0 }, opts: { place: "auto", drTo: "", ...opts } });
+  const g = [G("app", 20000, 60000, 300), G("db", 4000, 30000, 100, { place: "own" })];
+  const base = A.size(S(), g);
+  // no Advanced settings: the same result as without Advanced at all
+  assert.equal(JSON.stringify(base), JSON.stringify(A.size(S({ adv: undefined }), g)));
+  // a cluster on another host type: that cluster on i4i, everything after it re-sized, totals by type
+  const pick = A.size(S({ hostSel: { 1: { 3: "i4i.metal" } } }), g), c3 = pick.sddcs[0].clusters[2];
+  assert.equal(c3.hostId, "i4i.metal"); assert.equal(c3.hostCores, 64); assert.ok(pick.sddcs[0].clusters.every((c: any, i: number) => i === 2 ? true : !c.hostId));
+  assert.ok(pick.bom && pick.bom.length === 2 && pick.bom.reduce((a: number, b: any) => a + b.hosts, 0) === pick.hosts);
+  assert.equal(pick.cores, pick.sddcs.flatMap((x: any) => x.clusters).reduce((a: number, c: any) => a + c.total * c.hostCores, 0));
+  // i4i's cores count 1.00, i7i's 1.23: the workload on the i4i cluster is scaled by 1.23 / 1.00
+  const share = c3.share, pool = pick.pools.find((q: any) => q.key === c3.pool);
+  assert.ok(Math.abs(c3.d.cores - pool.cores * share * 1.23) < 1e-6, "an i4i cluster needs 1.23 × the i7i cores for the same workload");
+  // Cluster-1 on another host type sizes the appliances on it
+  assert.equal(A.size(S({ hostSel: { 1: { 1: "i4i.metal" } } }), g).sddcs[0].clusters[0].hostId, "i4i.metal");
+  // Advanced off: settings kept but not used
+  assert.equal(A.size(S({ adv: false, hostSel: { 1: { 3: "i4i.metal" } }, sddcRegion: { 2: "eu-west-2" } }), g).hosts, base.hosts);
+  // an SDDC in another region takes only the workload placed in it
+  const g2 = [G("app", 20000, 60000, 300), G("uk", 4000, 16000, 50, { place: "sddc:2" })];
+  const uk = A.size(S({ sddcRegion: { 2: "eu-west-2" } }), g2);
+  assert.equal(uk.sddcs[1].region, "eu-west-2"); assert.ok(!uk.sddcs[0].region);
+  assert.ok(uk.sddcs[1].clusters.every((c: any) => c.groups.every((n: string) => n === "uk")), "only the placed group");
+  // a region without i7i: that SDDC's clusters default to i4i, with the reason
+  const hk = A.size(S({ sddcRegion: { 2: "ap-east-1" } }), g2);
+  assert.ok(hk.sddcs[1].clusters.every((c: any) => c.hostId === "i4i.metal")); assert.ok(hk.warnings.some((w: any) => /SDDC 2 is in Asia Pacific \(Hong Kong\), which isn't on Broadcom's i7i/.test(w.t)));
+  // a region without stretched clusters: that SDDC is single AZ
+  const nc = A.size(S({ stOn: true, azDefault: "all", sddcRegion: { 2: "us-west-1" } }), g2);
+  assert.ok(nc.sddcs[0].stretched && !nc.sddcs[1].stretched);
+  // an SDDC in another region with nothing placed: reported
+  assert.ok(A.size(S({ sddcRegion: { 2: "eu-west-2" }, sddcCount: 2 }), [G("app", 20000, 60000, 300)]).warnings.some((w: any) => /SDDC 2 \(Europe \(London\)\) has no workload placed/.test(w.t)));
+  // a pick on a cluster this plan doesn't have: kept and reported
+  assert.ok(A.size(S({ hostSel: { 1: { 40: "i4i.metal" } } }), g).pickMiss.some((q: any) => q.cl === 40));
+  // comparing host types puts every cluster on that type
+  assert.equal(A.size(S({ hostSel: { 1: { 3: "i4i.metal" } } }), g, { hostId: "i7i.metal-24xl" }).hosts, base.hosts);
+  // host-based sizing: a cluster's host type applies
+  const hb = A.hostCapacity(S({ sizeBy: "hosts", hbLayout: [[4, 8]], hostSel: { 1: { 2: "i4i.metal" } } }));
+  assert.equal(hb.sddcs[0].clusters[1].hostId, "i4i.metal");
+  // the page: the switch, the list's controls, inheritance labels, saved settings
+  assert.match(page, /<input type="checkbox" id="adv" data-k="adv"> Advanced: set each SDDC and cluster/);
+  for (const a of ["data-reg=", "data-hsel=", "data-az=", "data-stp=", "data-sth=", "data-advreset"]) assert.ok(page.includes(a), a);
+  assert.match(page, /Default \(\$\{esc\(dh\.id\)\}\)/); assert.match(page, /Project region\$\{proj \? ` \(\$\{esc\(proj\.name\)\}\)` : ""\}/);
+  assert.match(page, /S\.adv = src\.adv !== undefined \? !!src\.adv : \[S\.azSel, S\.stSel, S\.stHosts, S\.hostSel, S\.sddcRegion\]/);
+});
