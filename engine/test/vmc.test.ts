@@ -515,7 +515,7 @@ test("VMC method: the values of this sizer's method before Dec 2026 still give i
     const old = JSON.parse(readFileSync(new URL(`../fixtures/_rvtools/golden-vmc-classic/${c.name}.json`, import.meta.url), "utf8"));
     assert.equal(strip(runVmc(api, { ...c, settings: classicOf(api, c.settings) }, san.files)), strip(old), c.name);
   }
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(api.CLASSIC)), { cpuUtil: 100, memUtil: 100, memOvEsa: 18, memOvOsa: 18, vsanOvEsa: 0, vsanOvOsa: 0, haSpare: 0, acFullHost: false, mgmtCpuRatio: 0, maxVmsHost: 0, vmOverhead: 3, mgmtStorTiB: 10.1 });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(api.CLASSIC)), { clBalance: false, cpuUtil: 100, memUtil: 100, memOvEsa: 18, memOvOsa: 18, vsanOvEsa: 0, vsanOvOsa: 0, haSpare: 0, acFullHost: false, mgmtCpuRatio: 0, maxVmsHost: 0, vmOverhead: 3, mgmtStorTiB: 10.1 });
   // saved sizings from before v8 load with those values; their one vSAN memory figure becomes both host memory overheads
   assert.match(page, /\(o\.v \|\| 0\) < 8 \? CLASSIC : \{\}, \(o\.v \|\| 0\) < 6 \? CONSERVATIVE : \{\}, keep\);/);
   assert.match(page, /if \(\(o\.v \|\| 0\) < 8 && src\.vsanMemGiB !== undefined\) S\.memOvEsa = S\.memOvOsa = /);
@@ -530,7 +530,11 @@ test("VMC method: CPU and memory utilization scale demand (a group's peak replac
   assert.ok(Math.abs(pool(peak).cores - 4000 * 0.4 / 0.8 / 1.23) < 1e-9, "Peak CPU % replaces the utilization (and gets the host's CPU performance factor)");
   // 3,000 small VMs: the VMs-per-host limit decides
   const many = one({}, { vms: 3000, vcpu: 3000, vramGiB: 3000 });
-  assert.equal(many.limiter, "VMs"); assert.ok(many.sddcs[0].clusters.filter((c: any) => c.role === "work").reduce((a: number, c: any) => a + c.compute, 0) >= 15);
+  assert.equal(many.limiter, "VMs");
+  // 200 per host across every host, the HA admission-control host too (Broadcom's sizer: 3,000 VMs -> 15 hosts, 3,001 -> 16)
+  const wl = (r: any) => r.sddcs[0].clusters.filter((c: any) => c.role === "work").reduce((a: number, c: any) => a + c.total, 0);
+  assert.equal(wl(many), 15, "3,000 VMs: 15 hosts with N+1, not 16");
+  assert.equal(wl(one({}, { vms: 3001, vcpu: 3001, vramGiB: 3001 })), 16, "3,001 VMs: 16");
   assert.notEqual(one({ maxVmsHost: 0 }, { vms: 3000, vcpu: 3000, vramGiB: 3000 }).limiter, "VMs", "0 = no limit");
   // the vSAN overhead comes off raw before the free-space reserve, by vSAN architecture
   const c = one({}).sddcs[0].clusters[1], h = api.HOSTS.find((x: any) => x.id === api.DEFAULTS.hostType);
@@ -803,4 +807,20 @@ test("VMC host-based Hosts card: no Set n clusters × m hosts row; + Cluster cop
   assert.ok(!/data-hbfill|data-hbn=|data-hbh=|clusters × <input/.test(page), "the Set … Apply row is gone");
   assert.match(page, /else if \(t\.dataset\.hbadd\) \{ const l = L\[\+t\.dataset\.hbadd\]; l\.push\(l\[l\.length - 1\]\); \}/);
   assert.match(page, /A new cluster starts with the last cluster's hosts\./);
+});
+
+test("VMC matches Broadcom's VMware Cloud Sizer (v5.7.1, run 30 Nov 2026 at its defaults, vSAN only): hosts and cluster split", () => {
+  // Broadcom Advanced Sizer (Non-VDI), every default (4 vCPU/core, 30% CPU, 100% memory, 1.25 RAM ratio, 1.25 compression,
+  // FTT auto, N+1), host type fixed, vSAN Only. Workload: VMs × vCPU / GiB RAM / GiB storage per VM. i7i at Broadcom's own 1.00.
+  const G = (n: number, v: number, r: number, st: number) => [{ id: 1, name: "w", source: "manual", include: true, values: { vms: n, vcpu: n * v, vramGiB: n * r, usedTiB: n * st / 1024, allocTiB: n * st / 1024, templTiB: 0 }, opts: { place: "auto", drTo: "" } }];
+  const run = (host: string, w: number[]) => api.size(S0({ hostType: host, hostPerf: { [host]: 1 } }), G(w[0], w[1], w[2], w[3])).sddcs.flatMap((x: any) => x.clusters.map((c: any) => c.total)).join("+");
+  const BROADCOM: [string, number[], string][] = [
+    ["i4i.metal", [500, 2, 4, 200], "8"], ["i4i.metal", [2000, 2, 4, 50], "10"], ["i4i.metal", [3000, 1, 1, 10], "15"],
+    ["i4i.metal", [1000, 8, 16, 50], "15"], ["i4i.metal", [800, 2, 32, 50], "12+12"], ["i4i.metal", [3000, 4, 16, 100], "15+15+14"],
+    ["i4i.metal", [50, 2, 4, 100], "2"], ["i4i.metal", [137, 2, 6, 115], "3"], ["i4i.metal", [1500, 4, 8, 300], "16+16"],
+    ["i7i.metal-24xl", [500, 2, 4, 200], "10"], ["i7i.metal-24xl", [2000, 2, 4, 50], "11"], ["i7i.metal-24xl", [1000, 8, 16, 50], "11+10"],
+    ["i7i.metal-24xl", [800, 2, 32, 50], "16+16"], ["i7i.metal-24xl", [2000, 8, 8, 30], "14+13"], ["i7i.metal-24xl", [3000, 4, 16, 100], "15+15+15+14"],
+    ["i7i.metal-24xl", [300, 4, 8, 100], "4"], ["i7i.metal-24xl", [3001, 1, 1, 10], "16"],
+  ];
+  for (const [h, w, want] of BROADCOM) assert.equal(run(h, w), want, `${h} ${w.join("/")}`);
 });
