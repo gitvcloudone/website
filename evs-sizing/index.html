@@ -806,6 +806,10 @@ function cidrFor(hosts, stretched) {
 const DEFAULTS = {
   hostType: "i7i.metal-24xl", profile: "Auto", stOn: false, azSel: {}, azDefault: "first", appliance: "auto",
   // Host-based sizing: sizeBy "hosts" sizes how many average VMs fit on a set number of hosts (hbLayout: hosts per cluster, per environment)
+  // Slots for later roadmap steps (empty until then, kept in saved designs): sizing policy by fleet { "<fleet>": id }, by environment
+  // { "<env>": id } and by cluster { "<env>": { "<cluster>": id } } (step 3); outside sites that aren't sized here, for example an
+  // on-premises source or DR site [{ name, kind }] (step 5).
+  policyFleet: {}, policyEnv: {}, policyCl: {}, sites: [],
   fleetSplit: {},   // host-based: how each fleet's hosts split over its environments { "<fleet>": "fill" | "even" } (fill by default)
   envName: {},   // a renamed domain { "<environment>": "Prod WLD" } (names are "Fleet 1 · WLD-01" by default)
   sizeBy: "workload", avg: { vcpu: 4, ram: 8, stor: 60 }, hbLayout: [[4]],
@@ -1159,13 +1163,13 @@ function buildPools(s, groups, h, cfgs, maxPin) {
     return pools.get(key);
   };
   get({ stretched: st });                                   // the main pool always exists (Cluster-1); with stretched clusters on, single-AZ groups get a second main pool
-  const pinOf = (v) => { const m = /^sddc:(\d+)$/.exec(v || ""); return m ? +m[1] : 0; };
+  const pinOf = (v) => { const m = /^(?:sddc|own):(\d+)$/.exec(v || ""); return m ? +m[1] : 0; };   // own:N = own clusters in environment N
   const ramRatio = Math.max(1, s.ramRatio), cpuU = pctOf(s.cpuUtil, 100), memU = pctOf(s.memUtil, 100), pf = perfOf(s, h);
   for (const gr of groups) {
     if (!gr.include) continue;
     const v = gr.values, o = gr.opts || {};
     const stretched = st && o.stretch !== false;
-    let pin = pinOf(o.place), own = o.place === "own" ? gr.name : "";
+    let pin = pinOf(o.place), own = o.place === "own" || /^own:\d+$/.test(o.place || "") ? gr.name : "";
     if (pin && (!maxPin || pin > maxPin)) { if (maxPin) miss.push({ group: gr.name, kind: "place", n: pin }); pin = 0; }
     const p = get({ stretched, own, pin });
     const vcpu = (Number(v.vcpu) || 0) * g, vram = (Number(v.vramGiB) || 0) * (1 + s.vmOverhead / 100) * g;
@@ -1557,7 +1561,7 @@ function size(s, groups, opts = {}) {
   const need0 = planSddcs(buildPools(s, groups, h, cfg, 0), cfg, s, 0).sd.length;
   // Pins may name any environment up to the larger of the set count and the environments needed, plus new environments numbered on in sequence (2, 3, …)
   const pinsUsed = [...new Set(groups.filter(gr => gr.include && gr.opts).flatMap(gr => [gr.opts.place, gr.opts.drTo])
-    .map(v => { const m = /^sddc:(\d+)$/.exec(v || ""); return m ? +m[1] : 0; }).filter(Boolean))].sort((x, y) => x - y);
+    .map(v => { const m = /^(?:sddc|own):(\d+)$/.exec(v || ""); return m ? +m[1] : 0; }).filter(Boolean))].sort((x, y) => x - y);
   let pinMax = Math.max(want0, need0);
   for (const k of pinsUsed) if (k <= pinMax + 1) pinMax = Math.max(pinMax, k);
   const maxPin = pinMax + 1;   // choices offered: every valid environment plus one new one
@@ -2315,14 +2319,16 @@ $("resetfleet").addEventListener("click", () => {
 
 // ---------- workload groups ----------
 // Place in / Protect to choices come from the current sizing: environments in the plan, plus one new environment.
-const PLACE_TIP = "<b>Auto</b>: shares Cluster-1 and the workload clusters, spread over the environments. <b>Own clusters</b>: this group gets clusters of its own. <b>Environment n</b>: runs only in that environment (sharing its Cluster-1 when nothing else is there). The list follows the current sizing; if a chosen environment drops out after a change, the group is placed automatically and the choice comes back when the environment does.";
+const PLACE_TIP = "<b>Auto</b>: shares Cluster-1 and the workload clusters, spread over the environments. <b>Own clusters</b>: this group gets clusters of its own. <b>A domain</b> (Fleet 1 · WLD-01): runs only in that EVS environment (sharing its Cluster-1 when nothing else is there). <b>A domain · own clusters</b>: its own clusters in that environment, so they can have their own sizing policy. The list follows the current sizing; if a chosen environment drops out after a change, the group is placed automatically and the choice comes back when the environment does.";
 const DR_TIP = "Protect this group with VMware Live Recovery to another environment. <b>Storage only</b> adds its replicas to the target. <b>Full failover</b> also reserves its CPU and RAM there. Pin the group to a different environment with Place in, so the source and replica aren't in the same environment.";
 function maxSddc() { return last ? last.maxPin : 1; }
 function sddcLabel(k) { const n = last ? last.n : 0, rg = S.adv && (S.sddcRegion || {})[String(k)]; return `${EN(k)}${rg ? ` · ${(regionInfoOf(rg) || { name: rg }).name}` : ""}${k > n ? " (new)" : ""}`; }
+// a Place in / Protect to value in words: "Fleet 1 · WLD-01", "Fleet 1 · WLD-01 · own clusters"
+function placeName(v) { const m = /^(sddc|own):(\d+)$/.exec(v || ""); return m ? `${EN(+m[2])}${m[1] === "own" ? " · own clusters" : ""}` : v === "own" ? "Own clusters" : v === "auto" ? "Auto" : v || ""; }
 function placeOptions(v, noAuto) {
-  const m = maxSddc(), cur = /^sddc:(\d+)$/.exec(v || "");
-  const opts = [["auto", "Auto"], ["own", "Own clusters"], ...Array.from({ length: m }, (_, i) => ["sddc:" + (i + 1), sddcLabel(i + 1)])];
-  if (cur && +cur[1] > m) opts.push([v, `${EN(cur[1])} (not in the current plan)`]);
+  const m = maxSddc(), cur = /^(sddc|own):(\d+)$/.exec(v || "");
+  const opts = [["auto", "Auto"], ["own", "Own clusters"], ...Array.from({ length: m }, (_, i) => [["sddc:" + (i + 1), sddcLabel(i + 1)], ["own:" + (i + 1), `${sddcLabel(i + 1)} · own clusters`]]).flat()];
+  if (cur && +cur[2] > m) opts.push([v, `${EN(cur[2])}${cur[1] === "own" ? " · own clusters" : ""} (not in the current plan)`]);
   return opts.map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${t}</option>`).join("");
 }
 function drOptions(v) {
@@ -2934,12 +2940,12 @@ function regionOpts(v) {
 // environments of up to Max hosts per environment, filled in order (Fill) or evenly (Even); + Workload domain rebalances the fleet
 // evenly. Per-environment settings are keyed by environment number, so adding or removing one renumbers the ones after it (ENV_MAPS,
 // and the Place in and Protect to choices of workload groups). Undo takes back the last change made on the card.
-const ENV_MAPS = ["envRole", "envName", "envEdges", "extCl", "hostSel", "sgHosts", "sddcRegion", "tierSel", "stSel", "stHosts", "azSel"];
+const ENV_MAPS = ["envRole", "envName", "envEdges", "extCl", "hostSel", "sgHosts", "sddcRegion", "tierSel", "stSel", "stHosts", "azSel", "policyEnv", "policyCl"];
 function renumberEnvs(f) {   // f(k) -> new number, or 0 to drop
   for (const m of ENV_MAPS) { const o = {}; for (const [k, v] of Object.entries(S[m] || {})) { const n = f(+k); if (n > 0) o[String(n)] = v; } S[m] = o; }
   for (const g of groups) for (const key of ["place", "drTo"]) {
-    const mt = /^sddc:(\d+)$/.exec((g.opts || {})[key] || ""); if (!mt) continue;
-    const n = f(+mt[1]); if (n > 0) g.opts[key] = `sddc:${n}`; else delete g.opts[key];
+    const mt = /^(sddc|own):(\d+)$/.exec((g.opts || {})[key] || ""); if (!mt) continue;
+    const n = f(+mt[2]); if (n > 0) g.opts[key] = `${mt[1]}:${n}`; else delete g.opts[key];
   }
 }
 const insertEnv = (at) => renumberEnvs(k => (k >= at ? k + 1 : k));
@@ -2970,9 +2976,10 @@ function renderAzSel(r) {
     const x = r && r.sddcs ? r.sddcs[k - 1] : null, reg = (S.sddcRegion || {})[String(k)] || "", nm = nameAt(k), own = (S.envName || {})[String(k)] || "";
     const na = x ? x.clusters.length : hb ? (L[k - 1] || []).length : 0;
     const info = x ? `${nf(x.total)} hosts · ${na} cluster${na === 1 ? "" : "s"}${hb ? ` · ${nf(x.vms)} VMs` : ""}` : hb ? `${nf(envHosts(k))} hosts` : "";
+    const pol = `Sizing policy: ${esc(((S.policyEnv || {})[String(k)]) || ((S.policyFleet || {})[String(nm.fleet)]) || "global (Sizing policy card)")}`;
     const dh = defaultHostAt(S, k, h0), roleV = (S.envRole || {})[String(k)] || "";
     const dn = { wld: "workload domain", instance: "additional instance", fleet: "new fleet" }[S.envRoleDefault] || "workload domain";
-    const head = `<div class="tsel envh"><div class="nm"><span class="row" style="gap:6px;align-items:baseline"><b>Fleet ${nm.fleet} ·</b><input type="text" class="ename${own ? " ovr" : ""}" data-ename="${k}" value="${esc(own)}" placeholder="${esc(nm.auto)}" maxlength="40" aria-label="${esc(nm.full)} name"><span class="tag">EVS environment</span></span><span>${info}</span></div>
+    const head = `<div class="tsel envh"><div class="nm"><span class="row" style="gap:6px;align-items:baseline"><b>Fleet ${nm.fleet} ·</b><input type="text" class="ename${own ? " ovr" : ""}" data-ename="${k}" value="${esc(own)}" placeholder="${esc(nm.auto)}" maxlength="40" aria-label="${esc(nm.full)} name"><span class="tag">EVS environment</span></span><span>${info}${info ? " · " : ""}${pol}</span></div>
       <div class="row" style="gap:8px">
       <select data-reg="${k}" class="${reg ? "ovr" : ""}" aria-label="${esc(nm.full)} region">${regionOpts(reg)}</select>
       ${k > 1 ? `<select data-role="${k}" class="${roleV ? "ovr" : ""}" aria-label="${esc(nm.full)} role"><option value="" ${!roleV ? "selected" : ""}>Default (${dn})</option><option value="wld" ${roleV === "wld" ? "selected" : ""}>Workload domain</option><option value="instance" ${roleV === "instance" ? "selected" : ""}>Additional instance</option><option value="fleet" ${roleV === "fleet" ? "selected" : ""}>New fleet</option></select>` : ""}
@@ -3720,7 +3727,7 @@ async function exportXlsx() {
     "Peak CPU %", "Peak RAM %", "Needs AZ resilience", "Place in", "Protect to", "Recovery", "Snapshot CPU %", "Snapshot RAM active %", "Snapshot RAM consumed %"],
     ...groups.map(g => { const o = g.opts || {}, sn = (g.meta && g.meta.snap) || {};
       return [g.name, g.source, g.include ? "yes" : "no", ...FIELDS.map(([k, , d]) => +Number(g.values[k] || 0).toFixed(d)), [...g.over].join(", "),
-        o.cpuPeak || "", o.ramPeak || "", st ? (o.stretch !== false ? "yes" : "no") : "", (o.place || "auto").replace("sddc:", "Environment "), o.drTo ? o.drTo.replace("sddc:", "Environment ") : "", o.drTo ? (o.drMode === "full" ? "full failover" : "storage only") : "",
+        o.cpuPeak || "", o.ramPeak || "", st ? (o.stretch !== false ? "yes" : "no") : "", placeName(o.place || "auto"), o.drTo ? placeName(o.drTo) : "", o.drTo ? (o.drMode === "full" ? "full failover" : "storage only") : "",
         pc(sn.cpuPct), pc(sn.actPct), pc(sn.conPct)]; })]), "Workload");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["environment", "Component", "vCPU", "RAM GB", "Disk GB"],
     ...r.sddcs.flatMap((x, ii) => x.mgmt.items.map(i => [ii + 1, i.name, i.vcpu, i.ram, i.disk !== undefined ? i.disk : Math.round(i.stor * 1024)])),
@@ -3833,6 +3840,10 @@ function applySettings(o) {
   S.envRole = objOf(src.envRole, x => ["wld", "instance", "fleet"].includes(x));
   S.envName = Object.fromEntries(Object.entries(src.envName && typeof src.envName === "object" ? src.envName : {}).filter(([k, v]) => +k > 0 && typeof v === "string" && v.trim()).map(([k, v]) => [k, v.trim().slice(0, 40)]));
   S.envEdges = objOf(src.envEdges, x => x && typeof x === "object");
+  { const str = (o) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k, v]) => +k > 0 && typeof v === "string" && v).map(([k, v]) => [k, v.slice(0, 80)]));
+    S.policyFleet = str(src.policyFleet); S.policyEnv = str(src.policyEnv);
+    S.policyCl = Object.fromEntries(Object.entries(src.policyCl && typeof src.policyCl === "object" ? src.policyCl : {}).filter(([k]) => +k > 0).map(([k, v]) => [k, str(v)]).filter(([, v]) => Object.keys(v).length));
+    S.sites = (Array.isArray(src.sites) ? src.sites : []).filter(x => x && typeof x.name === "string").slice(0, 20).map(x => ({ name: x.name.slice(0, 60), kind: ["onprem", "region", "other"].includes(x.kind) ? x.kind : "other" })); }
   S.extCl = Object.fromEntries(Object.entries(src.extCl && typeof src.extCl === "object" ? src.extCl : {}).filter(([k, v]) => +k > 0 && v && typeof v === "object")
     .map(([k, v]) => [k, Object.fromEntries(Object.entries(v).filter(([c, o]) => +c > 0 && o && typeof o === "object"))]).filter(([, v]) => Object.keys(v).length));
   if (!["global", "cluster"].includes(S.extScope)) S.extScope = "global";

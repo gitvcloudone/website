@@ -6,6 +6,16 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: Place in a domain's own clusters
+
+**Added**
+- Place in offers each domain's own clusters ("Fleet 1 · WLD-01 · own clusters"): the group runs in that EVS environment in clusters
+  of its own, ready for a sizing policy of their own. Excel names Place in and Protect to by domain.
+- Each domain shows its sizing policy (global for now); the design file has empty slots for policies by fleet, domain and cluster,
+  and for outside sites (an on-premises source or DR site), which the next roadmap steps fill.
+
+**Results**: unchanged.
+
 ## 1 Dec 2026: Auto defaults on the fleet design card
 
 **Changed**

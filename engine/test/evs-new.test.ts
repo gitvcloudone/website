@@ -400,3 +400,16 @@ test("EVS Auto defaults (Dec 2026): management domain, workload domain NSX Manag
   const sc = (o: any, n: number) => api.fedOf({ ...api.DEFAULTS, fedOn: true, ...o }, n).scope;
   assert.equal(sc({}, 3), "wld"); assert.equal(sc({ envRoleDefault: "instance" }, 3), "mgmt"); assert.equal(sc({ envRole: { 3: "instance", 4: "wld" } }, 4), "both"); assert.equal(sc({}, 1), "mgmt");
 });
+
+test("EVS Place in a domain's own clusters; slots for policies and outside sites (Dec 2026)", () => {
+  const G2 = [{ ...G[0], name: "Apps", values: { vms: 1500, vcpu: 6000, vramGiB: 24000, usedTiB: 150, allocTiB: 150, templTiB: 0 } },
+    { ...G[0], name: "SQL", opts: { place: "own:2" }, values: { vms: 40, vcpu: 320, vramGiB: 2560, usedTiB: 40, allocTiB: 40, templTiB: 0 } }];
+  const r = api.size(S({ sddcCount: 2 }), G2);
+  const sqlCl = Array.from(r.sddcs[1].clusters).filter((c: any) => Array.from(c.groups || []).join(",").includes("SQL"));
+  assert.ok(sqlCl.length >= 1, "SQL runs in environment 2");
+  assert.ok(sqlCl.every((c: any) => Array.from(c.groups).every((g: any) => /SQL/.test(g))), "in clusters of its own");
+  assert.ok(!Array.from(r.sddcs[0].clusters).some((c: any) => Array.from(c.groups || []).join(",").includes("SQL")));
+  assert.match(page, /\["own:" \+ \(i \+ 1\), `\$\{sddcLabel\(i \+ 1\)\} · own clusters`\]/);
+  for (const k of ["policyFleet", "policyEnv", "policyCl", "sites"]) assert.ok(k in api.DEFAULTS, k);
+  assert.match(page, /"policyEnv", "policyCl"\];/, "policy slots renumber with the environments");
+});
