@@ -14,8 +14,8 @@ every change, and merge only when David says so.
 |---|---|---|---|
 | 0 | Plan written down, download file names, small items | EVS, VMC | Done 1 Dec (#62) |
 | 1 | Average VM size default and blank boxes | EVS, VMC | Done 1 Dec |
-| 2 | VCF fleet design card (shared component) | EVS (VCF later) | Names (#67), card (#68), Auto defaults; Place in by cluster next |
-| 3 | Sizing policies (shared engine) | EVS, VMC, VCF | Planned |
+| 2 | VCF fleet design card (shared component) | EVS (VCF later) | Done 1 Dec (#67 names, #68 card, #69 Auto, Place in and slots) |
+| 3 | Sizing policies (shared engine) | EVS, VMC, VCF | Next |
 | 4 | Deployment workbook (IP plan, DNS, routing) | EVS | Planned |
 | 5 | Disaster recovery | EVS | Later; step 2 must leave room for it |
 | 6 | VCF Design Studio on the shared pieces | VCF | After steps 2 and 3 |
@@ -77,7 +77,8 @@ Environments and clusters goes away; results become read-only.
 - Messages and choices use names ("Fleet 1 · WLD-02 has no NSX Edge pair"; "Standby Global Manager: Fleet 2 · Management").
 - Saved designs keep a hidden number per environment so older sizings load.
 
-**Workload placement:** "Place in" can point at a fleet, a domain or a single cluster (needed for policies in step 3).
+**Workload placement:** "Place in" can point at a domain or at that domain's own clusters ("Fleet 1 · WLD-01 · own clusters"),
+which step 3 gives a policy. Placing in a whole fleet (any of its domains) isn't built: Auto already spreads over the environments.
 
 **Room left for later steps (no rework):**
 - An empty policy slot on every fleet, domain and cluster, and a place on each block where the policy will show (step 3).
