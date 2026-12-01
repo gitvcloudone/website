@@ -25,7 +25,8 @@ Excel, Word and PDF export checks, change logs and docs updated, screenshots to 
 
 ## Step 1: average VM size
 
-- Host-based sizing's average VM defaults to **4 vCPU, 8 GiB RAM, 60 GiB storage** (storage was 200 GiB).
+- Host-based sizing's average VM defaults to **4 vCPU, 8 GiB RAM, 60 GiB storage** (storage was 200 GiB). VMC stays at 200 GiB storage,
+  Broadcom VMware Cloud Sizer's default (David, 1 Dec).
 - Fix: the three boxes show blank while the sliders sit mid-way. They must show their values on first load, with the sliders
   matching. A test checks the boxes are filled.
 - Results: host-based sizings on the default VM can fit more VMs when storage is the limit. List before and after in both

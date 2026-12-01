@@ -8,22 +8,11 @@ How to add an entry: under the date, one line per change in plain language, grou
 
 ## 1 Dec 2026: average VM size
 
-**Changed**
-- Host-based sizing's average VM is 4 vCPU, 8 GiB RAM and **60 GiB** storage by default (storage was 200 GiB). Broadcom's
-  VMware Cloud Sizer starts at 200 GiB per VM; set 200 to compare with it.
-
 **Fixed**
 - The three average VM boxes were blank on a new host-based sizing (before any cluster was added); they now show their values
-  and the sliders match.
+  (4 vCPU, 8 GiB RAM, 200 GiB storage, Broadcom VMware Cloud Sizer's defaults) and the sliders match.
 
-**Results** at the default settings with the default VM (VMs that fit, before → now). Storage was the limit at 200 GiB on
-i4i and i7i; i7ie (more NVMe) doesn't change. Saved sizings keep their own VM size.
-
-| Hosts | i4i.metal | i7i.metal-24xl | i7ie.metal-24xl |
-|---|---|---|---|
-| 4 | 256 → 426 | 184 → 306 | 306 → 306 |
-| 8 | 542 → 1,031 | 399 → 751 | 751 → 751 |
-| 4 + 8 | 828 → 1,475 | 613 → 1,075 | 1,075 → 1,075 |
+**Results**: unchanged. (For a few minutes on 1 Dec the default storage was 60 GiB; it's back to 200 GiB to match Broadcom.)
 
 ## 1 Dec 2026: download names
 

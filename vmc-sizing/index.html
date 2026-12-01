@@ -712,7 +712,7 @@ function cidrFor(hosts, stretched) {
 const DEFAULTS = {
   hostType: "i7i.metal-24xl", stOn: false, azSel: {}, azDefault: "first", appliance: "auto",
   // Host-based sizing: sizeBy "hosts" sizes how many average VMs fit on a set number of hosts (hbLayout: hosts per cluster, per SDDC)
-  sizeBy: "workload", avg: { vcpu: 4, ram: 8, stor: 60 }, hbLayout: [[4]],   // azSel: { "<SDDC number>": "single" } (unlisted SDDCs are stretched when stOn)
+  sizeBy: "workload", avg: { vcpu: 4, ram: 8, stor: 200 }, hbLayout: [[4]],   // azSel: { "<SDDC number>": "single" } (unlisted SDDCs are stretched when stOn)
   stSel: {}, stHosts: {}, sgHosts: {},   // sgHosts { "<SDDC>": { "<cluster>": hosts } }: a single-AZ cluster's set size (2-16). Stretched cluster picks: stSel { "<SDDC>": [cluster numbers] }, stHosts { "<SDDC>": { "<cluster>": hosts } }
   // Sizing policy: the Broadcom VMware Cloud Sizer's method (v5.7, calibrated with its reports; see METHOD below). Every value is editable.
   cpuRatio: 4, cpuUtil: 30, memUtil: 100, memReserve: 0, memFill: 100, ramRatio: 1.25, vmOverhead: 0, growth: 0,
