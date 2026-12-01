@@ -72,9 +72,11 @@ input[type=text], textarea { font-family: var(--body); }
 .advr { border-bottom: 1px solid var(--line); font-size: 13px; }
 .advr select { width: 100%; font-family: var(--body); }
 .advr input[type=number] { width: 70px; }
+.advx .advh, .advx .advr { grid-template-columns: minmax(120px, 1fr) 150px minmax(80px, 150px) 64px 64px; }
+.excell { flex-wrap: nowrap; min-width: 0; }
 #azsel select { font-family: var(--body); max-width: 300px; }
 #azsel select.ovr, #azsel input.ovr { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-soft); }
-@media (max-width: 620px) { .advh { display: none; } .advr { grid-template-columns: 1fr 1fr; } .advr > span:first-child { grid-column: 1 / -1; } }
+@media (max-width: 620px) { .advh { display: none; } .advr, .advx .advr { grid-template-columns: 1fr 1fr; } .advr > span:first-child { grid-column: 1 / -1; } .advr > .excell { grid-column: 1 / -1; flex-wrap: wrap; } }
 .hostcard .perf { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .hostcard .perf input { width: 70px; padding: 2px 6px; height: 28px; }
 input:focus-visible, select:focus-visible, button:focus-visible, textarea:focus-visible, .hostcard:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -422,7 +424,7 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
 <header class="top"><div class="topin">
   <h1>VMware Cloud on AWS Advanced Sizer</h1>
   <p>Hosts, SDDCs and clusters from RVTools or manual totals, or how many VMs fit on your hosts · single-AZ or stretched</p>
-  <ul class="notes"><li id="sddcver"></li><li>Everything you enter, including RVTools files, is processed and saved in this browser only. Nothing is uploaded or stored on a server.</li></ul>
+  <ul class="notes"><li><span id="sddcver"></span> <a href="#disclaimer">Disclaimer</a></li><li>Everything you enter, including RVTools files, is processed and saved in this browser only. Nothing is uploaded or stored on a server.</li></ul>
 </div></header>
 
 <div class="wrap">
@@ -583,7 +585,10 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
     </div>
     <p class="hint" style="margin:0">Guest used = space used inside the VMs (RVTools vPartition); allocated = provisioned disk size (vDisk). Space efficiency ratio is vSAN compression only: VMC i4i/i7i don't dedupe. Free-space reserve: 20% by default (Broadcom VMC Sizer), so vSAN stays below Elastic DRS's 80% trigger; 25% is vSAN's recommended slack.</p>
     <p class="mgmt" id="policynote" style="margin:0"></p>
-    <div class="row">
+    <div class="grid">
+      <label class="f">FSx for NetApp ONTAP applies to<select id="extScope" data-k="extScope"><option value="global">Every cluster</option><option value="cluster">Each cluster (set in Advanced)</option></select></label>
+    </div>
+    <div class="row" id="extGlobal">
       <label class="toggle"><input type="checkbox" id="extOn" data-k="extOn"> External NFS storage (FSx for NetApp ONTAP)</label>
       <label class="f" style="min-width:220px" id="extPctWrap">Share of workload storage on FSxN: <b class="num" id="extPctV"></b>
         <input type="range" id="extPct" data-k="extPct" min="0" max="100" step="5"></label>
@@ -723,6 +728,7 @@ const DEFAULTS = {
   sddcCount: 0, mgmtCluster: "shared", mgmtHosts: 4, wlClusters: 0, maxCluster: 16, maxClusters: 20, mgmtStorTiB: 5.92,
   // storPct: size storage on guest used + this % of the gap to allocated (0 = guest used, 100 = allocated)
   storPct: 0, vsanSlack: 20, compression: 1.25, extOn: false, extPct: 100,
+  extScope: "global", extCl: {},   // FSx for NetApp ONTAP on every cluster (extOn, extPct) or per cluster: extCl { "<SDDC>": { "<cluster>": { pct } } }
   tierOn: false, tierSel: {}, tierRatio: 100, tierDrives: 1, activePct: 20,   // tierSel: { "<SDDC number>": [cluster numbers] }
   hcxOn: false, hcxMgr: "default", hcxNe: 1, hcxNeHa: false,
   vlrOn: false, vlrVms: 500,
@@ -778,7 +784,7 @@ function defaultHostAt(s, k, h) {
 function hostAt(s, k, c, h) { const id = ((s.hostSel || {})[String(k)] || {})[String(c)]; return (c > 0 && hostById(id)) || defaultHostAt(s, k, h); }
 // Advanced off (s.adv === false): the top-level choices only (every SDDC single AZ); per-SDDC and per-cluster settings are kept but not used
 function advOf(s) {
-  if (s.adv === false) return { ...s, stOn: false, azSel: {}, stSel: {}, stHosts: {}, sgHosts: {}, hostSel: {}, sddcRegion: {} };
+  if (s.adv === false) return { ...s, stOn: false, azSel: {}, stSel: {}, stHosts: {}, sgHosts: {}, hostSel: {}, sddcRegion: {}, extCl: {} };
   // an SDDC in a region without stretched clusters is single AZ
   const az = { ...(s.azSel || {}) }; let ch = false;
   for (const k of Object.keys(s.sddcRegion || {})) { const ri = otherRegion(s, k) && regionInfoOf(sddcRegionOf(s, k)); if (s.stOn && ri && ri.noStretch && az[k] !== "single") { az[k] = "single"; ch = true; } }
@@ -977,6 +983,12 @@ function maxShare(p, xmax, base, ctx, s, floor, cap, ext) {
 
 // Fill one SDDC from the remaining demand. rem: [{ p, x }] (x = remaining share of pool). lim: max share per pool (or null).
 // Memory tiering is chosen per cluster position: s.tierSel[SDDC number] lists the tiered cluster numbers.
+// FSx for NetApp ONTAP (NFS datastores) share of workload storage in SDDC n, cluster k: every cluster (extOn, extPct) or, with
+// extScope "cluster", each cluster's own (extCl["<SDDC>"]["<cluster>"].pct); a comparison that forces it (cfg.extForced) uses the global share
+function extShareAt(s, cfg, n, k) {
+  if (s.extScope === "cluster" && !cfg.extForced) { const o = ((s.extCl || {})[String(n)] || {})[String(k)]; return o && +o.pct > 0 ? Math.min(100, +o.pct) / 100 : 0; }
+  return cfg.extOn ? Math.min(100, Math.max(0, +s.extPct || 0)) / 100 : 0;
+}
 function fillSddc(rem, cfg, s, appliance, lim, allowOver, idx, relax) {
   const stS = sddcStretched(s, idx + 1), st = stS, cs0 = stS ? cfg.osa : cfg.esa;
   // host type per cluster position (Advanced): cluster k's config, or the SDDC's default (k = 0)
@@ -998,7 +1010,9 @@ function fillSddc(rem, cfg, s, appliance, lim, allowOver, idx, relax) {
   const cx0 = (p, tier, k = 0) => ctxOf(p, k > 0 ? csAt(k) : cs, tier, stS, s, k > 0 && stAt(k));
   const N = s.wlClusters > 0 ? Math.round(s.wlClusters) : 0;
   const slots = N ? Math.max(N, s.mgmtCluster === "dedicated" ? 2 : 1) : s.maxClusters;
-  const ext = cfg.extOn ? s.extPct / 100 : 0;
+  // FSx for NetApp ONTAP share of workload storage per cluster position k: the global share, or with extScope "cluster" (and no
+  // comparison forcing it) the cluster's own (extCl[SDDC][cluster].pct)
+  const extAt = (k) => extShareAt(s, cfg, idx + 1, k), ext = extAt(1);
   const m = mgmtLoad(s, appliance);
   const mD = { cores: mgmtCores(s, m.vcpu), vcpu: m.vcpu, ram: m.ram, vram: 0, vsan: m.stor };   // management vCPU fully reserved (1 per core; classic: at the workload ratio); RAM 1:1
   const c1Min = appliance === "large" ? (st ? 6 : 3) : 2;
@@ -1025,9 +1039,9 @@ function fillSddc(rem, cfg, s, appliance, lim, allowOver, idx, relax) {
   let spareX = 0;
   if (spare) {
     const floor = Math.max(c1Min, c1Set), room = Math.min(c1Set ? floor : s.maxCluster, capLeft());
-    spareX = maxShare(spare.p, spare.avail, mD, mctx, s, floor, room, ext);
+    spareX = maxShare(spare.p, spare.avail, mD, mctx, s, floor, room, extAt(1));
     if (spareX > 1e-9) {
-      push({ role: "shared", pool: spare.p.key, share: spareX, spare: true, ...(c1Set ? { setHosts: c1Set } : {}), ...sizeCluster(addD(mD, demandOf(spare.p, spareX, ext, mctx.cfg.tiering, mctx.adj)), mctx, s, floor) });
+      push({ role: "shared", pool: spare.p.key, share: spareX, spare: true, ...(c1Set ? { setHosts: c1Set } : {}), ...sizeCluster(addD(mD, demandOf(spare.p, spareX, extAt(1), mctx.cfg.tiering, mctx.adj)), mctx, s, floor) });
       spare.avail -= spareX; spare.x += spareX;
     }
   }
@@ -1038,8 +1052,8 @@ function fillSddc(rem, cfg, s, appliance, lim, allowOver, idx, relax) {
     push({ role: "mgmt", pool: main.p.key, share: 0, setHosts: s.mgmtCluster === "dedicated" || c1Set ? set : null, ...sizeCluster(mD, mctx, s, Math.max(c1Min, set)) });
   } else {
     const floor = Math.max(c1Min, c1Set);
-    const x = maxShare(main.p, main.avail, mD, mctx, s, floor, c1Set ? Math.min(floor, capLeft()) : capLeft(), ext);
-    push({ role: "shared", pool: main.p.key, share: x, ...(c1Set ? { setHosts: c1Set } : {}), ...sizeCluster(addD(mD, demandOf(main.p, x, ext, mctx.cfg.tiering, mctx.adj)), mctx, s, floor) });
+    const x = maxShare(main.p, main.avail, mD, mctx, s, floor, c1Set ? Math.min(floor, capLeft()) : capLeft(), extAt(1));
+    push({ role: "shared", pool: main.p.key, share: x, ...(c1Set ? { setHosts: c1Set } : {}), ...sizeCluster(addD(mD, demandOf(main.p, x, extAt(1), mctx.cfg.tiering, mctx.adj)), mctx, s, floor) });
     main.avail -= x; main.x += x;
   }
   // Workload clusters, filled in order up to the host maximum. Groups pinned to this SDDC (and DR replicas) go first: they can't go anywhere else.
@@ -1053,9 +1067,9 @@ function fillSddc(rem, cfg, s, appliance, lim, allowOver, idx, relax) {
       const floor = Math.max(minHostsFor(t.p, csAt(k), false, c1Min, stS, ctx.stretched), set);
       const cap = set ? Math.min(floor, capLeft()) : capLeft();
       if (cap < floor) break;
-      const x = maxShare(t.p, t.avail, ZERO_D, ctx, s, floor, cap, ext);
+      const x = maxShare(t.p, t.avail, ZERO_D, ctx, s, floor, cap, extAt(k));
       if (x <= 1e-9) break;
-      push({ role: "work", pool: t.p.key, share: x, ...(set ? { setHosts: set } : {}), ...sizeCluster(demandOf(t.p, x, ext, ctx.cfg.tiering, ctx.adj), ctx, s, floor) });
+      push({ role: "work", pool: t.p.key, share: x, ...(set ? { setHosts: set } : {}), ...sizeCluster(demandOf(t.p, x, extAt(k), ctx.cfg.tiering, ctx.adj), ctx, s, floor) });
       t.avail -= x; t.x += x;
     }
   }
@@ -1075,7 +1089,7 @@ function fillSddc(rem, cfg, s, appliance, lim, allowOver, idx, relax) {
       let best = null;
       for (let i = 1; i < 40; i++) {               // try splits from even towards the current one; keep the most even that adds no hosts
         const f = 0.5 + (i - 1) * 0.0125, x1 = xs * f, x2 = xs - x1;
-        const c1 = sizeCluster(demandOf(t.p, x1, ext, ca.cfg.tiering, ca.adj), ca, s, floor), c2 = sizeCluster(demandOf(t.p, x2, ext, cb.cfg.tiering, cb.adj), cb, s, floor);
+        const c1 = sizeCluster(demandOf(t.p, x1, extAt(ka), ca.cfg.tiering, ca.adj), ca, s, floor), c2 = sizeCluster(demandOf(t.p, x2, extAt(kb), cb.cfg.tiering, cb.adj), cb, s, floor);
         if (c1.total <= s.maxCluster && c2.total <= s.maxCluster && c1.total + c2.total <= a.total + b.total) { best = [{ ...a, share: x1, ...c1 }, { ...b, share: x2, ...c2 }]; break; }
       }
       if (best) { clusters[clusters.indexOf(a)] = best[0]; clusters[clusters.indexOf(b)] = best[1]; hosts += best[0].total + best[1].total - a.total - b.total; }
@@ -1084,9 +1098,9 @@ function fillSddc(rem, cfg, s, appliance, lim, allowOver, idx, relax) {
   else if (!N) {
     const resize = (cl, x) => {
       const k = clusters.indexOf(cl) + 1, p = take.find(q => q.p.key === cl.pool).p;
-      if (cl.role === "shared") return sizeCluster(addD(mD, demandOf(p, x, ext, mctx.cfg.tiering, mctx.adj)), mctx, s, Math.max(c1Min, c1Set));
+      if (cl.role === "shared") return sizeCluster(addD(mD, demandOf(p, x, extAt(1), mctx.cfg.tiering, mctx.adj)), mctx, s, Math.max(c1Min, c1Set));
       const ctx = cx0(p, tierAt(k), k);
-      return sizeCluster(demandOf(p, x, ext, ctx.cfg.tiering, ctx.adj), ctx, s, minHostsFor(p, csAt(k), false, c1Min, stS, ctx.stretched));
+      return sizeCluster(demandOf(p, x, extAt(k), ctx.cfg.tiering, ctx.adj), ctx, s, minHostsFor(p, csAt(k), false, c1Min, stS, ctx.stretched));
     };
     for (const t of take) {
       const grp = clusters.filter(c => c.pool === t.p.key && (c.role === "work" || (c.role === "shared" && !c.spare)) && c.share > 1e-9 && !c.setHosts);
@@ -1147,7 +1161,7 @@ function fillSddc(rem, cfg, s, appliance, lim, allowOver, idx, relax) {
       const mg = clusters.filter(cl => cl.role === "mgmt");
       const rebuilt = c.map((ci, i) => {
         const x = main.x * wts[i] / sw, isShared = shared && i === 0, cx = cx0(main.p, tierAt(mg.length + i + 1));
-        const d = addD(isShared ? mD : ZERO_D, demandOf(main.p, x, ext, cx.cfg.tiering, cx.adj));
+        const d = addD(isShared ? mD : ZERO_D, demandOf(main.p, x, extAt(mg.length + i + 1), cx.cfg.tiering, cx.adj));
         return { role: isShared ? "shared" : "work", pool: main.p.key, share: x, ...sizeCluster(d, cx, s, minHostsFor(main.p, cs, isShared, c1Min, stS)) };
       });
       // the other groups' clusters move to new positions: resize those whose tiering changes with the move
@@ -1155,7 +1169,7 @@ function fillSddc(rem, cfg, s, appliance, lim, allowOver, idx, relax) {
         const pos = mg.length + rebuilt.length + j + 1, tr = tierAt(pos);
         if (tr === !!cl.tier) return cl;
         const t = take.find(q => q.p.key === cl.pool), cx = cx0(t.p, tr);
-        return { ...cl, ...sizeCluster(demandOf(t.p, cl.share, ext, tr, cx.adj), cx, s, cl.floor) };
+        return { ...cl, ...sizeCluster(demandOf(t.p, cl.share, extAt(pos), tr, cx.adj), cx, s, cl.floor) };
       });
       const newHosts = [...mg, ...rebuilt, ...rest].reduce((a, cl) => a + cl.total, 0);
       if (ctot <= k * capC && [...rebuilt, ...rest].every(cl => cl.total <= s.maxCluster) && newHosts <= SDDC_MAX) {
@@ -1165,12 +1179,14 @@ function fillSddc(rem, cfg, s, appliance, lim, allowOver, idx, relax) {
       }
     }
   }
+  // each cluster's share on FSx for NetApp ONTAP and its TiB
+  clusters.forEach((c, i) => { const e = extAt(i + 1), t = take.find(q => q.p.key === c.pool); if (e > 0) { c.ext = e; c.extTiB = t && c.share > 1e-9 ? t.p.stor * c.share * e : 0; } });   // only set when used, so results without FSxN keep their shape
   const total = clusters.reduce((a, c) => a + c.total, 0);
   return {
     clusters, total, appliance, mgmt: m, forced, take, c1Why, stretched: stS, arch: cs0.B.arch,
     relaxed: !!relax && stS && take.some(t => t.x > 1e-6 && !t.p.stretched && !t.pin && !t.p.dr),
     vms: take.reduce((a, t) => a + t.p.vms * t.x, 0),
-    fsx: take.reduce((a, t) => a + t.p.stor * t.x, 0) * ext,
+    fsx: s.extScope === "cluster" && !cfg.extForced ? clusters.reduce((a, c) => a + (c.extTiB || 0), 0) : take.reduce((a, t) => a + t.p.stor * t.x, 0) * ext,   // the global share: as before (same sum order)
     placed: take.reduce((a, t) => a + t.x, 0),
     vsanDemand: clusters.reduce((a, c) => a + c.d.vsan, 0), capCR: clusters.reduce((a, c) => a + c.capCR, 0),
     vsanUsableTiB: clusters.reduce((a, c) => a + c.vsanUsable, 0),
@@ -1229,7 +1245,7 @@ function size(s, groups, opts = {}) {
   const mk = (arch, hh = h) => ({ B: { ...hostConfig(hh, s, false, arch), extOn, extPct: extOn ? s.extPct : 0 }, T: { ...hostConfig(hh, s, true, arch), extOn, extPct: extOn ? s.extPct : 0 }, host: hh, ...(hh !== h ? { adj: pf0 / perfOf(s, hh) } : {}) });
   const byHost = {};
   const cfgOf = (hh) => byHost[hh.id] || (byHost[hh.id] = { esa: mk("esa", hh), osa: mk("osa", hh) });
-  const cfg = { esa: mk("esa"), osa: mk("osa"), host: h, extOn, extPct: extOn ? s.extPct : 0,
+  const cfg = { esa: mk("esa"), osa: mk("osa"), host: h, extOn, extPct: extOn ? s.extPct : 0, extForced: opts.extOn !== undefined,
     at: (sx, k, c) => { const hh = hostAt(sx, k, c, h); return hh === h ? null : cfgOf(hh); } };
   const w = workloadTotals(groups);
   const g = 1 + s.growth / 100;
@@ -1377,7 +1393,7 @@ function hostCapacity(s, opts = {}) {
   // growth over the term: each VM needs that much more (vCPU, RAM, storage), so fewer fit; opts.noGrowth sizes for today
   const g = opts.noGrowth ? 1 : 1 + (Number(s.growth) || 0) / 100;
   const vram = ramG * (1 + s.vmOverhead / 100) * g, ramRatio = Math.max(1, s.ramRatio), cpuU = pctOf(s.cpuUtil, 100), memU = pctOf(s.memUtil, 100), pf = perfOf(s, h);
-  const per = (tier, part, adj = 1) => ({ cores: part.c ? vcpu * g * cpuU / s.cpuRatio / pf * adj : 0, vcpu: part.c ? vcpu * g : 0, ram: part.r ? (tier ? vram * memU : vram * memU / ramRatio) : 0, vram: part.r ? vram : 0, vsan: part.s ? storG * g / 1024 * (1 - ext) : 0,
+  const per = (tier, part, adj = 1, e = ext) => ({ cores: part.c ? vcpu * g * cpuU / s.cpuRatio / pf * adj : 0, vcpu: part.c ? vcpu * g : 0, ram: part.r ? (tier ? vram * memU : vram * memU / ramRatio) : 0, vram: part.r ? vram : 0, vsan: part.s ? storG * g / 1024 * (1 - e) : 0,
     ...(part.v && s.maxVmsHost > 0 ? { vms: 1 } : {}) });
   const ALL = { c: 1, r: 1, s: 1, v: 1 }, PARTS = { cpu: { c: 1 }, ram: { r: 1 }, stor: { s: 1 } };
   const scale = (d, x) => ({ cores: d.cores * x, vcpu: d.vcpu * x, ram: d.ram * x, vram: d.vram * x, vsan: d.vsan * x, ...(d.vms ? { vms: d.vms * x } : {}) });
@@ -1405,16 +1421,16 @@ function hostCapacity(s, opts = {}) {
       const ctx = ctxOf(P, csN, tier, stS, s, here);
       const c1 = n === 1, work = !c1 || s.mgmtCluster !== "dedicated";
       const floor = c1 ? c1Min : minHostsFor(P, csN, false, c1Min, stS, ctx.stretched);
-      const base = c1 ? mD : ZERO_D;
-      const vms = work ? fit(per(tier, ALL, ctx.adj), base, ctx, floor, T) : 0;
-      const by = Object.fromEntries(Object.entries(PARTS).map(([r, part]) => [r, work ? fit(per(tier, part, ctx.adj), base, ctx, floor, T) : 0]));
+      const base = c1 ? mD : ZERO_D, e = extShareAt(s, { extOn: !!s.extOn }, k, n);
+      const vms = work ? fit(per(tier, ALL, ctx.adj, e), base, ctx, floor, T) : 0;
+      const by = Object.fromEntries(Object.entries(PARTS).map(([r, part]) => [r, work ? fit(per(tier, part, ctx.adj, e), base, ctx, floor, T) : 0]));
       const x = isFinite(vms) ? vms : 0;
-      const c = sizeCluster(addD(base, scale(per(tier, ALL, ctx.adj), x)), ctx, s, Math.max(floor, T));
-      return { ...(hh !== h ? { hostId: hh.id } : {}), role: c1 ? (work ? "shared" : "mgmt") : "work", pool: "", share: 0, groups: [], vms: x, by, set: T, okSize: T >= floor && T <= s.maxCluster && (!ctx.stretched || T % 2 === 0), floor, ...c };
+      const c = sizeCluster(addD(base, scale(per(tier, ALL, ctx.adj, e), x)), ctx, s, Math.max(floor, T));
+      return { ...(e > 0 ? { ext: e, extTiB: x * storG * g / 1024 * e } : {}), ...(hh !== h ? { hostId: hh.id } : {}), role: c1 ? (work ? "shared" : "mgmt") : "work", pool: "", share: 0, groups: [], vms: x, by, set: T, okSize: T >= floor && T <= s.maxCluster && (!ctx.stretched || T % 2 === 0), floor, ...c };
     });
     const total = clusters.reduce((q, c) => q + c.total, 0);
     return { clusters, total, appliance, mgmt: m, stretched: stS, arch: cs.B.arch, vms: clusters.reduce((q, c) => q + c.vms, 0), cidr: cidrFor(total, stS),
-      vsanDemand: clusters.reduce((q, c) => q + c.d.vsan, 0), vsanUsableTiB: clusters.reduce((q, c) => q + c.vsanUsable, 0), fsx: clusters.reduce((q, c) => q + c.vms, 0) * storG * g / 1024 * ext };
+      vsanDemand: clusters.reduce((q, c) => q + c.d.vsan, 0), vsanUsableTiB: clusters.reduce((q, c) => q + c.vsanUsable, 0), fsx: clusters.reduce((q, c) => q + (c.extTiB || 0), 0) };
   };
   const sddcs = layout.map((list, i) => {
     const k = i + 1, hosts = list.reduce((q, n) => q + n, 0);
@@ -1725,7 +1741,7 @@ if (typeof module !== "undefined") module.exports = { parseRVTools, buildGroups,
 <script>
 "use strict";
 const DIM = .7;   // opacity of greyed-out fields: still readable (3:1) in both themes
-const S = { ...DEFAULTS, hbLayout: [[]], tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, sgHosts: {}, hostSel: {}, sddcRegion: {}, adv: false, customer: "", region: "", notes: "" };   // host-based starts with no clusters
+const S = { ...DEFAULTS, extCl: {}, hbLayout: [[]], tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, sgHosts: {}, hostSel: {}, sddcRegion: {}, adv: false, customer: "", region: "", notes: "" };   // host-based starts with no clusters
 // The Broadcom VMware Cloud Sizer's method (the defaults; see METHOD in the engine). Its other allowances are zero, so this calculator's
 // memory reserve and fill are 0% and 100%.
 const BROADCOM_SIZER = { cpuRatio: 4, cpuUtil: 30, memUtil: 100, htWeight: 25, cpuHeadroom: 15, memOvEsa: 56.3, memOvOsa: 78.9, vsanOvEsa: 23.1, vsanOvOsa: 9.7, haSpare: 1, acFullHost: true, maxVmsHost: 200, mgmtCpuRatio: 1, memReserve: 0, memFill: 100, ramRatio: 1.25, vmOverhead: 0, vsanSlack: 20, compression: 1.25, mgmtStorTiB: 5.92 };
@@ -1856,6 +1872,9 @@ function renderStorPct() {
 }
 // header: the SDDC version the sizer follows (regions.js)
 { const el = $("sddcver"); if (el && typeof VMC_SDDC_VERSION === "object") el.textContent = `Follows VMware Cloud on AWS SDDC version ${VMC_SDDC_VERSION.version} (released ${VMC_SDDC_VERSION.released}), the latest in Broadcom's release notes.`; }
+// the disclaimer (also in the report and Excel: report.js DISCLAIMER)
+const DISCLAIMER = "VMware Cloud on AWS Advanced Sizer is an independent tool by vCloudOne. It is not an official AWS or Broadcom tool and is not affiliated with, endorsed by or supported by Amazon Web Services or Broadcom. Results are estimates based on public documentation and the inputs you provide. Validate every design against current AWS and Broadcom documentation, and confirm sizing, limits and quotas with your account team before you order. VMware Cloud on AWS, AWS, VMware and VCF are trademarks of their respective owners.";
+const disclaimerCard = () => `<section class="card" id="disclaimer"><header><h3>Disclaimer</h3></header><p class="hint" style="margin:0">${esc(DISCLAIMER)}</p></section>`;
 function renderRegions() {
   const el = $("p_region"); if (!el) return;
   const geos = [...new Set(VMC_REGIONS.map(r => r.geo))];
@@ -1887,7 +1906,10 @@ function refreshForm() {
   $("extPctV").textContent = S.extPct + "%";
   $("extPct").disabled = !S.extOn;
   $("extPctWrap").style.opacity = S.extOn ? 1 : DIM;
-  $("storhint").textContent = S.extOn
+  $("extGlobal").style.display = S.extScope === "cluster" ? "none" : "";
+  $("storhint").textContent = S.extScope === "cluster"
+    ? "Each cluster's share on FSx for NetApp ONTAP (NFS datastores) is set in SDDCs and clusters, Advanced. vSAN stays the principal storage and holds the management appliances and the rest."
+    : S.extOn
     ? `${S.extPct}% of workload storage (VMs and templates) goes to an external NFS datastore. vSAN stays the principal storage and holds the management appliances and the rest.`
     : `Principal storage is vSAN ${st ? "OSA in stretched SDDCs and ESA in single-AZ SDDCs" : arch.toUpperCase()} on the hosts' local drives (minus memory-tier drives on tiered clusters).`;
   const pf = (n) => policy(arch, st, n).label;
@@ -1930,6 +1952,7 @@ document.addEventListener("input", e => {
   if (el.type === "checkbox") S[k] = el.checked;
   else if (el.type === "number" || el.type === "range" || el.dataset.num) { const v = parseFloat(el.value); if (isFinite(v)) S[k] = v; else return; }
   else S[k] = el.value;
+  if (k === "extScope" && S.extScope === "cluster") S.adv = true;   // per-cluster FSxN is set in the Advanced list
   refreshForm(); if (k === "adv") renderGroups(); recalc();
 });
 $("vdipol").addEventListener("click", () => {
@@ -2124,7 +2147,7 @@ function recalc() {
   saveSession();
   if (!(t.vcpu > 0 || t.vramGiB > 0)) {
     $("storneed").innerHTML = ""; $("vlrhint").textContent = ""; renderTierSel(null); renderAzSel(null);
-    $("results").innerHTML = `<section class="card"><h2>Results</h2><p>Add a workload group or import RVTools to see the sizing.</p></section>`; last = null; closeOv(); return;
+    $("results").innerHTML = `<section class="card"><h2>Results</h2><p>Add a workload group or import RVTools to see the sizing.</p></section>` + disclaimerCard(); last = null; closeOv(); return;
   }
   const r = size(S, groups); last = r;
   if (r.maxPin !== renderedMax) renderGroups();
@@ -2227,7 +2250,7 @@ ${RPT ? recCard(RPT.rankOptions(size, HOSTS, S, groups, offeredHere)) : ""}
   <section class="card">
     <div class="row"><button type="button" id="xls">Export to Excel</button><button type="button" id="rptdocx">Report (Word)</button><button type="button" id="rptpdf">Report (PDF)</button><span class="hint" id="xlsmsg"></span></div>
     <p class="hint" style="margin:6px 0 0">The report: summary and deciding factor, workload, assumptions, SDDCs and clusters, options compared, management and add-ons, checks and sources. PDF opens your browser's print dialog: choose Save as PDF.</p>
-  </section>`;
+  </section>` + disclaimerCard();
   $("xls").addEventListener("click", exportXlsx);
   $("rptdocx").addEventListener("click", () => exportReport("docx"));
   $("rptpdf").addEventListener("click", () => exportReport("pdf"));
@@ -2415,7 +2438,7 @@ function recalcHosts() {
     $("storneed").innerHTML = ""; $("vlrhint").textContent = ""; $("addonload").innerHTML = "";
     $("results").innerHTML = `<section class="card"><header><h2>Results</h2><span class="hint">Host-based: how many average VMs fit</span></header>
       <p class="hint" style="margin:0">Add a cluster to see how many VMs fit.</p>
-      <div class="row" style="margin-top:12px"><button type="button" disabled>Export to Excel</button><button type="button" disabled>Report (Word)</button><button type="button" disabled>Report (PDF)</button></div></section>`;
+      <div class="row" style="margin-top:12px"><button type="button" disabled>Export to Excel</button><button type="button" disabled>Report (Word)</button><button type="button" disabled>Report (PDF)</button></div></section>` + disclaimerCard();
     if (ov.open) closeOv();
     return;
   }
@@ -2471,7 +2494,7 @@ function recalcHosts() {
 
   <section class="card">
     <div class="row"><button type="button" id="xls">Export to Excel</button><button type="button" id="rptdocx">Report (Word)</button><button type="button" id="rptpdf">Report (PDF)</button><span class="hint" id="xlsmsg"></span></div>
-  </section>`;
+  </section>` + disclaimerCard();
   $("xls").addEventListener("click", exportXlsx);
   $("rptdocx").addEventListener("click", () => exportReport("docx"));
   $("rptpdf").addEventListener("click", () => exportReport("pdf"));
@@ -2602,15 +2625,18 @@ function advClusters(r, k, x, budget, dh) {
   // a single-AZ cluster's hosts (2-16, any number); Cluster-1 with a dedicated management cluster shows Management cluster hosts
   const sgField = (c) => { const ph = c === 1 && S.mgmtCluster === "dedicated" ? String(Math.max(2, Math.round(S.mgmtHosts) || 4)) : "Auto";
     return `<input type="number" class="sth${gs[c] ? " ovr" : ""}" data-sgh="${k}:${c}" min="2" max="${Math.min(16, S.maxCluster)}" step="1" placeholder="${ph}" value="${gs[c] || ""}" aria-label="SDDC ${k} Cluster-${c} hosts" title="Hosts (2–${Math.min(16, S.maxCluster)}). Empty: ${ph === "Auto" ? "sized automatically" : "Management cluster hosts"}. Raised if a minimum or the management load needs more; workload that doesn't fit moves to the next cluster.">`; };
-  return `<div class="strun advl"><div class="advh"><span>Cluster</span><span>Host type</span><span>Stretched</span><span>Hosts</span></div>` + nums.map(c => {
+  // FSx for NetApp ONTAP per cluster (scope "cluster"): the cluster's share of its workload storage
+  const exC = S.extScope === "cluster", ex = ((S.extCl || {})[String(k)]) || {};
+  const extCell = (c) => exC ? `<span class="row excell" style="gap:4px"><input type="number" class="sth${+(ex[c] || {}).pct > 0 ? " ovr" : ""}" data-expct="${k}:${c}" min="0" max="100" step="5" placeholder="0%" value="${+(ex[c] || {}).pct > 0 ? +ex[c].pct : ""}" style="width:56px" aria-label="SDDC ${k} Cluster-${c} share on FSx for NetApp ONTAP (%)"></span>` : "";
+  return `<div class="strun advl${exC ? " advx" : ""}"><div class="advh"><span>Cluster</span><span>Host type</span><span>Stretched</span>${exC ? "<span>FSxN %</span>" : ""}<span>Hosts</span></div>` + nums.map(c => {
     const cl = x.clusters[c - 1];
-    if (!cl) return `<div class="advr"><span><b>Cluster-${c}</b><br><span class="hint" style="color:var(--warn)">not in the current plan</span></span>${hostSel(c)}<span>${sel.includes(c) ? `<input type="checkbox" checked data-stp="${k}:${c}">` : ""}</span><button type="button" class="link" data-stclr="${k}:${c}">Clear</button></div>`;
+    if (!cl) return `<div class="advr"><span><b>Cluster-${c}</b><br><span class="hint" style="color:var(--warn)">not in the current plan</span></span>${hostSel(c)}<span>${sel.includes(c) ? `<input type="checkbox" checked data-stp="${k}:${c}">` : ""}</span>${exC ? "<span></span>" : ""}<button type="button" class="link" data-stclr="${k}:${c}">Clear</button></div>`;
     const c1 = c === 1, on = c1 && x.stretched || cl.stretched, pick = sel.includes(c);
     const what = hb ? `${nf(cl.vms)} VMs` : c1 ? (cl.role === "mgmt" ? "management" : "management + workloads") : esc(cl.groups.join(", ") || "workload");
     const sz = `${nf(cl.total)} hosts${cl.stretched ? ` (${nf(cl.total / 2)} | ${nf(cl.total / 2)})` : ""}${cl.setHosts ? (cl.total > cl.setHosts ? `, set ${cl.setHosts}, needs ${cl.total}` : ", set") : ""} · ${cl.atMin ? "minimum" : (cl.limiter === "RAM" ? "memory" : cl.limiter === "VMs" ? "VMs per host" : (cl.limiter || "").toLowerCase())}`;
     const stCell = !x.stretched ? `<span class="hint">single AZ</span>` : c1 ? `<input type="checkbox" checked disabled aria-label="Cluster-1 is always stretched"> <span class="hint">always</span>`
       : `<input type="checkbox" ${on ? "checked" : ""} ${!pick && cl.stretched ? "disabled" : ""} data-stp="${k}:${c}" aria-label="Stretch SDDC ${k} Cluster-${c}"> <span class="hint">${!pick && cl.stretched ? "its workload always runs stretched" : impact(c, pick)}</span>`;
-    return `<div class="advr"><span><b>Cluster-${c}</b> · ${sz}<br><span class="hint">${what}</span></span>${hostSel(c)}<span>${stCell}</span>${hb ? `<span class="hint">${nf(cl.set)} (layout)</span>` : on && x.stretched ? field(c) : sgField(c)}</div>`;
+    return `<div class="advr"><span><b>Cluster-${c}</b> · ${sz}<br><span class="hint">${what}</span></span>${hostSel(c)}<span>${stCell}</span>${extCell(c)}${hb ? `<span class="hint">${nf(cl.set)} (layout)</span>` : on && x.stretched ? field(c) : sgField(c)}</div>`;
   }).join("") + `</div>`;
 }
 // Stretched clusters, picked per SDDC from the clusters this sizing builds. Cluster-1 is always stretched in a stretched SDDC.
@@ -2669,6 +2695,9 @@ function stretchPicks(r, k, x, budget) {
 $("azsel").addEventListener("change", e => {
   const hs = e.target.closest("[data-hsel]");
   if (hs) { const [k, c] = hs.dataset.hsel.split(":"); const t = JSON.parse(JSON.stringify(S.hostSel || {})); if (hs.value) (t[k] || (t[k] = {}))[c] = hs.value; else if (t[k]) { delete t[k][c]; if (!Object.keys(t[k]).length) delete t[k]; } S.hostSel = t; recalc(); return; }
+  const xp = e.target.closest("[data-expct]");
+  if (xp) { const [k, c] = xp.dataset.expct.split(":"), t = JSON.parse(JSON.stringify(S.extCl || {})), e2 = t[k] || (t[k] = {}), v = Math.max(0, Math.min(100, Math.round(+xp.value || 0)));
+    if (v > 0) e2[c] = { pct: v }; else delete e2[c]; if (!Object.keys(e2).length) delete t[k]; S.extCl = t; refreshForm(); recalc(); return; }
   const rg = e.target.closest("[data-reg]");
   if (rg) { const t = { ...(S.sddcRegion || {}) }; if (rg.value && rg.value !== S.region) t[rg.dataset.reg] = rg.value; else delete t[rg.dataset.reg]; S.sddcRegion = t; recalc(); return; }
   const p = e.target.closest("[data-stp]");
@@ -2680,7 +2709,7 @@ $("azsel").addEventListener("change", e => {
   const c = e.target.closest("[data-az]"); if (!c) return; setAz(+c.dataset.az, c.value); recalc();
 });
 $("azsel").addEventListener("click", e => {
-  if (e.target.closest("[data-advreset]")) { const was = !!S.stOn; S.stOn = false; S.azSel = {}; S.stSel = {}; S.stHosts = {}; S.sgHosts = {}; S.hostSel = {}; S.sddcRegion = {}; if (was) renderGroups(); recalc(); return; }
+  if (e.target.closest("[data-advreset]")) { const was = !!S.stOn; S.stOn = false; S.azSel = {}; S.stSel = {}; S.stHosts = {}; S.sgHosts = {}; S.hostSel = {}; S.sddcRegion = {}; S.extCl = {}; if (was) renderGroups(); recalc(); return; }
   const z = e.target.closest("[data-azclear]");
   if (z) { const k = z.dataset.azclear; for (const f of ["azSel", "sddcRegion", "hostSel", "stSel", "stHosts", "sgHosts"]) { const t = { ...(S[f] || {}) }; delete t[k]; S[f] = t; } recalc(); return; }
   const x = e.target.closest("[data-stclr]");
@@ -2970,15 +2999,14 @@ function renderStorageNeed(r) {
   const out = [];
   const gtxt = r.growthFactor > 1 ? `, +${nf((r.growthFactor - 1) * 100)}% growth` : "";
   const basis = storLabel();
-  if (r.cfg.extPct > 0) {
-    const f = r.cfg.extPct / 100;
-    const per = r.sddcs.map(x => x.fsx);
-    out.push(`<div class="mgmt"><b>External storage needed (FSx for NetApp ONTAP): ${r.cfg.extPct}% of workload</b>
+  if (r.fsxTiB > 1e-9) {
+    const perCl = S.extScope === "cluster", f = r.cfg.extPct / 100;
+    out.push(`<div class="mgmt"><b>External storage needed (FSx for NetApp ONTAP)${perCl ? ": set per cluster" : `: ${r.cfg.extPct}% of workload`}</b>
       <table><tbody>
-      <tr><td>Workload (${basis}${gtxt})</td><td class="n">${nf(r.storWork * f, 1)} TiB</td></tr>
-      <tr><td>Templates</td><td class="n">${nf(r.storTempl * f, 1)} TiB</td></tr>
+      ${perCl ? "" : `<tr><td>Workload (${basis}${gtxt})</td><td class="n">${nf(r.storWork * f, 1)} TiB</td></tr>
+      <tr><td>Templates</td><td class="n">${nf(r.storTempl * f, 1)} TiB</td></tr>`}
       <tr class="tot"><td>Total</td><td class="n">${nf(r.fsxTiB, 1)} TiB</td></tr>
-      <tr><td>Per SDDC</td><td class="n">${r.n} × ${nf(per[0], 1)} TiB</td></tr>
+      ${r.sddcs.map((x, i) => x.fsx > 1e-9 ? `<tr><td>SDDC ${i + 1}${perCl ? ": " + x.clusters.map((c, j) => c.extTiB > 1e-9 ? `Cluster-${j + 1} ${Math.round(c.ext * 100)}%` : "").filter(Boolean).join(", ") : ""}</td><td class="n">${nf(x.fsx, 1)} TiB</td></tr>` : "").join("")}
       <tr><td>On vSAN (rest of workload + management ${nf(r.storMgmt, 1)} TiB)</td><td class="n">${nf(r.vsanDemand, 1)} TiB</td></tr>
       </tbody></table><span class="hint">Logical capacity before ONTAP deduplication and compression; throughput and IOPS aren't sized.</span></div>`);
   }
@@ -3000,7 +3028,7 @@ function renderStorageNeed(r) {
   }
   $("storneed").innerHTML = out.join("");
   const b = $("applyext");
-  if (b) b.addEventListener("click", () => { S.extOn = true; S.extPct = +b.dataset.p; refreshForm(); recalc(); });
+  if (b) b.addEventListener("click", () => { S.extScope = "global"; S.extOn = true; S.extPct = +b.dataset.p; refreshForm(); recalc(); });
 }
 
 // ---------- export ----------
@@ -3010,7 +3038,7 @@ let downloads = null;
 async function exportHostXlsx(r, msg) {
   const wb = XLSX.utils.book_new(), today = new Date().toISOString().slice(0, 10), a = r.avg, fin = (v) => isFinite(v) ? v : "no limit";
   const LIM = { cpu: "CPU", ram: "RAM", stor: "Storage" };
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["VMware Cloud on AWS Advanced Sizer: host-based sizing", ""], ["Customer", S.customer], ["Region", regionLabel(S.region)], ["Date", today], ["Notes", S.notes], [],
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["VMware Cloud on AWS Advanced Sizer: host-based sizing", ""], ["Disclaimer", DISCLAIMER], ["Customer", S.customer], ["Region", regionLabel(S.region)], ["Date", today], ["Notes", S.notes], [],
     ["Average VM size", `${a.vcpu} vCPU · ${a.ram} GiB RAM · ${a.stor} GiB storage`], ["VMs that fit", r.vms], ["Limited by", r.limiter],
     ["VMs CPU allows", fin(r.by.cpu)], ["VMs RAM allows", fin(r.by.ram)], ["VMs storage allows", fin(r.by.stor)],
     ["Host type", r.host.id + (r.host.future ? " (not yet offered on VMC: estimate)" : "")], ["VMs that fit today (before growth)", r.vmsToday !== null ? r.vmsToday : r.vms], ["Growth over the term %", S.growth], ["Hosts", r.hosts], ["SDDCs", r.n], ["After management and overheads", hostDeducted(r)], ["Clusters", r.clusters], ["Physical cores", r.cores], ["Sizing assumptions", assumptionSet()],
@@ -3034,7 +3062,7 @@ async function exportXlsx() {
   const wb = XLSX.utils.book_new();
   const today = new Date().toISOString().slice(0, 10);
   const st = r.stAny;
-  const sum = [["VMware Cloud on AWS Advanced Sizer", ""], ["Customer", S.customer], ["Region", regionLabel(S.region)], ["Date", today], ["Notes", S.notes], [],
+  const sum = [["VMware Cloud on AWS Advanced Sizer", ""], ["Disclaimer", DISCLAIMER], ["Customer", S.customer], ["Region", regionLabel(S.region)], ["Date", today], ["Notes", S.notes], [],
     ["Host type", r.host.id + (r.host.future ? " (not yet offered on VMC: estimate)" : "")], ["Sizing assumptions", assumptionSet()], ["Stretched clusters", stNow() ? r.sddcs.map((x, i) => x.stretched ? `SDDC ${i + 1}: ` + x.clusters.map((c, ci) => c.stretched ? `Cluster-${ci + 1}${c.setHosts ? " (set)" : ""}` : "").filter(Boolean).join(", ") : "").filter(Boolean).join("; ") || "none" : "off"], ["SDDC types", r.sddcs.map((x, i) => `SDDC ${i + 1}: ${x.stretched ? "stretched (vSAN OSA)" : "single AZ (vSAN ESA)"}`).join("; ")],
     ["VMC hosts", r.hosts], ["SDDCs", r.n], ["SDDCs needed by limits", r.nNeed], ["Management CIDR per SDDC", r.sddcs.map(x => x.cidr.label).join("; ")], ["Clusters", r.clusters], ["Limited by", r.limiter], ["SDDC appliances", r.sddcs.map(x => x.appliance).join(", ")],
     ["Physical cores", r.cores], ["Distributed IDS/IPS (vDefend, included)", S.afwOn ? "on: 2 GB RAM per host" : "off"], ["CPU policy", cpuPolicyText(r.host)], ["Allocated vCPU per physical core (all hosts)", +r.vcpuPerCore.toFixed(2)], ["vSAN used %", r.vsanPct === null ? "n/a" : +(r.vsanPct * 100).toFixed(1)], ["External NFS TiB", +r.fsxTiB.toFixed(1)],
@@ -3109,7 +3137,7 @@ async function saveFile(name, data, type, msg) {
 async function exportReport(kind) {
   const r = last, msg = $("xlsmsg"); if (!r) return;
   try {
-    if (!RPT) RPT = await import("./report.js?v=60dffa15");
+    if (!RPT) RPT = await import("./report.js?v=c5968498");
     const today = new Date().toISOString().slice(0, 10);
     const sources = [...document.querySelectorAll("#sources li")].map(li => li.textContent);   // every source, open or closed
     const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "VMware Cloud on AWS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r), cap: capBreakAll(r), topo: topoParts(r) }) : RPT.vmcReport({ S, groups, r, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "VMware Cloud on AWS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), cap: capBreakAll(r), topo: topoParts(r) });
@@ -3130,7 +3158,7 @@ async function exportReport(kind) {
     }
   } catch (e) { msg.textContent = "Couldn't make the report: " + (e && e.message ? e.message : e); }
 }
-import("./report.js?v=60dffa15").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
+import("./report.js?v=c5968498").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
 
 // ---------- settings copy / load ----------
 function settingsJSON() {
@@ -3186,6 +3214,9 @@ function applySettings(o) {
   if (src.storPct === undefined) S.storPct = src.storageBasis === "allocated" ? 100 : 0;   // before the slider: Guest used / Allocated
   delete S.storageBasis;
   if (src.tierMirror) S.tierDrives = 2;
+  if (!["global", "cluster"].includes(S.extScope)) S.extScope = "global";
+  S.extCl = Object.fromEntries(Object.entries(src.extCl && typeof src.extCl === "object" ? src.extCl : {}).filter(([k, v]) => +k > 0 && v && typeof v === "object")
+    .map(([k, v]) => [k, Object.fromEntries(Object.entries(v).filter(([c, o]) => +c > 0 && o && +o.pct > 0))]).filter(([, v]) => Object.keys(v).length));
   if (S.tierDrives !== 2) S.tierDrives = 1;
   for (const k of ["connLink", "connVpn", "connGroup", "connVpc", "connAws", "connAwsN", "tierC1", "deploy"]) delete S[k];
   if (o.scope) Object.assign(scope, o.scope);
