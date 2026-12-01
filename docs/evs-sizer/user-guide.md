@@ -47,6 +47,19 @@ Simple, HA Small, HA Medium (default) or HA Large: the VCF Installer's default p
 fleet's management (VCF Operations, VCF Automation) and its own VCF instance; each additional environment runs its own instance
 (vCenter, NSX, SDDC Manager). The card shows both loads. HA profiles need a 4-host management cluster; Simple fits 3 on vSAN.
 
+## 4b. VCF fleet design
+
+| Field | Default | What it does |
+|---|---|---|
+| Environments 2 and up | Workload domain of the instance before | Or an additional instance in the same fleet, or a new fleet. Each environment can be set on its own in Advanced. |
+| Workload domain NSX Manager | Dedicated | One 3-node NSX Manager per workload domain, or one shared per instance. |
+| NSX Edge pairs per environment | 1 | 0 to 10 active/standby pairs (the VPC Route Server full-mesh limit). |
+| Edge size | Auto | Large (AWS's recommendation), or Extra Large above about 10 Gbps north-south or for VPN with L7 at several Gbps. Or a set size. |
+
+A workload-domain environment has no management cluster: its vCenter and NSX Manager run in the owning instance's management domain, and its
+Cluster-1 runs workloads and its Edges. The deployment profile card has **Auto** (each instance's HA profile from the hosts and VMs it
+manages), **Log Management** (on) and **VCF Automation** (off).
+
 ## 5. Environments and clusters
 
 | Field | Default | What it does |
@@ -63,6 +76,12 @@ types) and a cluster's host count. Changed values are highlighted; *Reset all* c
 
 ## 6. Storage and memory tiering
 
+External storage applies to **every cluster** or to **each cluster** (set in Advanced: share of the cluster's workload storage, its service
+and protocol). Services: FSx for NetApp ONTAP (NFS v3, NFS v4.1, iSCSI, NVMe/TCP), FSx for OpenZFS (NFS), Everpure Cloud Dedicated (iSCSI).
+Diskless r7i clusters keep all their storage external; a diskless management domain's principal datastore must be NFS v3 for the VCF
+Installer.
+
+
 - **Size storage on:** guest used, allocated, or in between.
 - **Space efficiency ratio** 1.25, **vSAN ESA overhead** 23.1% of raw, **operations reserve** 10%. The spare host's drives are
   the rebuild reserve, so they aren't counted as usable.
@@ -74,12 +93,13 @@ types) and a cluster's host count. Changed values are highlighted; *Reset all* c
 
 - **Tiles:** EVS hosts, what limits them, environments, clusters, VCF licensed cores (16 cores minimum per CPU).
 - **Capacity breakdown:** where CPU, RAM and storage go, in total and per cluster.
-- **Topology:** every environment and cluster; download as SVG or PNG.
+- **Topology:** one box per fleet, with a row per domain (Management, WLD-01 …), its clusters (mgmt-cl01, wld01-cl01 …) and a dashed card per Edge pair; download as SVG or PNG.
+- **EVS network design:** per environment its VPC, the 10 VLAN subnets and their MTU, the Route Server endpoints, Edge pairs and Tier-0s, and the Transit Gateway to on-premises; a VLAN table per environment with the addresses this sizing needs. MTU is editable up to 8500.
 - **Environments and clusters table**, **Capacity and utilisation**, **Same workload on each host type**.
 - **Recommendation:** every host type with vSAN only and with FSxN (r7i with FSxN only), ranked newest platform first, then
   fewest hosts.
 - **Checks:** service quotas to request, why there is more than one environment, diskless hosts, Region notes.
-- **Exports:** Excel, and a Word or PDF report.
+- **Exports:** Excel (with Fleet design and Network sheets), and a Word or PDF report with the fleet design, external storage and network sections. Every export carries the disclaimer.
 
 ## 8. Settings
 

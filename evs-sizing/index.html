@@ -2977,117 +2977,118 @@ function chartColors(print) {
     segMg: v("--seg-mg", P.segMg), segPol: v("--seg-pol", P.segPol), segOv: v("--seg-ov", P.segOv), segAc: v("--seg-ac", P.segAc), tier: v("--tier", P.tier), soft: v("--accent-soft", P.soft), warn: v("--warn", P.warn), warnSoft: v("--warn-soft", P.warnSoft), crit: v("--crit", P.crit), good: v("--good", P.good) };
 }
 const HATCH = (id) => `<pattern id="${id}" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="4" fill="#dde1e7"/><rect width="2" height="4" fill="#b9c0ca"/></pattern>`;
+// Names in the topology: domain and cluster names per fleet (Management, WLD-01 …; mgmt-cl01, wld01-cl01 …)
+function domainNames(r) {
+  const out = [], inst = {}, wld = {};
+  (r.sddcs || []).forEach((x, i) => {
+    const f = x.fleet || 1;
+    if (x.appliance === "wld") { wld[f] = (wld[f] || 0) + 1; const n = String(wld[f]).padStart(2, "0"); out.push({ name: `WLD-${n}`, pre: `wld${n}` }); }
+    else { inst[f] = (inst[f] || 0) + 1; out.push(inst[f] === 1 ? { name: "Management", pre: "mgmt" } : { name: `Instance ${inst[f]} management`, pre: `mgmt${inst[f]}` }); }
+  });
+  return out;
+}
+// vCenter and NSX Manager of a domain: a management domain's from its profile; a workload domain's as sized in its owner's management domain
+const PROFILE_VC = { "Simple": "Small", "HA Small": "Small", "HA Medium": "Medium", "HA Large": "Large" };
+const PROFILE_NSX = { "Simple": "1 × Medium", "HA Small": "3 × Medium", "HA Medium": "3 × Medium", "HA Large": "3 × Large" };
+function domainApps(r, i) {
+  const x = r.sddcs[i];
+  if (x.appliance !== "wld") { const p = (x.mgmt && x.mgmt.profile) || "HA Medium"; return { vc: PROFILE_VC[p], nsx: PROFILE_NSX[p], where: "" }; }
+  const own = r.sddcs[x.owner - 1], it = (own && own.mgmt && own.mgmt.items) || [], tag = `(environment ${i + 1})`;
+  const vc = it.find(q => q.name.includes(tag) && /vCenter/.test(q.name)), nx = it.find(q => q.name.includes(tag) && /NSX Manager/.test(q.name));
+  const m = (q, re) => (q && (re.exec(q.name) || [])[1]) || "";
+  return { vc: m(vc, /vCenter \(([^)]+)\)/), nsx: nx ? m(nx, /NSX Manager \((\d+ x \w+)/).replace(" x ", " × ") : "shared", where: `in environment ${x.owner}` };
+}
+// The topology: one box per VCF fleet; inside it one row per domain, each an EVS environment: the management domain of each instance
+// and its workload domains, with their clusters and a dashed card for each NSX Edge pair. opts.only: one environment (the report's
+// figures, under its fleet's title); opts.rows [from, to): only those rows of cluster cards.
 function diagramSvg(r, width, opts = {}) {
   const C = chartColors(opts.print);
   const F = "IBM Plex Sans, Segoe UI, Arial, sans-serif", M = "IBM Plex Mono, Menlo, monospace";
-  const W = Math.max(380, Math.round(width || 660)), PAD = 10, TW = 158, OFF = stNow() ? 13 : 0, TH = 96 + OFF, GAP = 8;   // OFF: a row for "Stretched / Single AZ" when stretched clusters are on
+  const W = Math.max(380, Math.round(width || 660)), PAD = 10, TW = 158, TH = 96, GAP = 8, ET = 150;
   const cut = (t, n) => { t = String(t); return t.length > n ? t.slice(0, Math.max(1, n - 1)) + "…" : t; };
-  const x = (t) => esc(t);
-  const out = []; let y = 8;
-  const txt = (tx, ty, s, o = {}) => `<text x="${tx}" y="${ty}" font-family="${o.mono ? M : F}" font-size="${o.size || 10.5}"${o.bold ? ' font-weight="600"' : ""}${o.anchor ? ` text-anchor="${o.anchor}"` : ""} fill="${o.fill || C.ink}">${x(s)}</text>`;
+  const txt = (tx, ty, s0, o = {}) => `<text x="${tx}" y="${ty}" font-family="${o.mono ? M : F}" font-size="${o.size || 10.5}"${o.bold ? ' font-weight="600"' : ""}${o.anchor ? ` text-anchor="${o.anchor}"` : ""} fill="${o.fill || C.ink}">${esc(s0)}</text>`;
   const box = (bx, by, bw, bh, o = {}) => `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="${o.rx || 6}" fill="${o.fill || C.panel}" stroke="${o.stroke || C.line}" stroke-width="${o.sw || 1.2}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}/>`;
   const line = (x1, y1, x2, y2, o = {}) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${o.stroke || C.muted}" stroke-width="${o.sw || 1.4}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}/>`;
-  // DR links (drawn in a right-hand gutter): from environments running a protected group to its target
+  const fleetCol = (f) => [C.accent, C.orange, C.good, C.warn, C.ink][((f || 1) - 1) % 5];
+  const names = domainNames(r), sd = r.sddcs || [];
+  // DR links (right-hand gutter): from environments running a protected group to its target
   const drL = [];
   for (const g of groups.filter(g => g.include && g.opts && /^sddc:\d+$/.test(g.opts.drTo || ""))) {
-    const tgt = +g.opts.drTo.slice(5); if (!r.sddcs[tgt - 1]) continue;
-    const src = r.sddcs.map((sd, i) => sd.clusters.some(c => !c.dr && c.groups.includes(g.name)) ? i + 1 : 0).filter(k => k && k !== tgt);
+    const tgt = +g.opts.drTo.slice(5); if (!sd[tgt - 1]) continue;
+    const src = sd.map((q, i) => q.clusters.some(c => !c.dr && c.groups.includes(g.name)) ? i + 1 : 0).filter(k => k && k !== tgt);
     for (const s0 of src) if (!drL.some(d => d[0] === s0 && d[1] === tgt)) drL.push([s0, tgt]);
   }
-  if (opts.only !== undefined) drL.length = 0;   // one environment per figure (the report): DR targets are named in its title instead
+  if (opts.only !== undefined) drL.length = 0;
   const gut = drL.length ? 10 + drL.length * 12 : 0;
-  // VCF fleet design: each fleet has a colour; management domains (fleet manager, instance) get a solid frame and a role badge,
-  // workload-domain environments a dashed frame in their fleet's colour, tied to their management domain by a line in the left gutter
-  const fleetCol = (f) => [C.accent, C.orange, C.good, C.warn, C.ink][((f || 1) - 1) % 5];
-  const wldLinks = opts.only === undefined ? r.sddcs.map((sd, i) => sd.appliance === "wld" && sd.owner ? [sd.owner, i + 1, sd.fleet] : null).filter(Boolean) : [];
-  const LG = wldLinks.length ? 18 : 0;
-  const SX = PAD + LG, SW = W - SX - PAD - gut;
-  const perRow = Math.max(1, Math.floor((SW - 16 + GAP) / (TW + GAP)));
-  const app = (x0) => x0.appliance === "wld"
-    ? `workloads + NSX Edges (${x0.mgmt.edges ? `${x0.mgmt.edges.pairs} pair${x0.mgmt.edges.pairs === 1 ? "" : "s"} ${EDGE_NAME[x0.mgmt.edges.size]}` : "none"}); vCenter and NSX Manager run in environment ${x0.owner}`
-    : [(x0.appliance === "first" ? "Fleet + VCF instance management" : "VCF instance management") + ` (${x0.mgmt.profile || S.profile})`, ...x0.mgmt.items.slice(1).map(i => i.name.replace(/ \(.*?\)/g, "").replace(/^Workload domain: /, "WLD "))].join(" · ");
-  const sdTops = [];
-  r.sddcs.forEach((sd0, ii) => {
-    if (opts.only !== undefined && ii !== opts.only) return;
-    // opts.rows [from, to): only those rows of cluster boxes (an environment too tall for one page is split between rows)
-    const r0 = opts.rows ? opts.rows[0] : 0, r1 = opts.rows ? opts.rows[1] : Infinity;
-    const keep = sd0.clusters.map((c, k) => Math.floor(k / perRow) >= r0 && Math.floor(k / perRow) < r1);
-    const sd = { ...sd0, clusters: sd0.clusters.filter((c, k) => keep[k]) }, kOff = sd0.clusters.findIndex((c, k) => keep[k]);
-    const startY = y, rows = Math.ceil(sd.clusters.length / perRow);
-    const nS = sd.clusters.filter(c => c.stretched).length, nA = sd.clusters.length - nS;
-    const info = `${sd0.total} hosts · ${stNow() && sd.stretched ? [nS ? `${nS} stretched` : "", nA ? `${nA} single-AZ` : ""].filter(Boolean).join(" + ") + ` cluster${sd.clusters.length > 1 ? "s" : ""}` : `${sd.clusters.length} cluster${sd.clusters.length > 1 ? "s" : ""}`}${S.haSpare > 0 ? ` · N+${S.haSpare}` : ""}`;
-    const hh = 40, sh = hh + rows * (TH + GAP) + 6;
-    const body = [];
-    sd.clusters.forEach((c, k0) => {
-      const k = k0 + Math.max(0, kOff), cx = SX + 8 + (k0 % perRow) * (TW + GAP), cy = startY + hh + Math.floor(k0 / perRow) * (TH + GAP);
-      const wldC1 = sd0.appliance === "wld" && k0 + Math.max(0, kOff) === 0;
-      const c1 = c.role !== "work" && !wldC1, tag = wldC1 ? "wl + edges" : c.role === "mgmt" ? "mgmt only" : c.role === "shared" ? "mgmt + wl" : c.dr ? "DR replica" : c.own ? "own" : "";
-      // a cluster's own host type: next to its name, or on the line under it when a tag takes the right side
-      const hpill = c.hostId ? c.hostId.split(".")[0] : "", name = (c1 ? "Cluster-1" : `Cluster-${k + 1}`) + (hpill && !tag ? ` · ${hpill}` : "");
-      body.push(`<g data-cl="${ii + 1}-${k + 1}"><title>${x(`Environment ${ii + 1} ${name}: ${c.total} hosts, ${c.prot}, limited by ${c.limiter}${c.groups.length ? ". Groups: " + c.groups.join(", ") : ""}`)}</title>`,
-        box(cx, cy, TW, TH, { fill: c1 ? C.warnSoft : C.panel, stroke: c.total > S.maxCluster ? C.crit : c.dr ? C.muted : C.accent, dash: c.dr ? "4 3" : "", sw: c.stretched ? 2.4 : 1.2 }),
-        OFF ? txt(cx + 8, cy + 28, (c.stretched ? "STRETCHED · AZ-a + AZ-b" : "SINGLE AZ") + (c.setHosts ? " · SET" : ""), { size: 8.5, bold: true, fill: c.stretched ? C.accent : C.muted }) : "",
-        txt(cx + 8, cy + 15, name, { mono: true, bold: true, size: 11 }),
-        tag ? txt(cx + TW - 8, cy + 15, tag, { anchor: "end", size: 9, fill: c1 ? C.warn : C.muted }) : "",
-        txt(cx + 8, cy + 28 + OFF, cut((hpill && tag ? hpill + " · " : "") + (c.groups.length ? c.groups.join(", ") : (c.role === "mgmt" ? "management appliances" : wldC1 ? "NSX Edges" : "")), 27), { size: 9.5, fill: C.muted }));
-      const o = cy + OFF;
-      if (c.stretched) body.push(`<rect x="${cx + 6}" y="${o + 34}" width="${TW - 12}" height="29" rx="4" fill="${C.soft}"/>`, line(cx + TW / 2, o + 34, cx + TW / 2, o + 63, { stroke: C.accent, sw: 1, dash: "3 2" }),
-        txt(cx + TW / 4, o + 50, String(c.total / 2), { anchor: "middle", mono: true, bold: true, size: 15 }), txt(cx + 3 * TW / 4, o + 50, String(c.total / 2), { anchor: "middle", mono: true, bold: true, size: 15 }),
-        txt(cx + TW / 4, o + 60, "AZ-a", { anchor: "middle", size: 9, fill: C.ink }), txt(cx + 3 * TW / 4, o + 60, "AZ-b", { anchor: "middle", size: 9, fill: C.ink }));
-      else body.push(txt(cx + 8, o + 54, String(c.total), { mono: true, bold: true, size: 19 }), txt(cx + 12 + String(c.total).length * 11.5, o + 54, "hosts", { size: 10, fill: C.muted }));
-      if (c.tier) body.push(txt(cx + TW - 8, o + 54, "tier*", { anchor: "end", size: 10, bold: true, fill: C.warn }));
-      const cbk = capBreak(c, k === 0 && c.role !== "work" ? sd0.mgmt : null, sd0.arch);
-      const SC = { hd: "url(#hatch)", pol: C.segPol, ov: C.segOv, vo: C.segOv, ac: C.segAc, mg: C.segMg, wl: C.accent, fr: C.bg };
-      ["cpu", "ram", "stor"].forEach((key, j) => {
-        const b = cbk[key], use = capUse(b);
-        if (!(b.cap > 0) || !use) return;
-        const bx = cx + 8 + j * 48, by = cy + OFF + 70;
-        body.push(`<rect x="${bx}" y="${by}" width="42" height="5" rx="2" fill="${C.bg}" stroke="${C.line}" stroke-width=".6"/>`);
-        let px = bx;
-        for (const sg of b.segs) { const w = b.cap > 0 ? 42 * sg.v / b.cap : 0; if (w > 0.05 && sg.k !== "fr") body.push(`<rect x="${px.toFixed(2)}" y="${by}" width="${w.toFixed(2)}" height="5" fill="${SC[sg.k]}"/>`); px += w; }
-        if (j === 1 && b.tier > 0) { const tw = 42 * b.tier / b.cap; body.push(`<rect x="${(bx + 42 - tw).toFixed(2)}" y="${by - 1}" width="${tw.toFixed(2)}" height="7" rx="1" fill="none" stroke="${C.tier}" stroke-width=".9" stroke-dasharray="2 1.5"/>`); }
-        body.push(txt(bx, by + 15, `${["CPU", "RAM", "vSAN"][j]} ${Math.round(use.r * 100)}%`, { size: 8.5, fill: C.muted }));
+  const FX = PAD, FW = W - 2 * PAD - gut, DX = FX + 8, DW = FW - 16;
+  const perRow = Math.max(1, Math.floor((DW - 24 + GAP) / (TW + GAP)));
+  const out = [], tops = {}; let y = 8;
+  const fleets = [...new Set(sd.map(q => q.fleet || 1))];
+  for (const f of fleets) {
+    const idx = sd.map((q, i) => (q.fleet || 1) === f ? i : -1).filter(i => i >= 0 && (opts.only === undefined || i === opts.only));
+    if (!idx.length) continue;
+    const fc = fleetCol(f), fTop = y, all = sd.filter(q => (q.fleet || 1) === f);
+    const fHosts = all.reduce((a, q) => a + q.total, 0), prof = [...new Set(all.map(q => q.mgmt && q.mgmt.profile).filter(Boolean))].join(" + ");
+    const svc = ["VCF Operations", ...(S.vcfAutomation ? ["VCF Automation"] : []), ...(S.logMgmt ? ["Log Management"] : [])].join(", ");
+    const body = []; let yy = y + 34;
+    for (const i of idx) {
+      const x = sd[i], nm = names[i], ap = domainApps(r, i), wld = x.appliance === "wld", e = (x.mgmt && x.mgmt.edges) || { pairs: 0, size: "large" };
+      const r0 = opts.rows ? opts.rows[0] : 0, r1 = opts.rows ? opts.rows[1] : Infinity;
+      // cards: clusters, then one dashed card per Edge pair (they run on Cluster-1)
+      const cards = x.clusters.map((c, k) => ({ c, k })).concat(Array.from({ length: e.pairs }, (_, j) => ({ edge: j })));
+      const keep = cards.filter((q, n) => Math.floor(n / perRow) >= r0 && Math.floor(n / perRow) < r1);
+      const rows = Math.max(1, Math.ceil(keep.length / perRow)), sh = 46 + rows * (TH + GAP) + 2, top = yy;
+      tops[i + 1] = top + 16;
+      const head = `${wld ? "workload domain" : x.appliance === "first" ? "management domain · fleet services" : "management domain · additional instance"} · vCenter ${ap.vc || "–"} · NSX ${ap.nsx || "–"}${ap.where ? ` ${ap.where}` : ""} · ${x.total} hosts`;
+      body.push(box(DX, top, DW, sh, { rx: 6, fill: C.bg, stroke: C.line }), `<rect x="${DX}" y="${top}" width="4" height="${sh}" rx="2" fill="${wld ? C.orange : fc}"/>`,
+        txt(DX + 12, top + 18, `${nm.name} · environment ${i + 1}${sddcRegName(x) ? ` · ${sddcRegName(x)}` : ""}${r0 > 0 ? " (continued)" : ""}`, { bold: true, size: 12.5 }),
+        txt(DX + 12, top + 33, cut(head, Math.floor((DW - 24) / 5.5)), { size: 10, fill: C.muted }));
+      keep.forEach((q, n) => {
+        const cx = DX + 12 + (n % perRow) * (TW + GAP), cy = top + 42 + Math.floor(n / perRow) * (TH + GAP);
+        if (q.edge !== undefined) {
+          body.push(box(cx, cy, TW, 62, { fill: C.panel, stroke: C.muted, dash: "4 3" }), txt(cx + 8, cy + 16, `edge-${q.edge + 1}`, { mono: true, bold: true, size: 11 }),
+            txt(cx + 8, cy + 32, `NSX Edge · 2 × ${EDGE_NAME[e.size].toLowerCase()}`, { size: 9.5, fill: C.muted }), txt(cx + 8, cy + 46, `active/standby · on ${nm.pre}-cl01`, { size: 9.5, fill: C.muted }));
+          return;
+        }
+        const c = q.c, k = q.k, c1 = k === 0, mg = c.role === "mgmt";
+        const name = `${nm.pre}-cl${String(k + 1).padStart(2, "0")}`, tag = mg ? "mgmt" : c1 && !wld && c.role === "shared" ? "mgmt + wl" : c.dr ? "DR replica" : c.own ? "own" : "";
+        const hh = hostById(c.hostId || r.host.id), what = c.groups.length ? c.groups.join(", ") : mg ? "management appliances" : "";
+        body.push(`<g data-cl="${i + 1}-${k + 1}"><title>${esc(`Environment ${i + 1} ${name}: ${c.total} hosts, ${c.prot}, limited by ${c.limiter}${c.groups.length ? ". Groups: " + c.groups.join(", ") : ""}`)}</title>`,
+          box(cx, cy, TW, TH, { fill: mg ? C.warnSoft : C.panel, stroke: c.total > S.maxCluster ? C.crit : c.dr ? C.muted : fc, dash: c.dr ? "4 3" : "" }),
+          txt(cx + 8, cy + 15, name, { mono: true, bold: true, size: 11 }), tag ? txt(cx + TW - 8, cy + 15, tag, { anchor: "end", size: 9, fill: mg ? C.warn : C.muted }) : "",
+          txt(cx + 8, cy + 28, cut(`${hh ? hh.id : ""}${what ? " · " + what : ""}`, 28), { size: 9.5, fill: C.muted }),
+          txt(cx + 8, cy + 54, String(c.total), { mono: true, bold: true, size: 19 }), txt(cx + 12 + String(c.total).length * 11.5, cy + 54, `hosts${S.haSpare > 0 ? ` (N+${S.haSpare})` : ""}`, { size: 10, fill: C.muted }));
+        if (c.tier) body.push(txt(cx + TW - 8, cy + 54, "tier*", { anchor: "end", size: 10, bold: true, fill: C.warn }));
+        if (c.ext > 0) body.push(txt(cx + TW - 8, cy + 28, c.ext >= 1 ? "ext" : `ext ${Math.round(c.ext * 100)}%`, { anchor: "end", size: 9, fill: C.accent }));
+        const cbk = capBreak(c, c1 && c.role !== "work" ? x.mgmt : null, x.arch);
+        const SC = { hd: "url(#hatch)", pol: C.segPol, ov: C.segOv, vo: C.segOv, ac: C.segAc, mg: C.segMg, wl: C.accent, fr: C.bg };
+        ["cpu", "ram", "stor"].forEach((key, j) => {
+          const b = cbk[key], use = capUse(b); if (!(b.cap > 0) || !use) return;
+          const bx = cx + 8 + j * 48, by = cy + 70;
+          body.push(`<rect x="${bx}" y="${by}" width="42" height="5" rx="2" fill="${C.bg}" stroke="${C.line}" stroke-width=".6"/>`);
+          let px = bx;
+          for (const sg of b.segs) { const w = b.cap > 0 ? 42 * sg.v / b.cap : 0; if (w > 0.05 && sg.k !== "fr") body.push(`<rect x="${px.toFixed(2)}" y="${by}" width="${w.toFixed(2)}" height="5" fill="${SC[sg.k]}"/>`); px += w; }
+          if (j === 1 && b.tier > 0) { const tw = 42 * b.tier / b.cap; body.push(`<rect x="${(bx + 42 - tw).toFixed(2)}" y="${by - 1}" width="${tw.toFixed(2)}" height="7" rx="1" fill="none" stroke="${C.tier}" stroke-width=".9" stroke-dasharray="2 1.5"/>`); }
+          body.push(txt(bx, by + 15, `${["CPU", "RAM", key === "stor" && c.ext >= 1 ? "Ext" : "vSAN"][j]} ${Math.round(use.r * 100)}%`, { size: 8.5, fill: C.muted }));
+        });
+        body.push(`</g>`);
       });
-      body.push(`</g>`);
-    });
-    // title: environment, region (its own or the project region), type; a region that doesn't fit the title moves to the line under it
-    const rn = sddcRegName(sd0), tail = `${stNow() ? (sd.stretched ? " · stretched" : " · single AZ") : ""}${r0 > 0 ? " (continued)" : ""}`;
-    const roleT = sd0.appliance === "wld" ? `Fleet ${sd0.fleet || 1} · workload domain of env ${sd0.owner}` : sd0.appliance === "first" ? `Fleet ${sd0.fleet || 1} · fleet manager` : `Fleet ${sd0.fleet || 1} · instance`;
-    let title = `Environment ${ii + 1} · ${roleT}${rn ? ` · ${rn}` : ""}${tail}`, line2 = info;
-    if (rn && title.length * 7.6 > SW - 20) { title = `Environment ${ii + 1} · ${roleT}${tail}`; line2 = `${rn} · ${info}`; }
-    const two = 10 + title.length * 7.6 + 12 + line2.length * 5.8 > SW - 16;
-    const fc = fleetCol(sd0.fleet), isW = sd0.appliance === "wld";
-    out.push(box(SX, startY, SW, sh, { rx: 8, stroke: fc, sw: isW ? 1.4 : 2.2, dash: isW ? "6 4" : "" }),
-      txt(SX + 10, startY + 17, title, { bold: true, size: 13 }),
-      txt(two ? SX + 10 : SX + SW - 10, two ? startY + 31 : startY + 17, cut(line2, Math.floor((SW - 20) / 5.8)), { anchor: two ? "" : "end", size: 10.5, fill: C.muted }),
-      two ? "" : txt(SX + 10, startY + 31, cut("Cluster-1: " + app(sd), Math.floor((SW - 20) / 5.6)), { size: 9.5, fill: C.muted }), ...body);
-    sdTops.push(startY + 17); (sdTops.byK || (sdTops.byK = {}))[ii + 1] = startY + 17;
-    y = startY + sh + 12;
-  });
-  // workload domain to its management domain: a bracket in the left gutter, in the fleet's colour
-  wldLinks.forEach(([own, k, f], i) => {
-    const ya = (sdTops.byK || {})[own], yb = (sdTops.byK || {})[k]; if (ya === undefined || yb === undefined) return;
-    const gx = PAD + 4 + (i % 3) * 4, fc = fleetCol(f);
-    out.push(line(SX, ya - 4, gx, ya - 4, { stroke: fc, sw: 1.6 }), line(gx, ya - 4, gx, yb - 4, { stroke: fc, sw: 1.6 }), line(gx, yb - 4, SX, yb - 4, { stroke: fc, sw: 1.6, dash: "4 3" }),
-      `<path d="M${SX - 6} ${yb - 8} L${SX} ${yb - 4} L${SX - 6} ${yb}" fill="none" stroke="${fc}" stroke-width="1.6"/>`);
-  });
+      yy = top + sh + 6;
+    }
+    const fh = yy - fTop + 4;
+    out.push(box(FX, fTop, FW, fh, { rx: 9, stroke: fc, sw: 2, fill: C.panel }),
+      txt(FX + 12, fTop + 21, `Fleet ${f}`, { bold: true, size: 14 }),
+      txt(FX + FW - 12, fTop + 21, cut(`fleet: ${svc} · ${prof} · ${fHosts} hosts`, Math.floor((FW - 110) / 5.8)), { anchor: "end", size: 10.5, fill: C.muted }), ...body);
+    y = fTop + fh + 10;
+  }
   drL.forEach(([a, b], i) => {
-    const xa = SX + SW + 10 + i * 12, ya = sdTops[a - 1] + 2, yb = sdTops[b - 1] + 2;
-    out.push(line(SX + SW, ya, xa, ya, { stroke: C.warn, dash: "5 3" }), line(SX + SW + 6, yb, xa, yb, { stroke: C.warn, dash: "5 3" }),
-      line(xa, ya, xa, yb, { stroke: C.warn, dash: "5 3" }),
-      `<path d="M${SX + SW + 7} ${yb - 4} L${SX + SW + 1} ${yb} L${SX + SW + 7} ${yb + 4}" fill="none" stroke="${C.warn}" stroke-width="1.4"/>`,
+    const xa = FX + FW + 10 + i * 12, ya = tops[a], yb = tops[b]; if (ya === undefined || yb === undefined) return;
+    out.push(line(FX + FW, ya, xa, ya, { stroke: C.warn, dash: "5 3" }), line(FX + FW + 6, yb, xa, yb, { stroke: C.warn, dash: "5 3" }), line(xa, ya, xa, yb, { stroke: C.warn, dash: "5 3" }),
+      `<path d="M${FX + FW + 7} ${yb - 4} L${FX + FW + 1} ${yb} L${FX + FW + 7} ${yb + 4}" fill="none" stroke="${C.warn}" stroke-width="1.4"/>`,
       `<text x="${xa + 3}" y="${(ya + yb) / 2}" font-family="${F}" font-size="9" font-weight="600" fill="${C.warn}" transform="rotate(90 ${xa + 3} ${(ya + yb) / 2})" text-anchor="middle">DR</text>`);
   });
-  if (r.sddcs.some(sd => sd.stretched) && opts.only === undefined) {   // legend (the report's per-environment figures say it in the caption)
-    const lw = Math.floor((SW - 40) / 5.3);
-    out.push(`<rect x="${SX + 2}" y="${y}" width="22" height="12" rx="3" fill="${C.soft}" stroke="${C.accent}" stroke-width="2"/>`,
-      txt(SX + 30, y + 10, cut("Stretched: hosts split across AZ-a and AZ-b, each AZ able to run the full workload; up to 8 hosts per AZ.", lw), { size: 9.5, fill: C.muted }),
-      `<rect x="${SX + 2}" y="${y + 18}" width="22" height="12" rx="3" fill="${C.panel}" stroke="${C.accent}" stroke-width="1.2"/>`,
-      txt(SX + 30, y + 28, cut("Single AZ: all hosts in one AZ (3–16 hosts in a stretched environment); 99.9% SLA.", lw), { size: 9.5, fill: C.muted }));
-    y += 38;
-  }
-  y -= 4;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${y}" width="${W}" height="${y}" style="max-width:100%;height:auto;display:block" role="img" aria-label="EVS topology diagram"><defs>${HATCH("hatch")}</defs><rect width="${W}" height="${y}" fill="${C.panel}"/>${out.join("")}</svg>`;
+  y -= 2;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${y}" width="${W}" height="${y}" style="max-width:100%;height:auto;display:block" role="img" aria-label="EVS topology diagram"><defs>${HATCH("hatch")}</defs><rect width="${W}" height="${y}" fill="${C.bg}"/>${out.join("")}</svg>`;
 }
 // ---------- charts as pictures (for the report): the Capacity breakdown and the "limited by" bars ----------
 // Same numbers as the cards (capBreakAll, need / by), drawn as SVG so the PDF keeps them sharp and Word gets them as PNG.
@@ -3189,8 +3190,33 @@ function topoParts(r) {
     for (let a = 0; a < rows; a += TOPO_ROWS) parts.push({ id: `topology-${i + 1}${a ? `-${a / TOPO_ROWS + 1}` : ""}`, sddc: i, rows: [a, a + TOPO_ROWS], cont: a > 0 }); });
   return parts;
 }
+// The fleet design, external storage and network for the report and Excel (report.js designBlocks)
+function designData(r) {
+  const names = domainNames(r);
+  return {
+    domains: r.sddcs.map((x, i) => { const ap = domainApps(r, i), e = (x.mgmt && x.mgmt.edges) || { pairs: 0, size: "large" };
+      return { k: i + 1, fleet: x.fleet || 1, name: names[i].name, role: x.appliance === "wld" ? "wld" : x.appliance, owner: x.owner, profile: x.mgmt && x.mgmt.profile, vc: ap.vc, nsx: ap.nsx + (ap.where ? ` (${ap.where})` : ""),
+        hosts: x.total, clusters: x.clusters.length, edges: e.pairs ? `${e.pairs} × ${EDGE_NAME[e.size]}` : "none", region: sddcRegName(x) }; }),
+    mgmt: r.sddcs.map((x, i) => ({ k: i + 1, label: envRole(x), items: ((x.mgmt && x.mgmt.items) || []).map(q => ({ name: q.name, vcpu: q.vcpu, ram: q.ram, disk: q.disk !== undefined ? q.disk : Math.round(q.stor * 1024) })) })).filter(m => m.items.length),
+    ext: (r.extBy || []).map(q => ({ label: extLabel(q), tib: q.tib, clusters: q.clusters.map(c => { const [e, k] = c.split("."); return `${names[+e - 1].pre}-cl${String(k).padStart(2, "0")} (env ${e})`; }) })),
+    vlans: VLANS.map(v => ({ name: v.name, use: v.use, mtu: mtuOf(v) })),
+    needs: r.sddcs.map((x, i) => { const n = vlanNeeds(x, S); return { k: i + 1, label: names[i].name, rows: VLANS.filter(v => n[v.fn] > 0).map(v => [v.name, nf(n[v.fn]), cidrFit(n[v.fn]) || "over /24"]) }; }),
+    netChecks: [],   // network checks are in the report's checks
+  };
+}
+// Excel: the fleet design (domains and every management appliance) and the EVS network (VLAN subnets per environment)
+function designSheets(wb, r) {
+  const d = designData(r);
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Fleet", "Environment", "Domain", "Role", "Profile", "vCenter", "NSX Manager", "Hosts", "Clusters", "NSX Edges", "Region"],
+    ...d.domains.map(x => [x.fleet, x.k, x.name, x.role === "wld" ? `workload domain of environment ${x.owner}` : x.role === "first" ? "fleet and instance management" : "additional instance", x.profile || "", x.vc, x.nsx, x.hosts, x.clusters, x.edges, x.region]),
+    [], ["Environment", "Runs in Cluster-1", "Component", "vCPU", "RAM GB", "Disk GB"],
+    ...d.mgmt.flatMap(m => m.items.map(i => [m.k, m.label, i.name, i.vcpu, i.ram, i.disk]))]), "Fleet design");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Environment", "VLAN subnet", "Carries", "MTU", "IPs needed", "Fits in", "AWS recommends"],
+    ...r.sddcs.flatMap((x, i) => { const n = vlanNeeds(x, S); return VLANS.map(v => [i + 1, v.name, v.use, mtuOf(v), n[v.fn], n[v.fn] ? (cidrFit(n[v.fn]) || "over /24") : "", "/24"]); }),
+    [], ["Network checks", ""], ...networkWarnings(r).map(w => [w.lvl, w.t])]), "Network");
+}
 function reportCharts(r) {
-  const out = { capacity: breakdownSvg(r, 680, { print: true }), limits: limitSvg(r, 680, { print: true }) };
+  const out = { capacity: breakdownSvg(r, 680, { print: true }), limits: limitSvg(r, 680, { print: true }), topology: diagramSvg(r, 680, { print: true }), network: networkSvg(r, 680, { print: true }) };
   for (const q of topoParts(r)) out[q.id] = diagramSvg(r, 680, { print: true, only: q.sddc, rows: q.rows });
   return out;
 }
@@ -3421,12 +3447,13 @@ async function exportHostXlsx(r, msg) {
     ["VMs CPU allows", fin(r.by.cpu)], ["VMs RAM allows", fin(r.by.ram)], ["VMs storage allows", fin(r.by.stor)],
     ["Host type", r.host.id + (r.host.future ? " (not yet offered on EVS: estimate)" : "")], ["VMs that fit today (before growth)", r.vmsToday !== null ? r.vmsToday : r.vms], ["Growth over the term %", S.growth], ["Hosts", r.hosts], ["Environments", r.n], ["After management and overheads", hostDeducted(r)], ["Clusters", r.clusters], ["Physical cores", r.cores], ["Sizing assumptions", assumptionSet()],
     ["VCF deployment profile", S.profile], ["VCF licensed cores", r.licCores || 0],
-    ["FSx for NetApp ONTAP TiB", +r.fsxTiB.toFixed(1)], [], ["Checks", ""], ...hostNotes(r).map(n => ["", n])]), "Summary");
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Environment", "Region", "VCF management", "Cluster", "Host type", "Hosts", "VMs", "CPU %", "RAM %", "vSAN %", "Limited by", "VMs CPU allows", "VMs RAM allows", "VMs storage allows", "vSAN usable TiB", "vSAN policy"],
-    ...r.sddcs.flatMap((x, ii) => x.clusters.map((c, ci) => [ii + 1, ci === 0 ? sddcRegName(x) : "", ci === 0 ? envRole(x) : "", `Cluster-${ci + 1}` + (ci === 0 ? (c.role === "mgmt" ? " (management only)" : " (management + workloads)") : ""), c.hostId || r.host.id,
+    ["VCF fleet design", fleetCounts(r).text], ["External storage TiB", +r.fsxTiB.toFixed(1)], ...(r.extBy || []).map(q => ["  " + extLabel(q), +q.tib.toFixed(1)]), [], ["Checks", ""], ...hostNotes(r).map(n => ["", n])]), "Summary");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Environment", "Region", "VCF management", "Cluster", "Host type", "Hosts", "VMs", "CPU %", "RAM %", "vSAN %", "Limited by", "VMs CPU allows", "VMs RAM allows", "VMs storage allows", "vSAN usable TiB", "vSAN policy", "External storage", "External TiB"],
+    ...r.sddcs.flatMap((x, ii) => x.clusters.map((c, ci) => [ii + 1, ci === 0 ? sddcRegName(x) : "", ci === 0 ? envRole(x) : "", `${domainNames(r)[ii].pre}-cl${String(ci + 1).padStart(2, "0")}` + (ci === 0 ? (c.role === "mgmt" ? " (management only)" : x.appliance === "wld" ? " (workloads + Edges)" : " (management + workloads)") : ""), c.hostId || r.host.id,
       c.total, c.vms,
       +(c.d.cores / (c.total * c.hostCores * coreEff(S)) * 100).toFixed(1), +(c.d.ram / (c.total * c.effRamGiB) * 100).toFixed(1), c.vsanUsable ? +(c.d.vsan / c.vsanUsable * 100).toFixed(1) : "",
-      c.role === "mgmt" ? "" : LIM[Object.entries(c.by).sort((p, q) => p[1] - q[1])[0][0]], fin(c.by.cpu), fin(c.by.ram), fin(c.by.stor), +c.vsanUsable.toFixed(1), c.prot]))]), "Environments & clusters");
+      c.role === "mgmt" ? "" : LIM[Object.entries(c.by).sort((p, q) => p[1] - q[1])[0][0]], fin(c.by.cpu), fin(c.by.ram), fin(c.by.stor), +c.vsanUsable.toFixed(1), c.prot, c.ext > 0 ? extLabel({ svc: c.extSvc, proto: c.extProto }) : "", +(c.extTiB || 0).toFixed(1)]))]), "Environments & clusters");
+  designSheets(wb, r);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Setting", "Value"], ...Object.entries(S).filter(([k]) => !["customer", "region", "notes"].includes(k)).map(([k, v]) => [k, typeof v === "object" ? JSON.stringify(v) : v]),
     [], ["Settings (paste into Load settings)", settingsJSON()]]), "Inputs");
   const out = XLSX.write(wb, { bookType: "xlsx", type: "array" });
@@ -3442,19 +3469,20 @@ async function exportXlsx() {
   const st = r.stAny;
   const sum = [["Amazon EVS Advanced Sizer", ""], ["Disclaimer", DISCLAIMER], ["Customer", S.customer], ["Region", regionLabel(S.region)], ["Date", today], ["Notes", S.notes], [],
     ["Host type", r.host.id + (r.host.future ? " (not yet offered on EVS: estimate)" : "")], ["Sizing assumptions", assumptionSet()], 
-    ["EVS hosts", r.hosts], ["Environments", r.n], ["Environments needed by limits", r.nNeed], ["VCF licensed cores", r.licCores], ["VCF deployment profile", S.profile], ["Clusters", r.clusters], ["Limited by", r.limiter], ["VCF management", r.sddcs.map(x => envRole(x)).join("; ")],
+    ["EVS hosts", r.hosts], ["Environments", r.n], ["VCF fleet design", fleetCounts(r).text], ["VCF deployment profiles", r.sddcs.map((x, i) => x.mgmt && x.mgmt.profile ? `environment ${i + 1}: ${x.mgmt.profile}` : "").filter(Boolean).join("; ")], ["External storage", (r.extBy || []).map(q => `${extLabel(q)} ${q.tib.toFixed(1)} TiB`).join("; ") || "none"], ["Environments needed by limits", r.nNeed], ["VCF licensed cores", r.licCores], ["VCF deployment profile", S.profile], ["Clusters", r.clusters], ["Limited by", r.limiter], ["VCF management", r.sddcs.map(x => envRole(x)).join("; ")],
     ["Physical cores", r.cores], ["Distributed IDS/IPS (vDefend add-on)", S.afwOn ? "on: 2 GB RAM per host" : "off"], ["CPU policy", cpuPolicyText(r.host)], ["Allocated vCPU per physical core (all hosts)", +r.vcpuPerCore.toFixed(2)], ["vSAN used %", r.vsanPct === null ? "n/a" : +(r.vsanPct * 100).toFixed(1)], ["External NFS TiB", +r.fsxTiB.toFixed(1)],
     ["Memory tiering (not yet on EVS)", r.tierAny ? `${r.tierHosts} hosts in tiered clusters (on-premises vSphere memory tiering limits)` : "off"], ["Protected VMs (VMware Live Recovery)", r.drVms || (S.vlrOn ? S.vlrVms : "off")], [],
     ["Demand vCPU", Math.round(r.D.vcpu)], ["Demand RAM GiB", Math.round(r.D.ram)], ["Demand storage TiB", +r.D.stor.toFixed(1)], [], ["Checks"], ...regionWarnings([...r.warnings, ...networkWarnings(r)]).map(w => [w.lvl, w.t])];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sum), "Summary");
-  const crow = [];
+  const crow = [], xnames = domainNames(r);
   r.sddcs.forEach((x, ii) => { x.clusters.forEach((c, ci) => {
     const tg = c.tier ? c.tierGiB : 0;
-    crow.push([ii + 1, ci === 0 ? sddcRegName(x) : "", c.hostId || r.host.id, ci === 0 ? envRole(x) : "", `Cluster-${ci + 1}` + (c.setHosts ? " (set hosts)" : "") + "" + (c.role === "mgmt" ? " (management only)" : c.role === "shared" ? " (management + workloads)" : "") + (c.dr ? " (DR replica)" : ""), c.total,
+    crow.push([ii + 1, x.fleet || 1, xnames[ii].name, ci === 0 ? sddcRegName(x) : "", c.hostId || r.host.id, ci === 0 ? envRole(x) : "", `${xnames[ii].pre}-cl${String(ci + 1).padStart(2, "0")}` + (c.setHosts ? " (set hosts)" : "") + "" + (c.role === "mgmt" ? " (management only)" : c.role === "shared" ? " (management + workloads)" : "") + (c.dr ? " (DR replica)" : ""), c.total,
       c.total * c.hostCores, c.total * (hostById(c.hostId) || r.host).ramGiB, c.tier ? "yes (VCF 9.x)" : "no", Math.round(c.total * tg), +c.vsanUsable.toFixed(1), Math.round(c.d.vcpu), Math.round(c.d.ram), +c.d.vsan.toFixed(1),
       +(c.d.vcpu / (c.total * c.hostCores)).toFixed(2), +(c.d.ram / (c.total * c.effRamGiB) * 100).toFixed(1), c.vsanUsable ? +(c.d.vsan / c.vsanUsable * 100).toFixed(1) : "",
-      c.atMin ? "Minimum (" + c.floor + ")" : c.limiter, c.prot, c.groups.join(", ")]); }); });
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Environment", "Region", "Host type", "VCF management", "Cluster", "Hosts", "Cores", "DRAM GiB", "Memory tiering", "Memory tier GiB", "vSAN usable TiB", "Demand vCPU", "Demand RAM GiB", "Demand vSAN TiB", "vCPU per core", "RAM used %", "vSAN used %", "Limited by", "vSAN policy", "Groups"], ...crow]), "Environments & clusters");
+      c.atMin ? "Minimum (" + c.floor + ")" : c.limiter, c.prot, c.ext > 0 ? extLabel({ svc: c.extSvc, proto: c.extProto }) : "", c.ext > 0 ? Math.round(c.ext * 100) : 0, +(c.extTiB || 0).toFixed(1), c.groups.join(", ")]); }); });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Environment", "Fleet", "Domain", "Region", "Host type", "VCF management", "Cluster", "Hosts", "Cores", "DRAM GiB", "Memory tiering", "Memory tier GiB", "vSAN usable TiB", "Demand vCPU", "Demand RAM GiB", "Demand vSAN TiB", "vCPU per core", "RAM used %", "vSAN used %", "Limited by", "vSAN policy", "External storage", "External %", "External TiB", "Groups"], ...crow]), "Environments & clusters");
+  designSheets(wb, r);
   const pc = (x) => x === null || x === undefined ? "" : +(x * 100).toFixed(1);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Group", "Source", "Included", "VMs", "vCPU", "vRAM GiB", "Used TiB", "Allocated TiB", "Templates TiB", "Overridden fields",
     "Peak CPU %", "Peak RAM %", "Needs AZ resilience", "Place in", "Protect to", "Recovery", "Snapshot CPU %", "Snapshot RAM active %", "Snapshot RAM consumed %"],
@@ -3515,10 +3543,10 @@ async function saveFile(name, data, type, msg) {
 async function exportReport(kind) {
   const r = last, msg = $("xlsmsg"); if (!r) return;
   try {
-    if (!RPT) RPT = await import("./report.js?v=372ddd3c");
+    if (!RPT) RPT = await import("./report.js?v=65c6ff2b");
     const today = new Date().toISOString().slice(0, 10);
     const sources = [...document.querySelectorAll("#sources li")].map(li => li.textContent);   // every source, open or closed
-    const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "Amazon EVS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r), cap: capBreakAll(r), topo: topoParts(r) }) : RPT.vmcReport({ S, groups, r, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "Amazon EVS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), cap: capBreakAll(r), topo: topoParts(r) });
+    const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "Amazon EVS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r), cap: capBreakAll(r), topo: topoParts(r), design: designData(r) }) : RPT.vmcReport({ S, groups, r: { ...r, warnings: [...r.warnings, ...networkWarnings(r)] }, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "Amazon EVS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), cap: capBreakAll(r), topo: topoParts(r) , design: designData(r)});
     const charts = reportCharts(r);
     const base = `EVS_${r.mode === "hosts" ? "host_" : ""}sizing_report_${(S.customer || "customer").replace(/[^\w-]+/g, "_")}_${today}`;
     if (kind === "docx") {
@@ -3536,7 +3564,7 @@ async function exportReport(kind) {
     }
   } catch (e) { msg.textContent = "Couldn't make the report: " + (e && e.message ? e.message : e); }
 }
-import("./report.js?v=372ddd3c").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
+import("./report.js?v=65c6ff2b").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
 
 // ---------- settings copy / load ----------
 function settingsJSON() {

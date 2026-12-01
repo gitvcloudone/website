@@ -6,6 +6,19 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: fleet topology, reports and Excel
+
+**Changed**
+- Topology: one box per VCF fleet with a row per domain (each an EVS environment): Management, WLD-01 and so on, their vCenter and NSX
+  Manager, clusters named mgmt-cl01, wld01-cl01 and so on, and a dashed card per NSX Edge pair.
+
+**Added**
+- Word and PDF reports (both sizing modes): VCF fleet design (topology, domains table, design decisions), external storage by service,
+  EVS network design (diagram, VLAN subnets, addresses needed per environment), and every environment's management load.
+- Excel: Fleet design and Network sheets; fleet, domain, cluster name and external storage columns; fleet design in the summary.
+
+**Results**: unchanged.
+
 ## 1 Dec 2026: EVS network design
 
 **Added**

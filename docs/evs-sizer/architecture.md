@@ -36,6 +36,20 @@ update the tag in `index.html` (a test checks it).
 | Checks | `warnings()` covers service quotas (5 hosts per environment and 3 environments per account by default, EC2 vCPU quota), diskless hosts, tiering on VCF 9.x, under-4-host clusters, the Simple profile, no spare host, and why there is more than one environment |
 | Messages | The engine block formats numbers with its own `fmtN`, because the page's `nf` isn't in scope when tests load the engine alone |
 
+## 2b. VCF fleet design, storage and network (Dec 2026)
+
+- **Roles:** `roleOf(s, k)` gives each environment "first" (first instance of a fleet), "add" (additional instance) or "wld" (workload
+  domain); `ownerOf` is the management domain a workload domain belongs to, `fleetOf` its fleet. `fleetMark` writes `role`, `fleet`, `owner`.
+- **Management load:** `mgmtLoad(s, which, k)` lists items: the profile (less `AUTOMATION` when VCF Automation is off, plus `LOGMGMT`),
+  HCX, each owned workload domain's vCenter (`VC_SIZES`) and NSX Manager (`NSX_SIZES`), and the environment's Edges (`EDGE_SIZES`, `edgesOf`).
+- **Passes:** workload domain appliances and the Auto profile depend on the plan, so `size()` plans again with `fleetHint` of the last plan
+  until it settles (`hintMax` when two designs alternate). `hostCapacity` does the same.
+- **External storage:** `extShareAt` (share per cluster: diskless 1, per-cluster `extCl`, or global) and `extSvcAt` (service, protocol);
+  clusters carry `ext`, `extSvc`, `extProto`, `extTiB`; `extByOf` totals by service.
+- **Network (page code):** `VLANS`, `vlanNeeds`, `cidrFit`, `networkWarnings`, `networkSvg`, `vlanTable`. Topology: `diagramSvg` with
+  `domainNames` and `domainApps`. Report and Excel get `designData(r)`; `report.js` `designBlocks` builds the sections.
+- **Saved sizings:** before settings v3 they load with `PRE_FLEET` (every environment an instance, no Log Management, no Edges).
+
 ## 3. Policy defaults and presets
 
 `DEFAULTS` holds the best-practice policy. `CLASSIC` is the old page's method (3:1, 8% memory reserve, 25% slack, no ESA

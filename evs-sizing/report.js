@@ -130,7 +130,39 @@ const plain = (t) => String(t).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").r
  * The sizing report as a document content model (the same shape VCF Design Studio's HLD uses), for Word and PDF.
  * @param {object} x { S, groups, r, ranked, scope, files, sources, today, tool }
  */
-export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], sources = [], today, tool = "Amazon EVS Advanced Sizer", set = "", region = "", cap = null, topo = null }) {
+
+// The VCF fleet design, external storage and EVS network, shared by both reports. design (from the page): { domains: [{ k, fleet, name,
+// role, owner, profile, vc, nsx, hosts, clusters, edges, region }], mgmt: [{ k, label, items }], ext: [{ label, tib, clusters }],
+// vlans: [{ name, use, mtu }], needs: [{ k, label, rows: [[name, ips, fit]] }], netChecks: [text] }
+function designBlocks(design, S) {
+  if (!design) return { fleet: [], ext: [], net: [] };
+  const D = design.domains || [], nF = new Set(D.map(d => d.fleet)).size, nI = D.filter(d => d.role !== "wld").length, nW = D.length - nI;
+  const fleet = [
+    p(`${nF} fleet${nF === 1 ? "" : "s"}, ${nI} VCF instance${nI === 1 ? "" : "s"} and ${nW} workload domain${nW === 1 ? "" : "s"} across ${D.length} EVS environment${D.length === 1 ? "" : "s"}. Each EVS environment is its own VPC in one Availability Zone. The first instance of each fleet runs the fleet's management (VCF Operations${S.vcfAutomation ? ", VCF Automation" : ""}${S.logMgmt ? ", Log Management" : ""}); a workload-domain environment has no management cluster: its vCenter and NSX Manager run in the management domain of the instance it belongs to.`),
+    fig("topology", "Topology: each fleet, its management domains and workload domains (one EVS environment each), their clusters and NSX Edge pairs."),
+    table(["Fleet", "Environment", "Domain", "Role", "Profile", "vCenter", "NSX Manager", "Hosts", "Clusters", "NSX Edges"], D.map(d => [`Fleet ${d.fleet}`, `${d.k}${d.region ? ` (${d.region})` : ""}`, d.name,
+      d.role === "wld" ? `workload domain of environment ${d.owner}` : d.role === "first" ? "fleet and instance management" : "additional instance", d.profile || "–", d.vc || "–", d.nsx || "–", nf(d.hosts), nf(d.clusters), d.edges]), [7, 8]),
+    ...(nW ? [p("Design decision: workload domains in their own EVS environments. Their hosts reach the owning instance's vCenter and NSX Manager across VPCs through the Transit Gateway (VPC peering isn't supported). Amazon EVS documentation doesn't describe this layout, so confirm it with AWS and Broadcom.")] : []),
+    p(`NSX: workload domain NSX Managers are ${S.wldNsx === "shared" ? "shared per instance" : "dedicated per workload domain"}. Every NSX Edge pair is active/standby on its own Tier-0, up to 10 pairs per environment (two VPC Route Server endpoints with 20 BGP sessions each). Workloads run on NSX overlay networks only; there is no distributed, Edge-less connectivity on EVS.`),
+  ];
+  const ext = (design.ext || []).length ? [
+    table(["External storage", "Clusters", "TiB"], design.ext.map(q => [q.label, q.clusters.join(", "), nf(q.tib, 1)]), [2]),
+    p("Logical capacity before the storage system's own efficiencies. Diskless r7i clusters keep all their storage, management included, on external storage; a diskless management domain's principal datastore is NFS v3 for the VCF Installer."),
+  ] : [];
+  const net = (design.vlans || []).length ? [
+    p("Each EVS environment has its own VPC in one Availability Zone with 10 VLAN subnets for the VCF underlay, a service access subnet with two VPC Route Server endpoints and a NAT gateway. Every Edge pair's Tier-0 peers with both endpoints over BGP. All VPCs attach to one Transit Gateway (MTU 8500) for each other and for on-premises over Direct Connect or Site-to-Site VPN; the Transit Gateway doesn't learn NSX routes from Route Server, so add static routes for overlay prefixes."),
+    fig("network", "EVS network design: VPCs, VLAN subnets, VPC Route Server, NSX Edges and the Transit Gateway."),
+    table(["VLAN subnet", "Carries", "MTU"], design.vlans.map(v => [v.name, v.use, nf(v.mtu)]), [2]),
+    ...(design.needs || []).map(e => table([`Environment ${e.k}: ${e.label}`, "IPs needed", "Fits in"], e.rows, [1])),
+    p("AWS recommends /24 for every VLAN subnet (251 usable addresses, the largest EVS allows); they can't be added or resized after the environment is created. IPs needed is an estimate from this sizing."),
+    ...((design.netChecks || []).length ? [list(design.netChecks.map(plain))] : []),
+  ] : [];
+  const mgmt = (design.mgmt || []).flatMap(m => [p(`Environment ${m.k} Cluster-1 (${m.label}).`), table(["Component", "vCPU", "RAM GB", "Disk GB"], m.items.map(i => [i.name, nf(i.vcpu), nf(i.ram), nf(i.disk)]), [1, 2, 3])]);
+  return { fleet, ext, net, mgmt };
+}
+
+export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], sources = [], today, tool = "Amazon EVS Advanced Sizer", set = "", region = "", cap = null, topo = null, design = null }) {
+  const DB = designBlocks(design, S);
   const h = r.host, inc = groups.filter(g => g.include), w = r.workload;
   const lim = LIMIT[r.limiter] || r.limiter;
   const role = (c, i) => (c.role === "mgmt" ? "Cluster-1 (management only)" : c.role === "shared" ? "Cluster-1 (management + workloads)" : `Cluster-${i + 1}`) + (c.hostId ? ` · ${c.hostId}` : "") + (c.dr ? " · DR replica" : "") + (c.stretched ? " · stretched" : r.stAny ? " · single AZ" : "") + (c.setHosts ? " · set hosts" : "");
@@ -165,8 +197,8 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
     const kv = [...(set ? [["Assumption set", set]] : []), ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["CPU utilization", `${S.cpuUtil ?? 100}%`], ["Memory utilization", `${S.memUtil ?? 100}%`], ["Host memory overhead (ESA / OSA)", `${S.memOvEsa ?? 0} / ${S.memOvOsa ?? 0} GiB per host`], ["HA admission control", S.haSpare ? `${S.haSpare} host${S.haSpare > 1 ? "s" : ""} per cluster` : "none (no spare host for HA)"], ["Max VMs per host", S.maxVmsHost ? nf(S.maxVmsHost) : "no limit"], ["CPU performance (× i4i)", `${h.id} ${nf((Number((S.hostPerf || {})[h.id]) > 0 ? +S.hostPerf[h.id] : (h.perf || 1)), 2)}: workload ${nf(S.cpuRatio * (Number((S.hostPerf || {})[h.id]) > 0 ? +S.hostPerf[h.id] : (h.perf || 1)), 2)} vCPU per core`], ["VCF management vCPU per core", S.mgmtCpuRatio ? `${S.mgmtCpuRatio}:1` : "at the CPU ratio"], ["Target RAM ratio", `${S.ramRatio}:1`], ["Host memory reserve", `${S.memReserve}%`], ["Memory fill target", `${S.memFill}%`],
       ["VM memory overhead", `${S.vmOverhead}%`], ["Growth over the term", `${S.growth}%`], ["Size storage on", storPct >= 100 ? "allocated" : storPct <= 0 ? "guest used" : `guest used + ${storPct}% of the gap to allocated`], ["vSAN overhead (ESA / OSA)", `${S.vsanOvEsa ?? 0}% / ${S.vsanOvOsa ?? 0}% of raw`], ["vSAN free-space reserve", `${S.vsanSlack}%`],
       ["Compression ratio", `${S.compression}:1`], ["Max hosts per cluster", nf(S.maxCluster)], ["Clusters per environment (max)", nf(S.maxClusters)], ["Management cluster", S.mgmtCluster === "separate" ? `separate (${S.mgmtHosts} hosts)` : "shared with workloads"],
-      ["VCF deployment profile", S.profile], ["VCF licensed cores", nf(r.licCores || 0)], ["FSx for NetApp ONTAP", S.extOn ? `${S.extPct}% of workload storage` : "off"], ["Memory tiering", S.tierOn ? `on (${S.tierRatio}% of DRAM, active ${S.activePct}%)` : "off"],
-      ["HCX", S.hcxOn ? `on (${S.hcxNe} Network Extension${S.hcxNe === 1 ? "" : "s"}${S.hcxNeHa ? ", HA" : ""})` : "off"], ["VMware Live Recovery", S.vlrOn ? `on (${nf(r.drVms || S.vlrVms)} protected VMs)` : "off"], ["vDefend distributed IDS/IPS", S.afwOn ? "on" : "off"], ["Extra NSX Edge pairs", S.multiEdge ? nf(S.edgePairs) : "none"]];
+      ["VCF deployment profile", S.profile], ["VCF licensed cores", nf(r.licCores || 0)], ["External storage", S.extScope === "cluster" ? "set per cluster" : S.extOn ? `${S.extPct}% of workload storage` : "off"], ["VCF fleet design", `environments 2+: ${{ wld: "workload domains", instance: "additional instances", fleet: "new fleets" }[S.envRoleDefault] || "workload domains"}; NSX ${S.wldNsx}`], ["NSX Edges", `${S.edgePairs} pair${+S.edgePairs === 1 ? "" : "s"} per environment, ${S.edgeSize}`], ["Log Management / VCF Automation", `${S.logMgmt ? "on" : "off"} / ${S.vcfAutomation ? "on" : "off"}`], ["Memory tiering", S.tierOn ? `on (${S.tierRatio}% of DRAM, active ${S.activePct}%)` : "off"],
+      ["HCX", S.hcxOn ? `on (${S.hcxNe} Network Extension${S.hcxNe === 1 ? "" : "s"}${S.hcxNeHa ? ", HA" : ""})` : "off"], ["VMware Live Recovery", S.vlrOn ? `on (${nf(r.drVms || S.vlrVms)} protected VMs)` : "off"], ["vDefend distributed IDS/IPS", S.afwOn ? "on" : "off"]];
     const rows = []; for (let i = 0; i < kv.length; i += 2) rows.push([...kv[i], ...(kv[i + 1] || ["", ""])]); return rows;
   })());
 
@@ -195,7 +227,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
   ] : [];
 
   const mgmt = r.sddcs[0] && r.sddcs[0].mgmt;
-  const mgmtBlocks = mgmt ? [
+  const mgmtBlocks = DB.mgmt.length ? [p("Management, workload domain appliances, add-ons and NSX Edges each environment's Cluster-1 carries."), ...DB.mgmt] : mgmt ? [
     p(`Management and add-on load in Cluster-1${r.n > 1 ? " of each environment (environment 1 shown)" : ""}.`),
     table(["Component", "vCPU", "RAM GB", "Disk GB"], mgmt.items.map(i => [i.name, nf(i.vcpu), nf(i.ram), nf(i.stor * 1024)]), [1, 2, 3]),
   ] : [];
@@ -222,10 +254,13 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
       sec("summary", "Executive summary", [p(summary), list(execItems), ...(S.notes ? [p(`Notes: ${S.notes}`)] : [])]),
       sec("workload", "Workload", [groupsTable]),
       sec("assumptions", "Sizing assumptions", [assumptions]),
+      ...(DB.fleet.length ? [sec("fleet", "VCF fleet design", DB.fleet)] : []),
       sec("sddcs", "Recommended configuration", sddcBlocks),
       sec("need", "Resource demand and the deciding factor", needBlocks),
       sec("capacity", "Capacity breakdown", [fig("capacity", CAP.capacity), ...usageBlocks(cap, r.sddcs.some(x => x.stretched))]),
       ...(optBlocks.length ? [sec("options", "Options compared", optBlocks)] : []),
+      ...(DB.ext.length ? [sec("storage", "External storage", DB.ext)] : []),
+      ...(DB.net.length ? [sec("network", "EVS network design", DB.net)] : []),
       ...(mgmtBlocks.length ? [sec("mgmt", "Management and add-ons", mgmtBlocks)] : []),
       sec("checks", "Checks and large VMs", checkBlocks),
       sec("sources", "Sources and assumptions", srcBlocks),
@@ -234,7 +269,8 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
 }
 
 /** Host-based report: how many average VMs fit on the hosts set per cluster (r from hostCapacity). Same shape as vmcReport. */
-export function hostReport({ S, r, sources = [], today, tool = "Amazon EVS Advanced Sizer", set = "", region = "", notes = [], deducted = "", cap = null, topo = null }) {
+export function hostReport({ S, r, sources = [], today, tool = "Amazon EVS Advanced Sizer", set = "", region = "", notes = [], deducted = "", cap = null, topo = null, design = null }) {
+  const DB = designBlocks(design, S);
   const a = r.avg, LIM = { cpu: "CPU", ram: "RAM", stor: "Storage" };
   const fin = (v) => (isFinite(v) ? nf(v) : "no limit");
   const summary = `${nf(r.vms)} VMs of ${a.vcpu} vCPU, ${nf(a.ram)} GiB RAM and ${nf(a.stor)} GiB storage fit on ${r.bom ? `${nf(r.hosts)} hosts (${r.bom.map(b => `${nf(b.hosts)} × ${b.id}`).join(" + ")})` : `${nf(r.hosts)} × ${r.host.id} hosts`} in ${r.n === 1 ? "1 environment" : `${nf(r.n)} environments`} (${nf(r.clusters)} cluster${r.clusters === 1 ? "" : "s"}), limited by ${LIMIT[r.limiter] || r.limiter}.`;
@@ -253,7 +289,7 @@ export function hostReport({ S, r, sources = [], today, tool = "Amazon EVS Advan
     ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["Target RAM ratio", `${S.ramRatio}:1`],
     ["VM memory overhead", `${S.vmOverhead}%`], ["Memory fill target", `${S.memFill}%`], ["CPU utilization", `${S.cpuUtil ?? 100}%`], ["Memory utilization", `${S.memUtil ?? 100}%`], ["Host memory overhead (ESA / OSA)", `${S.memOvEsa ?? 0} / ${S.memOvOsa ?? 0} GiB per host`], ["HA admission control", S.haSpare ? `${S.haSpare} host${S.haSpare > 1 ? "s" : ""} per cluster` : "none"], ["Max VMs per host", S.maxVmsHost ? nf(S.maxVmsHost) : "no limit"], ["CPU performance (× i4i)", nf(Number((S.hostPerf || {})[r.host.id]) > 0 ? +S.hostPerf[r.host.id] : (r.host.perf || 1), 2)], ["vSAN overhead (ESA / OSA)", `${S.vsanOvEsa ?? 0}% / ${S.vsanOvOsa ?? 0}% of raw`],
     ["vSAN free-space reserve", `${S.vsanSlack}%`], ["Compression ratio", `${S.compression}:1`], ["Management cluster", S.mgmtCluster === "dedicated" ? "Cluster-1 runs management only" : "Cluster-1 runs management and workloads"],
-    ["VCF deployment profile", S.profile], ["VCF licensed cores", nf(r.licCores || 0)], ["FSx for NetApp ONTAP", S.extOn ? `${S.extPct}% of VM storage` : "off"]];
+    ["VCF deployment profile", S.profile], ["VCF licensed cores", nf(r.licCores || 0)], ["External storage", S.extScope === "cluster" ? "set per cluster" : S.extOn ? `${S.extPct}% of VM storage` : "off"], ["VCF fleet design", `environments 2+: ${{ wld: "workload domains", instance: "additional instances", fleet: "new fleets" }[S.envRoleDefault] || "workload domains"}; NSX ${S.wldNsx}`], ["NSX Edges", `${S.edgePairs} pair${+S.edgePairs === 1 ? "" : "s"} per environment, ${S.edgeSize}`]];
   const rows2 = []; for (let i = 0; i < kv.length; i += 2) rows2.push([...kv[i], ...(kv[i + 1] || ["", ""])]);
   const rows = r.sddcs.flatMap((x, i) => x.clusters.map((c, ci) => [ci === 0 ? `Environment ${i + 1}${regOf(x, S) ? ` (${regionName(regOf(x, S))})` : ""}` : "",
     (ci === 0 ? (c.role === "mgmt" ? "Cluster-1 (management only)" : "Cluster-1 (management + workloads)") : `Cluster-${ci + 1}`) + (c.hostId ? ` · ${c.hostId}` : "") + (c.stretched ? " · stretched" : r.stAny ? " · single AZ" : ""),
@@ -266,10 +302,14 @@ export function hostReport({ S, r, sources = [], today, tool = "Amazon EVS Advan
     sections: [
       sec("summary", "Executive summary", [p(summary), list(items), ...(S.notes ? [p(`Notes: ${S.notes}`)] : [])]),
       sec("assumptions", "Sizing assumptions", [table(["Setting", "Value", "Setting", "Value"], rows2)]),
+      ...(DB.fleet.length ? [sec("fleet", "VCF fleet design", DB.fleet)] : []),
       sec("sddcs", "Environments and clusters", [p("Each cluster holds as many average VMs as fit with the same rules as workload-based sizing: the sizing policy, Cluster-1 management and add-ons, the vSAN policy, compression and free-space reserve, stretched clusters and HA admission control. Use is at that number of VMs."),
         ...topoFigs(r, topo, S),
         table(["Environment", "Cluster", "Hosts", "VMs", "CPU", "RAM", "vSAN", "Limited by", "vSAN policy"], rows, [2, 3, 4, 5, 6])]),
       sec("capacity", "Capacity breakdown", [fig("limits", "VMs each resource would allow on its own: the shortest sets how many fit."), fig("capacity", CAP.capacity), ...usageBlocks(cap, r.stAny)]),
+      ...(DB.ext.length ? [sec("storage", "External storage", DB.ext)] : []),
+      ...(DB.net.length ? [sec("network", "EVS network design", DB.net)] : []),
+      ...(DB.mgmt.length ? [sec("mgmt", "Management and add-ons", DB.mgmt)] : []),
       ...(notes.length ? [sec("checks", "Checks", [list(notes.map(plain))])] : []),
       sec("sources", "Sources and assumptions", [list(sources.map(plain)), p("Disclaimer. " + DISCLAIMER)]),
     ],
