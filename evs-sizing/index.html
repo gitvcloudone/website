@@ -814,6 +814,7 @@ const DEFAULTS = {
   policyFleet: {}, policyEnv: {}, policyCl: {}, sites: [],
   policyId: "general", policyName: "General purpose", policyVer: 1, policyTier: "allowed",   // the sizing policy applied (assets/policies.js)
   fleetSplit: {},   // host-based: how each fleet's hosts split over its environments { "<fleet>": "fill" | "even" } (fill by default)
+  fleetName: {},   // a named fleet { "<fleet>": "Production" } ("Fleet 1" by default)
   envName: {},   // a renamed domain { "<environment>": "Prod WLD" } (names are "Fleet 1 · WLD-01" by default)
   sizeBy: "workload", avg: { vcpu: 4, ram: 8, stor: 60 }, hbLayout: [[4]],
   stSel: {}, stHosts: {}, sgHosts: {},   // sgHosts { "<environment>": { "<cluster>": hosts } }: a cluster's set size
@@ -969,6 +970,8 @@ function policy(arch, stretched, n, s) {
 // Every EVS environment is named by its fleet and domain ("Fleet 1 · Management", "Fleet 1 · WLD-01", "Fleet 1 · Instance 2
 // management"); s.envName["<k>"] renames the domain part. Clusters follow the domain: mgmt-cl01, wld01-cl02, and f2-mgmt-cl01 in
 // fleet 2, so every name is unique across fleets. fleetMark keeps the design last sized, so messages can name its environments.
+// a fleet's name: as the user named it (s.fleetName { "<fleet>": "Production" }), else "Fleet 1", "Fleet 2"
+const fleetLabel = (s, f) => String(((s.fleetName || {})[String(f)]) || "").replace(/\s+/g, " ").trim().slice(0, 40) || `Fleet ${f}`;
 function domainNamesOf(s, n) {
   const out = [], inst = {}, wld = {};
   for (let k = 1; k <= n; k++) {
@@ -977,7 +980,7 @@ function domainNamesOf(s, n) {
     if (roleOf(s, k) === "wld") { wld[f] = (wld[f] || 0) + 1; const z = String(wld[f]).padStart(2, "0"); name = `WLD-${z}`; pre = `${fp}wld${z}`; }
     else { inst[f] = (inst[f] || 0) + 1; name = inst[f] === 1 ? "Management" : `Instance ${inst[f]} management`; pre = `${fp}mgmt${inst[f] === 1 ? "" : inst[f]}`; }
     const own = String(((s.envName || {})[String(k)]) || "").replace(/\s+/g, " ").trim().slice(0, 40);
-    out.push({ k, fleet: f, name: own || name, auto: name, pre, full: `Fleet ${f} · ${own || name}` });
+    out.push({ k, fleet: f, name: own || name, auto: name, pre, fleetName: fleetLabel(s, f), full: `${fleetLabel(s, f)} · ${own || name}` });
   }
   return out;
 }
@@ -2333,7 +2336,7 @@ $("resetpol").addEventListener("click", () => {
   refreshForm(); recalc();
 });
 $("resetfleet").addEventListener("click", () => {
-  for (const k of ["envRoleDefault", "envRole", "envName", "wldNsx", "edgePairs", "edgeSize", "edgeGbps", "edgeSvc", "envEdges", "fedOn", "fedScope", "fedGm", "fedStandby",
+  for (const k of ["envRoleDefault", "envRole", "envName", "fleetName", "wldNsx", "edgePairs", "edgeSize", "edgeGbps", "edgeSvc", "envEdges", "fedOn", "fedScope", "fedGm", "fedStandby",
     "sgHosts", "sddcCount", "hostsPerInstance", "mgmtCluster", "mgmtHosts", "wlClusters", "maxCluster", "maxClusters", "hostSel", "sddcRegion", "fleetSplit"]) S[k] = JSON.parse(JSON.stringify(DEFAULTS[k] === undefined ? {} : DEFAULTS[k]));
   refreshForm(); recalc();
 });
@@ -3000,7 +3003,7 @@ function renderAzSel(r) {
     const pol = `Sizing policy: ${esc(((S.policyEnv || {})[String(k)]) || ((S.policyFleet || {})[String(nm.fleet)]) || "global (Sizing policy card)")}`;
     const dh = defaultHostAt(S, k, h0), roleV = (S.envRole || {})[String(k)] || "";
     const dn = { wld: "workload domain", instance: "additional instance", fleet: "new fleet" }[S.envRoleDefault] || "workload domain";
-    const head = `<div class="tsel envh"><div class="nm"><span class="row" style="gap:6px;align-items:baseline"><b>Fleet ${nm.fleet} ·</b><input type="text" class="ename${own ? " ovr" : ""}" data-ename="${k}" value="${esc(own)}" placeholder="${esc(nm.auto)}" maxlength="40" aria-label="${esc(nm.full)} name"><span class="tag">EVS environment</span></span><span>${info}${info ? " · " : ""}${pol}</span></div>
+    const head = `<div class="tsel envh"><div class="nm"><span class="row" style="gap:6px;align-items:baseline"><b>${esc(nm.fleetName)} ·</b><input type="text" class="ename${own ? " ovr" : ""}" data-ename="${k}" value="${esc(own)}" placeholder="${esc(nm.auto)}" maxlength="40" aria-label="${esc(nm.full)} name"><span class="tag">EVS environment ${k}</span></span><span>${info}${info ? " · " : ""}${pol}</span></div>
       <div class="row" style="gap:8px">
       <select data-reg="${k}" class="${reg ? "ovr" : ""}" aria-label="${esc(nm.full)} region">${regionOpts(reg)}</select>
       ${k > 1 ? `<select data-role="${k}" class="${roleV ? "ovr" : ""}" aria-label="${esc(nm.full)} role"><option value="" ${!roleV ? "selected" : ""}>Default (${dn})</option><option value="wld" ${roleV === "wld" ? "selected" : ""}>Workload domain</option><option value="instance" ${roleV === "instance" ? "selected" : ""}>Additional instance</option><option value="fleet" ${roleV === "fleet" ? "selected" : ""}>New fleet</option></select>` : ""}
@@ -3020,8 +3023,9 @@ function renderAzSel(r) {
     const notes = [
       ...(small.length ? [`${small.map(k => esc(nameAt(k).name)).join(", ")} ${small.length > 1 ? "have" : "has"} fewer than 3 hosts (vSAN needs 3; 2 on external storage).${hb ? ` <button type="button" class="link" data-rebal="${f}">Rebalance the fleet evenly</button>` : ""}`] : []),
       ...(full.length ? [`${full.map(k => esc(nameAt(k).name)).join(", ")} ${full.length > 1 ? "are" : "is"} at ${max} hosts, the EVS maximum: no room to grow. Add a workload domain to leave headroom.`] : [])];
-    return `<details class="fleetb" open data-fleet="${f}"><summary><b>Fleet ${f}</b> <span class="hint">· ${nf(tot)} hosts · ${ks.length} EVS environment${ks.length === 1 ? "" : "s"}${ks.length > 1 ? ` · ${sizes.map(v => nf(v)).join(" / ")}` : ""}</span></summary>
-      ${hb ? `<div class="row fleetctl" style="gap:12px;align-items:end"><label class="f">Hosts in fleet ${f}<input type="number" min="1" max="2048" step="1" data-fhosts="${f}" value="${tot || ""}" placeholder="8" style="width:90px"></label>
+    return `<details class="fleetb" open data-fleet="${f}"><summary><b>${esc(fleetLabel(S, f))}</b> <span class="hint">· ${nf(tot)} hosts · ${ks.length} EVS environment${ks.length === 1 ? "" : "s"}${ks.length > 1 ? ` · ${sizes.map(v => nf(v)).join(" / ")}` : ""}</span></summary>
+      <div class="row fleetctl" style="gap:12px;align-items:end"><label class="f">Fleet name<input type="text" data-fname="${f}" value="${esc(((S.fleetName || {})[String(f)]) || "")}" placeholder="Fleet ${f}" maxlength="40" style="width:14em"></label>
+      ${hb ? `<label class="f">Hosts in fleet ${f}<input type="number" min="1" max="2048" step="1" data-fhosts="${f}" value="${tot || ""}" placeholder="8" style="width:90px"></label>
         <label class="f">Split<select data-fsplit="${f}"><option value="fill" ${split === "fill" ? "selected" : ""}>Fill to ${max}</option><option value="even" ${split === "even" ? "selected" : ""}>Even</option></select></label></div>` : ""}
       ${ks.map(envBlock).join("")}
       ${notes.length ? `<p class="hint" style="color:var(--warn);margin:4px 0">${notes.join(" ")}</p>` : ""}
@@ -3060,6 +3064,7 @@ function fleetAction(t) {
   return false;
 }
 function fleetChange(t) {
+  if (t.dataset.fname) { const v = t.value.replace(/\s+/g, " ").trim().slice(0, 40), o = { ...(S.fleetName || {}) }; if (v && v !== `Fleet ${t.dataset.fname}`) o[t.dataset.fname] = v; else delete o[t.dataset.fname]; S.fleetName = o; return true; }
   if (t.dataset.ename) { const v = t.value.replace(/\s+/g, " ").trim().slice(0, 40), o = { ...(S.envName || {}) }; if (v && v !== nameAt(+t.dataset.ename).auto) o[t.dataset.ename] = v; else delete o[t.dataset.ename]; S.envName = o; return true; }
   if (t.dataset.hb) { const L = hbLayout(), [i, j] = t.dataset.hb.split(":").map(Number); L[i][j] = t.value; setLayout(L); return true; }
   if (t.dataset.fhosts) { const f = +t.dataset.fhosts, v = Math.round(+t.value || 0); if (v < 1) return false; setFleetHosts(f, v, fleetSplitOf(f)); return true; }
@@ -3212,13 +3217,13 @@ $("azsel").addEventListener("click", e => {
 
 // ---------- topology diagram (SVG, colours inlined so downloads match the screen) ----------
 // Diagram and chart colours: the page's current theme, or (print) the light theme's colours, so reports look the same from dark mode.
-const PRINT_COLORS = { panel: "#ffffff", bg: "#f6f7f9", ink: "#1a1a2e", muted: "#5b6472", line: "#e5e7eb", accent: "#0b6fb8", orange: "#ff9900", segOv: "#4b5563", segAc: "#0f766e", segMg: "#cc6a00", segPol: "#7b8594", tier: "#7c3aed",
+const PRINT_COLORS = { wld: "#0f8b8d", panel: "#ffffff", bg: "#f6f7f9", ink: "#1a1a2e", muted: "#5b6472", line: "#e5e7eb", accent: "#0b6fb8", orange: "#ff9900", segOv: "#4b5563", segAc: "#0f766e", segMg: "#cc6a00", segPol: "#7b8594", tier: "#7c3aed",
   soft: "#e6f2fb", warn: "#b45309", warnSoft: "#fff4e0", crit: "#b42318", good: "#1f7a45" };
 function chartColors(print) {
   if (print) return PRINT_COLORS;
   const cs = getComputedStyle(document.documentElement), v = (n, d) => (cs.getPropertyValue(n) || d).trim() || d, P = PRINT_COLORS;
   return { panel: v("--panel", P.panel), bg: v("--bg", P.bg), ink: v("--ink", P.ink), muted: v("--muted", P.muted), line: v("--line", P.line), accent: v("--accent", P.accent), orange: v("--orange", P.orange),
-    segMg: v("--seg-mg", P.segMg), segPol: v("--seg-pol", P.segPol), segOv: v("--seg-ov", P.segOv), segAc: v("--seg-ac", P.segAc), tier: v("--tier", P.tier), soft: v("--accent-soft", P.soft), warn: v("--warn", P.warn), warnSoft: v("--warn-soft", P.warnSoft), crit: v("--crit", P.crit), good: v("--good", P.good) };
+    segMg: v("--seg-mg", P.segMg), segPol: v("--seg-pol", P.segPol), segOv: v("--seg-ov", P.segOv), segAc: v("--seg-ac", P.segAc), wld: v("--wld", P.wld), tier: v("--tier", P.tier), soft: v("--accent-soft", P.soft), warn: v("--warn", P.warn), warnSoft: v("--warn-soft", P.warnSoft), crit: v("--crit", P.crit), good: v("--good", P.good) };
 }
 const HATCH = (id) => `<pattern id="${id}" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="4" fill="#dde1e7"/><rect width="2" height="4" fill="#b9c0ca"/></pattern>`;
 // Names in the topology: domain and cluster names per fleet (Management, WLD-01 …; mgmt-cl01, wld01-cl01 …)
@@ -3245,7 +3250,8 @@ function diagramSvg(r, width, opts = {}) {
   const txt = (tx, ty, s0, o = {}) => `<text x="${tx}" y="${ty}" font-family="${o.mono ? M : F}" font-size="${o.size || 10.5}"${o.bold ? ' font-weight="600"' : ""}${o.anchor ? ` text-anchor="${o.anchor}"` : ""} fill="${o.fill || C.ink}">${esc(s0)}</text>`;
   const box = (bx, by, bw, bh, o = {}) => `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="${o.rx || 6}" fill="${o.fill || C.panel}" stroke="${o.stroke || C.line}" stroke-width="${o.sw || 1.2}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}/>`;
   const line = (x1, y1, x2, y2, o = {}) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${o.stroke || C.muted}" stroke-width="${o.sw || 1.4}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}/>`;
-  const fleetCol = (f) => [C.accent, C.orange, C.good, C.warn, C.ink][((f || 1) - 1) % 5];
+  // colours mean roles, the same in every fleet: management domain blue, workload domain teal, management cluster amber; fleet frames neutral
+  const roleCol = (x) => (x.appliance === "wld" || x.role === "wld" ? C.wld : C.accent);
   const names = domainNames(r), sd = r.sddcs || [];
   // DR links (right-hand gutter): from environments running a protected group to its target
   const drL = [];
@@ -3263,7 +3269,7 @@ function diagramSvg(r, width, opts = {}) {
   for (const f of fleets) {
     const idx = sd.map((q, i) => (q.fleet || 1) === f ? i : -1).filter(i => i >= 0 && (opts.only === undefined || i === opts.only));
     if (!idx.length) continue;
-    const fc = fleetCol(f), fTop = y, all = sd.filter(q => (q.fleet || 1) === f);
+    const fc = C.muted, fTop = y, all = sd.filter(q => (q.fleet || 1) === f);
     const fHosts = all.reduce((a, q) => a + q.total, 0), prof = [...new Set(all.map(q => q.mgmt && q.mgmt.profile).filter(Boolean))].join(" + ");
     const svc = ["VCF Operations", ...(S.vcfAutomation ? ["VCF Automation"] : []), ...(S.logMgmt ? ["Log Management"] : []), ...(S.fedOn ? ["NSX Federation"] : [])].join(", ");
     const body = []; let yy = y + 34;
@@ -3277,8 +3283,8 @@ function diagramSvg(r, width, opts = {}) {
       tops[i + 1] = top + 16;
       const gm = gmText(x);
       const head = `${wld ? "workload domain" : x.appliance === "first" ? "management domain · fleet services" : "management domain · additional instance"} · vCenter ${ap.vc || "–"} · NSX ${ap.nsx || "–"}${ap.where ? ` ${ap.where}` : ""}${gm ? ` · ${gm}` : ""} · ${x.total} hosts`;
-      body.push(box(DX, top, DW, sh, { rx: 6, fill: C.bg, stroke: C.line }), `<rect x="${DX}" y="${top}" width="4" height="${sh}" rx="2" fill="${wld ? C.orange : fc}"/>`,
-        txt(DX + 12, top + 18, `${nm.name} · EVS environment${sddcRegName(x) ? ` · ${sddcRegName(x)}` : ""}${r0 > 0 ? " (continued)" : ""}`, { bold: true, size: 12.5 }),
+      body.push(box(DX, top, DW, sh, { rx: 6, fill: C.bg, stroke: C.line }), `<rect x="${DX}" y="${top}" width="4" height="${sh}" rx="2" fill="${roleCol(x)}"/>`,
+        txt(DX + 12, top + 18, `${nm.name} · EVS environment ${i + 1}${sddcRegName(x) ? ` · ${sddcRegName(x)}` : ""}${r0 > 0 ? " (continued)" : ""}`, { bold: true, size: 12.5 }),
         txt(DX + 12, top + 33, cut(head, Math.floor((DW - 24) / 5.5)), { size: 10, fill: C.muted }));
       keep.forEach((q, n) => {
         const cx = DX + 12 + (n % perRow) * (TW + GAP), cy = top + 42 + Math.floor(n / perRow) * (TH + GAP);
@@ -3291,7 +3297,7 @@ function diagramSvg(r, width, opts = {}) {
         const name = `${nm.pre}-cl${String(k + 1).padStart(2, "0")}`, tag = mg ? "mgmt" : c1 && !wld && c.role === "shared" ? "mgmt + wl" : c.dr ? "DR replica" : c.own ? "own" : "";
         const hh = hostById(c.hostId || r.host.id), what = c.groups.length ? c.groups.join(", ") : mg ? "management appliances" : "";
         body.push(`<g data-cl="${i + 1}-${k + 1}"><title>${esc(`${EN(i + 1)} ${name}: ${c.total} hosts, ${c.prot}, limited by ${c.limiter}${c.groups.length ? ". Groups: " + c.groups.join(", ") : ""}`)}</title>`,
-          box(cx, cy, TW, TH, { fill: mg ? C.warnSoft : C.panel, stroke: c.total > S.maxCluster ? C.crit : c.dr ? C.muted : fc, dash: c.dr ? "4 3" : "" }),
+          box(cx, cy, TW, TH, { fill: mg ? C.warnSoft : C.panel, stroke: c.total > S.maxCluster ? C.crit : c.dr ? C.muted : roleCol(x), dash: c.dr ? "4 3" : "" }),
           txt(cx + 8, cy + 15, name, { mono: true, bold: true, size: 11 }), tag ? txt(cx + TW - 8, cy + 15, tag, { anchor: "end", size: 9, fill: mg ? C.warn : C.muted }) : "",
           txt(cx + 8, cy + 28, cut(`${hh ? hh.id : ""}${what ? " · " + what : ""}`, 28), { size: 9.5, fill: C.muted }),
           txt(cx + 8, cy + 54, String(c.total), { mono: true, bold: true, size: 19 }), txt(cx + 12 + String(c.total).length * 11.5, cy + 54, `hosts${S.haSpare > 0 ? ` (N+${S.haSpare})` : ""}`, { size: 10, fill: C.muted }));
@@ -3314,7 +3320,7 @@ function diagramSvg(r, width, opts = {}) {
     }
     const fh = yy - fTop + 4;
     out.push(box(FX, fTop, FW, fh, { rx: 9, stroke: fc, sw: 2, fill: C.panel }),
-      txt(FX + 12, fTop + 21, `Fleet ${f}`, { bold: true, size: 14 }),
+      txt(FX + 12, fTop + 21, fleetLabel(S, f), { bold: true, size: 14 }),
       txt(FX + FW - 12, fTop + 21, cut(`fleet: ${svc} · ${prof} · ${fHosts} hosts`, Math.floor((FW - 110) / 5.8)), { anchor: "end", size: 10.5, fill: C.muted }), ...body);
     y = fTop + fh + 10;
   }
@@ -3433,7 +3439,7 @@ function designData(r) {
   return {
     names: names.map(q => ({ full: q.full, name: q.name, pre: q.pre })),
     domains: r.sddcs.map((x, i) => { const ap = domainApps(r, i), e = (x.mgmt && x.mgmt.edges) || { pairs: 0, size: "large" };
-      return { k: i + 1, fleet: x.fleet || 1, name: names[i].full, role: x.appliance === "wld" ? "wld" : x.appliance, owner: x.owner, profile: x.mgmt && x.mgmt.profile, vc: ap.vc, nsx: ap.nsx + (ap.where ? ` (${ap.where})` : ""),
+      return { k: i + 1, vpc: `VPC ${i + 1}`, fleet: x.fleet || 1, fleetName: names[i].fleetName, name: names[i].full, role: x.appliance === "wld" ? "wld" : x.appliance, owner: x.owner, profile: x.mgmt && x.mgmt.profile, vc: ap.vc, nsx: ap.nsx + (ap.where ? ` (${ap.where})` : ""),
         hosts: x.total, clusters: x.clusters.length, edges: e.pairs ? `${e.pairs} × ${EDGE_NAME[e.size]}` : "none", region: sddcRegName(x) }; }),
     mgmt: r.sddcs.map((x, i) => ({ k: i + 1, label: envRole(x), items: ((x.mgmt && x.mgmt.items) || []).map(q => ({ name: q.name, vcpu: q.vcpu, ram: q.ram, disk: q.disk !== undefined ? q.disk : Math.round(q.stor * 1024) })) })).filter(m => m.items.length),
     ext: (r.extBy || []).map(q => ({ label: extLabel(q), tib: q.tib, clusters: q.clusters.map(c => { const [e, k] = c.split("."); return `${names[+e - 1].pre}-cl${String(k).padStart(2, "0")}`; }) })),
@@ -3448,8 +3454,8 @@ function designData(r) {
 // Excel: the fleet design (domains and every management appliance) and the EVS network (VLAN subnets per environment)
 function designSheets(wb, r) {
   const d = designData(r);
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Fleet", "Domain (EVS environment)", "Role", "Profile", "vCenter", "NSX Manager", "Hosts", "Clusters", "NSX Edges", "Region"],
-    ...d.domains.map(x => [x.fleet, x.name, x.role === "wld" ? `workload domain of ${EN(x.owner)}` : x.role === "first" ? "fleet and instance management" : "additional instance", x.profile || "", x.vc, x.nsx, x.hosts, x.clusters, x.edges, x.region]),
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Fleet", "Domain (EVS environment)", "VPC", "Role", "Profile", "vCenter", "NSX Manager", "Hosts", "Clusters", "NSX Edges", "Region"],
+    ...d.domains.map(x => [x.fleetName, x.name, x.vpc, x.role === "wld" ? `workload domain of ${EN(x.owner)}` : x.role === "first" ? "fleet and instance management" : "additional instance", x.profile || "", x.vc, x.nsx, x.hosts, x.clusters, x.edges, x.region]),
     [], ["Domain", "Runs in Cluster-1", "Component", "vCPU", "RAM GB", "Disk GB"],
     ...d.mgmt.flatMap(m => m.items.map(i => [EN(m.k), m.label, i.name, i.vcpu, i.ram, i.disk]))]), "Fleet design");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Domain", "VLAN subnet", "Carries", "MTU", "IPs needed", "Fits in", "AWS recommends"],
@@ -3559,17 +3565,18 @@ function networkSvg(r, width, opts = {}) {
   const t = (x, y, s0, o = {}) => `<text x="${x}" y="${y}" font-family="${F}" font-size="${o.size || 10}"${o.bold ? ' font-weight="600"' : ""}${o.anchor ? ` text-anchor="${o.anchor}"` : ""} fill="${o.fill || C.ink}">${esc(s0)}</text>`;
   const rect = (x, y, w, h, o = {}) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${o.rx || 5}" fill="${o.fill || C.panel}" stroke="${o.stroke || C.line}" stroke-width="${o.sw || 1}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}/>`;
   const ln = (x1, y1, x2, y2, o = {}) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${o.stroke || C.muted}" stroke-width="${o.sw || 1.2}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}/>`;
-  const fleetCol = (f) => [C.accent, C.orange, C.good, C.warn, C.ink][((f || 1) - 1) % 5];
+  // colours mean roles, the same in every fleet: management domain blue, workload domain teal, management cluster amber; fleet frames neutral
+  const roleCol = (x) => (x.appliance === "wld" || x.role === "wld" ? C.wld : C.accent);
   const narrow = W < 560, sd = r.sddcs || [], TG = opts.only === undefined && sd.length ? 14 : 0;   // TG: a left gutter for the Transit Gateway trunk
   const colW = narrow ? W - 2 * PAD - TG - 16 : Math.floor((W - 2 * PAD - TG - 24) / 2);
   let y = 8; const tops = [];
   sd.forEach((x, i) => {
     if (opts.only !== undefined && i !== opts.only) return;
-    const e = (x.mgmt && x.mgmt.edges) || { pairs: 0, size: "large" }, fc = fleetCol(x.fleet);
+    const e = (x.mgmt && x.mgmt.edges) || { pairs: 0, size: "large" }, fc = roleCol(x);
     const vlH = 5 * 22 + 8, egH = Math.max(1, e.pairs) * 30 + 84, bodyH = narrow ? vlH + egH + 14 : Math.max(vlH, egH);
     const h = 40 + bodyH + 12, X = PAD + TG, Wb = W - 2 * PAD - TG;
     out.push(rect(X, y, Wb, h, { rx: 8, stroke: fc, sw: x.role === "wld" ? 1.3 : 2, dash: x.role === "wld" ? "6 4" : "" }),
-      t(X + 10, y + 16, `VPC · ${EN(i + 1)} · ${x.role === "wld" ? `workload domain of ${nameAt(x.owner).name}` : x.appliance === "first" ? "fleet management" : "additional instance"}`, { bold: true, size: 12 }),
+      t(X + 10, y + 16, `VPC ${i + 1} · ${EN(i + 1)} · ${x.role === "wld" ? `workload domain of ${nameAt(x.owner).name}` : x.appliance === "first" ? "fleet management" : "additional instance"}`, { bold: true, size: 12 }),
       t(X + 10, y + 30, `${sddcRegName(x) || "Project region"} · one Availability Zone · ${x.total} hosts`, { size: 9.5, fill: C.muted }));
     // VLAN subnets: two columns of five chips
     const vx = X + 10, vy = y + 40, cw = Math.floor((colW - 8) / 2);
@@ -3737,7 +3744,7 @@ async function exportXlsx() {
   const crow = [], xnames = domainNames(r);
   r.sddcs.forEach((x, ii) => { x.clusters.forEach((c, ci) => {
     const tg = c.tier ? c.tierGiB : 0;
-    crow.push([x.fleet || 1, xnames[ii].full, ci === 0 ? sddcRegName(x) : "", c.hostId || r.host.id, ci === 0 ? envRole(x) : "", `${xnames[ii].pre}-cl${String(ci + 1).padStart(2, "0")}` + (c.setHosts ? " (set hosts)" : "") + "" + (c.role === "mgmt" ? " (management only)" : c.role === "shared" ? " (management + workloads)" : "") + (c.dr ? " (DR replica)" : ""), c.total,
+    crow.push([xnames[ii].fleetName, xnames[ii].full, ci === 0 ? sddcRegName(x) : "", c.hostId || r.host.id, ci === 0 ? envRole(x) : "", `${xnames[ii].pre}-cl${String(ci + 1).padStart(2, "0")}` + (c.setHosts ? " (set hosts)" : "") + "" + (c.role === "mgmt" ? " (management only)" : c.role === "shared" ? " (management + workloads)" : "") + (c.dr ? " (DR replica)" : ""), c.total,
       c.total * c.hostCores, c.total * (hostById(c.hostId) || r.host).ramGiB, c.tier ? "yes (VCF 9.x)" : "no", Math.round(c.total * tg), +c.vsanUsable.toFixed(1), Math.round(c.d.vcpu), Math.round(c.d.ram), +c.d.vsan.toFixed(1),
       +(c.d.vcpu / (c.total * c.hostCores)).toFixed(2), +(c.d.ram / (c.total * c.effRamGiB) * 100).toFixed(1), c.vsanUsable ? +(c.d.vsan / c.vsanUsable * 100).toFixed(1) : "",
       c.atMin ? "Minimum (" + c.floor + ")" : c.limiter, c.prot, c.ext > 0 ? extLabel({ svc: c.extSvc, proto: c.extProto }) : "", c.ext > 0 ? Math.round(c.ext * 100) : 0, +(c.extTiB || 0).toFixed(1), c.groups.join(", ")]); }); });
@@ -3803,7 +3810,7 @@ async function saveFile(name, data, type, msg) {
 async function exportReport(kind) {
   const r = last, msg = $("xlsmsg"); if (!r) return;
   try {
-    if (!RPT) RPT = await import("./report.js?v=48e7e941");
+    if (!RPT) RPT = await import("./report.js?v=2080e11b");
     const today = new Date().toISOString().slice(0, 10);
     const sources = [...document.querySelectorAll("#sources li")].map(li => li.textContent);   // every source, open or closed
     const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "Amazon EVS Advanced Designer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r), cap: capBreakAll(r), topo: topoParts(r), design: designData(r) }) : RPT.vmcReport({ S, groups, r: { ...r, warnings: [...r.warnings, ...networkWarnings(r)] }, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "Amazon EVS Advanced Designer", set: assumptionSet(), region: regionLabel(S.region), cap: capBreakAll(r), topo: topoParts(r) , design: designData(r)});
@@ -3824,7 +3831,7 @@ async function exportReport(kind) {
     }
   } catch (e) { msg.textContent = "Couldn't make the report: " + (e && e.message ? e.message : e); }
 }
-import("./report.js?v=48e7e941").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
+import("./report.js?v=2080e11b").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
 
 // ---------- settings copy / load ----------
 function settingsJSON() {
@@ -3860,6 +3867,7 @@ function applySettings(o) {
   if ((o.v || 0) < 3 && (!src.profile || src.profile === "Auto")) S.profile = "HA Medium";
   const objOf = (v, ok) => Object.fromEntries(Object.entries(v && typeof v === "object" ? v : {}).filter(([k, x]) => +k > 1 && ok(x)));
   S.envRole = objOf(src.envRole, x => ["wld", "instance", "fleet"].includes(x));
+  S.fleetName = Object.fromEntries(Object.entries(src.fleetName && typeof src.fleetName === "object" ? src.fleetName : {}).filter(([k, v]) => +k > 0 && typeof v === "string" && v.trim()).map(([k, v]) => [k, v.trim().slice(0, 40)]));
   S.envName = Object.fromEntries(Object.entries(src.envName && typeof src.envName === "object" ? src.envName : {}).filter(([k, v]) => +k > 0 && typeof v === "string" && v.trim()).map(([k, v]) => [k, v.trim().slice(0, 40)]));
   S.envEdges = objOf(src.envEdges, x => x && typeof x === "object");
   { const str = (o) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k, v]) => +k > 0 && typeof v === "string" && v).map(([k, v]) => [k, v.slice(0, 80)]));

@@ -6,6 +6,17 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: fleet names, EVS environment numbers, colours by role
+
+**Changed**
+- Fleets can be named on the fleet design card ("Production"); unnamed ones stay Fleet 1, Fleet 2. The name leads every domain's name.
+- Each domain says which EVS environment it is ("WLD-01 · EVS environment 2") on the card and in the topology; the network diagram,
+  report and Excel give its VPC ("VPC 2").
+- Colours mean roles in every fleet: management domain blue, workload domain teal, management cluster amber; fleet frames are
+  neutral. Before, fleet 2's colour was the workload domain colour.
+
+**Results**: unchanged.
+
 ## 1 Dec 2026: external storage, NetApp and Everpure
 
 **Changed**
