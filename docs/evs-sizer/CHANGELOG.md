@@ -6,6 +6,24 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: one VCF fleet design card
+
+**Changed**
+- The Hosts card and the Environments and clusters card merge into the **VCF fleet design** card, which holds the whole design:
+  fleet-wide settings, then a block per fleet with every EVS environment (domain): its name (editable), region, role, NSX Edges,
+  and its clusters (hosts, host type, external storage). The Advanced toggle is gone: these settings are always shown and used.
+- Host-based sizing: enter **hosts per fleet**; they fill environments up to Max hosts per environment (72 hosts: 32 / 32 / 8,
+  the management cluster inside the first) or split **Even** (24 / 24 / 24). **+ Workload domain** rebalances the fleet evenly
+  (18 / 18 / 18 / 18); hosts per cluster can still be set by hand. **+ Fleet** adds a fleet with its own management domain.
+- Workload-based sizing: **+ Workload domain** adds an environment to that fleet and the workload spreads over its environments;
+  **+ Fleet** adds a fleet. **Remove** takes an environment out; settings of the ones after it move with them (including Place
+  in and Protect to).
+- Notes on the card: a domain under 3 hosts (with a one-click rebalance) and a domain at 32 hosts (no room to grow).
+- **Undo** takes back the last change on the card.
+
+**Results**: unchanged. A sizing saved with Advanced off drops its per-environment settings on load (they weren't used), so it
+sizes as before.
+
 ## 1 Dec 2026: names instead of numbers
 
 **Changed**

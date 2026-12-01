@@ -77,6 +77,17 @@ input[type=text], textarea { font-family: var(--body); }
 .excell { flex-wrap: nowrap; min-width: 0; }
 @media (max-width: 620px) { .vcarry { display: none; } }
 #azsel select { font-family: var(--body); max-width: 300px; }
+.fleetb { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 10px 0; background: var(--bg); }
+.fleetb > summary { cursor: pointer; padding: 4px 0; font-size: 15px; }
+.fleetb .fleetctl { margin: 4px 0 6px; }
+.envb { border-top: 1px solid var(--line); padding: 6px 0; }
+.envb .tsel.envh { border-top: 0; grid-template-columns: minmax(0, 1fr); }
+.envb .tsel.envh .nm > span:last-child { display: block; margin-top: 2px; }
+.envb .cl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 6px; }
+.envb .cl label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); font-family: var(--mono, monospace); }
+.envb .cl input { width: 72px; }
+input.ename { font: inherit; font-weight: 600; width: 13em; max-width: 100%; padding: 2px 6px; }
+.tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; white-space: nowrap; }
 #azsel select.ovr, #azsel input.ovr { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-soft); }
 @media (max-width: 620px) { .advh { display: none; } .advr, .advx .advr { grid-template-columns: 1fr 1fr; } .advr > span:first-child { grid-column: 1 / -1; } .advr > .excell { grid-column: 1 / -1; flex-wrap: wrap; } }
 .hostcard .perf { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
@@ -514,11 +525,6 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
     <div class="hosts" id="hosts"></div>
   </section>
 
-  <section class="card hb-only" id="hostscard">
-    <header><h2>Hosts</h2><span class="hint">Hosts per cluster in each EVS environment</span></header>
-    <div id="hblayout"></div>
-  </section>
-
   <section class="card">
     <header><h2>VCF deployment profile</h2><span class="hint">VCF Installer default profiles (VCF 9.1)</span></header>
     <div class="grid">
@@ -532,9 +538,15 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
     <div id="addonload"></div>
   </section>
 
-  <section class="card">
-    <header><h2>VCF fleet design</h2><button class="link" type="button" id="resetfleet">Reset to defaults</button></header>
+  <section class="card" id="fleetcard">
+    <header><h2>VCF fleet design</h2><span class="row" style="gap:14px"><button class="link" type="button" id="fleetundo" disabled title="Take back the last change on this card">Undo</button><button class="link" type="button" id="resetfleet">Reset to defaults</button></span></header>
     <div class="grid">
+      <label class="f" id="sddcCountWrap">EVS environments<select id="sddcCount" data-k="sddcCount" data-num="1"></select><span class="hint hb-only">set per fleet below</span></label>
+      <label class="f">Max hosts per environment<input type="number" id="hostsPerInstance" data-k="hostsPerInstance" step="1" min="2" max="32"></label>
+      <label class="f">Cluster-1<select id="mgmtCluster" data-k="mgmtCluster"><option value="dedicated">Management only</option><option value="shared">Management + workloads</option></select></label>
+      <label class="f" id="mgmtHostsWrap">Management cluster hosts<input type="number" id="mgmtHosts" data-k="mgmtHosts" step="1" min="0" max="32" placeholder="Auto"></label>
+      <label class="f" id="wlClustersWrap">Clusters per environment (incl. Cluster-1)<select id="wlClusters" data-k="wlClusters" data-num="1"></select><span class="hint hb-only">set per fleet below</span></label>
+      <label class="f">Max hosts per cluster<input type="number" id="maxCluster" data-k="maxCluster" step="1" min="2" max="32"></label>
       <label class="f">Environments 2 and up<select id="envRoleDefault" data-k="envRoleDefault"><option value="wld">Workload domain of the instance before</option><option value="instance">Additional instance (same fleet)</option><option value="fleet">New fleet</option></select></label>
       <label class="f">Workload domain NSX Manager<select id="wldNsx" data-k="wldNsx"><option value="dedicated">Dedicated per workload domain</option><option value="shared">Shared per instance</option></select></label>
       <label class="f">NSX Edge pairs per environment<input type="number" id="edgePairs" data-k="edgePairs" step="1" min="0" max="10"></label>
@@ -547,24 +559,11 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
       <label class="f" data-edgeauto>Edge services<select id="edgeSvc" data-k="edgeSvc"><option value="l4">L2 to L4 (routing, NAT, L4 firewall and load balancing)</option><option value="l7">L7 load balancing (for example SSL offload)</option><option value="vpn">VPN with L7 load balancing</option></select></label>
     </div>
     <p class="mgmt" id="fleetnote" style="margin:0"></p>
-    <p class="hint" style="margin:0">Each EVS environment is its own VPC in one Availability Zone. Environment 1 holds the first VCF instance of fleet 1 and its fleet management. A workload-domain environment has no management cluster: its vCenter and NSX Manager run in the management domain of the instance it belongs to, and its Cluster-1 runs workloads and its Edges. Every Edge pair is active/standby on its own Tier-0, up to 10 pairs per environment (two VPC Route Server endpoints, 20 BGP sessions each). Workloads run on NSX overlay networks only: EVS VLAN subnets carry VCF underlay traffic, so there is no distributed (Edge-less) NSX connectivity. Set each environment's role and Edges under Environments and clusters, Advanced. NSX Federation joins domains of one type: the management domains, the workload domains, or both as two federations. Each federation adds a 3-node Global Manager cluster in a management domain and a standby cluster in another location, and an RTEP on every Edge node of its locations over the Expansion 1 VLAN subnet.</p>
+    <div class="mgmt" id="mgmtnote"></div>
+    <div id="azsel"></div>
+    <p class="hint" style="margin:0">Each EVS environment is its own VPC in one Availability Zone. Environment 1 holds the first VCF instance of fleet 1 and its fleet management. A workload-domain environment has no management cluster: its vCenter and NSX Manager run in the management domain of the instance it belongs to, and its Cluster-1 runs workloads and its Edges. Every Edge pair is active/standby on its own Tier-0, up to 10 pairs per environment (two VPC Route Server endpoints, 20 BGP sessions each). Workloads run on NSX overlay networks only: EVS VLAN subnets carry VCF underlay traffic, so there is no distributed (Edge-less) NSX connectivity. Set each environment's name, role, region, Edges and clusters in its fleet below. NSX Federation joins domains of one type: the management domains, the workload domains, or both as two federations. Each federation adds a 3-node Global Manager cluster in a management domain and a standby cluster in another location, and an RTEP on every Edge node of its locations over the Expansion 1 VLAN subnet. Each EVS environment holds one domain and is named after it (Fleet 1 · Management, Fleet 1 · WLD-01); rename it below. Up to 32 hosts per environment (the EVS maximum; lower it for a smaller service quota or to leave room to grow). Each cluster keeps its spare hosts (Sizing policy) and its vSAN minimum: 3 hosts with RAID-5, 6 with RAID-6.</p>
   </section>
 
-  <section class="card">
-    <header><h2>Environments and clusters</h2><button class="link" type="button" id="resetsddc">Reset to defaults</button></header>
-    <div class="row" style="gap:18px"><label class="toggle"><span><input type="checkbox" id="adv" data-k="adv"> Advanced: set each environment and cluster</span></label></div>
-    <div id="azsel"></div>
-    <div class="grid">
-      <label class="f" id="sddcCountWrap">EVS environments<select id="sddcCount" data-k="sddcCount" data-num="1"></select><span class="hint hb-only">set in Hosts</span></label>
-      <label class="f">Max hosts per environment<input type="number" id="hostsPerInstance" data-k="hostsPerInstance" step="1" min="2" max="32"></label>
-      <label class="f">Cluster-1<select id="mgmtCluster" data-k="mgmtCluster"><option value="dedicated">Management only</option><option value="shared">Management + workloads</option></select></label>
-      <label class="f" id="mgmtHostsWrap">Management cluster hosts<input type="number" id="mgmtHosts" data-k="mgmtHosts" step="1" min="0" max="32" placeholder="Auto"></label>
-      <label class="f" id="wlClustersWrap">Clusters per environment (incl. Cluster-1)<select id="wlClusters" data-k="wlClusters" data-num="1"></select><span class="hint hb-only">set in Hosts</span></label>
-      <label class="f">Max hosts per cluster<input type="number" id="maxCluster" data-k="maxCluster" step="1" min="2" max="32"></label>
-    </div>
-    <div class="mgmt" id="mgmtnote"></div>
-    <p class="hint" style="margin:0">An EVS environment is one VCF instance in one Availability Zone (no stretched clusters); the first holds the VCF fleet's management. Up to 32 hosts per environment (EVS service quota; the default is lower, so request an increase). Each cluster keeps its spare hosts (Sizing policy) and its vSAN minimum: 3 hosts with RAID-5, 6 with RAID-6; the management cluster also needs the profile's minimum (HA: 4). Management cluster hosts: empty sizes it to that minimum and its load. Clusters per environment: Auto packs each cluster up to Max hosts per cluster; a number sets the most clusters per environment.</p>
-  </section>
 
   <section class="card">
     <header><h2>Add-on services</h2></header>
@@ -801,6 +800,7 @@ function cidrFor(hosts, stretched) {
 const DEFAULTS = {
   hostType: "i7i.metal-24xl", profile: "Auto", stOn: false, azSel: {}, azDefault: "first", appliance: "auto",
   // Host-based sizing: sizeBy "hosts" sizes how many average VMs fit on a set number of hosts (hbLayout: hosts per cluster, per environment)
+  fleetSplit: {},   // host-based: how each fleet's hosts split over its environments { "<fleet>": "fill" | "even" } (fill by default)
   envName: {},   // a renamed domain { "<environment>": "Prod WLD" } (names are "Fleet 1 · WLD-01" by default)
   sizeBy: "workload", avg: { vcpu: 4, ram: 8, stor: 60 }, hbLayout: [[4]],
   stSel: {}, stHosts: {}, sgHosts: {},   // sgHosts { "<environment>": { "<cluster>": hosts } }: a cluster's set size
@@ -972,6 +972,19 @@ let NAMES_S = null;
 const nameAt = (k) => { const s = NAMES_S || (typeof S !== "undefined" ? S : {}); return domainNamesOf(s, Math.max(1, +k))[+k - 1]; };
 const EN = (k) => nameAt(k).full;   // "Fleet 1 · WLD-01"
 const CN = (k, c) => `${nameAt(k).pre}-cl${String(c).padStart(2, "0")}`;   // "wld01-cl02"
+// ---------- host-based fleets (Dec 2026) ----------
+// hosts split into environments of up to max (fill: max, max, ..., the rest; even: as equal as possible), and each environment's clusters
+const evenSplit = (t, m) => Array.from({ length: m }, (_, i) => Math.floor(t / m) + (i < t % m ? 1 : 0));
+function envClusters(h, mgmt, s) {
+  const cap = Math.max(2, Math.min(SDDC_MAX_CLUSTER, Math.round(+s.maxCluster) || SDDC_MAX_CLUSTER)), chunk = (n) => evenSplit(n, Math.max(1, Math.ceil(n / cap)));
+  if (mgmt && s.mgmtCluster === "dedicated") { const mg = Math.max(2, Math.round(+s.mgmtHosts) || 4); return h > mg ? [mg, ...chunk(h - mg)] : [h]; }
+  return chunk(h);
+}
+function fleetLayout(total, s, split, m) {
+  const max = envMax(s), t = Math.max(1, Math.round(+total || 1)), need = Math.ceil(t / max), n = Math.max(need, m || 0);
+  const sizes = split === "even" || n > need ? evenSplit(t, n) : Array.from({ length: n }, (_, i) => (i < n - 1 ? max : t - max * (n - 1)));
+  return sizes.map((h, i) => envClusters(h, i === 0, s));
+}
 // ---------- VCF fleet design ----------
 // Role of environment k: 1 is the first instance of fleet 1; later ones follow envRole / envRoleDefault.
 function roleOf(s, k) {
@@ -1233,7 +1246,7 @@ function storageWarnings(r, s) { NAMES_S = s;
   if (by.some(q => q.proto === "nvmetcp")) w.push({ lvl: "info", t: "NVMe/TCP datastores on FSx for NetApp ONTAP need a second-generation file system with 6 or fewer HA pairs." });
   if (by.some(q => q.svc === "everpure")) w.push({ lvl: "info", t: "Everpure Cloud Dedicated is an array you deploy from AWS Marketplace and operate in the same VPC and Availability Zone, on its own subnets (not an EVS VLAN subnet); it presents iSCSI VMFS datastores." });
   if (by.some(q => q.svc === "openzfs")) w.push({ lvl: "info", t: "FSx for OpenZFS: AWS's EVS guide covers it as NFS v3 principal storage for diskless hosts; check supplemental use with AWS." });
-  if (s.extScope === "cluster" && !sd.some(x => x.clusters.some(c => c.ext > 0 && c.ext < 1)) && !by.length) w.push({ lvl: "info", t: "External storage is set per cluster, but no cluster has a share yet: set it under Environments and clusters, Advanced." });
+  if (s.extScope === "cluster" && !sd.some(x => x.clusters.some(c => c.ext > 0 && c.ext < 1)) && !by.length) w.push({ lvl: "info", t: "External storage is set per cluster, but no cluster has a share yet: set it under the VCF fleet design card." });
   return w;
 }
 // share of workload storage on external storage in environment n, cluster k (cs: the cluster's host config)
@@ -2018,7 +2031,7 @@ if (typeof module !== "undefined") module.exports = { parseRVTools, buildGroups,
 <script>
 "use strict";
 const DIM = .7;   // opacity of greyed-out fields: still readable (3:1) in both themes
-const S = { ...DEFAULTS, envRole: {}, envEdges: {}, extCl: {}, vlanMtu: {}, hbLayout: [[]], tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, sgHosts: {}, hostSel: {}, sddcRegion: {}, adv: false, customer: "", region: "", notes: "" };   // host-based starts with no clusters
+const S = { ...DEFAULTS, envRole: {}, envEdges: {}, extCl: {}, vlanMtu: {}, hbLayout: [[]], tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, sgHosts: {}, hostSel: {}, sddcRegion: {}, adv: true, customer: "", region: "", notes: "" };   // host-based starts with no clusters
 // Policy presets. The defaults (DEFAULTS) are VCF and industry best practice; CLASSIC is this sizer's own method before Dec 2026.
 // VDI desktops: the VDI starting point from the VMware Cloud on AWS sizer (full vCPU at 4.8:1, no memory overcommit, no host
 // reserved for HA, no per-VM overhead). The other policy values stay at their defaults.
@@ -2204,7 +2217,7 @@ function refreshForm() {
     $("extPctWrap").style.opacity = S.extOn ? 1 : DIM;
     const anyOn = cl ? Object.values(S.extCl || {}).some(o => Object.values(o || {}).some(q => +q.pct > 0)) : S.extOn;
     $("storhint").textContent = (cl
-      ? "Each cluster's external storage is set in Environments and clusters, Advanced (share of its workload storage, and its own service and protocol if it differs). "
+      ? "Each cluster's external storage is set in the VCF fleet design card, in its domain (share of its workload storage, and its own service and protocol if it differs). "
       : S.extOn ? `${S.extPct}% of workload storage (VMs and templates) goes to ${EXT_SVC[sv].name} (${EXT_PROTO[cur]}) on every cluster. ` : "")
       + (anyOn || cl ? "vSAN stays the principal storage on hosts with local NVMe and holds the management appliances and the rest; " : `Principal storage is vSAN ${arch.toUpperCase()} on the hosts' local drives (minus memory-tier drives on tiered clusters); `)
       + "diskless r7i clusters keep all their storage, management included, on external storage. EVS supports FSx for NetApp ONTAP (NFS v3, NFS v4.1, iSCSI, NVMe/TCP), FSx for OpenZFS (NFS) and Everpure Cloud Dedicated (iSCSI). A diskless management domain's principal datastore must be NFS v3 (FSx for NetApp ONTAP or FSx for OpenZFS) to deploy with the VCF Installer.";
@@ -2259,11 +2272,8 @@ $("resetpol").addEventListener("click", () => {
   refreshForm(); recalc();
 });
 $("resetfleet").addEventListener("click", () => {
-  for (const k of ["envRoleDefault", "envRole", "wldNsx", "edgePairs", "edgeSize", "edgeGbps", "edgeSvc", "envEdges", "fedOn", "fedScope", "fedGm", "fedStandby"]) S[k] = JSON.parse(JSON.stringify(DEFAULTS[k]));
-  refreshForm(); recalc();
-});
-$("resetsddc").addEventListener("click", () => {
-  for (const k of ["sgHosts", "sddcCount", "hostsPerInstance", "mgmtCluster", "mgmtHosts", "wlClusters", "maxCluster", "maxClusters"]) S[k] = JSON.parse(JSON.stringify(DEFAULTS[k]));
+  for (const k of ["envRoleDefault", "envRole", "envName", "wldNsx", "edgePairs", "edgeSize", "edgeGbps", "edgeSvc", "envEdges", "fedOn", "fedScope", "fedGm", "fedStandby",
+    "sgHosts", "sddcCount", "hostsPerInstance", "mgmtCluster", "mgmtHosts", "wlClusters", "maxCluster", "maxClusters", "hostSel", "sddcRegion", "fleetSplit"]) S[k] = JSON.parse(JSON.stringify(DEFAULTS[k] === undefined ? {} : DEFAULTS[k]));
   refreshForm(); recalc();
 });
 
@@ -2708,30 +2718,7 @@ document.addEventListener("input", e => {
   else { const rng = $(el.id + "R"); if (rng) rng.value = rng._steps ? rng._steps.reduce((bi, x, i) => Math.abs(x - v) < Math.abs(rng._steps[bi] - v) ? i : bi, 0) : v; }
   clearTimeout(window.__avgT); window.__avgT = setTimeout(recalc, el.type === "range" ? 60 : 250);
 }, true);
-function renderLayout(r) {
-  const L = hbLayout();
-  $("hblayout").innerHTML = L.map((list, i) => {
-    const x = r && r.sddcs[i];
-    return `<div class="hbs"><div class="row" style="justify-content:space-between"><b>${EN(i + 1)}${x ? ` <span class="hint">· ${nf(x.total)} hosts · ${nf(x.vms)} VMs</span>` : ""}</b>
-      ${L.length > 1 ? `<button type="button" class="link" data-hbdel="${i}">Remove environment</button>` : ""}</div>
-      <div class="cl">${list.map((n, j) => `<label>Cluster-${j + 1}<span class="row" style="gap:4px"><input type="number" min="1" max="${SDDC_MAX_CLUSTER}" step="1" value="${n}" data-hb="${i}:${j}" aria-label="${CN(i + 1, j + 1)} hosts">${list.length > 1 || L.length === 1 ? `<button type="button" class="link" data-hbrm="${i}:${j}" aria-label="Remove Cluster-${j + 1}">×</button>` : ""}</span></label>`).join("")}
-        ${list.length < S.maxClusters ? `<button type="button" class="ghost" data-hbadd="${i}">+ Cluster</button>` : ""}</div></div>`;
-  }).join("") + (hbMsg ? `<p class="hint" style="color:var(--warn);margin:4px 0">${esc(hbMsg)}</p>` : "") + `<div class="row" style="justify-content:space-between">${hbEmpty() ? "<span></span>" : `<button type="button" class="ghost" id="hbaddsddc">+ environment</button>`}<span class="hint">Hosts per cluster, 1–32 (EVS: one Availability Zone, no stretched clusters). A new cluster starts with the last cluster's hosts.</span></div>`;
-}
-$("hblayout").addEventListener("change", e => {
-  const t = e.target, L = hbLayout();
-  if (t.dataset.hb) { const [i, j] = t.dataset.hb.split(":").map(Number); L[i][j] = t.value; setLayout(L); recalc(); }
-});
-$("hblayout").addEventListener("click", e => {
-  const t = e.target.closest("button"); if (!t) return;
-  const L = hbLayout(); hbMsg = "";
-  if (t.id === "hbaddsddc") L.push([4]);
-  else if (t.dataset.hbdel) L.splice(+t.dataset.hbdel, 1);
-  else if (t.dataset.hbadd) { const l = L[+t.dataset.hbadd]; l.push(l.length ? l[l.length - 1] : 4); }   // the first cluster: 4 hosts
-  else if (t.dataset.hbrm) { const [i, j] = t.dataset.hbrm.split(":").map(Number); L[i].splice(j, 1); }
-  else return;
-  setLayout(L); recalc();
-});
+function renderLayout() {}   // the host layout is drawn in the VCF fleet design card (renderAzSel)
 function recalcHosts() {
   saveSession();
   if (hbEmpty()) {   // a new host-based sizing: no clusters yet
@@ -2904,29 +2891,134 @@ function regionOpts(v) {
   const geos = [...new Set(list.map(x => x.geo))];
   return `<option value="" ${!v ? "selected" : ""}>Project region${proj ? ` (${esc(proj.name)})` : ""}</option>` + geos.map(g => `<optgroup label="${esc(g)}">${list.filter(x => x.geo === g && x.code !== S.region).map(x => `<option value="${x.code}" ${v === x.code ? "selected" : ""}>${esc(x.name)}${x.optIn ? " (opt-in)" : ""}</option>`).join("")}</optgroup>`).join("");
 }
+// ---------- VCF fleet design card: fleets and their domains (Dec 2026) ----------
+// One card holds the whole design: fleet-wide settings above, then a block per fleet with a row per EVS environment (its domain): name,
+// region, role, NSX Edges and clusters (host type, external storage, hosts). Host-based sizing sets each fleet's hosts, split over
+// environments of up to Max hosts per environment, filled in order (Fill) or evenly (Even); + Workload domain rebalances the fleet
+// evenly. Per-environment settings are keyed by environment number, so adding or removing one renumbers the ones after it (ENV_MAPS,
+// and the Place in and Protect to choices of workload groups). Undo takes back the last change made on the card.
+const ENV_MAPS = ["envRole", "envName", "envEdges", "extCl", "hostSel", "sgHosts", "sddcRegion", "tierSel", "stSel", "stHosts", "azSel"];
+function renumberEnvs(f) {   // f(k) -> new number, or 0 to drop
+  for (const m of ENV_MAPS) { const o = {}; for (const [k, v] of Object.entries(S[m] || {})) { const n = f(+k); if (n > 0) o[String(n)] = v; } S[m] = o; }
+  for (const g of groups) for (const key of ["place", "drTo"]) {
+    const mt = /^sddc:(\d+)$/.exec((g.opts || {})[key] || ""); if (!mt) continue;
+    const n = f(+mt[1]); if (n > 0) g.opts[key] = `sddc:${n}`; else delete g.opts[key];
+  }
+}
+const insertEnv = (at) => renumberEnvs(k => (k >= at ? k + 1 : k));
+const removeEnv = (at) => renumberEnvs(k => (k === at ? 0 : k > at ? k - 1 : k));
+// the environments of each fleet, in order: [[1, 2, 3], [4, 5]]
+function fleetEnvs(n) { const out = []; for (let k = 1; k <= n; k++) { const f = fleetOf(S, k); (out[f - 1] || (out[f - 1] = [])).push(k); } return out.filter(Boolean); }
+// explicit roles for environments the card adds, so they stay workload domains whatever "Environments 2 and up" says
+function setRole(k, role) { const t = { ...(S.envRole || {}) }; if (k > 1 && role !== (S.envRoleDefault === "instance" ? "instance" : S.envRoleDefault === "fleet" ? "fleet" : "wld")) t[String(k)] = role; else delete t[String(k)]; S.envRole = t; }
+// host-based: replace fleet f's environments with a layout for `total` hosts (fill or even, at least m environments)
+function setFleetHosts(f, total, split, m) {
+  const L = hbLayout(), ks = fleetEnvs(L.length)[f - 1]; if (!ks) return;
+  const first = ks[0], last = ks[ks.length - 1], nl = fleetLayout(total, S, split, m), d = nl.length - ks.length;
+  if (d > 0) for (let i = 0; i < d; i++) insertEnv(last + 1);
+  else for (let i = 0; i < -d; i++) removeEnv(last - i);
+  L.splice(first - 1, ks.length, ...nl);
+  for (let i = 1; i < nl.length; i++) setRole(first + i, "wld");
+  setLayout(L);
+}
+const fleetSplitOf = (f) => (((S.fleetSplit || {})[String(f)]) === "even" ? "even" : "fill");
 function renderAzSel(r) {
-  const el = $("azsel");
-  if (!S.adv) { el.innerHTML = `<p class="hint" style="margin:6px 0 0">Every environment is in the project region (one Availability Zone, vSAN ESA), on the host type above. Turn on <b>Advanced</b> to set each environment's region and each cluster's host type and hosts.</p>`; return; }
-  if (!r || !r.sddcs) { el.innerHTML = `<p class="hint" style="margin:6px 0 0">${S.sizeBy === "hosts" ? "Add a cluster" : "Add a workload"} to set each environment and cluster.</p>`; return; }
-  const keys = new Set([...r.sddcs.map((_, i) => i + 1), ...[S.azSel, S.sddcRegion, S.hostSel, S.stSel, S.envRole, S.envEdges].flatMap(o => Object.keys(o || {}).map(Number))]), budget = { n: 24 };
-  const h0 = hostById(S.hostType), hb = S.sizeBy === "hosts";
-  el.innerHTML = `<div class="row" style="justify-content:space-between;margin:8px 0 2px"><span class="hint">Settings start at the choices above and follow them until changed here (changed ones are highlighted).</span><button type="button" class="link" data-advreset>Reset all</button></div>` + [...keys].sort((a, b) => a - b).map(k => {
-    const x = r.sddcs[k - 1], st = sddcStretched(S, k), reg = (S.sddcRegion || {})[String(k)] || "";
-    const ri = regionInfoOf(reg || S.region), noSt = !!(ri && ri.noStretch && reg);
-    const typeOv = (S.azSel || {})[String(k)] !== undefined;
-    const na = x ? x.clusters.length : 0;
-    const info = x ? `${nf(x.total)} hosts · ${na} cluster${na === 1 ? "" : "s"}${hb ? ` · ${nf(x.vms)} VMs` : ""}` : `<span style="color:var(--warn)">not in the current plan</span>`;
-    const dh = defaultHostAt(S, k, h0);
-    const head = `<div class="tsel"><div class="nm"><b>${EN(k)}</b><span>${info}</span></div><div class="row" style="gap:8px">
-      <select data-reg="${k}" class="${reg ? "ovr" : ""}" aria-label="${EN(k)} region">${regionOpts(reg)}</select>
-      ${k > 1 ? (() => { const v = (S.envRole || {})[String(k)] || ""; const dn = { wld: "workload domain", instance: "additional instance", fleet: "new fleet" }[S.envRoleDefault] || "workload domain";
-        return `<select data-role="${k}" class="${v ? "ovr" : ""}" aria-label="${EN(k)} role"><option value="" ${!v ? "selected" : ""}>Default (${dn})</option><option value="wld" ${v === "wld" ? "selected" : ""}>Workload domain</option><option value="instance" ${v === "instance" ? "selected" : ""}>Additional instance</option><option value="fleet" ${v === "fleet" ? "selected" : ""}>New fleet</option></select>`; })() : `<span class="hint">fleet 1: fleet manager</span>`}
-      ${(() => { const o = (S.envEdges || {})[String(k)] || {}, e = edgesOf(S, k);
-        return `<label class="hint">Edge pairs <input type="number" data-epairs="${k}" class="sth${o.pairs !== undefined && o.pairs !== "" ? " ovr" : ""}" min="0" max="10" step="1" value="${o.pairs !== undefined ? o.pairs : ""}" placeholder="${nf(+S.edgePairs || 0)}" style="width:52px" aria-label="${EN(k)} NSX Edge pairs"></label>
-        <select data-esize="${k}" class="${o.size ? "ovr" : ""}" aria-label="${EN(k)} Edge size"><option value="" ${!o.size ? "selected" : ""}>Edges: default (${EDGE_NAME[edgesOf({ ...S, envEdges: {} }, k).size]})</option>${Object.keys(EDGE_SIZES).map(z => `<option value="${z}" ${o.size === z ? "selected" : ""}>${EDGE_NAME[z]}</option>`).join("")}</select>`; })()}
-      ${x ? "" : `<button type="button" class="link" data-azclear="${k}">Clear</button>`}</div></div>`;
-    return head + (x ? advClusters(r, k, x, budget, dh) : "");
-  }).join("") + `<p class="hint" style="margin:4px 0 0">An environment runs in one Availability Zone of its region, chosen when it's created. Every host in a cluster is one type; clusters can mix host types (an r7i cluster needs external principal storage such as FSx for NetApp ONTAP). ${S.sizeBy === "hosts" ? "" : "Set a cluster's hosts to fix its size (raised if the vSAN or profile minimum or its load needs more); workload past it moves to the next cluster. "}${S.sizeBy === "hosts" ? "Host counts come from the layout above; each cluster holds the VMs that fit on its host type, in its environment's region." : "Workload stays in the project region: an environment in another region takes only the groups placed in it (Place in or Protect to)."} Choices for clusters this sizing doesn't have are kept for when they come back.</p>`;
+  const el = $("azsel"), hb = S.sizeBy === "hosts";
+  if (!hb && (!r || !r.sddcs)) { el.innerHTML = `<p class="hint" style="margin:6px 0 0">Add a workload to see its fleets, domains and clusters here.</p>`; return; }
+  const L = hb ? hbLayout() : null, n = hb ? L.length : r.sddcs.length;
+  const kept = [...new Set([S.azSel, S.sddcRegion, S.hostSel, S.envRole, S.envEdges, S.envName].flatMap(o => Object.keys(o || {}).map(Number)))].filter(k => k > n).sort((a, b) => a - b);
+  const budget = { n: 24 }, h0 = hostById(S.hostType), max = envMax(S);
+  const envHosts = (k) => hb ? (L[k - 1] || []).reduce((a, v) => a + (+v || 0), 0) : ((r.sddcs[k - 1] || {}).total || 0);
+  const envBlock = (k) => {
+    const x = r && r.sddcs ? r.sddcs[k - 1] : null, reg = (S.sddcRegion || {})[String(k)] || "", nm = nameAt(k), own = (S.envName || {})[String(k)] || "";
+    const na = x ? x.clusters.length : hb ? (L[k - 1] || []).length : 0;
+    const info = x ? `${nf(x.total)} hosts · ${na} cluster${na === 1 ? "" : "s"}${hb ? ` · ${nf(x.vms)} VMs` : ""}` : hb ? `${nf(envHosts(k))} hosts` : "";
+    const dh = defaultHostAt(S, k, h0), roleV = (S.envRole || {})[String(k)] || "";
+    const dn = { wld: "workload domain", instance: "additional instance", fleet: "new fleet" }[S.envRoleDefault] || "workload domain";
+    const head = `<div class="tsel envh"><div class="nm"><span class="row" style="gap:6px;align-items:baseline"><b>Fleet ${nm.fleet} ·</b><input type="text" class="ename${own ? " ovr" : ""}" data-ename="${k}" value="${esc(own)}" placeholder="${esc(nm.auto)}" maxlength="40" aria-label="${esc(nm.full)} name"><span class="tag">EVS environment</span></span><span>${info}</span></div>
+      <div class="row" style="gap:8px">
+      <select data-reg="${k}" class="${reg ? "ovr" : ""}" aria-label="${esc(nm.full)} region">${regionOpts(reg)}</select>
+      ${k > 1 ? `<select data-role="${k}" class="${roleV ? "ovr" : ""}" aria-label="${esc(nm.full)} role"><option value="" ${!roleV ? "selected" : ""}>Default (${dn})</option><option value="wld" ${roleV === "wld" ? "selected" : ""}>Workload domain</option><option value="instance" ${roleV === "instance" ? "selected" : ""}>Additional instance</option><option value="fleet" ${roleV === "fleet" ? "selected" : ""}>New fleet</option></select>` : ""}
+      ${(() => { const o = (S.envEdges || {})[String(k)] || {};
+        return `<label class="hint">Edge pairs <input type="number" data-epairs="${k}" class="sth${o.pairs !== undefined && o.pairs !== "" ? " ovr" : ""}" min="0" max="10" step="1" value="${o.pairs !== undefined ? o.pairs : ""}" placeholder="${nf(+S.edgePairs || 0)}" style="width:52px" aria-label="${esc(nm.full)} NSX Edge pairs"></label>
+        <select data-esize="${k}" class="${o.size ? "ovr" : ""}" aria-label="${esc(nm.full)} Edge size"><option value="" ${!o.size ? "selected" : ""}>Edges: default (${EDGE_NAME[edgesOf({ ...S, envEdges: {} }, k).size]})</option>${Object.keys(EDGE_SIZES).map(z => `<option value="${z}" ${o.size === z ? "selected" : ""}>${EDGE_NAME[z]}</option>`).join("")}</select>`; })()}
+      ${n > 1 && !(k === 1) ? `<button type="button" class="link" data-envdel="${k}">Remove</button>` : ""}</div></div>`;
+    // host-based: this environment's clusters and their hosts
+    const lay = hb ? `<div class="cl">${(L[k - 1] || []).map((v, j) => `<label>${CN(k, j + 1)}<span class="row" style="gap:4px"><input type="number" min="1" max="${SDDC_MAX_CLUSTER}" step="1" value="${v}" data-hb="${k - 1}:${j}" aria-label="${CN(k, j + 1)} hosts">${(L[k - 1] || []).length > 1 || n === 1 ? `<button type="button" class="link" data-hbrm="${k - 1}:${j}" aria-label="Remove ${CN(k, j + 1)}">×</button>` : ""}</span></label>`).join("")}
+      ${(L[k - 1] || []).length < S.maxClusters ? `<button type="button" class="ghost" data-hbadd="${k - 1}">+ Cluster</button>` : ""}</div>` : "";
+    return `<div class="envb">${head}${lay}${x ? advClusters(r, k, x, budget, dh) : ""}</div>`;
+  };
+  const fleets = fleetEnvs(n);
+  const block = (ks, fi) => {
+    const f = fi + 1, sizes = ks.map(envHosts), tot = sizes.reduce((a, v) => a + v, 0), split = fleetSplitOf(f);
+    const small = ks.filter((k, i) => i > 0 && sizes[i] > 0 && sizes[i] < 3), full = ks.filter((k, i) => sizes[i] >= max && max >= 32);
+    const notes = [
+      ...(small.length ? [`${small.map(k => esc(nameAt(k).name)).join(", ")} ${small.length > 1 ? "have" : "has"} fewer than 3 hosts (vSAN needs 3; 2 on external storage).${hb ? ` <button type="button" class="link" data-rebal="${f}">Rebalance the fleet evenly</button>` : ""}`] : []),
+      ...(full.length ? [`${full.map(k => esc(nameAt(k).name)).join(", ")} ${full.length > 1 ? "are" : "is"} at ${max} hosts, the EVS maximum: no room to grow. Add a workload domain to leave headroom.`] : [])];
+    return `<details class="fleetb" open data-fleet="${f}"><summary><b>Fleet ${f}</b> <span class="hint">· ${nf(tot)} hosts · ${ks.length} EVS environment${ks.length === 1 ? "" : "s"}${ks.length > 1 ? ` · ${sizes.map(v => nf(v)).join(" / ")}` : ""}</span></summary>
+      ${hb ? `<div class="row fleetctl" style="gap:12px;align-items:end"><label class="f">Hosts in fleet ${f}<input type="number" min="1" max="2048" step="1" data-fhosts="${f}" value="${tot || ""}" placeholder="8" style="width:90px"></label>
+        <label class="f">Split<select data-fsplit="${f}"><option value="fill" ${split === "fill" ? "selected" : ""}>Fill to ${max}</option><option value="even" ${split === "even" ? "selected" : ""}>Even</option></select></label></div>` : ""}
+      ${ks.map(envBlock).join("")}
+      ${notes.length ? `<p class="hint" style="color:var(--warn);margin:4px 0">${notes.join(" ")}</p>` : ""}
+      <div class="row" style="gap:10px;margin-top:6px"><button type="button" class="ghost" data-addwld="${f}">+ Workload domain</button><span class="hint">${hb ? "spreads this fleet's hosts evenly over its environments" : "adds an EVS environment to this fleet; the workload spreads over its environments"}</span></div></details>`;
+  };
+  el.innerHTML = (hb && hbEmpty() ? `<p class="hint" style="margin:6px 0">Set the hosts in fleet 1, or add a cluster, to see how many VMs fit.</p>` : "")
+    + fleets.map(block).join("")
+    + (kept.length ? `<div class="envb"><p class="hint" style="margin:4px 0">Settings kept for environments this sizing doesn't have: ${kept.map(k => `${esc(EN(k))} <button type="button" class="link" data-azclear="${k}">Clear</button>`).join(" · ")}</p></div>` : "")
+    + (hbMsg ? `<p class="hint" style="color:var(--warn);margin:4px 0">${esc(hbMsg)}</p>` : "")
+    + `<div class="row" style="gap:10px;margin-top:8px"><button type="button" class="ghost" id="addfleet">+ Fleet</button><span class="hint">a new VCF fleet: its own management domain in a new EVS environment</span></div>`
+    + `<p class="hint" style="margin:6px 0 0">Every host in a cluster is one type; clusters can mix host types (an r7i cluster needs external principal storage such as FSx for NetApp ONTAP). ${hb ? "Hosts per cluster: 1 to 32." : "Set a cluster's hosts to fix its size; empty is sized automatically."} Changed settings are highlighted.</p>`;
+}
+// fleet-level actions (host-based layout, fleets, domains, names)
+function fleetAction(t) {
+  const hb = S.sizeBy === "hosts", n = hb ? hbLayout().length : (last && last.sddcs ? last.sddcs.length : 1);
+  if (t.id === "addfleet") {
+    if (hb) { const L = hbLayout(); if (hbEmpty()) { setFleetHosts(1, 8, "fill"); return true; } L.push(...fleetLayout(8, S, "fill")); setLayout(L); setRole(L.length, "fleet"); return true; }
+    S.sddcCount = n + 1; setRole(n + 1, "fleet"); return true;
+  }
+  if (t.dataset.addwld) {
+    const f = +t.dataset.addwld, ks = fleetEnvs(n)[f - 1]; if (!ks) return false;
+    if (hb) { const L = hbLayout(), tot = ks.reduce((a, k) => a + (L[k - 1] || []).reduce((b, v) => b + (+v || 0), 0), 0);
+      S.fleetSplit = { ...(S.fleetSplit || {}), [f]: "even" }; setFleetHosts(f, Math.max(tot, ks.length + 1), "even", ks.length + 1); return true; }
+    const at = ks[ks.length - 1] + 1; insertEnv(at); setRole(at, "wld"); S.sddcCount = n + 1; return true;
+  }
+  if (t.dataset.rebal) { const f = +t.dataset.rebal, ks = fleetEnvs(n)[f - 1], L = hbLayout(); if (!ks) return false;
+    S.fleetSplit = { ...(S.fleetSplit || {}), [f]: "even" }; setFleetHosts(f, ks.reduce((a, k) => a + (L[k - 1] || []).reduce((b, v) => b + (+v || 0), 0), 0), "even", ks.length); return true; }
+  if (t.dataset.envdel) {
+    const k = +t.dataset.envdel; if (k <= 1) return false;
+    if (hb) { const L = hbLayout(); L.splice(k - 1, 1); removeEnv(k); setLayout(L); return true; }
+    removeEnv(k); S.sddcCount = Math.max(1, n - 1); return true;
+  }
+  if (t.dataset.hbadd !== undefined) { const L = hbLayout(), l = L[+t.dataset.hbadd]; l.push(l.length ? l[l.length - 1] : 4); setLayout(L); return true; }
+  if (t.dataset.hbrm) { const L = hbLayout(), [i, j] = t.dataset.hbrm.split(":").map(Number); L[i].splice(j, 1);
+    if (!L[i].length && L.length > 1) { L.splice(i, 1); removeEnv(i + 1); } setLayout(L); return true; }
+  return false;
+}
+function fleetChange(t) {
+  if (t.dataset.ename) { const v = t.value.replace(/\s+/g, " ").trim().slice(0, 40), o = { ...(S.envName || {}) }; if (v && v !== nameAt(+t.dataset.ename).auto) o[t.dataset.ename] = v; else delete o[t.dataset.ename]; S.envName = o; return true; }
+  if (t.dataset.hb) { const L = hbLayout(), [i, j] = t.dataset.hb.split(":").map(Number); L[i][j] = t.value; setLayout(L); return true; }
+  if (t.dataset.fhosts) { const f = +t.dataset.fhosts, v = Math.round(+t.value || 0); if (v < 1) return false; setFleetHosts(f, v, fleetSplitOf(f)); return true; }
+  if (t.dataset.fsplit) { const f = +t.dataset.fsplit, L = hbLayout(), ks = fleetEnvs(L.length)[f - 1]; if (!ks) return false;
+    S.fleetSplit = { ...(S.fleetSplit || {}), [f]: t.value === "even" ? "even" : "fill" };
+    setFleetHosts(f, ks.reduce((a, k) => a + (L[k - 1] || []).reduce((b, v) => b + (+v || 0), 0), 0), fleetSplitOf(f)); return true; }
+  return false;
+}
+// Undo: the card's state before its last change (settings and the groups' Place in / Protect to)
+const UNDO = [];
+const undoState = () => JSON.stringify({ S, opts: groups.map(g => g.opts || {}) });
+function undoPush(pre) { if (pre === undoState()) return; UNDO.push(pre); if (UNDO.length > 20) UNDO.shift(); $("fleetundo").disabled = false; }
+{ let pre = null;
+  const card = $("fleetcard");
+  for (const ev of ["change", "click"]) {
+    card.addEventListener(ev, () => { pre = undoState(); }, true);
+    card.addEventListener(ev, (e) => { if (e.target.closest("#fleetundo")) return; const p = pre; setTimeout(() => undoPush(p), 0); });
+  }
+  $("fleetundo").addEventListener("click", () => {
+    const st = UNDO.pop(); if (!st) return; const o = JSON.parse(st);
+    for (const k of Object.keys(S)) if (!(k in o.S)) delete S[k];
+    Object.assign(S, o.S); groups.forEach((g, i) => { g.opts = o.opts[i] || {}; });
+    $("fleetundo").disabled = !UNDO.length; refreshForm(); renderGroups(); recalc();
+  });
 }
 // The clusters of environment k: host type, stretched (with what stretching costs), hosts for stretched clusters
 function advClusters(r, k, x, budget, dh) {
@@ -2957,11 +3049,11 @@ function advClusters(r, k, x, budget, dh) {
       ${pr.length > 1 ? `<select data-exproto="${k}:${c}" class="${o.proto ? "ovr" : ""}" aria-label="${EN(k)} Cluster-${c} protocol" style="min-width:0"><option value="">${EXT_PROTO[pr.includes(S.extProto) ? S.extProto : pr[0]].replace(" (VMFS)", "")}</option>${pr.map(q => `<option value="${q}" ${o.proto === q ? "selected" : ""}>${EXT_PROTO[q].replace(" (VMFS)", "")}</option>`).join("")}</select>` : ""}</span>`; };
   return `<div class="strun advl${exC ? " advx" : ""}"><div class="advh"><span>Cluster</span><span>Host type</span>${exC ? "<span>External storage</span>" : ""}<span>Hosts</span></div>` + nums.map(c => {
     const cl = x.clusters[c - 1];
-    if (!cl) return `<div class="advr"><span><b>Cluster-${c}</b><br><span class="hint" style="color:var(--warn)">not in the current plan</span></span>${hostSel(c)}${exC ? "<span></span>" : ""}<button type="button" class="link" data-stclr="${k}:${c}">Clear</button></div>`;
+    if (!cl) return `<div class="advr"><span><b>${CN(k, c)}</b><br><span class="hint" style="color:var(--warn)">not in the current plan</span></span>${hostSel(c)}${exC ? "<span></span>" : ""}<button type="button" class="link" data-stclr="${k}:${c}">Clear</button></div>`;
     const c1 = c === 1, on = c1 && x.stretched || cl.stretched, pick = sel.includes(c);
     const what = hb ? `${nf(cl.vms)} VMs` : c1 ? (x.appliance === "wld" ? "workloads + NSX Edges" : cl.role === "mgmt" ? "management" : "management + workloads") : esc(cl.groups.join(", ") || "workload");
     const sz = `${nf(cl.total)} hosts${cl.stretched ? ` (${nf(cl.total / 2)} | ${nf(cl.total / 2)})` : ""}${cl.setHosts ? (cl.total > cl.setHosts ? `, set ${cl.setHosts}, needs ${cl.total}` : ", set") : ""} · ${cl.atMin ? "minimum" : (cl.limiter === "RAM" ? "memory" : cl.limiter === "VMs" ? "VMs per host" : (cl.limiter || "").toLowerCase())}`;
-    return `<div class="advr"><span><b>Cluster-${c}</b> · ${sz}<br><span class="hint">${what}</span></span>${hostSel(c)}${extCell(c)}${hb ? `<span class="hint">${nf(cl.set)} (layout)</span>` : sgField(c)}</div>`;
+    return `<div class="advr"><span><b>${CN(k, c)}</b> · ${sz}<br><span class="hint">${what}</span></span>${hostSel(c)}${extCell(c)}${hb ? `<span class="hint">${nf(cl.set)} (layout)</span>` : sgField(c)}</div>`;
   }).join("") + `</div>`;
 }
 // Stretched clusters, picked per environment from the clusters this sizing builds. Cluster-1 is always stretched in a stretched environment.
@@ -3018,6 +3110,7 @@ function stretchPicks(r, k, x, budget) {
   }).join("") + `</div>`;
 }
 $("azsel").addEventListener("change", e => {
+  if (fleetChange(e.target)) { hbMsg = hbMsg || ""; refreshForm(); recalc(); return; }
   const hs = e.target.closest("[data-hsel]");
   if (hs) { const [k, c] = hs.dataset.hsel.split(":"); const t = JSON.parse(JSON.stringify(S.hostSel || {})); if (hs.value) (t[k] || (t[k] = {}))[c] = hs.value; else if (t[k]) { delete t[k][c]; if (!Object.keys(t[k]).length) delete t[k]; } S.hostSel = t; recalc(); return; }
   const xp = e.target.closest("[data-expct]"), xs = e.target.closest("[data-exsvc]"), xr = e.target.closest("[data-exproto]");
@@ -3044,6 +3137,7 @@ $("azsel").addEventListener("change", e => {
   const c = e.target.closest("[data-az]"); if (!c) return; setAz(+c.dataset.az, c.value); recalc();
 });
 $("azsel").addEventListener("click", e => {
+  { const b = e.target.closest("button"); if (b && fleetAction(b)) { refreshForm(); recalc(); return; } }
   if (e.target.closest("[data-advreset]")) { const was = !!S.stOn; S.stOn = false; S.azSel = {}; S.stSel = {}; S.stHosts = {}; S.sgHosts = {}; S.hostSel = {}; S.sddcRegion = {}; S.envRole = {}; S.envEdges = {}; if (was) renderGroups(); recalc(); return; }
   const z = e.target.closest("[data-azclear]");
   if (z) { const k = z.dataset.azclear; for (const f of ["azSel", "sddcRegion", "hostSel", "stSel", "stHosts", "sgHosts"]) { const t = { ...(S[f] || {}) }; delete t[k]; S[f] = t; } recalc(); return; }
@@ -3725,7 +3819,11 @@ function applySettings(o) {
     .map(([k, v]) => [k, Object.fromEntries(Object.entries(v).filter(([c, id]) => +c > 0 && hostById(id)))]).filter(([, v]) => Object.keys(v).length));
   S.sddcRegion = Object.fromEntries(Object.entries(src.sddcRegion && typeof src.sddcRegion === "object" ? src.sddcRegion : {}).filter(([k, v]) => +k > 0 && typeof EVS_REGIONS !== "undefined" && EVS_REGIONS.some(x => x.code === v)));
   // Advanced as saved; a save with per-environment picks opens with it on, so it sizes as it did
-  S.adv = (src.adv !== undefined && !!src.adv) || [S.sgHosts, S.hostSel, S.sddcRegion].some(x => Object.keys(x || {}).length > 0);   // before v7 every environment was stretched unless set to single AZ
+  // Advanced as saved: before Dec 2026 per-environment settings applied only with Advanced on. The toggle is gone (the fleet design card
+  // always shows them), so a save with it off drops them and sizes as it did.
+  if (!((src.adv !== undefined && !!src.adv) || [S.sgHosts, S.hostSel, S.sddcRegion].some(x => Object.keys(x || {}).length > 0))) for (const k of ["sgHosts", "hostSel", "sddcRegion", "envRole", "envEdges", "extCl"]) S[k] = {};
+  S.adv = true;
+  S.fleetSplit = Object.fromEntries(Object.entries(src.fleetSplit && typeof src.fleetSplit === "object" ? src.fleetSplit : {}).filter(([k, v]) => +k > 0 && (v === "even" || v === "fill")));
   S.sizeBy = src.sizeBy === "hosts" ? "hosts" : "workload";
   { const a = src.avg && typeof src.avg === "object" ? src.avg : {}, d = DEFAULTS.avg; S.avg = { vcpu: Math.max(1, Math.round(+a.vcpu || d.vcpu)), ram: Math.max(1, Math.round(+a.ram || d.ram)), stor: Math.max(1, Math.round(+a.stor || d.stor)) }; }
   S.hbLayout = (Array.isArray(src.hbLayout) ? src.hbLayout : DEFAULTS.hbLayout).filter(Array.isArray).map(l => l.map(n => Math.max(1, Math.min(SDDC_MAX_CLUSTER, Math.round(+n || 4))))).filter(l => l.length);
@@ -3773,7 +3871,7 @@ function startNew(b) {
   clearTimeout(armT); armed = null; b.textContent = "Start new sizing";
   try { localStorage.removeItem(SESSION_KEY); } catch (e) { /* ignore */ }
   for (const k of Object.keys(S)) delete S[k];
-  Object.assign(S, JSON.parse(JSON.stringify(DEFAULTS)), { customer: "", region: "", notes: "", hbLayout: [[]], sgHosts: {}, hostSel: {}, sddcRegion: {}, adv: false }); S.tierSel = {};
+  Object.assign(S, JSON.parse(JSON.stringify(DEFAULTS)), { customer: "", region: "", notes: "", hbLayout: [[]], sgHosts: {}, hostSel: {}, sddcRegion: {}, adv: true }); S.tierSel = {};
   groups = []; files = [];
   renderFiles(); renderHosts(); refreshForm(); renderGroups(); recalc();
   $("setmsg").textContent = $("startmsg").textContent = "Started a new sizing.";
