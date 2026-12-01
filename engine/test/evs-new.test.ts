@@ -330,10 +330,11 @@ test("Downloads are named after the designers (Dec 2026)", () => {
   }
 });
 
-test("Average VM: 4 vCPU, 8 GiB, 60 GiB by default, and the boxes are filled before any cluster exists (EVS and VMC)", () => {
+test("Average VM: 4 vCPU, 8 GiB, 60 GiB (VMC: 200 GiB, as Broadcom) by default, and the boxes are filled before any cluster exists (EVS and VMC)", () => {
   const vmcPage = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
   for (const [name, src, eng] of [["EVS", page, api], ["VMC", vmcPage, loadVmc(vmcPage) as any]] as any[]) {
-    assert.deepStrictEqual({ ...eng.DEFAULTS.avg }, { vcpu: 4, ram: 8, stor: 60 }, `${name} default VM`);
+    // EVS starts at 60 GiB; VMC at 200 GiB, Broadcom VMware Cloud Sizer's default (storagePerVM in its /api/vmc-sizer/v5/defaults)
+    assert.deepStrictEqual({ ...eng.DEFAULTS.avg }, { vcpu: 4, ram: 8, stor: name === "VMC" ? 200 : 60 }, `${name} default VM`);
     // a new host-based sizing (no clusters yet) used to return before renderAvg, leaving the three boxes blank
     assert.match(src, /if \(hbEmpty\(\)\) \{[^\n]*\n\s*last = null; renderAvg\(null\);/, `${name}: boxes rendered with no clusters`);
     assert.match(src, /if \(r && \(\+a\[k\] \|\| 0\) > cap\[k\]\)/, `${name}: nothing is capped before there's a result`);
