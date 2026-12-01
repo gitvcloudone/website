@@ -1,0 +1,261 @@
+{
+ "totals": {
+  "vms": 67,
+  "vcpu": 360,
+  "vramGiB": 1432,
+  "usedTiB": 9.252246602554354,
+  "allocTiB": 19.59765625,
+  "templTiB": 0.4308586120605469
+ },
+ "groups": [
+  [
+   "vcenter-04.example.local",
+   {
+    "vms": 67,
+    "vcpu": 360,
+    "vramGiB": 1432,
+    "usedTiB": 9.252246602554354,
+    "allocTiB": 19.59765625,
+    "templTiB": 0.4308586120605469
+   }
+  ]
+ ],
+ "result": {
+  "host": {
+   "id": "i7i.metal-24xl",
+   "cpu": "Intel Xeon (Emerald Rapids)",
+   "gen": "AWS 7th-gen instance · Intel 5th-gen Xeon",
+   "sockets": 2,
+   "cores": 48,
+   "ramGiB": 768,
+   "drives": 6,
+   "tiering": true,
+   "storage": "Local NVMe, 6 × 3,750 GB"
+  },
+  "cfg": {
+   "host": {
+    "id": "i7i.metal-24xl",
+    "cpu": "Intel Xeon (Emerald Rapids)",
+    "gen": "AWS 7th-gen instance · Intel 5th-gen Xeon",
+    "sockets": 2,
+    "cores": 48,
+    "ramGiB": 768,
+    "drives": 6,
+    "tiering": true,
+    "storage": "Local NVMe, 6 × 3,750 GB"
+   },
+   "diskless": false,
+   "extPct": 0,
+   "tiering": false,
+   "ratio": 0,
+   "tierDrives": 0,
+   "tierNeed": 0,
+   "maxTier": 5,
+   "wantGiB": 0,
+   "tierGiB": 0,
+   "tierShort": false,
+   "vsanInUse": true,
+   "vsanDrives": 6,
+   "rawVsanTiB": 20.463630789890885,
+   "memUsable": 635.9040000000001,
+   "effRamGiB": 768,
+   "cpuCap": 144
+  },
+  "profile": "HA Medium",
+  "prof": {
+   "ha": true,
+   "nsx": 3,
+   "first": {
+    "vcpu": 184,
+    "ram": 656,
+    "disk": 11445
+   },
+   "add": {
+    "vcpu": 74,
+    "ram": 244,
+    "disk": 5813
+   }
+  },
+  "workload": {
+   "vms": 67,
+   "vcpu": 360,
+   "vramGiB": 1432,
+   "usedTiB": 9.252246602554354,
+   "allocTiB": 19.59765625,
+   "templTiB": 0.4308586120605469
+  },
+  "W": {
+   "vcpu": 360,
+   "ram": 1474.96,
+   "stor": 9.683105214614901
+  },
+  "D": {
+   "vcpu": 544,
+   "ram": 2130.96,
+   "stor": 20.092272076406065
+  },
+  "instances": [
+   {
+    "clusters": [
+     {
+      "role": "mgmt",
+      "d": {
+       "vcpu": 184,
+       "ram": 656,
+       "vsan": 10.409166861791164
+      },
+      "cpuH": 2,
+      "ramH": 2,
+      "storH": 1,
+      "storOK": true,
+      "need": 2,
+      "spares": 1,
+      "total": 4,
+      "floor": 4,
+      "atMin": true,
+      "limiter": "Minimum",
+      "crH": 2,
+      "capCR": 25.579538487363607,
+      "vsanUsable": 38.36930773104541,
+      "prot": "RAID-5 2+1 (FTT=1)"
+     },
+     {
+      "role": "work",
+      "d": {
+       "vcpu": 360,
+       "ram": 1474.96,
+       "vsan": 9.683105214614901
+      },
+      "cpuH": 3,
+      "ramH": 3,
+      "storH": 1,
+      "storOK": true,
+      "need": 3,
+      "spares": 1,
+      "total": 4,
+      "floor": 3,
+      "atMin": false,
+      "limiter": "CPU",
+      "crH": 3,
+      "capCR": 38.36930773104541,
+      "vsanUsable": 38.36930773104541,
+      "prot": "RAID-5 2+1 (FTT=1)"
+     }
+    ],
+    "k": 1,
+    "raisedK": false,
+    "total": 8,
+    "work": 9.683105214614901,
+    "fsx": 0,
+    "mgmt": {
+     "vcpu": 184,
+     "ram": 656,
+     "stor": 10.409166861791164
+    },
+    "Wi": {
+     "vcpu": 360,
+     "ram": 1474.96,
+     "stor": 9.683105214614901
+    },
+    "vsanDemand": 20.092272076406065,
+    "capCR": 63.94884621840902,
+    "vsanUsableTiB": 76.73861546209082
+   }
+  ],
+  "n": 1,
+  "hosts": 8,
+  "cores": 384,
+  "licCores": 384,
+  "clusters": 2,
+  "spares": 2,
+  "need": {
+   "cpu": 3,
+   "ram": 3,
+   "stor": 1
+  },
+  "vcpuPerCore": 1.4166666666666667,
+  "vsanDemand": 20.092272076406065,
+  "vsanUsable": 76.73861546209082,
+  "vsanPct": 0.2618273988319704,
+  "fsxTiB": 0,
+  "activePctOfDram": null,
+  "growthFactor": 1,
+  "storWork": 9.252246602554354,
+  "storTempl": 0.4308586120605469,
+  "storMgmt": 10.409166861791164,
+  "head": {
+   "vsanNeed": 20.092272076406065,
+   "capCR": 63.94884621840902,
+   "crHosts": 5,
+   "storHosts": 2,
+   "limiting": false,
+   "headroom": 43.856574142002955,
+   "mgmtOnVsan": 10.409166861791164,
+   "minExtTiB": 0,
+   "minExtPct": 0,
+   "cannot": false
+  },
+  "limiter": "CPU",
+  "feasible": true,
+  "overflow": false,
+  "tooMany": false,
+  "maxRaised": null,
+  "raisedK": false,
+  "minInstance": 7,
+  "mgmtOver": false,
+  "warnings": [
+   {
+    "lvl": "info",
+    "t": "Service quota: default is 5 hosts per environment and 3 environments per account. Request 8 hosts per environment."
+   }
+  ]
+ },
+ "byHost": [
+  [
+   "i4i.metal",
+   7,
+   1,
+   2,
+   448,
+   448,
+   "CPU"
+  ],
+  [
+   "i7i.metal-24xl",
+   8,
+   1,
+   2,
+   384,
+   384,
+   "CPU"
+  ],
+  [
+   "i7i.metal-48xl",
+   7,
+   1,
+   2,
+   672,
+   672,
+   "CPU"
+  ],
+  [
+   "r7i.metal-24xl",
+   8,
+   1,
+   2,
+   384,
+   384,
+   "CPU"
+  ],
+  [
+   "r7i.metal-48xl",
+   7,
+   1,
+   2,
+   672,
+   672,
+   "CPU"
+  ]
+ ],
+ "breakEven": null
+}

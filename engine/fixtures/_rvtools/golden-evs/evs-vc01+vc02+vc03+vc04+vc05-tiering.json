@@ -1,0 +1,1039 @@
+{
+ "totals": {
+  "vms": 9306,
+  "vcpu": 43722,
+  "vramGiB": 179300.13671875,
+  "usedTiB": 1193.5405869290898,
+  "allocTiB": 2511.9639768600464,
+  "templTiB": 10.67976188659668
+ },
+ "groups": [
+  [
+   "vcenter-01.example.local",
+   {
+    "vms": 423,
+    "vcpu": 2080,
+    "vramGiB": 8418,
+    "usedTiB": 54.25820813790496,
+    "allocTiB": 121.23247337341309,
+    "templTiB": 5.685171127319336
+   }
+  ],
+  [
+   "vcenter-02.example.local",
+   {
+    "vms": 5953,
+    "vcpu": 27535,
+    "vramGiB": 112025.01953125,
+    "usedTiB": 761.8867270515121,
+    "allocTiB": 1624.471396446228,
+    "templTiB": 2.728756904602051
+   }
+  ],
+  [
+   "vcenter-03.example.local",
+   {
+    "vms": 1322,
+    "vcpu": 5724,
+    "vramGiB": 23174.1171875,
+    "usedTiB": 161.27293580504477,
+    "allocTiB": 323.4240970611572,
+    "templTiB": 0.8236570358276367
+   }
+  ],
+  [
+   "vcenter-04.example.local",
+   {
+    "vms": 67,
+    "vcpu": 360,
+    "vramGiB": 1432,
+    "usedTiB": 9.252246602554354,
+    "allocTiB": 19.59765625,
+    "templTiB": 0.4308586120605469
+   }
+  ],
+  [
+   "vcenter-05.example.local",
+   {
+    "vms": 1541,
+    "vcpu": 8023,
+    "vramGiB": 34251,
+    "usedTiB": 206.87046933207367,
+    "allocTiB": 423.23835372924805,
+    "templTiB": 1.0113182067871094
+   }
+  ]
+ ],
+ "result": {
+  "host": {
+   "id": "i7i.metal-24xl",
+   "cpu": "Intel Xeon (Emerald Rapids)",
+   "gen": "AWS 7th-gen instance · Intel 5th-gen Xeon",
+   "sockets": 2,
+   "cores": 48,
+   "ramGiB": 768,
+   "drives": 6,
+   "tiering": true,
+   "storage": "Local NVMe, 6 × 3,750 GB"
+  },
+  "cfg": {
+   "host": {
+    "id": "i7i.metal-24xl",
+    "cpu": "Intel Xeon (Emerald Rapids)",
+    "gen": "AWS 7th-gen instance · Intel 5th-gen Xeon",
+    "sockets": 2,
+    "cores": 48,
+    "ramGiB": 768,
+    "drives": 6,
+    "tiering": true,
+    "storage": "Local NVMe, 6 × 3,750 GB"
+   },
+   "diskless": false,
+   "extPct": 0,
+   "tiering": true,
+   "ratio": 1,
+   "tierDrives": 1,
+   "tierNeed": 1,
+   "maxTier": 5,
+   "wantGiB": 768,
+   "tierGiB": 768,
+   "tierShort": false,
+   "vsanInUse": true,
+   "vsanDrives": 5,
+   "rawVsanTiB": 17.053025658242404,
+   "memUsable": 1327.104,
+   "effRamGiB": 1536,
+   "cpuCap": 144
+  },
+  "profile": "HA Medium",
+  "prof": {
+   "ha": true,
+   "nsx": 3,
+   "first": {
+    "vcpu": 184,
+    "ram": 656,
+    "disk": 11445
+   },
+   "add": {
+    "vcpu": 74,
+    "ram": 244,
+    "disk": 5813
+   }
+  },
+  "workload": {
+   "vms": 9306,
+   "vcpu": 43722,
+   "vramGiB": 179300.13671875,
+   "usedTiB": 1193.5405869290898,
+   "allocTiB": 2511.9639768600464,
+   "templTiB": 10.67976188659668
+  },
+  "W": {
+   "vcpu": 43722,
+   "ram": 184679.14082031252,
+   "stor": 1204.2203488156865
+  },
+  "D": {
+   "vcpu": 44720,
+   "ram": 188019.14082031252,
+   "stor": 1272.785335392944
+  },
+  "instances": [
+   {
+    "clusters": [
+     {
+      "role": "mgmt",
+      "d": {
+       "vcpu": 184,
+       "ram": 656,
+       "vsan": 10.409166861791164
+      },
+      "cpuH": 2,
+      "ramH": 1,
+      "storH": 1,
+      "storOK": true,
+      "need": 2,
+      "spares": 1,
+      "total": 4,
+      "floor": 4,
+      "atMin": true,
+      "limiter": "Minimum",
+      "crH": 2,
+      "capCR": 21.316282072803006,
+      "vsanUsable": 31.97442310920451,
+      "prot": "RAID-5 2+1 (FTT=1)"
+     },
+     {
+      "role": "work",
+      "d": {
+       "vcpu": 3643.5,
+       "ram": 15389.92840169271,
+       "vsan": 100.35169573464054
+      },
+      "cpuH": 26,
+      "ramH": 12,
+      "storH": 10,
+      "storOK": true,
+      "need": 26,
+      "spares": 1,
+      "total": 27,
+      "floor": 3,
+      "atMin": false,
+      "limiter": "CPU",
+      "crH": 26,
+      "capCR": 277.1116669464391,
+      "vsanUsable": 277.1116669464391,
+      "prot": "RAID-6 4+2 (FTT=2)"
+     }
+    ],
+    "k": 1,
+    "raisedK": false,
+    "total": 31,
+    "work": 100.35169573464054,
+    "fsx": 0,
+    "mgmt": {
+     "vcpu": 184,
+     "ram": 656,
+     "stor": 10.409166861791164
+    },
+    "Wi": {
+     "vcpu": 3643.5,
+     "ram": 15389.92840169271,
+     "stor": 100.35169573464054
+    },
+    "vsanDemand": 110.7608625964317,
+    "capCR": 298.4279490192421,
+    "vsanUsableTiB": 309.0860900556436
+   },
+   {
+    "clusters": [
+     {
+      "role": "mgmt",
+      "d": {
+       "vcpu": 74,
+       "ram": 244,
+       "vsan": 5.286892701406032
+      },
+      "cpuH": 1,
+      "ramH": 1,
+      "storH": 1,
+      "storOK": true,
+      "need": 1,
+      "spares": 1,
+      "total": 4,
+      "floor": 4,
+      "atMin": true,
+      "limiter": "Minimum",
+      "crH": 1,
+      "capCR": 10.658141036401503,
+      "vsanUsable": 31.97442310920451,
+      "prot": "RAID-5 2+1 (FTT=1)"
+     },
+     {
+      "role": "work",
+      "d": {
+       "vcpu": 3643.5,
+       "ram": 15389.92840169271,
+       "vsan": 100.35169573464054
+      },
+      "cpuH": 26,
+      "ramH": 12,
+      "storH": 10,
+      "storOK": true,
+      "need": 26,
+      "spares": 1,
+      "total": 27,
+      "floor": 3,
+      "atMin": false,
+      "limiter": "CPU",
+      "crH": 26,
+      "capCR": 277.1116669464391,
+      "vsanUsable": 277.1116669464391,
+      "prot": "RAID-6 4+2 (FTT=2)"
+     }
+    ],
+    "k": 1,
+    "raisedK": false,
+    "total": 31,
+    "work": 100.35169573464054,
+    "fsx": 0,
+    "mgmt": {
+     "vcpu": 74,
+     "ram": 244,
+     "stor": 5.286892701406032
+    },
+    "Wi": {
+     "vcpu": 3643.5,
+     "ram": 15389.92840169271,
+     "stor": 100.35169573464054
+    },
+    "vsanDemand": 105.63858843604658,
+    "capCR": 287.7698079828406,
+    "vsanUsableTiB": 309.0860900556436
+   },
+   {
+    "clusters": [
+     {
+      "role": "mgmt",
+      "d": {
+       "vcpu": 74,
+       "ram": 244,
+       "vsan": 5.286892701406032
+      },
+      "cpuH": 1,
+      "ramH": 1,
+      "storH": 1,
+      "storOK": true,
+      "need": 1,
+      "spares": 1,
+      "total": 4,
+      "floor": 4,
+      "atMin": true,
+      "limiter": "Minimum",
+      "crH": 1,
+      "capCR": 10.658141036401503,
+      "vsanUsable": 31.97442310920451,
+      "prot": "RAID-5 2+1 (FTT=1)"
+     },
+     {
+      "role": "work",
+      "d": {
+       "vcpu": 3643.5,
+       "ram": 15389.92840169271,
+       "vsan": 100.35169573464054
+      },
+      "cpuH": 26,
+      "ramH": 12,
+      "storH": 10,
+      "storOK": true,
+      "need": 26,
+      "spares": 1,
+      "total": 27,
+      "floor": 3,
+      "atMin": false,
+      "limiter": "CPU",
+      "crH": 26,
+      "capCR": 277.1116669464391,
+      "vsanUsable": 277.1116669464391,
+      "prot": "RAID-6 4+2 (FTT=2)"
+     }
+    ],
+    "k": 1,
+    "raisedK": false,
+    "total": 31,
+    "work": 100.35169573464054,
+    "fsx": 0,
+    "mgmt": {
+     "vcpu": 74,
+     "ram": 244,
+     "stor": 5.286892701406032
+    },
+    "Wi": {
+     "vcpu": 3643.5,
+     "ram": 15389.92840169271,
+     "stor": 100.35169573464054
+    },
+    "vsanDemand": 105.63858843604658,
+    "capCR": 287.7698079828406,
+    "vsanUsableTiB": 309.0860900556436
+   },
+   {
+    "clusters": [
+     {
+      "role": "mgmt",
+      "d": {
+       "vcpu": 74,
+       "ram": 244,
+       "vsan": 5.286892701406032
+      },
+      "cpuH": 1,
+      "ramH": 1,
+      "storH": 1,
+      "storOK": true,
+      "need": 1,
+      "spares": 1,
+      "total": 4,
+      "floor": 4,
+      "atMin": true,
+      "limiter": "Minimum",
+      "crH": 1,
+      "capCR": 10.658141036401503,
+      "vsanUsable": 31.97442310920451,
+      "prot": "RAID-5 2+1 (FTT=1)"
+     },
+     {
+      "role": "work",
+      "d": {
+       "vcpu": 3643.5,
+       "ram": 15389.92840169271,
+       "vsan": 100.35169573464054
+      },
+      "cpuH": 26,
+      "ramH": 12,
+      "storH": 10,
+      "storOK": true,
+      "need": 26,
+      "spares": 1,
+      "total": 27,
+      "floor": 3,
+      "atMin": false,
+      "limiter": "CPU",
+      "crH": 26,
+      "capCR": 277.1116669464391,
+      "vsanUsable": 277.1116669464391,
+      "prot": "RAID-6 4+2 (FTT=2)"
+     }
+    ],
+    "k": 1,
+    "raisedK": false,
+    "total": 31,
+    "work": 100.35169573464054,
+    "fsx": 0,
+    "mgmt": {
+     "vcpu": 74,
+     "ram": 244,
+     "stor": 5.286892701406032
+    },
+    "Wi": {
+     "vcpu": 3643.5,
+     "ram": 15389.92840169271,
+     "stor": 100.35169573464054
+    },
+    "vsanDemand": 105.63858843604658,
+    "capCR": 287.7698079828406,
+    "vsanUsableTiB": 309.0860900556436
+   },
+   {
+    "clusters": [
+     {
+      "role": "mgmt",
+      "d": {
+       "vcpu": 74,
+       "ram": 244,
+       "vsan": 5.286892701406032
+      },
+      "cpuH": 1,
+      "ramH": 1,
+      "storH": 1,
+      "storOK": true,
+      "need": 1,
+      "spares": 1,
+      "total": 4,
+      "floor": 4,
+      "atMin": true,
+      "limiter": "Minimum",
+      "crH": 1,
+      "capCR": 10.658141036401503,
+      "vsanUsable": 31.97442310920451,
+      "prot": "RAID-5 2+1 (FTT=1)"
+     },
+     {
+      "role": "work",
+      "d": {
+       "vcpu": 3643.5,
+       "ram": 15389.92840169271,
+       "vsan": 100.35169573464054
+      },
+      "cpuH": 26,
+      "ramH": 12,
+      "storH": 10,
+      "storOK": true,
+      "need": 26,
+      "spares": 1,
+      "total": 27,
+      "floor": 3,
+      "atMin": false,
+      "limiter": "CPU",
+      "crH": 26,
+      "capCR": 277.1116669464391,
+      "vsanUsable": 277.1116669464391,
+      "prot": "RAID-6 4+2 (FTT=2)"
+     }
+    ],
+    "k": 1,
+    "raisedK": false,
+    "total": 31,
+    "work": 100.35169573464054,
+    "fsx": 0,
+    "mgmt": {
+     "vcpu": 74,
+     "ram": 244,
+     "stor": 5.286892701406032
+    },
+    "Wi": {
+     "vcpu": 3643.5,
+     "ram": 15389.92840169271,
+     "stor": 100.35169573464054
+    },
+    "vsanDemand": 105.63858843604658,
+    "capCR": 287.7698079828406,
+    "vsanUsableTiB": 309.0860900556436
+   },
+   {
+    "clusters": [
+     {
+      "role": "mgmt",
+      "d": {
+       "vcpu": 74,
+       "ram": 244,
+       "vsan": 5.286892701406032
+      },
+      "cpuH": 1,
+      "ramH": 1,
+      "storH": 1,
+      "storOK": true,
+      "need": 1,
+      "spares": 1,
+      "total": 4,
+      "floor": 4,
+      "atMin": true,
+      "limiter": "Minimum",
+      "crH": 1,
+      "capCR": 10.658141036401503,
+      "vsanUsable": 31.97442310920451,
+      "prot": "RAID-5 2+1 (FTT=1)"
+     },
+     {
+      "role": "work",
+      "d": {
+       "vcpu": 3643.5,
+       "ram": 15389.92840169271,
+       "vsan": 100.35169573464054
+      },
+      "cpuH": 26,
+      "ramH": 12,
+      "storH": 10,
+      "storOK": true,
+      "need": 26,
+      "spares": 1,
+      "total": 27,
+      "floor": 3,
+      "atMin": false,
+      "limiter": "CPU",
+      "crH": 26,
+      "capCR": 277.1116669464391,
+      "vsanUsable": 277.1116669464391,
+      "prot": "RAID-6 4+2 (FTT=2)"
+     }
+    ],
+    "k": 1,
+    "raisedK": false,
+    "total": 31,
+    "work": 100.35169573464054,
+    "fsx": 0,
+    "mgmt": {
+     "vcpu": 74,
+     "ram": 244,
+     "stor": 5.286892701406032
+    },
+    "Wi": {
+     "vcpu": 3643.5,
+     "ram": 15389.92840169271,
+     "stor": 100.35169573464054
+    },
+    "vsanDemand": 105.63858843604658,
+    "capCR": 287.7698079828406,
+    "vsanUsableTiB": 309.0860900556436
+   },
+   {
+    "clusters": [
+     {
+      "role": "mgmt",
+      "d": {
+       "vcpu": 74,
+       "ram": 244,
+       "vsan": 5.286892701406032
+      },
+      "cpuH": 1,
+      "ramH": 1,
+      "storH": 1,
+      "storOK": true,
+      "need": 1,
+      "spares": 1,
+      "total": 4,
+      "floor": 4,
+      "atMin": true,
+      "limiter": "Minimum",
+      "crH": 1,
+      "capCR": 10.658141036401503,
+      "vsanUsable": 31.97442310920451,
+      "prot": "RAID-5 2+1 (FTT=1)"
+     },
+     {
+      "role": "work",
+      "d": {
+       "vcpu": 3643.5,
+       "ram": 15389.92840169271,
+       "vsan": 100.35169573464054
+      },
+      "cpuH": 26,
+      "ramH": 12,
+      "storH": 10,
+      "storOK": true,
+      "need": 26,
+      "spares": 1,
+      "total": 27,
+      "floor": 3,
+      "atMin": false,
+      "limiter": "CPU",
+      "crH": 26,
+      "capCR": 277.1116669464391,
+      "vsanUsable": 277.1116669464391,
+      "prot": "RAID-6 4+2 (FTT=2)"
+     }
+    ],
+    "k": 1,
+    "raisedK": false,
+    "total": 31,
+    "work": 100.35169573464054,
+    "fsx": 0,
+    "mgmt": {
+     "vcpu": 74,
+     "ram": 244,
+     "stor": 5.286892701406032
+    },
+    "Wi": {
+     "vcpu": 3643.5,
+     "ram": 15389.92840169271,
+     "stor": 100.35169573464054
+    },
+    "vsanDemand": 105.63858843604658,
+    "capCR": 287.7698079828406,
+    "vsanUsableTiB": 309.0860900556436
+   },
+   {
+    "clusters": [
+     {
+      "role": "mgmt",
+      "d": {
+       "vcpu": 74,
+       "ram": 244,
+       "vsan": 5.286892701406032
+      },
+      "cpuH": 1,
+      "ramH": 1,
+      "storH": 1,
+      "storOK": true,
+      "need": 1,
+      "spares": 1,
+      "total": 4,
+      "floor": 4,
+      "atMin": true,
+      "limiter": "Minimum",
+      "crH": 1,
+      "capCR": 10.658141036401503,
+      "vsanUsable": 31.97442310920451,
+      "prot": "RAID-5 2+1 (FTT=1)"
+     },
+     {
+      "role": "work",
+      "d": {
+       "vcpu": 3643.5,
+       "ram": 15389.92840169271,
+       "vsan": 100.35169573464054
+      },
+      "cpuH": 26,
+      "ramH": 12,
+      "storH": 10,
+      "storOK": true,
+      "need": 26,
+      "spares": 1,
+      "total": 27,
+      "floor": 3,
+      "atMin": false,
+      "limiter": "CPU",
+      "crH": 26,
+      "capCR": 277.1116669464391,
+      "vsanUsable": 277.1116669464391,
+      "prot": "RAID-6 4+2 (FTT=2)"
+     }
+    ],
+    "k": 1,
+    "raisedK": false,
+    "total": 31,
+    "work": 100.35169573464054,
+    "fsx": 0,
+    "mgmt": {
+     "vcpu": 74,
+     "ram": 244,
+     "stor": 5.286892701406032
+    },
+    "Wi": {
+     "vcpu": 3643.5,
+     "ram": 15389.92840169271,
+     "stor": 100.35169573464054
+    },
+    "vsanDemand": 105.63858843604658,
+    "capCR": 287.7698079828406,
+    "vsanUsableTiB": 309.0860900556436
+   },
+   {
+    "clusters": [
+     {
+      "role": "mgmt",
+      "d": {
+       "vcpu": 74,
+       "ram": 244,
+       "vsan": 5.286892701406032
+      },
+      "cpuH": 1,
+      "ramH": 1,
+      "storH": 1,
+      "storOK": true,
+      "need": 1,
+      "spares": 1,
+      "total": 4,
+      "floor": 4,
+      "atMin": true,
+      "limiter": "Minimum",
+      "crH": 1,
+      "capCR": 10.658141036401503,
+      "vsanUsable": 31.97442310920451,
+      "prot": "RAID-5 2+1 (FTT=1)"
+     },
+     {
+      "role": "work",
+      "d": {
+       "vcpu": 3643.5,
+       "ram": 15389.92840169271,
+       "vsan": 100.35169573464054
+      },
+      "cpuH": 26,
+      "ramH": 12,
+      "storH": 10,
+      "storOK": true,
+      "need": 26,
+      "spares": 1,
+      "total": 27,
+      "floor": 3,
+      "atMin": false,
+      "limiter": "CPU",
+      "crH": 26,
+      "capCR": 277.1116669464391,
+      "vsanUsable": 277.1116669464391,
+      "prot": "RAID-6 4+2 (FTT=2)"
+     }
+    ],
+    "k": 1,
+    "raisedK": false,
+    "total": 31,
+    "work": 100.35169573464054,
+    "fsx": 0,
+    "mgmt": {
+     "vcpu": 74,
+     "ram": 244,
+     "stor": 5.286892701406032
+    },
+    "Wi": {
+     "vcpu": 3643.5,
+     "ram": 15389.92840169271,
+     "stor": 100.35169573464054
+    },
+    "vsanDemand": 105.63858843604658,
+    "capCR": 287.7698079828406,
+    "vsanUsableTiB": 309.0860900556436
+   },
+   {
+    "clusters": [
+     {
+      "role": "mgmt",
+      "d": {
+       "vcpu": 74,
+       "ram": 244,
+       "vsan": 5.286892701406032
+      },
+      "cpuH": 1,
+      "ramH": 1,
+      "storH": 1,
+      "storOK": true,
+      "need": 1,
+      "spares": 1,
+      "total": 4,
+      "floor": 4,
+      "atMin": true,
+      "limiter": "Minimum",
+      "crH": 1,
+      "capCR": 10.658141036401503,
+      "vsanUsable": 31.97442310920451,
+      "prot": "RAID-5 2+1 (FTT=1)"
+     },
+     {
+      "role": "work",
+      "d": {
+       "vcpu": 3643.5,
+       "ram": 15389.92840169271,
+       "vsan": 100.35169573464054
+      },
+      "cpuH": 26,
+      "ramH": 12,
+      "storH": 10,
+      "storOK": true,
+      "need": 26,
+      "spares": 1,
+      "total": 27,
+      "floor": 3,
+      "atMin": false,
+      "limiter": "CPU",
+      "crH": 26,
+      "capCR": 277.1116669464391,
+      "vsanUsable": 277.1116669464391,
+      "prot": "RAID-6 4+2 (FTT=2)"
+     }
+    ],
+    "k": 1,
+    "raisedK": false,
+    "total": 31,
+    "work": 100.35169573464054,
+    "fsx": 0,
+    "mgmt": {
+     "vcpu": 74,
+     "ram": 244,
+     "stor": 5.286892701406032
+    },
+    "Wi": {
+     "vcpu": 3643.5,
+     "ram": 15389.92840169271,
+     "stor": 100.35169573464054
+    },
+    "vsanDemand": 105.63858843604658,
+    "capCR": 287.7698079828406,
+    "vsanUsableTiB": 309.0860900556436
+   },
+   {
+    "clusters": [
+     {
+      "role": "mgmt",
+      "d": {
+       "vcpu": 74,
+       "ram": 244,
+       "vsan": 5.286892701406032
+      },
+      "cpuH": 1,
+      "ramH": 1,
+      "storH": 1,
+      "storOK": true,
+      "need": 1,
+      "spares": 1,
+      "total": 4,
+      "floor": 4,
+      "atMin": true,
+      "limiter": "Minimum",
+      "crH": 1,
+      "capCR": 10.658141036401503,
+      "vsanUsable": 31.97442310920451,
+      "prot": "RAID-5 2+1 (FTT=1)"
+     },
+     {
+      "role": "work",
+      "d": {
+       "vcpu": 3643.5,
+       "ram": 15389.92840169271,
+       "vsan": 100.35169573464054
+      },
+      "cpuH": 26,
+      "ramH": 12,
+      "storH": 10,
+      "storOK": true,
+      "need": 26,
+      "spares": 1,
+      "total": 27,
+      "floor": 3,
+      "atMin": false,
+      "limiter": "CPU",
+      "crH": 26,
+      "capCR": 277.1116669464391,
+      "vsanUsable": 277.1116669464391,
+      "prot": "RAID-6 4+2 (FTT=2)"
+     }
+    ],
+    "k": 1,
+    "raisedK": false,
+    "total": 31,
+    "work": 100.35169573464054,
+    "fsx": 0,
+    "mgmt": {
+     "vcpu": 74,
+     "ram": 244,
+     "stor": 5.286892701406032
+    },
+    "Wi": {
+     "vcpu": 3643.5,
+     "ram": 15389.92840169271,
+     "stor": 100.35169573464054
+    },
+    "vsanDemand": 105.63858843604658,
+    "capCR": 287.7698079828406,
+    "vsanUsableTiB": 309.0860900556436
+   },
+   {
+    "clusters": [
+     {
+      "role": "mgmt",
+      "d": {
+       "vcpu": 74,
+       "ram": 244,
+       "vsan": 5.286892701406032
+      },
+      "cpuH": 1,
+      "ramH": 1,
+      "storH": 1,
+      "storOK": true,
+      "need": 1,
+      "spares": 1,
+      "total": 4,
+      "floor": 4,
+      "atMin": true,
+      "limiter": "Minimum",
+      "crH": 1,
+      "capCR": 10.658141036401503,
+      "vsanUsable": 31.97442310920451,
+      "prot": "RAID-5 2+1 (FTT=1)"
+     },
+     {
+      "role": "work",
+      "d": {
+       "vcpu": 3643.5,
+       "ram": 15389.92840169271,
+       "vsan": 100.35169573464054
+      },
+      "cpuH": 26,
+      "ramH": 12,
+      "storH": 10,
+      "storOK": true,
+      "need": 26,
+      "spares": 1,
+      "total": 27,
+      "floor": 3,
+      "atMin": false,
+      "limiter": "CPU",
+      "crH": 26,
+      "capCR": 277.1116669464391,
+      "vsanUsable": 277.1116669464391,
+      "prot": "RAID-6 4+2 (FTT=2)"
+     }
+    ],
+    "k": 1,
+    "raisedK": false,
+    "total": 31,
+    "work": 100.35169573464054,
+    "fsx": 0,
+    "mgmt": {
+     "vcpu": 74,
+     "ram": 244,
+     "stor": 5.286892701406032
+    },
+    "Wi": {
+     "vcpu": 3643.5,
+     "ram": 15389.92840169271,
+     "stor": 100.35169573464054
+    },
+    "vsanDemand": 105.63858843604658,
+    "capCR": 287.7698079828406,
+    "vsanUsableTiB": 309.0860900556436
+   }
+  ],
+  "n": 12,
+  "hosts": 372,
+  "cores": 17856,
+  "licCores": 17856,
+  "clusters": 24,
+  "spares": 24,
+  "need": {
+   "cpu": 312,
+   "ram": 144,
+   "stor": 120
+  },
+  "vcpuPerCore": 2.5044802867383513,
+  "vsanDemand": 1272.785335392944,
+  "vsanUsable": 3709.033080667723,
+  "vsanPct": 0.34315825923121973,
+  "fsxTiB": 0,
+  "activePctOfDram": 0.12551812886337227,
+  "growthFactor": 1,
+  "storWork": 1193.5405869290898,
+  "storTempl": 10.67976188659668,
+  "storMgmt": 68.56498657725751,
+  "head": {
+   "vsanNeed": 1272.785335392944,
+   "capCR": 3463.8958368304884,
+   "crHosts": 325,
+   "storHosts": 132,
+   "limiting": false,
+   "headroom": 2191.1105014375444,
+   "mgmtOnVsan": 68.56498657725751,
+   "minExtTiB": 0,
+   "minExtPct": 0,
+   "cannot": false
+  },
+  "limiter": "CPU",
+  "feasible": true,
+  "overflow": false,
+  "tooMany": false,
+  "maxRaised": null,
+  "raisedK": false,
+  "minInstance": 7,
+  "mgmtOver": false,
+  "warnings": [
+   {
+    "lvl": "info",
+    "t": "Don't combine memory tiering with memory overcommit."
+   },
+   {
+    "lvl": "info",
+    "t": "Total exceeds 32 hosts, so the sizing uses 12 EVS instances. Each additional instance carries its own SDDC Manager, vCenter and NSX (VCF Operations and Automation stay in the first)."
+   },
+   {
+    "lvl": "info",
+    "t": "Service quota: default is 5 hosts per environment and 3 environments per account. Request 31 hosts per environment and 12 environments."
+   }
+  ]
+ },
+ "byHost": [
+  [
+   "i4i.metal",
+   279,
+   9,
+   18,
+   17856,
+   17856,
+   "CPU"
+  ],
+  [
+   "i7i.metal-24xl",
+   372,
+   12,
+   24,
+   17856,
+   17856,
+   "CPU"
+  ],
+  [
+   "i7i.metal-48xl",
+   186,
+   6,
+   12,
+   17856,
+   17856,
+   "CPU"
+  ],
+  [
+   "r7i.metal-24xl",
+   372,
+   12,
+   24,
+   17856,
+   17856,
+   "CPU"
+  ],
+  [
+   "r7i.metal-48xl",
+   186,
+   6,
+   12,
+   17856,
+   17856,
+   "CPU"
+  ]
+ ],
+ "breakEven": null
+}
