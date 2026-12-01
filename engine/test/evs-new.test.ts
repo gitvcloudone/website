@@ -120,8 +120,8 @@ test("EVS fleet design: environments 2 and up are workload domains of the instan
   const r = api.size(S(), G);
   assert.equal(roles(r), "first,wld");
   const m1 = r.sddcs[0], w = r.sddcs[1];
-  assert.match(items(m1), /Workload domain \(environment 2\): vCenter \(Small\)/);
-  assert.match(items(m1), /Workload domain \(environment 2\): NSX Manager \(3 x Medium\)/);
+  assert.match(items(m1), /Workload domain Fleet 1 · WLD-01: vCenter \(Small\)/);
+  assert.match(items(m1), /Workload domain Fleet 1 · WLD-01: NSX Manager \(3 x Medium\)/);
   assert.equal(w.clusters[0].role === "mgmt", false, "a workload-domain environment has no management cluster");
   assert.deepStrictEqual([w.owner, w.fleet, m1.fleet], [1, 1, 1]);
   assert.match(items(w), /^NSX Edges \(1 active\/standby pair, Large \(Auto\)\)$/);
@@ -185,12 +185,12 @@ test("EVS fleet design: host-based sizing uses the same roles and Edges", () => 
   const h = api.hostCapacity(S({ sizeBy: "hosts", hbLayout: [[4, 8], [8]] }));
   assert.deepStrictEqual(Array.from(h.sddcs, (x: any) => x.appliance), ["first", "wld"]);
   assert.ok(h.sddcs[1].clusters[0].vms > 0, "a workload-domain environment's Cluster-1 runs VMs");
-  assert.match(items(h.sddcs[0]), /Workload domain \(environment 2\)/);
+  assert.match(items(h.sddcs[0]), /Workload domain Fleet 1 · WLD-01: /);
 });
 
 test("EVS fleet design: the diagram tells fleet managers, instances and workload domains apart, and the disclaimer is everywhere", () => {
   assert.match(page, /txt\(FX \+ 12, fTop \+ 21, `Fleet \$\{f\}`/);
-  assert.match(page, /\{ name: `WLD-\$\{n\}`, pre: `wld\$\{n\}` \}/);
+  assert.match(page, /name = `WLD-\$\{z\}`; pre = `\$\{fp\}wld\$\{z\}`;/);
   assert.match(page, /edge-\$\{q\.edge \+ 1\}/);
   const report = readFileSync(new URL("../../evs-sizing/report.js", import.meta.url), "utf8");
   assert.match(report, /export const DISCLAIMER = "Amazon EVS Advanced Designer is an independent tool by vCloudOne\. It is not an official AWS or Broadcom tool/);
@@ -344,4 +344,17 @@ test("Average VM: 4 vCPU, 8 GiB, 60 GiB (VMC: 200 GiB, as Broadcom) by default, 
   }
   assert.match(page, /Hosts per cluster, 1–32 \(EVS: one Availability Zone, no stretched clusters\)/);
   assert.doesNotMatch(page, /Hosts per cluster, 1–16/);
+});
+
+test("EVS names, not numbers (Dec 2026): Fleet 1 · Management, Fleet 1 · WLD-01, f2- clusters, renamed domains", () => {
+  const N = (o: any, n: number) => Array.from(api.domainNamesOf({ ...api.DEFAULTS, ...o }, n), (q: any) => `${q.full}|${q.pre}`).join(" ; ");
+  assert.equal(N({}, 3), "Fleet 1 · Management|mgmt ; Fleet 1 · WLD-01|wld01 ; Fleet 1 · WLD-02|wld02");
+  assert.equal(N({ envRole: { 2: "instance", 3: "fleet", 4: "wld" } }, 4), "Fleet 1 · Management|mgmt ; Fleet 1 · Instance 2 management|mgmt2 ; Fleet 2 · Management|f2-mgmt ; Fleet 2 · WLD-01|f2-wld01");
+  assert.equal(N({ envName: { 2: "  Prod   WLD " } }, 2), "Fleet 1 · Management|mgmt ; Fleet 1 · Prod WLD|wld01", "a renamed domain keeps its cluster prefix");
+  // messages name environments; no "environment 3" left in the page's or report's text
+  const r = api.size(S({ edgePairs: 0 }), [{ ...G[0], values: { vms: 3000, vcpu: 12000, vramGiB: 48000, usedTiB: 300, allocTiB: 300, templTiB: 0 } }]);
+  assert.ok(r.warnings.some((w: any) => /^Fleet 1 · WLD-01 has no NSX Edge pair/.test(w.t)));
+  assert.ok(!r.warnings.some((w: any) => /\benvironment \d/i.test(w.t)), r.warnings.map((w: any) => w.t).filter((t: string) => /\benvironment \d/i.test(t)).join("\n"));
+  const report = readFileSync(new URL("../../evs-sizing/report.js", import.meta.url), "utf8");
+  for (const [n, src] of [["page", page], ["report", report]]) assert.doesNotMatch(src, /[Ee]nvironment \$\{(?!k\})/, `${n}: an environment number in text`);
 });

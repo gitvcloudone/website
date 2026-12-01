@@ -70,7 +70,7 @@ export function runEvs(api, kase, files) {
 }
 
 // ----- The rebuilt page (evs-sizing/index.html, built on the VMC sizer's engine) -----
-const NEW_NAMES = ["DEFAULTS", "CLASSIC", "PRE_FLEET", "autoProfile", "edgesOf", "fedOf", "roleOf", "PERF_NEUTRAL", "HOSTS", "PROFILES", "size", "breakEven", "hostCapacity", "parseRVTools", "buildGroups", "workloadTotals"];
+const NEW_NAMES = ["DEFAULTS", "CLASSIC", "PRE_FLEET", "autoProfile", "edgesOf", "fedOf", "roleOf", "domainNamesOf", "PERF_NEUTRAL", "HOSTS", "PROFILES", "size", "breakEven", "hostCapacity", "parseRVTools", "buildGroups", "workloadTotals"];
 export function evsNewSource(html = readFileSync(NEW_PAGE, "utf8")) {
   const blocks = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   const src = blocks.find(b => /\nfunction size\(s, groups, opts = \{\}\)/.test(b));

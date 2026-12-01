@@ -6,6 +6,18 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: names instead of numbers
+
+**Changed**
+- Every EVS environment is named by its fleet and domain: Fleet 1 · Management, Fleet 1 · WLD-01, Fleet 1 · Instance 2 management,
+  Fleet 2 · Management. Messages, the results table, topology, network diagram, management load, Excel and the report use the
+  names; no "environment 3". Clusters follow the domain (mgmt-cl01, wld01-cl02), with an f2- prefix in fleet 2 and up so names
+  are unique across fleets (fleet 2's clusters were named like fleet 1's before).
+- Excel: the Environment number columns become Domain names.
+- A domain can be renamed in the design file (`envName`); the fleet design card gets the field in the next step.
+
+**Results**: unchanged (the locked cases' numbers are identical; only message wording changed).
+
 ## 1 Dec 2026: average VM size
 
 **Changed**
