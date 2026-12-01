@@ -6,6 +6,18 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: external storage, NetApp and Everpure
+
+**Changed**
+- External storage offers FSx for NetApp ONTAP and Everpure Cloud Dedicated, shown as **NetApp** and **Everpure** on the page (full names
+  in the report and Excel). FSx for OpenZFS is no longer offered; a design saved on it loads on NetApp over NFS v3, the same capacity.
+
+**Fixed**
+- A design file without the old Advanced setting (written by hand or by another tool) kept its per-cluster settings only if it had
+  others; now it always keeps them. Saves with Advanced off still drop them, as before.
+
+**Results**: unchanged.
+
 ## 1 Dec 2026: sizing policies
 
 **Added**
