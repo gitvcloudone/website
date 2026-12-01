@@ -37,6 +37,7 @@ To build locally instead: `python3 blog/build.py` (Python 3, no packages needed)
 - Markdown supported: paragraphs, `- ` bullets, `**bold**`, `*italic*`, `` `code` ``, `[links](https://...)`.
 - Put a diagram anywhere in an article on its own line: `{{diagram:memory-tiering}}`.
 - Put a picture in an article on its own line: `{{image:vmc-or-evs.jpg|Alt text}}`. The file goes in `images/blog/`.
+- For commands, open a code block with three backticks and an optional label (for example ```` ```bash ````) and close it with three backticks.
 - New diagrams go in `blog/diagrams/` as SVG. The first line can be `<!-- caption: Your caption -->`.
 
 ## How the site fits together

@@ -154,9 +154,21 @@ def blocks(md, h2="h2", h3="h3"):
             out.append(f"<{kind[0]}>" + "".join(f"<li>{inline(i)}</li>" for i in items) + f"</{kind[0]}>")
             items.clear()
 
+    fence = []  # [label, lines] while inside a ``` code block
+
     for raw in md.splitlines():
         line = raw.rstrip()
         s = line.strip()
+        if fence:
+            if s.startswith("```"):
+                label = f'<span class="lang">{esc(fence[0])}</span>' if fence[0] else ""
+                out.append(f'<pre class="code">{label}<code>' + esc("\n".join(fence[1])) + "</code></pre>")
+                fence.clear()
+            else:
+                fence[1].append(line)
+            continue
+        if s.startswith("```"):
+            flush(); fence.extend([s[3:].strip(), []]); continue
         if not s:
             flush()
             continue
@@ -212,7 +224,8 @@ def url_of(p):
 
 
 def plain(md):
-    t = re.sub(r"\{\{[^}]*\}\}", " ", md)
+    t = re.sub(r"(?ms)^\s*```.*?^\s*```\s*$", " ", md)
+    t = re.sub(r"\{\{[^}]*\}\}", " ", t)
     t = re.sub(r"(?m)^\s*([-*]|\d+\.) +", "", t)
     t = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", t)
     t = re.sub(r"[*`#>]", "", t)
