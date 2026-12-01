@@ -254,3 +254,34 @@ test("EVS reports and Excel: fleet design, external storage and network sections
   assert.equal((page.match(/design: designData\(r\)/g) || []).length, 2);
   assert.match(page, /topology: diagramSvg\(r, 680, \{ print: true \}\), network: networkSvg\(r, 680, \{ print: true \}\)/);
 });
+
+// ---------- NSX Federation (Dec 2026) ----------
+test("EVS NSX Federation: Global Manager active in environment 1 and standby in another location, off by default", () => {
+  const G3 = [{ ...G[0], values: { vms: 3000, vcpu: 12000, vramGiB: 48000, usedTiB: 300, allocTiB: 300, templTiB: 0 } }];
+  const gm = (r: any) => Array.from(r.sddcs, (x: any) => Array.from(x.mgmt.items).filter((q: any) => q.kind === "fed").map((q: any) => q.name).join("")).join("|");
+  assert.equal(api.DEFAULTS.fedOn, false);
+  assert.equal(gm(api.size(S(), G3)), "||");
+  const r = api.size(S({ fedOn: true }), G3);
+  assert.equal(gm(r), "NSX Global Manager (active, 3 x Medium)|NSX Global Manager (standby, 3 x Medium)|");
+  const ia = r.sddcs[0].mgmt.items.find((q: any) => q.kind === "fed");
+  assert.deepStrictEqual([ia.vcpu, ia.ram, ia.disk], [18, 72, 900]);
+  assert.equal(gm(api.size(S({ fedOn: true, fedGm: "large", fedStandby: 3 }), G3)), "NSX Global Manager (active, 3 x Large)||NSX Global Manager (standby, 3 x Large)");
+  assert.equal(gm(api.size(S({ fedOn: true, envRoleDefault: "instance" }), G3)).split("|")[1], "NSX Global Manager (standby, 3 x Medium)", "the next management domain gets the standby");
+  const one = api.size(S({ fedOn: true }), G);
+  assert.equal(one.n, 2); const solo = api.size(S({ fedOn: true, fedStandby: -1 }), G3);
+  assert.ok(!gm(solo).includes("standby"), "another site: the standby isn't sized here");
+  assert.ok(r.warnings.some((w: any) => /NSX Federation: Global Manager active in environment 1/.test(w.t)));
+  assert.ok(api.size(S({ fedOn: true, edgePairs: 0 }), G3).warnings.some((w: any) => /needs an Edge cluster with RTEPs in every location/.test(w.t)));
+});
+
+test("EVS NSX Federation: RTEP on Expansion 1, the diagram, report and Excel say so", () => {
+  assert.match(page, /expansionVlan1: S\.fedOn \? nodes : 0/);
+  assert.match(page, /NSX Federation remote tunnel endpoints \(RTEP\), one per Edge node/);
+  assert.match(page, /NSX Federation: Edge RTEPs \(Expansion 1\) tunnel between locations over the Transit Gateway/);
+  assert.match(page, /<input type="checkbox" id="fedOn" data-k="fedOn"> NSX Federation/);
+  assert.match(page, /\["NSX Federation", ""\]/);
+  const report = readFileSync(new URL("../../evs-sizing/report.js", import.meta.url), "utf8");
+  assert.match(report, /NSX Federation\. A Global Manager cluster/);
+  assert.match(report, /Design decision: NSX Federation across the environments/);
+  assert.equal((report.match(/\["NSX Federation", S\.fedOn/g) || []).length, 2);
+});

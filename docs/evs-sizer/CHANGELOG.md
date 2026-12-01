@@ -6,6 +6,17 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: NSX Federation
+
+**Added**
+- NSX Federation (VCF fleet design card, off by default): a 3-node Global Manager cluster (Auto Medium, or Large) in environment 1's management
+  domain and a standby cluster in another location (Auto: the next management domain, else environment 2, else another site not sized here),
+  counted in that environment's Cluster-1. Every Edge node gets a remote tunnel endpoint (RTEP) on the environment's Expansion 1 VLAN subnet.
+- The network diagram, VLAN tables, topology, report (design decision and an NSX Federation part of the network section) and Excel (Network
+  sheet) show the Global Managers, RTEPs and locations. Checks: 500 ms round trip, no NAT between RTEPs, RTEP MTU, an Edge pair in every location.
+
+**Results**: unchanged unless NSX Federation is turned on (then +18 vCPU, 72 GB and 900 GB per Medium Global Manager cluster).
+
 ## 1 Dec 2026: fleet topology, reports and Excel
 
 **Changed**

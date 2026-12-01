@@ -540,10 +540,13 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
       <label class="f">NSX Edge pairs per environment<input type="number" id="edgePairs" data-k="edgePairs" step="1" min="0" max="10"></label>
       <label class="f">Edge size<select id="edgeSize" data-k="edgeSize"><option value="auto">Auto</option><option value="small">Small (2 vCPU, 4 GB)</option><option value="medium">Medium (4 vCPU, 8 GB)</option><option value="large">Large (8 vCPU, 32 GB)</option><option value="xlarge">Extra Large (16 vCPU, 64 GB)</option></select></label>
       <label class="f" data-edgeauto>North-south Gbps (per pair)<input type="number" id="edgeGbps" data-k="edgeGbps" step="1" min="0" max="100" placeholder="0"></label>
+      <label class="toggle" style="align-self:end"><input type="checkbox" id="fedOn" data-k="fedOn"> NSX Federation</label>
+      <label class="f" data-fed>Global Manager size<select id="fedGm" data-k="fedGm"><option value="auto">Auto (Medium)</option><option value="medium">Medium (6 vCPU, 24 GB per node)</option><option value="large">Large (12 vCPU, 48 GB per node)</option></select></label>
+      <label class="f" data-fed>Standby Global Manager<select id="fedStandby" data-k="fedStandby" data-num="1"></select></label>
       <label class="f" data-edgeauto>Edge services<select id="edgeSvc" data-k="edgeSvc"><option value="l4">L2 to L4 (routing, NAT, L4 firewall and load balancing)</option><option value="l7">L7 load balancing (for example SSL offload)</option><option value="vpn">VPN with L7 load balancing</option></select></label>
     </div>
     <p class="mgmt" id="fleetnote" style="margin:0"></p>
-    <p class="hint" style="margin:0">Each EVS environment is its own VPC in one Availability Zone. Environment 1 holds the first VCF instance of fleet 1 and its fleet management. A workload-domain environment has no management cluster: its vCenter and NSX Manager run in the management domain of the instance it belongs to, and its Cluster-1 runs workloads and its Edges. Every Edge pair is active/standby on its own Tier-0, up to 10 pairs per environment (two VPC Route Server endpoints, 20 BGP sessions each). Workloads run on NSX overlay networks only: EVS VLAN subnets carry VCF underlay traffic, so there is no distributed (Edge-less) NSX connectivity. Set each environment's role and Edges under Environments and clusters, Advanced.</p>
+    <p class="hint" style="margin:0">Each EVS environment is its own VPC in one Availability Zone. Environment 1 holds the first VCF instance of fleet 1 and its fleet management. A workload-domain environment has no management cluster: its vCenter and NSX Manager run in the management domain of the instance it belongs to, and its Cluster-1 runs workloads and its Edges. Every Edge pair is active/standby on its own Tier-0, up to 10 pairs per environment (two VPC Route Server endpoints, 20 BGP sessions each). Workloads run on NSX overlay networks only: EVS VLAN subnets carry VCF underlay traffic, so there is no distributed (Edge-less) NSX connectivity. Set each environment's role and Edges under Environments and clusters, Advanced. NSX Federation adds a 3-node Global Manager cluster to environment 1 and a standby cluster in another location, and an RTEP on every Edge node over the Expansion 1 VLAN subnet.</p>
   </section>
 
   <section class="card">
@@ -742,6 +745,18 @@ const VC_SIZES = [["Small", 4, 21, 734, 100, 1000], ["Medium", 8, 30, 933, 400, 
 const NSX_SIZES = [["Medium", 6, 24, 300, 128], ["Large", 12, 48, 300, 1024]];
 // NSX Edge node form factors [vCPU, RAM GB, disk GB] (NSX Edge VM system requirements). Every pair is active/standby: two nodes.
 const EDGE_SIZES = { small: [2, 4, 200], medium: [4, 8, 200], large: [8, 32, 200], xlarge: [16, 64, 200] };
+// NSX Federation (Broadcom NSX installation guide, Federation): Global Manager Medium or Large (never Small), a 3-node cluster with a VIP,
+// a standby cluster in another location within 500 ms round trip, with its own compute manager; every Edge node in a federated location
+// carries a remote tunnel endpoint (RTEP) on its own VLAN (EVS: an expansion VLAN subnet), with no NAT between locations.
+const GM_NODES = 3;
+function fedOf(s, nEnv) {
+  if (!s.fedOn) return null;
+  const size = s.fedGm === "large" ? NSX_SIZES[1] : NSX_SIZES[0];
+  let standby = +s.fedStandby || 0;
+  if (standby > nEnv || standby === 1) standby = 0;
+  if (standby === 0) { standby = -1; for (let k = 2; k <= nEnv; k++) if (roleOf(s, k) !== "wld") { standby = k; break; } if (standby === -1 && nEnv >= 2) standby = 2; }
+  return { size, active: 1, standby, auto: !(+s.fedStandby > 0 && +s.fedStandby <= nEnv) && +s.fedStandby !== -1 };
+}
 const EDGE_MAX_PAIRS = 10;   // VPC Route Server: 2 endpoints in the service access subnet x 20 peering sessions = 10 pairs in a full mesh
 // HCX appliances [vCPU, RAM GB, disk GB] (Broadcom HCX docs), sized into each management domain when HCX is on
 const ADDON = { hcxMgr: { default: [4, 12, 64], mon: [8, 24, 120], large: [16, 48, 300] }, hcxIx: [8, 6, 2], hcxNe: [8, 3, 2] };
@@ -795,6 +810,10 @@ const DEFAULTS = {
   // NSX Edges per environment: pairs (active/standby), size "auto" or a form factor, north-south Gbps and services for Auto;
   // envEdges["<n>"] = { pairs, size } overrides an environment
   edgePairs: 1, edgeSize: "auto", edgeGbps: 0, edgeSvc: "l4", envEdges: {},
+  // NSX Federation: a Global Manager cluster (3 nodes, active) in environment 1's management domain and a standby cluster in another
+  // location: fedStandby 0 = auto (the next management domain, else environment 2, else another site), k = environment k, -1 = another
+  // site (not sized here). fedGm: Global Manager node size, auto (Medium, VCF's recommendation in a management domain) or medium/large.
+  fedOn: false, fedGm: "auto", fedStandby: 0,
   vlanMtu: {},   // EVS VLAN subnet MTU overrides { "<function>": bytes }, up to 8500 (Transit Gateway and Direct Connect limit)
 };
 // Sizings saved before the fleet design (Dec 2026): every environment its own instance, the profile and its Automation as saved, no
@@ -970,6 +989,8 @@ function mgmtLoad(s, which, k = 1) {
       if (w.nsx) add(`Workload domain (environment ${w.k}): NSX Manager (${w.nsxNodes} x ${w.nsx[0]}${w.shared ? `, shared by ${w.shared} workload domains` : ""})`, w.nsx.slice(1, 4), w.nsxNodes, "wld");
     }
   }
+  const fed = fedOf(s, (s._fleet && s._fleet.n) || 1);
+  if (fed && (fed.active === +k || fed.standby === +k)) add(`NSX Global Manager (${fed.active === +k ? "active" : "standby"}, ${GM_NODES} x ${fed.size[0]})`, fed.size.slice(1, 4), GM_NODES, "fed");
   const e = edgesOf(s, k);
   add(`NSX Edges (${e.pairs} active/standby pair${e.pairs === 1 ? "" : "s"}, ${EDGE_NAME[e.size]}${e.auto ? " (Auto)" : ""})`, EDGE_SIZES[e.size], e.pairs * 2, "edge");
   const sum = (f) => it.reduce((a, x) => a + x[f], 0);
@@ -978,7 +999,7 @@ function mgmtLoad(s, which, k = 1) {
 // The fleet design a plan implies, for the next pass: each instance's Auto profile from its managed hosts and VMs, and the vCenter and
 // NSX Manager of each workload domain sized by that domain's hosts and VMs (a shared NSX Manager by all its domains' hosts).
 function fleetHint(s, sd) {
-  const prof = {}, wld = {}, scale = {};
+  const prof = {}, wld = {}, scale = {}, n = sd.length;
   sd.forEach((x, i) => { const k = i + 1, j = roleOf(s, k) === "wld" ? ownerOf(s, k) : k; const t = scale[j] || (scale[j] = { hosts: 0, vms: 0 }); t.hosts += x.total; t.vms += x.vms || 0; });
   for (const [j, t] of Object.entries(scale)) prof[j] = autoProfile(t.hosts, t.vms);
   sd.forEach((x, i) => {
@@ -991,7 +1012,7 @@ function fleetHint(s, sd) {
     if (s.wldNsx === "shared") { const all = list.reduce((a, w) => a + w.hosts, 0); list[0].nsx = nsxSizeFor(all); list[0].nsxNodes = nodes; if (list.length > 1) list[0].shared = list.length; }
     else for (const w of list) { w.nsx = nsxSizeFor(w.hosts); w.nsxNodes = nodes; }
   }
-  return { prof, wld };
+  return { prof, wld, n };
 }
 const hintKey = (h) => JSON.stringify(h || {});
 // each environment's place in the fleet design: role, fleet number, the environment whose management domain runs it
@@ -1004,7 +1025,7 @@ function hintMax(a, b) {
     const l = wld[j] || (wld[j] = []), cur = l.find(q => q.k === w.k);
     if (!cur) l.push({ ...w }); else { if (w.vc[1] > cur.vc[1]) cur.vc = w.vc; if (w.nsx && (!cur.nsx || w.nsx[1] > cur.nsx[1])) { cur.nsx = w.nsx; cur.nsxNodes = w.nsxNodes; } }
   }
-  return { prof, wld };
+  return { prof, wld, n: Math.max((a && a.n) || 0, (b && b.n) || 0) };
 }
 
 // d = { cores (physical cores needed, incl. management at 1:1), ram (GiB of host RAM), vsan TiB }
@@ -1769,6 +1790,13 @@ function fleetWarnings(r, s) {
   if (sd.some(x => x.mgmt && x.mgmt.edges && x.mgmt.edges.pairs > 0)) w.push({ lvl: "info", t: "NSX Edges are active/standby: only the active node forwards, so add pairs (up to 10 per environment) for more north-south throughput. Workloads run on NSX overlay networks only (EVS VLAN subnets carry VCF underlay traffic), so there's no distributed, Edge-less NSX connectivity. Each VPC Route Server installs at most 100 routes: summarize overlay prefixes." });
   const wc = sd.filter(x => x.role === "wld" && x.clusters[0] && x.clusters[0].total < 4).map(x => sd.indexOf(x) + 1);
   if (wc.length) w.push({ lvl: "info", t: `Workload domain Cluster-1 in environment ${wc.join(", ")} has fewer than 4 hosts. Broadcom's minimum is 3 on vSAN and 2 on external storage; 4 is recommended so a host can be in maintenance during a failure.` });
+  if (s.fedOn) {
+    const f = fedOf(s, sd.length), gmEnv = (k) => `environment ${k}`;
+    w.push({ lvl: "info", t: `NSX Federation: Global Manager active in ${gmEnv(f.active)} (${GM_NODES} × ${f.size[0]}), standby ${f.standby > 0 ? `in ${gmEnv(f.standby)}` : "in another site (for example on-premises), not sized here"}. The standby needs its own compute manager in another location, and every Global Manager, Local Manager and RTEP must be within 500 ms round trip, with no NAT between RTEPs. Each location's Edge nodes carry an RTEP on the environment's Expansion 1 VLAN subnet; RTEP traffic between VPCs crosses the Transit Gateway, so set the RTEP MTU as high as that path allows (up to 8500). Stateful Tier-0 failover uses active/standby Tier-0 gateways.` });
+    if (sd.length < 2 && f.standby <= 0) w.push({ lvl: "info", t: "NSX Federation with one EVS environment: the other locations (another EVS environment, Region or on-premises site) aren't in this sizing." });
+    const noE = sd.map((x, i) => x.mgmt && x.mgmt.edges && x.mgmt.edges.pairs === 0 ? i + 1 : 0).filter(Boolean);
+    if (noE.length) w.push({ lvl: "warn", t: `NSX Federation needs an Edge cluster with RTEPs in every location: environment ${noE.join(", ")} has no Edge pair.` });
+  }
   if (s.profile === "Auto") w.push({ lvl: "info", t: `Deployment profile Auto: ${sd.filter(x => x.mgmt && x.mgmt.profile).map(x => `environment ${sd.indexOf(x) + 1} ${x.mgmt.profile}`).join(", ")}, from each instance's managed hosts and VMs (HA Small up to 100 hosts and 1,000 VMs, HA Medium up to 128 hosts and 4,000 VMs, HA Large above).` });
   return w;
 }
@@ -2083,6 +2111,10 @@ function mgmtTables(r) {
     <tr class="tot"><td>Total (vCPU counted at the ${Number(S.mgmtCpuRatio) > 0 ? S.mgmtCpuRatio : S.cpuRatio} : 1 CPU ratio; RAM 1:1)</td><td class="n">${nf(x.mgmt.vcpu)} vCPU · ${nf(x.mgmt.ram)} GB · ${nf(x.mgmt.stor, 1)} TiB</td></tr></tbody></table></div>`).join("");
 }
 function fleetNotes() {
+  { const n = last && last.sddcs ? last.sddcs.length : 1, v = +S.fedStandby || 0, f = fedOf({ ...S, fedOn: true }, n);
+    const autoTxt = f.standby > 0 ? `environment ${f.standby}` : "another site";
+    $("fedStandby").innerHTML = `<option value="0" ${v === 0 ? "selected" : ""}>Auto (${autoTxt})</option>` + Array.from({ length: Math.max(0, n - 1) }, (_, i) => i + 2).map(k => `<option value="${k}" ${v === k ? "selected" : ""}>Environment ${k}</option>`).join("") + `<option value="-1" ${v === -1 ? "selected" : ""}>Another site (not sized)</option>`;
+    for (const el of document.querySelectorAll("[data-fed]")) { el.style.opacity = S.fedOn ? 1 : DIM; el.querySelectorAll("select").forEach(i => i.disabled = !S.fedOn); } }
   const mf = (x) => `${nf(x.vcpu)} vCPU · ${nf(x.ram)} GB · ${nf(x.disk / 1000, 1)} TB`;
   const auto = S.profile === "Auto", pr = PROFILES[auto ? "HA Medium" : S.profile] || PROFILES["HA Medium"];
   const chosen = last && last.sddcs ? [...new Set(last.sddcs.map(x => x.mgmt && x.mgmt.profile).filter(Boolean))] : [];
@@ -2175,7 +2207,7 @@ $("resetpol").addEventListener("click", () => {
   refreshForm(); recalc();
 });
 $("resetfleet").addEventListener("click", () => {
-  for (const k of ["envRoleDefault", "envRole", "wldNsx", "edgePairs", "edgeSize", "edgeGbps", "edgeSvc", "envEdges"]) S[k] = JSON.parse(JSON.stringify(DEFAULTS[k]));
+  for (const k of ["envRoleDefault", "envRole", "wldNsx", "edgePairs", "edgeSize", "edgeGbps", "edgeSvc", "envEdges", "fedOn", "fedGm", "fedStandby"]) S[k] = JSON.parse(JSON.stringify(DEFAULTS[k]));
   refreshForm(); recalc();
 });
 $("resetsddc").addEventListener("click", () => {
@@ -3029,7 +3061,7 @@ function diagramSvg(r, width, opts = {}) {
     if (!idx.length) continue;
     const fc = fleetCol(f), fTop = y, all = sd.filter(q => (q.fleet || 1) === f);
     const fHosts = all.reduce((a, q) => a + q.total, 0), prof = [...new Set(all.map(q => q.mgmt && q.mgmt.profile).filter(Boolean))].join(" + ");
-    const svc = ["VCF Operations", ...(S.vcfAutomation ? ["VCF Automation"] : []), ...(S.logMgmt ? ["Log Management"] : [])].join(", ");
+    const svc = ["VCF Operations", ...(S.vcfAutomation ? ["VCF Automation"] : []), ...(S.logMgmt ? ["Log Management"] : []), ...(S.fedOn ? ["NSX Federation"] : [])].join(", ");
     const body = []; let yy = y + 34;
     for (const i of idx) {
       const x = sd[i], nm = names[i], ap = domainApps(r, i), wld = x.appliance === "wld", e = (x.mgmt && x.mgmt.edges) || { pairs: 0, size: "large" };
@@ -3039,7 +3071,8 @@ function diagramSvg(r, width, opts = {}) {
       const keep = cards.filter((q, n) => Math.floor(n / perRow) >= r0 && Math.floor(n / perRow) < r1);
       const rows = Math.max(1, Math.ceil(keep.length / perRow)), sh = 46 + rows * (TH + GAP) + 2, top = yy;
       tops[i + 1] = top + 16;
-      const head = `${wld ? "workload domain" : x.appliance === "first" ? "management domain · fleet services" : "management domain · additional instance"} · vCenter ${ap.vc || "–"} · NSX ${ap.nsx || "–"}${ap.where ? ` ${ap.where}` : ""} · ${x.total} hosts`;
+      const gm = ((x.mgmt && x.mgmt.items) || []).find(q => /^NSX Global Manager/.test(q.name));
+      const head = `${wld ? "workload domain" : x.appliance === "first" ? "management domain · fleet services" : "management domain · additional instance"} · vCenter ${ap.vc || "–"} · NSX ${ap.nsx || "–"}${ap.where ? ` ${ap.where}` : ""}${gm ? ` · Global Manager ${/active/.test(gm.name) ? "active" : "standby"}` : ""} · ${x.total} hosts`;
       body.push(box(DX, top, DW, sh, { rx: 6, fill: C.bg, stroke: C.line }), `<rect x="${DX}" y="${top}" width="4" height="${sh}" rx="2" fill="${wld ? C.orange : fc}"/>`,
         txt(DX + 12, top + 18, `${nm.name} · environment ${i + 1}${sddcRegName(x) ? ` · ${sddcRegName(x)}` : ""}${r0 > 0 ? " (continued)" : ""}`, { bold: true, size: 12.5 }),
         txt(DX + 12, top + 33, cut(head, Math.floor((DW - 24) / 5.5)), { size: 10, fill: C.muted }));
@@ -3047,7 +3080,7 @@ function diagramSvg(r, width, opts = {}) {
         const cx = DX + 12 + (n % perRow) * (TW + GAP), cy = top + 42 + Math.floor(n / perRow) * (TH + GAP);
         if (q.edge !== undefined) {
           body.push(box(cx, cy, TW, 62, { fill: C.panel, stroke: C.muted, dash: "4 3" }), txt(cx + 8, cy + 16, `edge-${q.edge + 1}`, { mono: true, bold: true, size: 11 }),
-            txt(cx + 8, cy + 32, `NSX Edge · 2 × ${EDGE_NAME[e.size].toLowerCase()}`, { size: 9.5, fill: C.muted }), txt(cx + 8, cy + 46, `active/standby · on ${nm.pre}-cl01`, { size: 9.5, fill: C.muted }));
+            txt(cx + 8, cy + 32, `NSX Edge · 2 × ${EDGE_NAME[e.size].toLowerCase()}${S.fedOn ? " · RTEP" : ""}`, { size: 9.5, fill: C.muted }), txt(cx + 8, cy + 46, `active/standby · on ${nm.pre}-cl01`, { size: 9.5, fill: C.muted }));
           return;
         }
         const c = q.c, k = q.k, c1 = k === 0, mg = c.role === "mgmt";
@@ -3199,8 +3232,10 @@ function designData(r) {
         hosts: x.total, clusters: x.clusters.length, edges: e.pairs ? `${e.pairs} × ${EDGE_NAME[e.size]}` : "none", region: sddcRegName(x) }; }),
     mgmt: r.sddcs.map((x, i) => ({ k: i + 1, label: envRole(x), items: ((x.mgmt && x.mgmt.items) || []).map(q => ({ name: q.name, vcpu: q.vcpu, ram: q.ram, disk: q.disk !== undefined ? q.disk : Math.round(q.stor * 1024) })) })).filter(m => m.items.length),
     ext: (r.extBy || []).map(q => ({ label: extLabel(q), tib: q.tib, clusters: q.clusters.map(c => { const [e, k] = c.split("."); return `${names[+e - 1].pre}-cl${String(k).padStart(2, "0")} (env ${e})`; }) })),
-    vlans: VLANS.map(v => ({ name: v.name, use: v.use, mtu: mtuOf(v) })),
-    needs: r.sddcs.map((x, i) => { const n = vlanNeeds(x, S); return { k: i + 1, label: names[i].name, rows: VLANS.filter(v => n[v.fn] > 0).map(v => [v.name, nf(n[v.fn]), cidrFit(n[v.fn]) || "over /24"]) }; }),
+    vlans: VLANS.map(v => ({ name: vlanName(v), use: vlanUse(v), mtu: mtuOf(v) })),
+    fed: S.fedOn ? (() => { const f = fedOf(S, r.sddcs.length); return { gm: f.size[0], nodes: GM_NODES, active: f.active, standby: f.standby, rtepMtu: mtuOf(VLANS.find(v => v.fn === "expansionVlan1")),
+      locations: r.sddcs.map((x, i) => ({ k: i + 1, name: names[i].name, pairs: ((x.mgmt && x.mgmt.edges) || { pairs: 0 }).pairs })) }; })() : null,
+    needs: r.sddcs.map((x, i) => { const n = vlanNeeds(x, S); return { k: i + 1, label: names[i].name, rows: VLANS.filter(v => n[v.fn] > 0).map(v => [vlanName(v), nf(n[v.fn]), cidrFit(n[v.fn]) || "over /24"]) }; }),
     netChecks: [],   // network checks are in the report's checks
   };
 }
@@ -3212,7 +3247,8 @@ function designSheets(wb, r) {
     [], ["Environment", "Runs in Cluster-1", "Component", "vCPU", "RAM GB", "Disk GB"],
     ...d.mgmt.flatMap(m => m.items.map(i => [m.k, m.label, i.name, i.vcpu, i.ram, i.disk]))]), "Fleet design");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Environment", "VLAN subnet", "Carries", "MTU", "IPs needed", "Fits in", "AWS recommends"],
-    ...r.sddcs.flatMap((x, i) => { const n = vlanNeeds(x, S); return VLANS.map(v => [i + 1, v.name, v.use, mtuOf(v), n[v.fn], n[v.fn] ? (cidrFit(n[v.fn]) || "over /24") : "", "/24"]); }),
+    ...r.sddcs.flatMap((x, i) => { const n = vlanNeeds(x, S); return VLANS.map(v => [i + 1, vlanName(v), vlanUse(v), mtuOf(v), n[v.fn], n[v.fn] ? (cidrFit(n[v.fn]) || "over /24") : "", "/24"]); }),
+    ...(d.fed ? [[], ["NSX Federation", ""], ["Global Manager", `${d.fed.nodes} × ${d.fed.gm} active in environment ${d.fed.active}; standby ${d.fed.standby > 0 ? `${d.fed.nodes} × ${d.fed.gm} in environment ${d.fed.standby}` : "in another site (not sized)"}`], ["RTEP", `every Edge node, Expansion 1 VLAN subnet, MTU ${d.fed.rtepMtu}`], ["Locations", d.fed.locations.map(l => `environment ${l.k} (${l.name}, ${l.pairs} Edge pair${l.pairs === 1 ? "" : "s"})`).join("; ")]] : []),
     [], ["Network checks", ""], ...networkWarnings(r).map(w => [w.lvl, w.t])]), "Network");
 }
 function reportCharts(r) {
@@ -3261,6 +3297,9 @@ const VLANS = [
   { fn: "expansionVlan2", name: "Expansion 2", use: "Spare", mtu: 1500 },
 ];
 const VLAN_USABLE = 251;   // a /24 VLAN subnet: 256 less the 5 addresses AWS reserves (the largest EVS allows)
+// what a VLAN subnet carries in this design (Expansion 1 carries the NSX Federation RTEPs when Federation is on)
+const vlanUse = (v) => v.fn === "expansionVlan1" && S.fedOn ? "NSX Federation remote tunnel endpoints (RTEP), one per Edge node" : v.use;
+const vlanName = (v) => v.fn === "expansionVlan1" && S.fedOn ? "Expansion 1 (RTEP)" : v.name;
 const mtuOf = (v) => { const o = +((S.vlanMtu || {})[v.fn]); return o > 0 ? Math.round(o) : v.mtu; };
 // management appliance nodes per profile (Broadcom VCF fleet sizing models), plus one virtual IP for each three-node cluster
 const PROFILE_NODES = { "Simple": { first: 10, add: 5 }, "HA Small": { first: 19, add: 11 }, "HA Medium": { first: 23, add: 11 }, "HA Large": { first: 24, add: 11 } };
@@ -3272,7 +3311,8 @@ function vlanNeeds(x, s) {
   if (x.mgmt && x.mgmt.profile) mv += (PROFILE_NODES[x.mgmt.profile] || PROFILE_NODES["HA Medium"])[x.appliance === "first" ? "first" : "add"];
   for (const q of it) { if (/vCenter/.test(q.name)) mv += 1; const n = /NSX Manager \((\d+) x/.exec(q.name); if (n) mv += +n[1] + (+n[1] > 1 ? 1 : 0); if (/^Log Management/.test(q.name)) mv += 6 + (+(/(\d+) replica/.exec(q.name) || [0, 1])[1]); if (/^HCX/.test(q.name)) mv += /Network Extension/.test(q.name) ? Math.max(1, Math.round(q.vcpu / 8)) : 1; }
   const hcx = it.filter(q => /^HCX (Interconnect|Network Extension)/.test(q.name)).reduce((a, q) => a + Math.max(1, Math.round(q.vcpu / 8)), 0);
-  return { vmkManagement: hosts, vmManagement: mv, vMotion: hosts, vSan: vsan ? hosts : 0, vTep: hosts * 2, edgeVTep: nodes * 2, nsxUplink: nodes * 2, hcx, expansionVlan1: 0, expansionVlan2: 0 };
+  if (it.some(q => /^NSX Global Manager/.test(q.name))) mv += GM_NODES + 1;   // Global Manager nodes and their VIP
+  return { vmkManagement: hosts, vmManagement: mv, vMotion: hosts, vSan: vsan ? hosts : 0, vTep: hosts * 2, edgeVTep: nodes * 2, nsxUplink: nodes * 2, hcx, expansionVlan1: S.fedOn ? nodes : 0, expansionVlan2: 0 };
 }
 // the smallest VLAN subnet that holds n addresses (/28 to /24), or null when even a /24 is too small
 function cidrFit(n) { for (const b of [28, 27, 26, 25, 24]) if (n <= 2 ** (32 - b) - 5) return "/" + b; return null; }
@@ -3292,7 +3332,7 @@ function networkWarnings(r) {
 function vlanTable(r) {
   return (r.sddcs || []).map((x, i) => { const n = vlanNeeds(x, S);
     return `<div class="mgmt"><b>Environment ${i + 1} VLAN subnets (${esc(envRole(x))})</b><div class="tablewrap"><table><thead><tr><th>VLAN subnet</th><th class="vcarry">Carries</th><th class="n">MTU</th><th class="n">IPs needed</th><th class="n">Fits in</th></tr></thead><tbody>
-      ${VLANS.map(v => `<tr><td>${esc(v.name)}</td><td class="hint vcarry">${esc(v.use)}</td><td class="n">${i === 0 ? `<input type="number" data-mtu="${v.fn}" class="sth${(S.vlanMtu || {})[v.fn] ? " ovr" : ""}" min="1280" max="9001" step="1" value="${mtuOf(v)}" style="width:70px" aria-label="${esc(v.name)} MTU">` : nf(mtuOf(v))}</td><td class="n">${n[v.fn] ? nf(n[v.fn]) : "–"}</td><td class="n">${n[v.fn] ? (cidrFit(n[v.fn]) || '<span style="color:var(--crit)">over /24</span>') : "–"}</td></tr>`).join("")}
+      ${VLANS.map(v => `<tr><td>${esc(vlanName(v))}</td><td class="hint vcarry">${esc(vlanUse(v))}</td><td class="n">${i === 0 ? `<input type="number" data-mtu="${v.fn}" class="sth${(S.vlanMtu || {})[v.fn] ? " ovr" : ""}" min="1280" max="9001" step="1" value="${mtuOf(v)}" style="width:70px" aria-label="${esc(v.name)} MTU">` : nf(mtuOf(v))}</td><td class="n">${n[v.fn] ? nf(n[v.fn]) : "–"}</td><td class="n">${n[v.fn] ? (cidrFit(n[v.fn]) || '<span style="color:var(--crit)">over /24</span>') : "–"}</td></tr>`).join("")}
       </tbody></table></div></div>`; }).join("") + `<p class="hint" style="margin:0">Each VLAN subnet is /28 to /24 and can't be added or resized after the environment is created, so AWS recommends /24 (${VLAN_USABLE} usable addresses) for every one; vMotion, vSAN and VTEP must be the same size as host management. IPs needed is an estimate from this sizing's hosts, appliances and Edges (one virtual IP per three-node appliance cluster). MTU applies to every environment; up to 8500, the Transit Gateway and Direct Connect limit. VLAN subnets carry VCF underlay traffic only: workloads run on NSX overlay segments.</p>`;
 }
 // The EVS network: per environment its VPC (one AZ) with the 10 VLAN subnets, the service access subnet with two VPC Route Server
@@ -3318,8 +3358,10 @@ function networkSvg(r, width, opts = {}) {
       t(X + 10, y + 30, `${sddcRegName(x) || "Project region"} · one Availability Zone · ${x.total} hosts`, { size: 9.5, fill: C.muted }));
     // VLAN subnets: two columns of five chips
     const vx = X + 10, vy = y + 40, cw = Math.floor((colW - 8) / 2);
-    VLANS.forEach((v, j) => { const cx = vx + (j % 2) * (cw + 6), cy = vy + Math.floor(j / 2) * 22, used = v.fn.startsWith("expansion") ? false : !(v.fn === "hcx" && !(x.mgmt && x.mgmt.items.some(q => /^HCX/.test(q.name))));
-      out.push(rect(cx, cy, cw, 18, { fill: used ? C.soft : C.bg, stroke: used ? C.accent : C.line, dash: used ? "" : "3 2" }), t(cx + 5, cy + 12.5, `${v.name} · ${mtuOf(v)}`, { size: 9, fill: used ? C.ink : C.muted })); });
+    VLANS.forEach((v, j) => { const cx = vx + (j % 2) * (cw + 6), cy = vy + Math.floor(j / 2) * 22, used = v.fn === "expansionVlan1" ? !!S.fedOn : v.fn.startsWith("expansion") ? false : !(v.fn === "hcx" && !(x.mgmt && x.mgmt.items.some(q => /^HCX/.test(q.name))));
+      out.push(rect(cx, cy, cw, 18, { fill: used ? C.soft : C.bg, stroke: used ? C.accent : C.line, dash: used ? "" : "3 2" }), t(cx + 5, cy + 12.5, `${vlanName(v)} · ${mtuOf(v)}`, { size: 9, fill: used ? C.ink : C.muted })); });
+    { const gm = ((x.mgmt && x.mgmt.items) || []).find(q => /^NSX Global Manager/.test(q.name));
+      if (gm) out.push(t(X + Wb - 10, y + 16, /active/.test(gm.name) ? "NSX Global Manager (active)" : "NSX Global Manager (standby)", { size: 10, bold: true, anchor: "end", fill: C.good })); }
     out.push(t(vx, vy + 5 * 22 + 6, "VLAN subnets (VCF underlay only) · MTU", { size: 8.5, fill: C.muted }));
     // service access subnet with the two Route Server endpoints, the Edge pairs and their Tier-0s, overlay, NAT gateway
     const ex = narrow ? vx : vx + colW + 14, ey = narrow ? vy + vlH + 8 : vy, ew = narrow ? Wb - 20 : Wb - (colW + 34);
@@ -3348,6 +3390,8 @@ function networkSvg(r, width, opts = {}) {
       ln(tx + tw / 2, ty + 24, tx + tw / 2, ty + 40, { stroke: C.accent }), rect(tx, ty + 40, tw, 24, { fill: C.panel }), t(tx + tw / 2, ty + 56, "Direct Connect or Site-to-Site VPN · on-premises", { size: 9.5, anchor: "middle" }),
       t(PAD, ty + 80, "No VPC peering. The Transit Gateway doesn't learn NSX routes from Route Server: add static routes for overlay prefixes.", { size: 9, fill: C.muted }));
     y = ty + 88;
+    if (S.fedOn) { const f = fedOf(S, sd.length);
+      out.push(t(PAD, y + 4, `NSX Federation: Edge RTEPs (Expansion 1) tunnel between locations over the Transit Gateway; Global Manager active in env ${f.active}, standby ${f.standby > 0 ? `in env ${f.standby}` : "in another site"}.`, { size: 9, fill: C.good })); y += 14; }
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${y}" width="${W}" height="${y}" style="max-width:100%;height:auto;display:block" role="img" aria-label="EVS network design diagram">${out.join("")}</svg>`;
 }
@@ -3543,7 +3587,7 @@ async function saveFile(name, data, type, msg) {
 async function exportReport(kind) {
   const r = last, msg = $("xlsmsg"); if (!r) return;
   try {
-    if (!RPT) RPT = await import("./report.js?v=65c6ff2b");
+    if (!RPT) RPT = await import("./report.js?v=e3210fbd");
     const today = new Date().toISOString().slice(0, 10);
     const sources = [...document.querySelectorAll("#sources li")].map(li => li.textContent);   // every source, open or closed
     const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "Amazon EVS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r), cap: capBreakAll(r), topo: topoParts(r), design: designData(r) }) : RPT.vmcReport({ S, groups, r: { ...r, warnings: [...r.warnings, ...networkWarnings(r)] }, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "Amazon EVS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), cap: capBreakAll(r), topo: topoParts(r) , design: designData(r)});
@@ -3564,7 +3608,7 @@ async function exportReport(kind) {
     }
   } catch (e) { msg.textContent = "Couldn't make the report: " + (e && e.message ? e.message : e); }
 }
-import("./report.js?v=65c6ff2b").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
+import("./report.js?v=e3210fbd").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
 
 // ---------- settings copy / load ----------
 function settingsJSON() {
@@ -3603,6 +3647,8 @@ function applySettings(o) {
   S.extCl = Object.fromEntries(Object.entries(src.extCl && typeof src.extCl === "object" ? src.extCl : {}).filter(([k, v]) => +k > 0 && v && typeof v === "object")
     .map(([k, v]) => [k, Object.fromEntries(Object.entries(v).filter(([c, o]) => +c > 0 && o && typeof o === "object"))]).filter(([, v]) => Object.keys(v).length));
   if (!["global", "cluster"].includes(S.extScope)) S.extScope = "global";
+  if (!["auto", "medium", "large"].includes(S.fedGm)) S.fedGm = "auto";
+  S.fedStandby = Number.isInteger(+S.fedStandby) && +S.fedStandby >= -1 ? +S.fedStandby : 0; S.fedOn = !!S.fedOn;
   S.vlanMtu = Object.fromEntries(Object.entries(src.vlanMtu && typeof src.vlanMtu === "object" ? src.vlanMtu : {}).filter(([k, v]) => VLANS.some(q => q.fn === k) && +v >= 1280 && +v <= 9001).map(([k, v]) => [k, Math.round(+v)]));
   if (!EXT_SVC[S.extSvc]) S.extSvc = "fsxn";
   if (!EXT_SVC[S.extSvc].protos.includes(S.extProto)) S.extProto = EXT_SVC[S.extSvc].protos[0];

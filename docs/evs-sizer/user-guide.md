@@ -56,6 +56,9 @@ fleet's management (VCF Operations, VCF Automation) and its own VCF instance; ea
 | NSX Edge pairs per environment | 1 | 0 to 10 active/standby pairs (the VPC Route Server full-mesh limit). |
 | Edge size | Auto | Large (AWS's recommendation), or Extra Large above about 10 Gbps north-south or for VPN with L7 at several Gbps. Or a set size. |
 
+**NSX Federation** (off by default) adds a 3-node Global Manager cluster to environment 1 and a standby cluster in another location
+(an environment you pick, Auto, or another site not sized here), and an RTEP on every Edge node over the Expansion 1 VLAN subnet.
+
 A workload-domain environment has no management cluster: its vCenter and NSX Manager run in the owning instance's management domain, and its
 Cluster-1 runs workloads and its Edges. The deployment profile card has **Auto** (each instance's HA profile from the hosts and VMs it
 manages), **Log Management** (on) and **VCF Automation** (off).

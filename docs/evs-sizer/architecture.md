@@ -48,6 +48,7 @@ update the tag in `index.html` (a test checks it).
   clusters carry `ext`, `extSvc`, `extProto`, `extTiB`; `extByOf` totals by service.
 - **Network (page code):** `VLANS`, `vlanNeeds`, `cidrFit`, `networkWarnings`, `networkSvg`, `vlanTable`. Topology: `diagramSvg` with
   `domainNames` and `domainApps`. Report and Excel get `designData(r)`; `report.js` `designBlocks` builds the sections.
+- **NSX Federation:** `fedOf(s, n)` places the Global Manager clusters (`GM_NODES`, `NSX_SIZES`); `mgmtLoad` adds them to the active and standby environments (the plan's environment count comes from `s._fleet.n`); `vlanNeeds` puts the RTEPs on Expansion 1 (`vlanName`, `vlanUse`).
 - **Saved sizings:** before settings v3 they load with `PRE_FLEET` (every environment an instance, no Log Management, no Edges).
 
 ## 3. Policy defaults and presets
