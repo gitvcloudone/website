@@ -242,7 +242,10 @@ test("VMC VDI desktops button: fitted to the Broadcom VMC Sizer's VDI results (q
   for (const [n, v, r, bc] of [[1000, 2, 4, 7], [2000, 2, 4, 13], [3000, 2, 4, 19], [4000, 2, 4, 26], [2000, 1, 16, 38]]) {
     const h = api.size(S, desk(n, v, r)).hosts; assert.equal(h, bc, `${n} × ${v} vCPU / ${r} GiB: ${h} hosts vs Broadcom ${bc}`);
   }
-  assert.match(page, /id="vdipol"[^>]*>VDI desktops<\/button>/); assert.match(page, /return "VDI sizing policy"/);
+  // the VDI values are VMC's built-in VDI policies (assets/policies.js), chosen on the Sizing policy card
+  const pol = readFileSync(new URL("../../assets/policies.js", import.meta.url), "utf8");
+  for (const id of ["vmc-vdi-full", "vmc-vdi-instant"]) assert.match(pol, new RegExp(`id: "${id}"[^\\n]*set: \\{ cpuRatio: 4\\.8, cpuUtil: 100, ramRatio: 1, vmOverhead: 0, memFill: 90, haSpare: 0 \\}`));
+  assert.match(page, /<div id="polbar"><\/div>/); assert.match(page, /return "VDI sizing policy"/);
 });
 
 test("VMC host-based sizing: how many average VMs fit; agrees with workload-based sizing; every rule applies", () => {
