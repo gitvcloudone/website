@@ -520,13 +520,7 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
   </section>
 
   <section class="card">
-    <header><h2>VCF fleet design</h2><button class="link" type="button" id="resetfleet">Reset to defaults</button></header>
-    <h3 class="sub">Fleet layout</h3>
-    <div class="grid">
-      <label class="f">Environments 2 and up<select id="envRoleDefault" data-k="envRoleDefault"><option value="wld">Workload domain of the instance before</option><option value="instance">Additional instance (same fleet)</option><option value="fleet">New fleet</option></select></label>
-      <label class="f">Workload domain NSX Manager<select id="wldNsx" data-k="wldNsx"><option value="dedicated">Dedicated per workload domain</option><option value="shared">Shared per instance</option></select></label>
-    </div>
-    <h3 class="sub">Management per instance</h3>
+    <header><h2>VCF deployment profile</h2><span class="hint">VCF Installer default profiles (VCF 9.1)</span></header>
     <div class="grid">
       <label class="f">Profile<select id="profile" data-k="profile"><option value="Auto">Auto (HA, sized per instance)</option><option value="Simple">Simple (one NSX Manager, no HA)</option><option value="HA Small">HA Small</option><option value="HA Medium">HA Medium</option><option value="HA Large">HA Large</option></select></label>
     </div>
@@ -536,8 +530,13 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
     </div>
     <p class="hint" style="margin:0" id="profhint"></p>
     <div id="addonload"></div>
-    <h3 class="sub">NSX Edges and Federation</h3>
+  </section>
+
+  <section class="card">
+    <header><h2>VCF fleet design</h2><button class="link" type="button" id="resetfleet">Reset to defaults</button></header>
     <div class="grid">
+      <label class="f">Environments 2 and up<select id="envRoleDefault" data-k="envRoleDefault"><option value="wld">Workload domain of the instance before</option><option value="instance">Additional instance (same fleet)</option><option value="fleet">New fleet</option></select></label>
+      <label class="f">Workload domain NSX Manager<select id="wldNsx" data-k="wldNsx"><option value="dedicated">Dedicated per workload domain</option><option value="shared">Shared per instance</option></select></label>
       <label class="f">NSX Edge pairs per environment<input type="number" id="edgePairs" data-k="edgePairs" step="1" min="0" max="10"></label>
       <label class="f">Edge size<select id="edgeSize" data-k="edgeSize"><option value="auto">Auto</option><option value="small">Small (2 vCPU, 4 GB)</option><option value="medium">Medium (4 vCPU, 8 GB)</option><option value="large">Large (8 vCPU, 32 GB)</option><option value="xlarge">Extra Large (16 vCPU, 64 GB)</option></select></label>
       <label class="f" data-edgeauto>North-south Gbps (per pair)<input type="number" id="edgeGbps" data-k="edgeGbps" step="1" min="0" max="100" placeholder="0"></label>
@@ -2239,7 +2238,7 @@ $("resetpol").addEventListener("click", () => {
   refreshForm(); recalc();
 });
 $("resetfleet").addEventListener("click", () => {
-  for (const k of ["envRoleDefault", "envRole", "wldNsx", "profile", "logMgmt", "vcfAutomation", "edgePairs", "edgeSize", "edgeGbps", "edgeSvc", "envEdges", "fedOn", "fedScope", "fedGm", "fedStandby"]) S[k] = JSON.parse(JSON.stringify(DEFAULTS[k]));
+  for (const k of ["envRoleDefault", "envRole", "wldNsx", "edgePairs", "edgeSize", "edgeGbps", "edgeSvc", "envEdges", "fedOn", "fedScope", "fedGm", "fedStandby"]) S[k] = JSON.parse(JSON.stringify(DEFAULTS[k]));
   refreshForm(); recalc();
 });
 $("resetsddc").addEventListener("click", () => {
