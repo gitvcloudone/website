@@ -1,0 +1,287 @@
+{
+ "result": {
+  "hosts": 341,
+  "n": 11,
+  "clusters": 22,
+  "cores": 16368,
+  "licCores": 16368,
+  "limiter": "RAM",
+  "feasible": true,
+  "envs": [
+   {
+    "total": 31,
+    "role": "first",
+    "clusters": [
+     [
+      "mgmt",
+      3,
+      "",
+      "RAID-5 2+1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "RAID-6 4+2 (FTT=2)",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 31,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      3,
+      "",
+      "RAID-5 2+1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "RAID-6 4+2 (FTT=2)",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 31,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      3,
+      "",
+      "RAID-5 2+1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "RAID-6 4+2 (FTT=2)",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 31,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      3,
+      "",
+      "RAID-5 2+1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "RAID-6 4+2 (FTT=2)",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 31,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      3,
+      "",
+      "RAID-5 2+1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "RAID-6 4+2 (FTT=2)",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 31,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      3,
+      "",
+      "RAID-5 2+1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "RAID-6 4+2 (FTT=2)",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 31,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      3,
+      "",
+      "RAID-5 2+1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "RAID-6 4+2 (FTT=2)",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 31,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      3,
+      "",
+      "RAID-5 2+1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "RAID-6 4+2 (FTT=2)",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 31,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      3,
+      "",
+      "RAID-5 2+1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "RAID-6 4+2 (FTT=2)",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 31,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      3,
+      "",
+      "RAID-5 2+1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "RAID-6 4+2 (FTT=2)",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 31,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      3,
+      "",
+      "RAID-5 2+1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "RAID-6 4+2 (FTT=2)",
+      "RAM"
+     ]
+    ]
+   }
+  ],
+  "warnings": [
+   "info: Simple profile: one NSX Manager and no management HA. Broadcom recommends HA profiles (4+ hosts) for production.",
+   "info: 11 clusters have fewer than 4 hosts: a 3-host vSAN cluster with RAID-5 2+1 stays available after a host failure but can't rebuild until the host is back. Broadcom recommends at least 4 hosts for production.",
+   "info: The sizing uses 11 EVS environments because of the 32-host limit per environment. The first holds the VCF fleet's management; each additional environment is its own VCF instance (SDDC Manager, vCenter, NSX).",
+   "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 31 hosts per environment and 11 environments, and enough EC2 On-Demand vCPU quota for the hosts (32,736 vCPU).",
+   "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count."
+  ]
+ },
+ "byHost": [
+  [
+   "i4i.metal",
+   248,
+   8,
+   16,
+   15872,
+   15872,
+   "RAM"
+  ],
+  [
+   "i7i.metal-24xl",
+   341,
+   11,
+   22,
+   16368,
+   16368,
+   "RAM"
+  ],
+  [
+   "i7i.metal-48xl",
+   160,
+   5,
+   10,
+   15360,
+   15360,
+   "RAM"
+  ],
+  [
+   "r7i.metal-24xl",
+   320,
+   10,
+   20,
+   15360,
+   15360,
+   "RAM"
+  ],
+  [
+   "r7i.metal-48xl",
+   155,
+   5,
+   10,
+   14880,
+   14880,
+   "RAM"
+  ]
+ ]
+}

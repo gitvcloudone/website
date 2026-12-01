@@ -42,3 +42,23 @@ if (priv) {
   for (const c of vc) write(VG, c.name, runVmc(vapi, c, san.files));
   console.log(`VMC Sizing page: ${vc.length} cases → engine/fixtures/_rvtools/golden-vmc/`);
 }
+
+// The EVS Sizing page before its Dec 2026 rebuild: its own engine, the sanitized RVTools exports, locked outputs
+{
+  const { loadEvs, evsCases, runEvs } = await import("./evs.mjs");
+  const eapi = loadEvs(), EG = dir("../fixtures/_rvtools/golden-evs");
+  rmSync(EG, { recursive: true, force: true }); mkdirSync(EG, { recursive: true });
+  const ec = evsCases(san.files);
+  for (const c of ec) write(EG, c.name, runEvs(eapi, c, san.files));
+  console.log(`EVS Sizing page: ${ec.length} cases → engine/fixtures/_rvtools/golden-evs/`);
+}
+
+// The EVS Sizing page after its Dec 2026 rebuild, at its own defaults (VCF best practice)
+{
+  const { loadEvs, loadEvsNew, evsCases, runEvsNew } = await import("./evs.mjs");
+  const oapi = loadEvs(), napi = loadEvsNew(), NG = dir("../fixtures/_rvtools/golden-evs-new");
+  rmSync(NG, { recursive: true, force: true }); mkdirSync(NG, { recursive: true });
+  const ec = evsCases(san.files);
+  for (const c of ec) write(NG, c.name, runEvsNew(napi, c, san.files, oapi));
+  console.log(`EVS Sizing page (rebuilt): ${ec.length} cases → engine/fixtures/_rvtools/golden-evs-new/`);
+}

@@ -1,0 +1,125 @@
+{
+ "result": {
+  "hosts": 72,
+  "n": 3,
+  "clusters": 6,
+  "cores": 3456,
+  "licCores": 3456,
+  "limiter": "RAM",
+  "feasible": true,
+  "envs": [
+   {
+    "total": 24,
+    "role": "first",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "RAID-5 2+1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      20,
+      "",
+      "RAID-6 4+2 (FTT=2)",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 24,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "RAID-5 2+1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      20,
+      "",
+      "RAID-6 4+2 (FTT=2)",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 24,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "RAID-5 2+1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      20,
+      "",
+      "RAID-6 4+2 (FTT=2)",
+      "RAM"
+     ]
+    ]
+   }
+  ],
+  "warnings": [
+   "info: The sizing uses 3 EVS environments because of the 32-host limit per environment. The first holds the VCF fleet's management; each additional environment is its own VCF instance (SDDC Manager, vCenter, NSX).",
+   "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 24 hosts per environment, and enough EC2 On-Demand vCPU quota for the hosts (6,912 vCPU).",
+   "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count."
+  ]
+ },
+ "byHost": [
+  [
+   "i4i.metal",
+   52,
+   2,
+   4,
+   3328,
+   3328,
+   "RAM"
+  ],
+  [
+   "i7i.metal-24xl",
+   72,
+   3,
+   6,
+   3456,
+   3456,
+   "RAM"
+  ],
+  [
+   "i7i.metal-48xl",
+   32,
+   1,
+   2,
+   3072,
+   3072,
+   "RAM"
+  ],
+  [
+   "r7i.metal-24xl",
+   72,
+   3,
+   6,
+   3456,
+   3456,
+   "RAM"
+  ],
+  [
+   "r7i.metal-48xl",
+   32,
+   1,
+   2,
+   3072,
+   3072,
+   "RAM"
+  ]
+ ]
+}

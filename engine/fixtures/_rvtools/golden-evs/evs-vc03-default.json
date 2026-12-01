@@ -1,0 +1,331 @@
+{
+ "totals": {
+  "vms": 1322,
+  "vcpu": 5724,
+  "vramGiB": 23174.1171875,
+  "usedTiB": 161.27293580504477,
+  "allocTiB": 323.4240970611572,
+  "templTiB": 0.8236570358276367
+ },
+ "groups": [
+  [
+   "vcenter-03.example.local",
+   {
+    "vms": 1322,
+    "vcpu": 5724,
+    "vramGiB": 23174.1171875,
+    "usedTiB": 161.27293580504477,
+    "allocTiB": 323.4240970611572,
+    "templTiB": 0.8236570358276367
+   }
+  ]
+ ],
+ "result": {
+  "host": {
+   "id": "i7i.metal-24xl",
+   "cpu": "Intel Xeon (Emerald Rapids)",
+   "gen": "AWS 7th-gen instance · Intel 5th-gen Xeon",
+   "sockets": 2,
+   "cores": 48,
+   "ramGiB": 768,
+   "drives": 6,
+   "tiering": true,
+   "storage": "Local NVMe, 6 × 3,750 GB"
+  },
+  "cfg": {
+   "host": {
+    "id": "i7i.metal-24xl",
+    "cpu": "Intel Xeon (Emerald Rapids)",
+    "gen": "AWS 7th-gen instance · Intel 5th-gen Xeon",
+    "sockets": 2,
+    "cores": 48,
+    "ramGiB": 768,
+    "drives": 6,
+    "tiering": true,
+    "storage": "Local NVMe, 6 × 3,750 GB"
+   },
+   "diskless": false,
+   "extPct": 0,
+   "tiering": false,
+   "ratio": 0,
+   "tierDrives": 0,
+   "tierNeed": 0,
+   "maxTier": 5,
+   "wantGiB": 0,
+   "tierGiB": 0,
+   "tierShort": false,
+   "vsanInUse": true,
+   "vsanDrives": 6,
+   "rawVsanTiB": 20.463630789890885,
+   "memUsable": 635.9040000000001,
+   "effRamGiB": 768,
+   "cpuCap": 144
+  },
+  "profile": "HA Medium",
+  "prof": {
+   "ha": true,
+   "nsx": 3,
+   "first": {
+    "vcpu": 184,
+    "ram": 656,
+    "disk": 11445
+   },
+   "add": {
+    "vcpu": 74,
+    "ram": 244,
+    "disk": 5813
+   }
+  },
+  "workload": {
+   "vms": 1322,
+   "vcpu": 5724,
+   "vramGiB": 23174.1171875,
+   "usedTiB": 161.27293580504477,
+   "allocTiB": 323.4240970611572,
+   "templTiB": 0.8236570358276367
+  },
+  "W": {
+   "vcpu": 5724,
+   "ram": 23869.340703125,
+   "stor": 162.0965928408724
+  },
+  "D": {
+   "vcpu": 5982,
+   "ram": 24769.340703125,
+   "stor": 177.7926524040696
+  },
+  "instances": [
+   {
+    "clusters": [
+     {
+      "role": "mgmt",
+      "d": {
+       "vcpu": 184,
+       "ram": 656,
+       "vsan": 10.409166861791164
+      },
+      "cpuH": 2,
+      "ramH": 2,
+      "storH": 1,
+      "storOK": true,
+      "need": 2,
+      "spares": 1,
+      "total": 4,
+      "floor": 4,
+      "atMin": true,
+      "limiter": "Minimum",
+      "crH": 2,
+      "capCR": 25.579538487363607,
+      "vsanUsable": 38.36930773104541,
+      "prot": "RAID-5 2+1 (FTT=1)"
+     },
+     {
+      "role": "work",
+      "d": {
+       "vcpu": 2862,
+       "ram": 11934.6703515625,
+       "vsan": 81.0482964204362
+      },
+      "cpuH": 20,
+      "ramH": 19,
+      "storH": 7,
+      "storOK": true,
+      "need": 20,
+      "spares": 1,
+      "total": 21,
+      "floor": 3,
+      "atMin": false,
+      "limiter": "CPU",
+      "crH": 20,
+      "capCR": 255.79538487363607,
+      "vsanUsable": 255.79538487363607,
+      "prot": "RAID-6 4+2 (FTT=2)"
+     }
+    ],
+    "k": 1,
+    "raisedK": false,
+    "total": 25,
+    "work": 81.0482964204362,
+    "fsx": 0,
+    "mgmt": {
+     "vcpu": 184,
+     "ram": 656,
+     "stor": 10.409166861791164
+    },
+    "Wi": {
+     "vcpu": 2862,
+     "ram": 11934.6703515625,
+     "stor": 81.0482964204362
+    },
+    "vsanDemand": 91.45746328222737,
+    "capCR": 281.3749233609997,
+    "vsanUsableTiB": 294.1646926046815
+   },
+   {
+    "clusters": [
+     {
+      "role": "mgmt",
+      "d": {
+       "vcpu": 74,
+       "ram": 244,
+       "vsan": 5.286892701406032
+      },
+      "cpuH": 1,
+      "ramH": 1,
+      "storH": 1,
+      "storOK": true,
+      "need": 1,
+      "spares": 1,
+      "total": 4,
+      "floor": 4,
+      "atMin": true,
+      "limiter": "Minimum",
+      "crH": 1,
+      "capCR": 12.789769243681803,
+      "vsanUsable": 38.36930773104541,
+      "prot": "RAID-5 2+1 (FTT=1)"
+     },
+     {
+      "role": "work",
+      "d": {
+       "vcpu": 2862,
+       "ram": 11934.6703515625,
+       "vsan": 81.0482964204362
+      },
+      "cpuH": 20,
+      "ramH": 19,
+      "storH": 7,
+      "storOK": true,
+      "need": 20,
+      "spares": 1,
+      "total": 21,
+      "floor": 3,
+      "atMin": false,
+      "limiter": "CPU",
+      "crH": 20,
+      "capCR": 255.79538487363607,
+      "vsanUsable": 255.79538487363607,
+      "prot": "RAID-6 4+2 (FTT=2)"
+     }
+    ],
+    "k": 1,
+    "raisedK": false,
+    "total": 25,
+    "work": 81.0482964204362,
+    "fsx": 0,
+    "mgmt": {
+     "vcpu": 74,
+     "ram": 244,
+     "stor": 5.286892701406032
+    },
+    "Wi": {
+     "vcpu": 2862,
+     "ram": 11934.6703515625,
+     "stor": 81.0482964204362
+    },
+    "vsanDemand": 86.33518912184223,
+    "capCR": 268.58515411731787,
+    "vsanUsableTiB": 294.1646926046815
+   }
+  ],
+  "n": 2,
+  "hosts": 50,
+  "cores": 2400,
+  "licCores": 2400,
+  "clusters": 4,
+  "spares": 4,
+  "need": {
+   "cpu": 40,
+   "ram": 38,
+   "stor": 14
+  },
+  "vcpuPerCore": 2.4925,
+  "vsanDemand": 177.7926524040696,
+  "vsanUsable": 588.329385209363,
+  "vsanPct": 0.3021991708620848,
+  "fsxTiB": 0,
+  "activePctOfDram": null,
+  "growthFactor": 1,
+  "storWork": 161.27293580504477,
+  "storTempl": 0.8236570358276367,
+  "storMgmt": 15.696059563197196,
+  "head": {
+   "vsanNeed": 177.7926524040696,
+   "capCR": 549.9600774783175,
+   "crHosts": 43,
+   "storHosts": 16,
+   "limiting": false,
+   "headroom": 372.16742507424794,
+   "mgmtOnVsan": 15.696059563197196,
+   "minExtTiB": 0,
+   "minExtPct": 0,
+   "cannot": false
+  },
+  "limiter": "CPU",
+  "feasible": true,
+  "overflow": false,
+  "tooMany": false,
+  "maxRaised": null,
+  "raisedK": false,
+  "minInstance": 7,
+  "mgmtOver": false,
+  "warnings": [
+   {
+    "lvl": "info",
+    "t": "Total exceeds 32 hosts, so the sizing uses 2 EVS instances. Each additional instance carries its own SDDC Manager, vCenter and NSX (VCF Operations and Automation stay in the first)."
+   },
+   {
+    "lvl": "info",
+    "t": "Service quota: default is 5 hosts per environment and 3 environments per account. Request 25 hosts per environment."
+   }
+  ]
+ },
+ "byHost": [
+  [
+   "i4i.metal",
+   40,
+   2,
+   4,
+   2560,
+   2560,
+   "CPU"
+  ],
+  [
+   "i7i.metal-24xl",
+   50,
+   2,
+   4,
+   2400,
+   2400,
+   "CPU"
+  ],
+  [
+   "i7i.metal-48xl",
+   25,
+   1,
+   2,
+   2400,
+   2400,
+   "CPU"
+  ],
+  [
+   "r7i.metal-24xl",
+   50,
+   2,
+   4,
+   2400,
+   2400,
+   "CPU"
+  ],
+  [
+   "r7i.metal-48xl",
+   25,
+   1,
+   2,
+   2400,
+   2400,
+   "CPU"
+  ]
+ ],
+ "breakEven": null
+}

@@ -1,0 +1,167 @@
+{
+ "result": {
+  "hosts": 78,
+  "n": 3,
+  "clusters": 12,
+  "cores": 3744,
+  "licCores": 3744,
+  "limiter": "RAM",
+  "feasible": true,
+  "envs": [
+   {
+    "total": 26,
+    "role": "first",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "RAID-1 (FTT=1)",
+      "RAM"
+     ],
+     [
+      "work",
+      8,
+      "",
+      "RAID-1 (FTT=1)",
+      "RAM"
+     ],
+     [
+      "work",
+      7,
+      "",
+      "RAID-1 (FTT=1)",
+      "RAM"
+     ],
+     [
+      "work",
+      7,
+      "",
+      "RAID-1 (FTT=1)",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 26,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "RAID-1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      8,
+      "",
+      "RAID-1 (FTT=1)",
+      "RAM"
+     ],
+     [
+      "work",
+      7,
+      "",
+      "RAID-1 (FTT=1)",
+      "RAM"
+     ],
+     [
+      "work",
+      7,
+      "",
+      "RAID-1 (FTT=1)",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 26,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "RAID-1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      8,
+      "",
+      "RAID-1 (FTT=1)",
+      "RAM"
+     ],
+     [
+      "work",
+      7,
+      "",
+      "RAID-1 (FTT=1)",
+      "RAM"
+     ],
+     [
+      "work",
+      7,
+      "",
+      "RAID-1 (FTT=1)",
+      "RAM"
+     ]
+    ]
+   }
+  ],
+  "warnings": [
+   "info: The sizing uses 3 EVS environments because of the 32-host limit per environment. The first holds the VCF fleet's management; each additional environment is its own VCF instance (SDDC Manager, vCenter, NSX).",
+   "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 26 hosts per environment, and enough EC2 On-Demand vCPU quota for the hosts (7,488 vCPU).",
+   "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count."
+  ]
+ },
+ "byHost": [
+  [
+   "i4i.metal",
+   56,
+   2,
+   8,
+   3584,
+   3584,
+   "RAM"
+  ],
+  [
+   "i7i.metal-24xl",
+   78,
+   3,
+   12,
+   3744,
+   3744,
+   "RAM"
+  ],
+  [
+   "i7i.metal-48xl",
+   40,
+   2,
+   6,
+   3840,
+   3840,
+   "RAM"
+  ],
+  [
+   "r7i.metal-24xl",
+   78,
+   3,
+   12,
+   3744,
+   3744,
+   "RAM"
+  ],
+  [
+   "r7i.metal-48xl",
+   40,
+   2,
+   6,
+   3840,
+   3840,
+   "RAM"
+  ]
+ ]
+}

@@ -1,0 +1,105 @@
+{
+ "result": {
+  "hosts": 48,
+  "n": 2,
+  "clusters": 4,
+  "cores": 2304,
+  "licCores": 2304,
+  "limiter": "RAM",
+  "feasible": true,
+  "envs": [
+   {
+    "total": 24,
+    "role": "first",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "RAID-5 2+1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      20,
+      "",
+      "RAID-6 4+2 (FTT=2)",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 24,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "RAID-5 2+1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      20,
+      "",
+      "RAID-6 4+2 (FTT=2)",
+      "RAM"
+     ]
+    ]
+   }
+  ],
+  "warnings": [
+   "info: The sizing uses 2 EVS environments because of the 32-host limit per environment. The first holds the VCF fleet's management; each additional environment is its own VCF instance (SDDC Manager, vCenter, NSX).",
+   "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 24 hosts per environment, and enough EC2 On-Demand vCPU quota for the hosts (4,608 vCPU).",
+   "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count."
+  ]
+ },
+ "byHost": [
+  [
+   "i4i.metal",
+   38,
+   2,
+   4,
+   2432,
+   2432,
+   "RAM"
+  ],
+  [
+   "i7i.metal-24xl",
+   48,
+   2,
+   4,
+   2304,
+   2304,
+   "RAM"
+  ],
+  [
+   "i7i.metal-48xl",
+   23,
+   1,
+   2,
+   2208,
+   2208,
+   "RAM"
+  ],
+  [
+   "r7i.metal-24xl",
+   48,
+   2,
+   4,
+   2304,
+   2304,
+   "RAM"
+  ],
+  [
+   "r7i.metal-48xl",
+   23,
+   1,
+   2,
+   2208,
+   2208,
+   "RAM"
+  ]
+ ]
+}
