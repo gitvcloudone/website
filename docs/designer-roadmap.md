@@ -157,6 +157,25 @@ their numbers and show "a newer version is available"; the user decides.
 
 **Output:** the report and Excel list every policy, its values, sources and where it's applied.
 
+**Status (1 Dec, end of session):** part 1 is live (#71): `assets/policies.js` (built-ins per designer, full values, versions,
+sources, the shared browser library, import and export), the Policy picker on both Sizing policy cards, EVS memory tiering
+following the policy, the report naming it. The design file has empty `policyFleet`, `policyEnv`, `policyCl` slots (step 2).
+
+**Part 2, how to build it (next session):** the engine sizes every pool with one global `s`, so per-domain and per-cluster policies
+need the planner to carry a policy per pool.
+1. Resolve a pool's policy: a group placed in a domain (`sddc:N`) uses that domain's policy (`policyEnv[N]`, else its fleet's
+   `policyFleet[f]`, else global); a group in a domain's own clusters (`own:N`) uses that cluster policy (`policyCl[N][group]`, else
+   the domain's); Auto-spread workload keeps the global policy (say so on the card). Cluster-1 management load uses the domain policy.
+2. `buildPools`: compute each pool's demand (cpuRatio, cpuUtil, memUtil, ramRatio, vmOverhead, htWeight, headroom) with its policy;
+   pools with different policies never share a cluster (key includes the policy id).
+3. `ctxOf` / `hostConfig`: a cfg per policy (memFill, memReserve, memOv, vsanOv, vsanSlack, compression, haSpare, protection), cached
+   by policy id; `fillSddc` and `sizeCluster` use the pool's cfg.
+4. `hostCapacity`: clusters are explicit; size each with its resolved policy (`policyCl[k][c]` by cluster number there).
+5. UI: a Policy select on each fleet, domain and own-clusters row (built-ins and your policies, "Inherit" default), the per-cluster
+   vSAN override (options limited by host count; "Below policy" badge and a report risk), tiering greyed per cluster.
+6. Tests: goldens unchanged with no assignment; a Database production domain sizes its pinned group at 1:1; mixed policies never
+   share a cluster; renumbering keeps assignments.
+
 **Where it lives:** the shared engine (so EVS, VMC and VCF Design Studio use one implementation), with per-designer
 built-in lists in knowledge files.
 
