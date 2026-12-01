@@ -342,7 +342,7 @@ test("Average VM: 4 vCPU, 8 GiB, 60 GiB (VMC: 200 GiB, as Broadcom) by default, 
     const fit = (stor: number) => eng.hostCapacity({ ...JSON.parse(JSON.stringify(eng.DEFAULTS)), sizeBy: "hosts", hostType: "i4i.metal", hbLayout: [[4, 8]], avg: { vcpu: 4, ram: 8, stor } }).vms;
     assert.ok(fit(60) >= fit(200), `${name}: a smaller VM never fits fewer`);
   }
-  assert.match(page, /Hosts per cluster, 1–32 \(EVS: one Availability Zone, no stretched clusters\)/);
+  assert.match(page, /Hosts per cluster: 1 to 32\./);
   assert.doesNotMatch(page, /Hosts per cluster, 1–16/);
 });
 
@@ -357,4 +357,20 @@ test("EVS names, not numbers (Dec 2026): Fleet 1 · Management, Fleet 1 · WLD-0
   assert.ok(!r.warnings.some((w: any) => /\benvironment \d/i.test(w.t)), r.warnings.map((w: any) => w.t).filter((t: string) => /\benvironment \d/i.test(t)).join("\n"));
   const report = readFileSync(new URL("../../evs-sizing/report.js", import.meta.url), "utf8");
   for (const [n, src] of [["page", page], ["report", report]]) assert.doesNotMatch(src, /[Ee]nvironment \$\{(?!k\})/, `${n}: an environment number in text`);
+});
+
+test("EVS fleet design card: a fleet's hosts fill environments to 32 or split evenly; saves with Advanced off size as before", () => {
+  const L = (t: number, split: string, m?: number, o: any = {}) => JSON.stringify(Array.from(api.fleetLayout(t, { ...api.DEFAULTS, ...o }, split, m), (l: any) => Array.from(l)));
+  assert.equal(L(72, "fill"), "[[4,28],[32],[8]]", "fill: 32 / 32 / 8, the management cluster inside the first 32");
+  assert.equal(L(72, "even"), "[[4,20],[24],[24]]");
+  assert.equal(L(72, "even", 4), "[[4,14],[18],[18],[18]]", "+ Workload domain rebalances evenly");
+  assert.equal(L(8, "fill"), "[[4,4]]");
+  assert.equal(L(40, "fill", 0, { mgmtCluster: "shared", maxCluster: 16 }), "[[16,16],[8]]", "consolidated Cluster-1, clusters up to Max hosts per cluster");
+  assert.equal(L(60, "fill", 0, { hostsPerInstance: 16 }), "[[4,12],[16],[16],[12]]", "a lower hosts-per-environment limit");
+  // the page: one card for the design; the Hosts and Environments and clusters cards and the Advanced toggle are gone
+  assert.match(page, /<section class="card" id="fleetcard">/);
+  assert.doesNotMatch(page, /id="hostscard"|<h2>Environments and clusters<\/h2>|id="adv"/);
+  assert.match(page, /data-fhosts="\$\{f\}"/); assert.match(page, /data-addwld="\$\{f\}"/); assert.match(page, /id="addfleet"/); assert.match(page, /id="fleetundo"/); assert.match(page, /data-ename="\$\{k\}"/);
+  // a save from before with Advanced off drops its per-environment settings (they weren't used), with it on keeps them
+  assert.match(page, /if \(!\(\(src\.adv !== undefined && !!src\.adv\) \|\| \[S\.sgHosts, S\.hostSel, S\.sddcRegion\]\.some\(x => Object\.keys\(x \|\| \{\}\)\.length > 0\)\)\) for \(const k of \["sgHosts", "hostSel", "sddcRegion", "envRole", "envEdges", "extCl"\]\) S\[k\] = \{\};/);
 });
