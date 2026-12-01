@@ -35,7 +35,7 @@ const S = (o: object = {}) => ({ ...JSON.parse(JSON.stringify(api.DEFAULTS)), ti
 test("EVS rebuilt: best-practice defaults", () => {
   const d = api.DEFAULTS;
   assert.deepStrictEqual([d.cpuRatio, d.cpuUtil, d.htWeight, d.cpuHeadroom, d.ramRatio, d.memOvEsa, d.memReserve, d.memFill, d.vsanOvEsa, d.vsanSlack, d.haSpare, d.hostsPerInstance, d.maxCluster, d.mgmtCluster, d.profile, d.hostType],
-    [4, 100, 0, 0, 1, 56.3, 0, 90, 23.1, 10, 1, 32, 32, "dedicated", "HA Medium", "i7i.metal-24xl"]);
+    [4, 100, 0, 0, 1, 56.3, 0, 90, 23.1, 10, 1, 32, 32, "dedicated", "Auto", "i7i.metal-24xl"]);
   assert.equal(api.HOSTS.find((h: any) => h.id === "i7i.metal-24xl").perf, 1.23);
   assert.equal(api.HOSTS.find((h: any) => h.id === "r7i.metal-24xl").perf, 1);
   assert.match(page, /return same\(best\) \? "VCF best-practice policy"/);
@@ -44,11 +44,11 @@ test("EVS rebuilt: best-practice defaults", () => {
 test("EVS rebuilt: one Availability Zone, no stretched clusters even from an old VMC-style setting", () => {
   const r = api.size(S({ stOn: true, azSel: { 1: "stretched" }, stSel: { 1: [1, 2] } }), G);
   assert.ok(r.sddcs.every((x: any) => !x.stretched && x.clusters.every((c: any) => !c.stretched)));
-  assert.deepStrictEqual([r.hosts, r.n], [50, 2]);
+  assert.deepStrictEqual([r.hosts, r.n], [46, 2]);
 });
 
-test("EVS rebuilt: at most 32 hosts per environment, the first environment carries the fleet", () => {
-  const r = api.size(S({ hostsPerInstance: 99 }), G);
+test("EVS rebuilt: at most 32 hosts per environment; as additional instances the first carries the fleet", () => {
+  const r = api.size(S({ hostsPerInstance: 99, ...api.PRE_FLEET, profile: "HA Medium" }), G);
   assert.ok(r.sddcs.every((x: any) => x.total <= 32));
   assert.deepStrictEqual(Array.from(r.sddcs, (x: any) => x.appliance), ["first", "add"]);
   const m1 = r.sddcs[0].mgmt, m2 = r.sddcs[1].mgmt, p = api.PROFILES["HA Medium"];
@@ -79,9 +79,9 @@ test("EVS rebuilt: HA profiles need a 4-host management cluster; Simple fits 3 o
 
 test("EVS rebuilt: the page loads a pre-rebuild save with the old method, and its own saves as they are", () => {
   assert.match(page, /const legacy = !o\.tool && \(o\.v \|\| 0\) < 2/);
-  assert.match(page, /Object\.assign\(S, DEFAULTS, \{ customer: "", region: "", notes: "" \}, legacy \? CLASSIC : \{\}, keep\);/);
+  assert.match(page, /Object\.assign\(S, DEFAULTS, \{ customer: "", region: "", notes: "" \}, legacy \? CLASSIC : \{\}, \(o\.v \|\| 0\) < 3 \? PRE_FLEET : \{\}, keep\);/);
   assert.match(page, /S\.hostPerf = legacy \? \{ \.\.\.PERF_NEUTRAL \}/);
-  assert.match(page, /JSON\.stringify\(\{ v: 2, tool: "evs", settings: S,/);
+  assert.match(page, /JSON\.stringify\(\{ v: 3, tool: "evs", settings: S,/);
   assert.match(page, /const SESSION_KEY = "evsSizer\.session";/);
 });
 
@@ -109,4 +109,93 @@ test("EVS rebuilt: regions.js has everything the page calls, and the exports hav
   assert.doesNotMatch(page, /\["Stretched clusters"|\["Environment types"|Management CIDR/);
   const report = readFileSync(new URL("../../evs-sizing/report.js", import.meta.url), "utf8");
   assert.doesNotMatch(report, /management CIDR|appliances, management|SDDC appliance/);
+});
+
+// ---------- VCF fleet design (Dec 2026) ----------
+const roles = (r: any) => Array.from(r.sddcs, (x: any) => x.appliance).join(",");
+const items = (x: any) => Array.from(x.mgmt.items, (i: any) => i.name).join(" | ");
+
+test("EVS fleet design: environments 2 and up are workload domains of the instance before; their vCenter and NSX Manager run in its management domain", () => {
+  const r = api.size(S(), G);
+  assert.equal(roles(r), "first,wld");
+  const m1 = r.sddcs[0], w = r.sddcs[1];
+  assert.match(items(m1), /Workload domain \(environment 2\): vCenter \(Small\)/);
+  assert.match(items(m1), /Workload domain \(environment 2\): NSX Manager \(3 x Medium\)/);
+  assert.equal(w.clusters[0].role === "mgmt", false, "a workload-domain environment has no management cluster");
+  assert.deepStrictEqual([w.owner, w.fleet, m1.fleet], [1, 1, 1]);
+  assert.match(items(w), /^NSX Edges \(1 active\/standby pair, Large \(Auto\)\)$/);
+});
+
+test("EVS fleet design: additional instance and new fleet roles, per environment and by default", () => {
+  assert.equal(roles(api.size(S({ envRoleDefault: "instance" }), G)), "first,add");
+  const f = api.size(S({ envRoleDefault: "fleet" }), G);
+  assert.equal(roles(f), "first,first");
+  assert.deepStrictEqual(Array.from(f.sddcs, (x: any) => x.fleet), [1, 2]);
+  assert.equal(roles(api.size(S({ envRole: { 2: "instance" } }), G)), "first,add");
+  assert.equal(roles(api.size(S({ adv: false, envRole: { 2: "instance" } }), G)), "first,wld", "Advanced off ignores per-environment roles");
+});
+
+test("EVS fleet design: Auto picks each instance's HA profile from the hosts and VMs it manages", () => {
+  assert.deepStrictEqual([api.autoProfile(100, 1000), api.autoProfile(101, 10), api.autoProfile(128, 4000), api.autoProfile(129, 10), api.autoProfile(20, 4001)], ["HA Small", "HA Medium", "HA Medium", "HA Large", "HA Large"]);
+  const Gn = (vms: number) => [{ ...G[0], values: { vms, vcpu: vms * 4, vramGiB: vms * 16, usedTiB: vms * 0.1, allocTiB: vms * 0.1, templTiB: 0 } }];
+  assert.equal(api.size(S(), Gn(800)).sddcs[0].mgmt.profile, "HA Small");
+  assert.equal(api.size(S(), Gn(1500)).sddcs[0].mgmt.profile, "HA Medium");
+  assert.equal(api.size(S(), Gn(5000)).sddcs[0].mgmt.profile, "HA Large");
+  assert.equal(api.size(S({ profile: "HA Large" }), Gn(800)).sddcs[0].mgmt.profile, "HA Large", "a chosen profile is kept");
+});
+
+test("EVS fleet design: VCF Automation off takes its nodes out of the profile; Log Management upsizes workers and adds replica disk", () => {
+  const m = (o: object) => api.size(S({ profile: "HA Medium", edgePairs: 0, ...o }), G).sddcs[0].mgmt;
+  const p = api.PROFILES["HA Medium"].first;
+  const on = m({ vcfAutomation: true, logMgmt: false }), off = m({ vcfAutomation: false, logMgmt: false }), log = m({ vcfAutomation: false, logMgmt: true });
+  assert.equal(on.items[0].vcpu, p.vcpu);
+  assert.deepStrictEqual([off.items[0].vcpu, off.items[0].ram, off.items[0].disk], [p.vcpu - 72, p.ram - 288, p.disk - 1002]);
+  const L = log.items.find((i: any) => /Log Management/.test(i.name));
+  assert.deepStrictEqual([L.vcpu, L.ram, L.disk], [3 * 4, 3 * 8, 3 * 500]);
+});
+
+test("EVS fleet design: NSX Edges are active/standby pairs, Auto Large or Extra Large, at most 10 pairs", () => {
+  const e = (o: object) => api.edgesOf(S(o), 1);
+  assert.deepStrictEqual([e({}).size, e({ edgeGbps: 12 }).size, e({ edgeSvc: "vpn", edgeGbps: 4 }).size, e({ edgeSvc: "vpn", edgeGbps: 1 }).size, e({ edgeSize: "medium" }).size], ["large", "xlarge", "xlarge", "large", "medium"]);
+  assert.equal(e({ edgePairs: 14 }).pairs, 10);
+  assert.equal(e({ envEdges: { 1: { pairs: 3, size: "xlarge" } } }).pairs, 3);
+  const r = api.size(S({ edgePairs: 2 }), G), ed = r.sddcs[0].mgmt.items.find((i: any) => /NSX Edges/.test(i.name));
+  assert.deepStrictEqual([ed.vcpu, ed.ram, ed.disk], [2 * 2 * 8, 2 * 2 * 32, 2 * 2 * 200]);
+  assert.ok(api.size(S({ edgePairs: 14 }), G).warnings.some((w: any) => /more than the 10/.test(w.t)));
+  assert.ok(api.size(S({ edgeSize: "small" }), G).warnings.some((w: any) => /proofs of concept/.test(w.t)));
+});
+
+test("EVS fleet design: shared NSX Manager is one per instance for all its workload domains", () => {
+  const Gn = [{ ...G[0], values: { vms: 3000, vcpu: 12000, vramGiB: 48000, usedTiB: 300, allocTiB: 300, templTiB: 0 } }];
+  const r = api.size(S({ wldNsx: "shared" }), Gn);
+  assert.ok(r.n >= 3);
+  assert.equal((items(r.sddcs[0]).match(/NSX Manager/g) || []).length, 1);
+  assert.match(items(r.sddcs[0]), /shared by \d+ workload domains/);
+});
+
+test("EVS fleet design: sizings saved before it keep their numbers (every environment an instance, no Log Management, no Edges)", () => {
+  assert.deepStrictEqual({ ...api.PRE_FLEET }, { envRoleDefault: "instance", logMgmt: false, vcfAutomation: true, edgePairs: 0 });
+  const r = api.size(S({ ...api.PRE_FLEET, profile: "HA Medium" }), G);
+  assert.deepStrictEqual([r.hosts, r.n, roles(r)], [50, 2, "first,add"]);
+  assert.match(page, /if \(\(o\.v \|\| 0\) < 3 && \(!src\.profile \|\| src\.profile === "Auto"\)\) S\.profile = "HA Medium";/);
+});
+
+test("EVS fleet design: host-based sizing uses the same roles and Edges", () => {
+  const h = api.hostCapacity(S({ sizeBy: "hosts", hbLayout: [[4, 8], [8]] }));
+  assert.deepStrictEqual(Array.from(h.sddcs, (x: any) => x.appliance), ["first", "wld"]);
+  assert.ok(h.sddcs[1].clusters[0].vms > 0, "a workload-domain environment's Cluster-1 runs VMs");
+  assert.match(items(h.sddcs[0]), /Workload domain \(environment 2\)/);
+});
+
+test("EVS fleet design: the diagram tells fleet managers, instances and workload domains apart, and the disclaimer is everywhere", () => {
+  assert.match(page, /\$\{sd0\.fleet \|\| 1\} · fleet manager/);
+  assert.match(page, /workload domain of env \$\{sd0\.owner\}/);
+  assert.match(page, /wldLinks\.forEach/);
+  const report = readFileSync(new URL("../../evs-sizing/report.js", import.meta.url), "utf8");
+  assert.match(report, /export const DISCLAIMER = "Amazon EVS Advanced Sizer is an independent tool by vCloudOne\. It is not an official AWS or Broadcom tool/);
+  assert.match(report, /cover: "Created with the Amazon EVS Advanced Sizer on vCloudOne\.com \(vcloudone\.com\/evs-sizing\)\. " \+ DISCLAIMER/);
+  assert.equal((report.match(/p\("Disclaimer\. " \+ DISCLAIMER\)/g) || []).length, 2, "both reports end with it");
+  assert.match(page, /\["Disclaimer", DISCLAIMER\]/);
+  assert.equal((page.match(/\+ disclaimerCard\(\)/g) || []).length, 4, "every results view shows it");
+  assert.match(page, /<a href="#disclaimer">Disclaimer<\/a>/);
 });

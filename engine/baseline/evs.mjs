@@ -70,7 +70,7 @@ export function runEvs(api, kase, files) {
 }
 
 // ----- The rebuilt page (evs-sizing/index.html, built on the VMC sizer's engine) -----
-const NEW_NAMES = ["DEFAULTS", "CLASSIC", "PERF_NEUTRAL", "HOSTS", "PROFILES", "size", "breakEven", "hostCapacity", "parseRVTools", "buildGroups", "workloadTotals"];
+const NEW_NAMES = ["DEFAULTS", "CLASSIC", "PRE_FLEET", "autoProfile", "edgesOf", "PERF_NEUTRAL", "HOSTS", "PROFILES", "size", "breakEven", "hostCapacity", "parseRVTools", "buildGroups", "workloadTotals"];
 export function evsNewSource(html = readFileSync(NEW_PAGE, "utf8")) {
   const blocks = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   const src = blocks.find(b => /\nfunction size\(s, groups, opts = \{\}\)/.test(b));
@@ -90,7 +90,7 @@ export function oldToNew(api, old) {
   // the old "workload clusters per instance" was a minimum; the new "clusters per environment" is a maximum, so it loads as Auto
   // (as the page's Load settings does)
   o.wlClusters = 0;
-  return { ...api.DEFAULTS, ...api.CLASSIC, hostPerf: { ...api.PERF_NEUTRAL }, tierSel: {}, azSel: {}, customer: "", region: "", notes: "", ...o };
+  return { ...api.DEFAULTS, ...api.CLASSIC, ...api.PRE_FLEET, hostPerf: { ...api.PERF_NEUTRAL }, tierSel: {}, azSel: {}, envRole: {}, envEdges: {}, customer: "", region: "", notes: "", ...o };
 }
 
 // the case settings in today's names (the cases were written for the old page)

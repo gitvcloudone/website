@@ -31,7 +31,9 @@
   ],
   "warnings": [
    "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 8 hosts per environment, and enough EC2 On-Demand vCPU quota for the hosts (768 vCPU).",
-   "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count."
+   "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count.",
+   "info: NSX Edges are active/standby: only the active node forwards, so add pairs (up to 10 per environment) for more north-south throughput. Workloads run on NSX overlay networks only (EVS VLAN subnets carry VCF underlay traffic), so there's no distributed, Edge-less NSX connectivity. Each VPC Route Server installs at most 100 routes: summarize overlay prefixes.",
+   "info: Deployment profile Auto: environment 1 HA Small, from each instance's managed hosts and VMs (HA Small up to 100 hosts and 1,000 VMs, HA Medium up to 128 hosts and 4,000 VMs, HA Large above)."
   ]
  },
  "byHost": [

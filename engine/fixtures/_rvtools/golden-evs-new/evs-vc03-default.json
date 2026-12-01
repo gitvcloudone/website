@@ -1,10 +1,10 @@
 {
  "result": {
-  "hosts": 48,
+  "hosts": 44,
   "n": 2,
-  "clusters": 4,
-  "cores": 2304,
-  "licCores": 2304,
+  "clusters": 3,
+  "cores": 2112,
+  "licCores": 2112,
   "limiter": "RAM",
   "feasible": true,
   "envs": [
@@ -29,18 +29,11 @@
     ]
    },
    {
-    "total": 24,
-    "role": "add",
+    "total": 20,
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
-      "",
-      "RAID-5 2+1 (FTT=1)",
-      "Minimum"
-     ],
-     [
-      "work",
+      "shared",
       20,
       "",
       "RAID-6 4+2 (FTT=2)",
@@ -50,28 +43,31 @@
    }
   ],
   "warnings": [
-   "info: The sizing uses 2 EVS environments because of the 32-host limit per environment. The first holds the VCF fleet's management; each additional environment is its own VCF instance (SDDC Manager, vCenter, NSX).",
-   "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 24 hosts per environment, and enough EC2 On-Demand vCPU quota for the hosts (4,608 vCPU).",
-   "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count."
+   "info: The sizing uses 2 EVS environments because of the 32-host limit per environment: environment 1 holds the fleet's management (fleet 1); environment 2 is a workload domain of environment 1.",
+   "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 24 hosts per environment, and enough EC2 On-Demand vCPU quota for the hosts (4,224 vCPU).",
+   "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count.",
+   "info: Workload domains in their own EVS environments (environment 2): their vCenter and NSX Manager run in the owning instance's management domain, so the hosts in each environment must reach it across VPCs through the Transit Gateway (VPC peering isn't supported; overlay MTU up to 8500). AWS's EVS documentation doesn't describe this layout: confirm it with AWS and Broadcom for the design.",
+   "info: NSX Edges are active/standby: only the active node forwards, so add pairs (up to 10 per environment) for more north-south throughput. Workloads run on NSX overlay networks only (EVS VLAN subnets carry VCF underlay traffic), so there's no distributed, Edge-less NSX connectivity. Each VPC Route Server installs at most 100 routes: summarize overlay prefixes.",
+   "info: Deployment profile Auto: environment 1 HA Medium, from each instance's managed hosts and VMs (HA Small up to 100 hosts and 1,000 VMs, HA Medium up to 128 hosts and 4,000 VMs, HA Large above)."
   ]
  },
  "byHost": [
   [
    "i4i.metal",
-   38,
+   34,
    2,
-   4,
-   2432,
-   2432,
+   3,
+   2176,
+   2176,
    "RAM"
   ],
   [
    "i7i.metal-24xl",
-   48,
+   44,
    2,
-   4,
-   2304,
-   2304,
+   3,
+   2112,
+   2112,
    "RAM"
   ],
   [
@@ -85,11 +81,11 @@
   ],
   [
    "r7i.metal-24xl",
-   48,
+   44,
    2,
-   4,
-   2304,
-   2304,
+   3,
+   2112,
+   2112,
    "RAM"
   ],
   [

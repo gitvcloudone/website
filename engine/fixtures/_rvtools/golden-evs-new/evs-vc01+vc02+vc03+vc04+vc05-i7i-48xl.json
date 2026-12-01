@@ -1,15 +1,15 @@
 {
  "result": {
-  "hosts": 174,
-  "n": 6,
-  "clusters": 12,
-  "cores": 16704,
-  "licCores": 16704,
+  "hosts": 148,
+  "n": 5,
+  "clusters": 6,
+  "cores": 14208,
+  "licCores": 14208,
   "limiter": "RAM",
   "feasible": true,
   "envs": [
    {
-    "total": 29,
+    "total": 32,
     "role": "first",
     "clusters": [
      [
@@ -21,7 +21,7 @@
      ],
      [
       "work",
-      25,
+      28,
       "",
       "RAID-6 4+2 (FTT=2)",
       "RAM"
@@ -29,19 +29,12 @@
     ]
    },
    {
-    "total": 29,
-    "role": "add",
+    "total": 32,
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
-      "",
-      "RAID-5 2+1 (FTT=1)",
-      "Minimum"
-     ],
-     [
-      "work",
-      25,
+      "shared",
+      32,
       "",
       "RAID-6 4+2 (FTT=2)",
       "RAM"
@@ -49,19 +42,12 @@
     ]
    },
    {
-    "total": 29,
-    "role": "add",
+    "total": 32,
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
-      "",
-      "RAID-5 2+1 (FTT=1)",
-      "Minimum"
-     ],
-     [
-      "work",
-      25,
+      "shared",
+      32,
       "",
       "RAID-6 4+2 (FTT=2)",
       "RAM"
@@ -69,19 +55,12 @@
     ]
    },
    {
-    "total": 29,
-    "role": "add",
+    "total": 32,
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
-      "",
-      "RAID-5 2+1 (FTT=1)",
-      "Minimum"
-     ],
-     [
-      "work",
-      25,
+      "shared",
+      32,
       "",
       "RAID-6 4+2 (FTT=2)",
       "RAM"
@@ -89,39 +68,12 @@
     ]
    },
    {
-    "total": 29,
-    "role": "add",
+    "total": 20,
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
-      "",
-      "RAID-5 2+1 (FTT=1)",
-      "Minimum"
-     ],
-     [
-      "work",
-      25,
-      "",
-      "RAID-6 4+2 (FTT=2)",
-      "RAM"
-     ]
-    ]
-   },
-   {
-    "total": 29,
-    "role": "add",
-    "clusters": [
-     [
-      "mgmt",
-      4,
-      "",
-      "RAID-5 2+1 (FTT=1)",
-      "Minimum"
-     ],
-     [
-      "work",
-      25,
+      "shared",
+      20,
       "",
       "RAID-6 4+2 (FTT=2)",
       "RAM"
@@ -130,55 +82,58 @@
    }
   ],
   "warnings": [
-   "info: The sizing uses 6 EVS environments because of the 32-host limit per environment. The first holds the VCF fleet's management; each additional environment is its own VCF instance (SDDC Manager, vCenter, NSX).",
-   "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 29 hosts per environment and 6 environments, and enough EC2 On-Demand vCPU quota for the hosts (33,408 vCPU).",
-   "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count."
+   "info: The sizing uses 5 EVS environments because of the 32-host limit per environment: environment 1 holds the fleet's management (fleet 1); environment 2 is a workload domain of environment 1; environment 3 is a workload domain of environment 1; environment 4 is a workload domain of environment 1; environment 5 is a workload domain of environment 1.",
+   "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 32 hosts per environment and 5 environments, and enough EC2 On-Demand vCPU quota for the hosts (28,416 vCPU).",
+   "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count.",
+   "info: Workload domains in their own EVS environments (environment 2, environment 3, environment 4, environment 5): their vCenter and NSX Manager run in the owning instance's management domain, so the hosts in each environment must reach it across VPCs through the Transit Gateway (VPC peering isn't supported; overlay MTU up to 8500). AWS's EVS documentation doesn't describe this layout: confirm it with AWS and Broadcom for the design.",
+   "info: NSX Edges are active/standby: only the active node forwards, so add pairs (up to 10 per environment) for more north-south throughput. Workloads run on NSX overlay networks only (EVS VLAN subnets carry VCF underlay traffic), so there's no distributed, Edge-less NSX connectivity. Each VPC Route Server installs at most 100 routes: summarize overlay prefixes.",
+   "info: Deployment profile Auto: environment 1 HA Large, from each instance's managed hosts and VMs (HA Small up to 100 hosts and 1,000 VMs, HA Medium up to 128 hosts and 4,000 VMs, HA Large above)."
   ]
  },
  "byHost": [
   [
    "i4i.metal",
-   256,
+   224,
+   7,
    8,
-   16,
-   16384,
-   16384,
+   14336,
+   14336,
    "RAM"
   ],
   [
    "i7i.metal-24xl",
-   352,
+   304,
+   10,
    11,
-   22,
-   16896,
-   16896,
+   14592,
+   14592,
    "RAM"
   ],
   [
    "i7i.metal-48xl",
-   174,
+   148,
+   5,
    6,
-   12,
-   16704,
-   16704,
+   14208,
+   14208,
    "RAM"
   ],
   [
    "r7i.metal-24xl",
-   352,
+   304,
+   10,
    11,
-   22,
-   16896,
-   16896,
+   14592,
+   14592,
    "RAM"
   ],
   [
    "r7i.metal-48xl",
-   174,
+   148,
+   5,
    6,
-   12,
-   16704,
-   16704,
+   14208,
+   14208,
    "RAM"
   ]
  ]

@@ -11,6 +11,9 @@ const LIMIT = { CPU: "CPU", RAM: "memory", Storage: "storage", VMs: "the VMs-per
  *  fit, are offered on EVS and in the region (offered(hostId)) first, then the newer platform generation, then fewest hosts and
  *  cores. The first is recommended; older-generation hosts are alternatives, recommended only where the newer one isn't offered. */
 /** @param {(hostId: string) => boolean} [offered] */
+// The disclaimer on the page, in the report (cover and end) and in Excel
+export const DISCLAIMER = "Amazon EVS Advanced Sizer is an independent tool by vCloudOne. It is not an official AWS or Broadcom tool and is not affiliated with, endorsed by or supported by Amazon Web Services or Broadcom. Results are estimates based on public documentation and the inputs you provide. Validate every design against current AWS and Broadcom documentation, and confirm sizing, limits and quotas with your account team before you order. Amazon EVS, AWS, VMware and VCF are trademarks of their respective owners.";
+
 export function rankOptions(size, HOSTS, S, groups, offered = (hostId) => true) {
   const fsxPct = S.extOn ? S.extPct : 100;
   const modes = [{ key: "vsan", label: "vSAN only", extOn: false }, { key: "fsxn", label: `vSAN + FSxN (${fsxPct}% of workload storage)`, extOn: true }];
@@ -99,7 +102,7 @@ function usageBlocks(cap, stretched) {
 }
 // a region's name when the page's region list is loaded (the report module runs in the page)
 // what an environment runs: the first carries the VCF fleet and its instance, each additional one its own instance (one AZ each on EVS)
-const sddcType = (x) => (x.appliance === "first" ? "fleet and VCF instance management, one AZ" : "VCF instance management, one AZ");
+const sddcType = (x) => (x.appliance === "wld" || x.role === "wld" ? `fleet ${x.fleet || 1}, workload domain of environment ${x.owner}, one AZ` : x.appliance === "first" ? `fleet ${x.fleet || 1}, fleet and instance management${x.mgmt && x.mgmt.profile ? ` (${x.mgmt.profile})` : ""}, one AZ` : `fleet ${x.fleet || 1}, instance management${x.mgmt && x.mgmt.profile ? ` (${x.mgmt.profile})` : ""}, one AZ`);
 // an environment's region: its own (set per environment) or the project region
 const regOf = (x, S) => (x && x.region) || (S && S.region) || "";
 const regionName = (code) => { const l = typeof globalThis !== "undefined" && globalThis.EVS_REGIONS; const x = l && l.find(y => y.code === code); return x ? x.name : code; };
@@ -119,7 +122,7 @@ export const BRAND = {
   mark: [{ text: "vCloud", color: "#0f1923" }, { text: "One", color: "#ff9900" }],
   credit: "Created with Amazon EVS Advanced Sizer on",
   link: { text: "vCloudOne.com", url: "https://vcloudone.com/vmc-sizing/" },
-  cover: "Created with the Amazon EVS Advanced Sizer on vCloudOne.com (vcloudone.com/evs-sizing), an independent tool not affiliated with or endorsed by Broadcom or AWS. Sizing figures are estimates to confirm before ordering.",
+  cover: "Created with the Amazon EVS Advanced Sizer on vCloudOne.com (vcloudone.com/evs-sizing). " + DISCLAIMER,
 };
 const plain = (t) => String(t).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
@@ -208,7 +211,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
   const srcBlocks = [
     ...(files.length ? [p(`RVTools exports: ${files.map(f => f.fileName).join(", ")}. Scope: ${scope.includeOff === false ? "powered-off VMs left out" : "powered-off VMs included"}; templates ${scope.templatesStorage === false ? "not counted" : "count as storage only"}; grouped by ${scope.groupBy || "file"}${scope.patterns ? `; excluded names matching ${scope.patterns}` : ""}.`)] : []),
     ...(sources.length ? [list(sources.map(plain))] : []),
-    p("Sizing figures are estimates to confirm with Broadcom and AWS before ordering. Prepared with the vCloudOne Amazon EVS Advanced Sizer, an independent tool not affiliated with or endorsed by Broadcom or AWS."),
+    p("Disclaimer. " + DISCLAIMER),
   ];
 
   return {
@@ -268,7 +271,7 @@ export function hostReport({ S, r, sources = [], today, tool = "Amazon EVS Advan
         table(["Environment", "Cluster", "Hosts", "VMs", "CPU", "RAM", "vSAN", "Limited by", "vSAN policy"], rows, [2, 3, 4, 5, 6])]),
       sec("capacity", "Capacity breakdown", [fig("limits", "VMs each resource would allow on its own: the shortest sets how many fit."), fig("capacity", CAP.capacity), ...usageBlocks(cap, r.stAny)]),
       ...(notes.length ? [sec("checks", "Checks", [list(notes.map(plain))])] : []),
-      sec("sources", "Sources and assumptions", [list(sources.map(plain))]),
+      sec("sources", "Sources and assumptions", [list(sources.map(plain)), p("Disclaimer. " + DISCLAIMER)]),
     ],
   };
 }

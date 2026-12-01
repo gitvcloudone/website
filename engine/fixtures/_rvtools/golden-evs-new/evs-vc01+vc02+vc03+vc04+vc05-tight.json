@@ -1,20 +1,27 @@
 {
  "result": {
-  "hosts": 608,
-  "n": 19,
-  "clusters": 95,
-  "cores": 29184,
-  "licCores": 29184,
+  "hosts": 499,
+  "n": 16,
+  "clusters": 63,
+  "cores": 23952,
+  "licCores": 23952,
   "limiter": "RAM",
   "feasible": true,
   "envs": [
    {
-    "total": 32,
+    "total": 31,
     "role": "first",
     "clusters": [
      [
       "mgmt",
-      4,
+      7,
+      "",
+      "RAID-1 (FTT=1)",
+      "Storage"
+     ],
+     [
+      "work",
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
@@ -28,21 +35,7 @@
      ],
      [
       "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      6,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
@@ -51,14 +44,14 @@
    },
    {
     "total": 32,
-    "role": "add",
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
+      "shared",
+      8,
       "",
       "RAID-1 (FTT=1)",
-      "Minimum"
+      "RAM"
      ],
      [
       "work",
@@ -69,21 +62,14 @@
      ],
      [
       "work",
-      7,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
      ],
      [
       "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      6,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
@@ -92,14 +78,14 @@
    },
    {
     "total": 32,
-    "role": "add",
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
+      "shared",
+      8,
       "",
       "RAID-1 (FTT=1)",
-      "Minimum"
+      "RAM"
      ],
      [
       "work",
@@ -110,21 +96,14 @@
      ],
      [
       "work",
-      7,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
      ],
      [
       "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      6,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
@@ -133,14 +112,14 @@
    },
    {
     "total": 32,
-    "role": "add",
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
+      "shared",
+      8,
       "",
       "RAID-1 (FTT=1)",
-      "Minimum"
+      "RAM"
      ],
      [
       "work",
@@ -151,21 +130,14 @@
      ],
      [
       "work",
-      7,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
      ],
      [
       "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      6,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
@@ -174,14 +146,14 @@
    },
    {
     "total": 32,
-    "role": "add",
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
+      "shared",
+      8,
       "",
       "RAID-1 (FTT=1)",
-      "Minimum"
+      "RAM"
      ],
      [
       "work",
@@ -192,21 +164,14 @@
      ],
      [
       "work",
-      7,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
      ],
      [
       "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      6,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
@@ -215,14 +180,14 @@
    },
    {
     "total": 32,
-    "role": "add",
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
+      "shared",
+      8,
       "",
       "RAID-1 (FTT=1)",
-      "Minimum"
+      "RAM"
      ],
      [
       "work",
@@ -233,21 +198,14 @@
      ],
      [
       "work",
-      7,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
      ],
      [
       "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      6,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
@@ -256,14 +214,14 @@
    },
    {
     "total": 32,
-    "role": "add",
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
+      "shared",
+      8,
       "",
       "RAID-1 (FTT=1)",
-      "Minimum"
+      "RAM"
      ],
      [
       "work",
@@ -274,21 +232,14 @@
      ],
      [
       "work",
-      7,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
      ],
      [
       "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      6,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
@@ -297,14 +248,14 @@
    },
    {
     "total": 32,
-    "role": "add",
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
+      "shared",
+      8,
       "",
       "RAID-1 (FTT=1)",
-      "Minimum"
+      "RAM"
      ],
      [
       "work",
@@ -315,21 +266,14 @@
      ],
      [
       "work",
-      7,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
      ],
      [
       "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      6,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
@@ -338,14 +282,14 @@
    },
    {
     "total": 32,
-    "role": "add",
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
+      "shared",
+      8,
       "",
       "RAID-1 (FTT=1)",
-      "Minimum"
+      "RAM"
      ],
      [
       "work",
@@ -356,21 +300,14 @@
      ],
      [
       "work",
-      7,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
      ],
      [
       "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      6,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
@@ -379,14 +316,14 @@
    },
    {
     "total": 32,
-    "role": "add",
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
+      "shared",
+      8,
       "",
       "RAID-1 (FTT=1)",
-      "Minimum"
+      "RAM"
      ],
      [
       "work",
@@ -397,21 +334,14 @@
      ],
      [
       "work",
-      7,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
      ],
      [
       "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      6,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
@@ -420,14 +350,14 @@
    },
    {
     "total": 32,
-    "role": "add",
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
+      "shared",
+      8,
       "",
       "RAID-1 (FTT=1)",
-      "Minimum"
+      "RAM"
      ],
      [
       "work",
@@ -438,21 +368,14 @@
      ],
      [
       "work",
-      7,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
      ],
      [
       "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      6,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
@@ -461,14 +384,14 @@
    },
    {
     "total": 32,
-    "role": "add",
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
+      "shared",
+      8,
       "",
       "RAID-1 (FTT=1)",
-      "Minimum"
+      "RAM"
      ],
      [
       "work",
@@ -479,21 +402,14 @@
      ],
      [
       "work",
-      7,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
      ],
      [
       "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      6,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
@@ -502,14 +418,14 @@
    },
    {
     "total": 32,
-    "role": "add",
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
+      "shared",
+      8,
       "",
       "RAID-1 (FTT=1)",
-      "Minimum"
+      "RAM"
      ],
      [
       "work",
@@ -520,21 +436,14 @@
      ],
      [
       "work",
-      7,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
      ],
      [
       "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      6,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
@@ -543,14 +452,14 @@
    },
    {
     "total": 32,
-    "role": "add",
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
+      "shared",
+      8,
       "",
       "RAID-1 (FTT=1)",
-      "Minimum"
+      "RAM"
      ],
      [
       "work",
@@ -561,21 +470,14 @@
      ],
      [
       "work",
-      7,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
      ],
      [
       "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      6,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
@@ -584,14 +486,14 @@
    },
    {
     "total": 32,
-    "role": "add",
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
+      "shared",
+      8,
       "",
       "RAID-1 (FTT=1)",
-      "Minimum"
+      "RAM"
      ],
      [
       "work",
@@ -602,21 +504,14 @@
      ],
      [
       "work",
-      7,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
      ],
      [
       "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      6,
+      8,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
@@ -624,33 +519,12 @@
     ]
    },
    {
-    "total": 32,
-    "role": "add",
+    "total": 20,
+    "role": "wld",
     "clusters": [
      [
-      "mgmt",
-      4,
-      "",
-      "RAID-1 (FTT=1)",
-      "Minimum"
-     ],
-     [
-      "work",
+      "shared",
       8,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      7,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
@@ -658,122 +532,6 @@
      [
       "work",
       6,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ]
-    ]
-   },
-   {
-    "total": 32,
-    "role": "add",
-    "clusters": [
-     [
-      "mgmt",
-      4,
-      "",
-      "RAID-1 (FTT=1)",
-      "Minimum"
-     ],
-     [
-      "work",
-      8,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      6,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ]
-    ]
-   },
-   {
-    "total": 32,
-    "role": "add",
-    "clusters": [
-     [
-      "mgmt",
-      4,
-      "",
-      "RAID-1 (FTT=1)",
-      "Minimum"
-     ],
-     [
-      "work",
-      8,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      6,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ]
-    ]
-   },
-   {
-    "total": 32,
-    "role": "add",
-    "clusters": [
-     [
-      "mgmt",
-      4,
-      "",
-      "RAID-1 (FTT=1)",
-      "Minimum"
-     ],
-     [
-      "work",
-      8,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      7,
-      "",
-      "RAID-1 (FTT=1)",
-      "RAM"
-     ],
-     [
-      "work",
-      7,
       "",
       "RAID-1 (FTT=1)",
       "RAM"
@@ -789,55 +547,58 @@
    }
   ],
   "warnings": [
-   "info: The sizing uses 19 EVS environments because of the 32-host limit per environment. The first holds the VCF fleet's management; each additional environment is its own VCF instance (SDDC Manager, vCenter, NSX).",
-   "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 32 hosts per environment and 19 environments, and enough EC2 On-Demand vCPU quota for the hosts (58,368 vCPU).",
-   "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count."
+   "info: The sizing uses 16 EVS environments because of the 32-host limit per environment: environment 1 holds the fleet's management (fleet 1); environment 2 is a workload domain of environment 1; environment 3 is a workload domain of environment 1; environment 4 is a workload domain of environment 1; environment 5 is a workload domain of environment 1; environment 6 is a workload domain of environment 1; environment 7 is a workload domain of environment 1; environment 8 is a workload domain of environment 1; environment 9 is a workload domain of environment 1; environment 10 is a workload domain of environment 1; environment 11 is a workload domain of environment 1; environment 12 is a workload domain of environment 1; environment 13 is a workload domain of environment 1; environment 14 is a workload domain of environment 1; environment 15 is a workload domain of environment 1; environment 16 is a workload domain of environment 1.",
+   "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 32 hosts per environment and 16 environments, and enough EC2 On-Demand vCPU quota for the hosts (47,904 vCPU).",
+   "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count.",
+   "info: Workload domains in their own EVS environments (environment 2, environment 3, environment 4, environment 5, environment 6, environment 7, environment 8, environment 9, environment 10, environment 11, environment 12, environment 13, environment 14, environment 15, environment 16): their vCenter and NSX Manager run in the owning instance's management domain, so the hosts in each environment must reach it across VPCs through the Transit Gateway (VPC peering isn't supported; overlay MTU up to 8500). AWS's EVS documentation doesn't describe this layout: confirm it with AWS and Broadcom for the design.",
+   "info: NSX Edges are active/standby: only the active node forwards, so add pairs (up to 10 per environment) for more north-south throughput. Workloads run on NSX overlay networks only (EVS VLAN subnets carry VCF underlay traffic), so there's no distributed, Edge-less NSX connectivity. Each VPC Route Server installs at most 100 routes: summarize overlay prefixes.",
+   "info: Deployment profile Auto: environment 1 HA Large, from each instance's managed hosts and VMs (HA Small up to 100 hosts and 1,000 VMs, HA Medium up to 128 hosts and 4,000 VMs, HA Large above)."
   ]
  },
  "byHost": [
   [
    "i4i.metal",
-   448,
-   14,
-   70,
-   28672,
-   28672,
+   368,
+   12,
+   47,
+   23552,
+   23552,
    "RAM"
   ],
   [
    "i7i.metal-24xl",
-   608,
-   19,
-   95,
-   29184,
-   29184,
+   499,
+   16,
+   63,
+   23952,
+   23952,
    "RAM"
   ],
   [
    "i7i.metal-48xl",
-   288,
-   9,
-   45,
-   27648,
-   27648,
+   243,
+   8,
+   32,
+   23328,
+   23328,
    "RAM"
   ],
   [
    "r7i.metal-24xl",
-   608,
-   19,
-   95,
-   29184,
-   29184,
+   498,
+   16,
+   63,
+   23904,
+   23904,
    "RAM"
   ],
   [
    "r7i.metal-48xl",
-   288,
-   9,
-   45,
-   27648,
-   27648,
+   243,
+   8,
+   32,
+   23328,
+   23328,
    "RAM"
   ]
  ]

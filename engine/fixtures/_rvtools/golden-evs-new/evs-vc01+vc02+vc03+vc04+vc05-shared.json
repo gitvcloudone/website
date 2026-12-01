@@ -1,20 +1,20 @@
 {
  "result": {
-  "hosts": 310,
+  "hosts": 302,
   "n": 10,
   "clusters": 10,
-  "cores": 14880,
-  "licCores": 14880,
+  "cores": 14496,
+  "licCores": 14496,
   "limiter": "RAM",
   "feasible": true,
   "envs": [
    {
-    "total": 31,
+    "total": 32,
     "role": "first",
     "clusters": [
      [
       "shared",
-      31,
+      32,
       "",
       "RAID-6 4+2 (FTT=2)",
       "RAM"
@@ -22,12 +22,12 @@
     ]
    },
    {
-    "total": 31,
-    "role": "add",
+    "total": 32,
+    "role": "wld",
     "clusters": [
      [
       "shared",
-      31,
+      32,
       "",
       "RAID-6 4+2 (FTT=2)",
       "RAM"
@@ -35,12 +35,12 @@
     ]
    },
    {
-    "total": 31,
-    "role": "add",
+    "total": 32,
+    "role": "wld",
     "clusters": [
      [
       "shared",
-      31,
+      32,
       "",
       "RAID-6 4+2 (FTT=2)",
       "RAM"
@@ -48,12 +48,12 @@
     ]
    },
    {
-    "total": 31,
-    "role": "add",
+    "total": 32,
+    "role": "wld",
     "clusters": [
      [
       "shared",
-      31,
+      32,
       "",
       "RAID-6 4+2 (FTT=2)",
       "RAM"
@@ -61,12 +61,12 @@
     ]
    },
    {
-    "total": 31,
-    "role": "add",
+    "total": 32,
+    "role": "wld",
     "clusters": [
      [
       "shared",
-      31,
+      32,
       "",
       "RAID-6 4+2 (FTT=2)",
       "RAM"
@@ -74,12 +74,12 @@
     ]
    },
    {
-    "total": 31,
-    "role": "add",
+    "total": 32,
+    "role": "wld",
     "clusters": [
      [
       "shared",
-      31,
+      32,
       "",
       "RAID-6 4+2 (FTT=2)",
       "RAM"
@@ -87,12 +87,12 @@
     ]
    },
    {
-    "total": 31,
-    "role": "add",
+    "total": 32,
+    "role": "wld",
     "clusters": [
      [
       "shared",
-      31,
+      32,
       "",
       "RAID-6 4+2 (FTT=2)",
       "RAM"
@@ -100,12 +100,12 @@
     ]
    },
    {
-    "total": 31,
-    "role": "add",
+    "total": 32,
+    "role": "wld",
     "clusters": [
      [
       "shared",
-      31,
+      32,
       "",
       "RAID-6 4+2 (FTT=2)",
       "RAM"
@@ -113,12 +113,12 @@
     ]
    },
    {
-    "total": 31,
-    "role": "add",
+    "total": 32,
+    "role": "wld",
     "clusters": [
      [
       "shared",
-      31,
+      32,
       "",
       "RAID-6 4+2 (FTT=2)",
       "RAM"
@@ -126,12 +126,12 @@
     ]
    },
    {
-    "total": 31,
-    "role": "add",
+    "total": 14,
+    "role": "wld",
     "clusters": [
      [
       "shared",
-      31,
+      14,
       "",
       "RAID-6 4+2 (FTT=2)",
       "RAM"
@@ -140,28 +140,31 @@
    }
   ],
   "warnings": [
-   "info: The sizing uses 10 EVS environments because of the 32-host limit per environment. The first holds the VCF fleet's management; each additional environment is its own VCF instance (SDDC Manager, vCenter, NSX).",
-   "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 31 hosts per environment and 10 environments, and enough EC2 On-Demand vCPU quota for the hosts (29,760 vCPU).",
-   "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count."
+   "info: The sizing uses 10 EVS environments because of the 32-host limit per environment: environment 1 holds the fleet's management (fleet 1); environment 2 is a workload domain of environment 1; environment 3 is a workload domain of environment 1; environment 4 is a workload domain of environment 1; environment 5 is a workload domain of environment 1; environment 6 is a workload domain of environment 1; environment 7 is a workload domain of environment 1; environment 8 is a workload domain of environment 1; environment 9 is a workload domain of environment 1; environment 10 is a workload domain of environment 1.",
+   "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 32 hosts per environment and 10 environments, and enough EC2 On-Demand vCPU quota for the hosts (28,992 vCPU).",
+   "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count.",
+   "info: Workload domains in their own EVS environments (environment 2, environment 3, environment 4, environment 5, environment 6, environment 7, environment 8, environment 9, environment 10): their vCenter and NSX Manager run in the owning instance's management domain, so the hosts in each environment must reach it across VPCs through the Transit Gateway (VPC peering isn't supported; overlay MTU up to 8500). AWS's EVS documentation doesn't describe this layout: confirm it with AWS and Broadcom for the design.",
+   "info: NSX Edges are active/standby: only the active node forwards, so add pairs (up to 10 per environment) for more north-south throughput. Workloads run on NSX overlay networks only (EVS VLAN subnets carry VCF underlay traffic), so there's no distributed, Edge-less NSX connectivity. Each VPC Route Server installs at most 100 routes: summarize overlay prefixes.",
+   "info: Deployment profile Auto: environment 1 HA Large, from each instance's managed hosts and VMs (HA Small up to 100 hosts and 1,000 VMs, HA Medium up to 128 hosts and 4,000 VMs, HA Large above)."
   ]
  },
  "byHost": [
   [
    "i4i.metal",
-   222,
+   221,
    7,
    7,
-   14208,
-   14208,
+   14144,
+   14144,
    "RAM"
   ],
   [
    "i7i.metal-24xl",
-   310,
+   302,
    10,
    10,
-   14880,
-   14880,
+   14496,
+   14496,
    "RAM"
   ],
   [
@@ -175,11 +178,11 @@
   ],
   [
    "r7i.metal-24xl",
-   310,
+   302,
    10,
    10,
-   14880,
-   14880,
+   14496,
+   14496,
    "RAM"
   ],
   [
