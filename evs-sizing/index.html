@@ -543,17 +543,17 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
     <div class="grid">
       <label class="f" id="sddcCountWrap">EVS environments<select id="sddcCount" data-k="sddcCount" data-num="1"></select><span class="hint hb-only">set per fleet below</span></label>
       <label class="f">Max hosts per environment<input type="number" id="hostsPerInstance" data-k="hostsPerInstance" step="1" min="2" max="32"></label>
-      <label class="f">Cluster-1<select id="mgmtCluster" data-k="mgmtCluster"><option value="dedicated">Management only</option><option value="shared">Management + workloads</option></select></label>
+      <label class="f">Cluster-1<select id="mgmtCluster" data-k="mgmtCluster"><option value="auto">Auto</option><option value="dedicated">Management only</option><option value="shared">Management + workloads</option></select></label>
       <label class="f" id="mgmtHostsWrap">Management cluster hosts<input type="number" id="mgmtHosts" data-k="mgmtHosts" step="1" min="0" max="32" placeholder="Auto"></label>
       <label class="f" id="wlClustersWrap">Clusters per environment (incl. Cluster-1)<select id="wlClusters" data-k="wlClusters" data-num="1"></select><span class="hint hb-only">set per fleet below</span></label>
       <label class="f">Max hosts per cluster<input type="number" id="maxCluster" data-k="maxCluster" step="1" min="2" max="32"></label>
       <label class="f">Environments 2 and up<select id="envRoleDefault" data-k="envRoleDefault"><option value="wld">Workload domain of the instance before</option><option value="instance">Additional instance (same fleet)</option><option value="fleet">New fleet</option></select></label>
-      <label class="f">Workload domain NSX Manager<select id="wldNsx" data-k="wldNsx"><option value="dedicated">Dedicated per workload domain</option><option value="shared">Shared per instance</option></select></label>
+      <label class="f">Workload domain NSX Manager<select id="wldNsx" data-k="wldNsx"><option value="auto">Auto</option><option value="dedicated">Dedicated per workload domain</option><option value="shared">Shared per instance</option></select></label>
       <label class="f">NSX Edge pairs per environment<input type="number" id="edgePairs" data-k="edgePairs" step="1" min="0" max="10"></label>
       <label class="f">Edge size<select id="edgeSize" data-k="edgeSize"><option value="auto">Auto</option><option value="small">Small (2 vCPU, 4 GB)</option><option value="medium">Medium (4 vCPU, 8 GB)</option><option value="large">Large (8 vCPU, 32 GB)</option><option value="xlarge">Extra Large (16 vCPU, 64 GB)</option></select></label>
       <label class="f" data-edgeauto>North-south Gbps (per pair)<input type="number" id="edgeGbps" data-k="edgeGbps" step="1" min="0" max="100" placeholder="0"></label>
       <label class="toggle" style="align-self:end"><input type="checkbox" id="fedOn" data-k="fedOn"> NSX Federation</label>
-      <label class="f" data-fed>Federate<select id="fedScope" data-k="fedScope"><option value="mgmt">Management domains</option><option value="wld">Workload domains</option><option value="both">Both (two Global Manager clusters)</option></select></label>
+      <label class="f" data-fed>Federate<select id="fedScope" data-k="fedScope"><option value="auto">Auto</option><option value="mgmt">Management domains</option><option value="wld">Workload domains</option><option value="both">Both (two Global Manager clusters)</option></select></label>
       <label class="f" data-fed>Global Manager size<select id="fedGm" data-k="fedGm"><option value="auto">Auto (Medium)</option><option value="medium">Medium (6 vCPU, 24 GB per node)</option><option value="large">Large (12 vCPU, 48 GB per node)</option></select></label>
       <label class="f" data-fed>Standby Global Manager<select id="fedStandby" data-k="fedStandby" data-num="1"></select></label>
       <label class="f" data-edgeauto>Edge services<select id="edgeSvc" data-k="edgeSvc"><option value="l4">L2 to L4 (routing, NAT, L4 firewall and load balancing)</option><option value="l7">L7 load balancing (for example SSL offload)</option><option value="vpn">VPN with L7 load balancing</option></select></label>
@@ -761,14 +761,20 @@ function fedLocations(s, nEnv, type) {
     const r = roleOf(s, k);
     if (type === "mgmt") { if (r !== "wld") locs.push({ envs: [k], owner: k }); continue; }
     if (r !== "wld") continue;
-    const o = ownerOf(s, k), l = s.wldNsx === "shared" && locs.find(q => q.owner === o);
+    const o = ownerOf(s, k), l = (s.wldNsx === "shared" || (s.wldNsx !== "dedicated" && s._fleet && s._fleet.shared && s._fleet.shared[o])) && locs.find(q => q.owner === o);
     if (l) l.envs.push(k); else locs.push({ envs: [k], owner: o });
   }
   return locs;
 }
+// What federation joins, Auto: whichever domain type has two or more locations here (both if both, management domains if neither)
+function fedScopeOf(s, nEnv) {
+  if (["mgmt", "wld", "both"].includes(s.fedScope)) return s.fedScope;
+  const m = fedLocations(s, nEnv, "mgmt").length, w = fedLocations({ ...s, wldNsx: s.wldNsx === "shared" ? "shared" : "dedicated" }, nEnv, "wld").length;
+  return m >= 2 && w >= 2 ? "both" : w >= 2 ? "wld" : "mgmt";
+}
 function fedOf(s, nEnv) {
   if (!s.fedOn) return null;
-  const size = s.fedGm === "large" ? NSX_SIZES[1] : NSX_SIZES[0], scope = ["mgmt", "wld", "both"].includes(s.fedScope) ? s.fedScope : "mgmt";
+  const size = s.fedGm === "large" ? NSX_SIZES[1] : NSX_SIZES[0], scope = fedScopeOf(s, nEnv);
   const mgmtEnvs = []; for (let k = 1; k <= nEnv; k++) if (roleOf(s, k) !== "wld") mgmtEnvs.push(k);
   const want = Math.round(+s.fedStandby || 0);
   const sets = (scope === "both" ? ["mgmt", "wld"] : [scope]).map(type => {
@@ -817,7 +823,7 @@ const DEFAULTS = {
   clBalance: true,    // balance each group's clusters, Cluster-1 included
   hostPerf: {},       // per host type: CPU performance relative to i4i, overriding HOSTS[].perf ({ "<host id>": factor })
   protection: "auto", // vSAN ESA policy: auto (RAID-5 2+1 at 3-5 hosts, RAID-6 4+2 at 6+), raid1, raid5, raid6
-  sddcCount: 0, hostsPerInstance: 32, mgmtCluster: "dedicated", mgmtHosts: 0, wlClusters: 0, maxCluster: 32, maxClusters: 32, mgmtStorTiB: 0,
+  sddcCount: 0, hostsPerInstance: 32, mgmtCluster: "auto", mgmtHosts: 0, wlClusters: 0, maxCluster: 32, maxClusters: 32, mgmtStorTiB: 0,
   // storPct: size storage on guest used + this % of the gap to allocated (0 = guest used, 100 = allocated)
   storPct: 0, vsanSlack: 10, compression: 1.25, extOn: false, extPct: 100,
   // external storage: scope "global" (extOn, extPct for every cluster) or "cluster" (extCl["<env>"]["<cluster>"] = { pct, svc, proto });
@@ -830,7 +836,7 @@ const DEFAULTS = {
   multiEdge: false,
   // VCF fleet design. Environment 1 holds the first instance of fleet 1. Later environments: envRoleDefault, or envRole["<n>"]:
   // "wld" (a workload domain of the nearest instance before it), "instance" (an additional instance in the same fleet), "fleet" (a new fleet).
-  envRoleDefault: "wld", envRole: {}, wldNsx: "dedicated",   // wldNsx: each workload domain's NSX Manager, "dedicated" or "shared" per instance
+  envRoleDefault: "wld", envRole: {}, wldNsx: "auto",   // wldNsx: each workload domain's NSX Manager: "auto" (see wldShared), "dedicated" or "shared" per instance
   logMgmt: true, vcfAutomation: false,                        // Day-2 Log Management on; VCF Automation left out (taken out of the profile totals)
   // NSX Edges per environment: pairs (active/standby), size "auto" or a form factor, north-south Gbps and services for Auto;
   // envEdges["<n>"] = { pairs, size } overrides an environment
@@ -838,7 +844,7 @@ const DEFAULTS = {
   // NSX Federation: a Global Manager cluster (3 nodes, active) in environment 1's management domain and a standby cluster in another
   // location: fedStandby 0 = auto (the next management domain, else environment 2, else another site), k = environment k, -1 = another
   // site (not sized here). fedGm: Global Manager node size, auto (Medium, VCF's recommendation in a management domain) or medium/large.
-  fedOn: false, fedScope: "mgmt", fedGm: "auto", fedStandby: 0,   // fedScope: federate "mgmt" (management domains), "wld" (workload domains) or "both"
+  fedOn: false, fedScope: "auto", fedGm: "auto", fedStandby: 0,   // fedScope: federate "mgmt" (management domains), "wld" (workload domains) or "both"
   vlanMtu: {},   // EVS VLAN subnet MTU overrides { "<function>": bytes }, up to 8500 (Transit Gateway and Direct Connect limit)
 };
 // Sizings saved before the fleet design (Dec 2026): every environment its own instance, the profile and its Automation as saved, no
@@ -977,7 +983,7 @@ const CN = (k, c) => `${nameAt(k).pre}-cl${String(c).padStart(2, "0")}`;   // "w
 const evenSplit = (t, m) => Array.from({ length: m }, (_, i) => Math.floor(t / m) + (i < t % m ? 1 : 0));
 function envClusters(h, mgmt, s) {
   const cap = Math.max(2, Math.min(SDDC_MAX_CLUSTER, Math.round(+s.maxCluster) || SDDC_MAX_CLUSTER)), chunk = (n) => evenSplit(n, Math.max(1, Math.ceil(n / cap)));
-  if (mgmt && s.mgmtCluster === "dedicated") { const mg = Math.max(2, Math.round(+s.mgmtHosts) || 4); return h > mg ? [mg, ...chunk(h - mg)] : [h]; }
+  if (mgmt && (s.mgmtCluster === "dedicated" || (s.mgmtCluster !== "shared" && h > MGMT_AUTO_MAX))) { const mg = Math.max(2, Math.round(+s.mgmtHosts) || 4); return h > mg ? [mg, ...chunk(h - mg)] : [h]; }
   return chunk(h);
 }
 function fleetLayout(total, s, split, m) {
@@ -1057,7 +1063,17 @@ function mgmtLoad(s, which, k = 1) { NAMES_S = s;
 }
 // The fleet design a plan implies, for the next pass: each instance's Auto profile from its managed hosts and VMs, and the vCenter and
 // NSX Manager of each workload domain sized by that domain's hosts and VMs (a shared NSX Manager by all its domains' hosts).
+// Workload domain NSX Manager Auto (Dec 2026): one per workload domain, except one shared NSX Manager when an instance has two or more
+// workload domains under 16 hosts each (an NSX Manager can serve up to 14 VI workload domains, Broadcom VCF design) and workload
+// domains aren't federated (each federated workload domain needs its own NSX Manager).
+function wldShared(s, list, n) {
+  if (s.wldNsx === "shared") return true;
+  if (s.wldNsx === "dedicated") return false;
+  const f = fedScopeOf(s, n); if (s.fedOn && (f === "wld" || f === "both")) return false;
+  return list.length >= 2 && list.length <= 14 && list.every(w => w.hosts < 16);
+}
 function fleetHint(s, sd) {
+  const shared = {};
   const prof = {}, wld = {}, scale = {}, n = sd.length;
   sd.forEach((x, i) => { const k = i + 1, j = roleOf(s, k) === "wld" ? ownerOf(s, k) : k; const t = scale[j] || (scale[j] = { hosts: 0, vms: 0 }); t.hosts += x.total; t.vms += x.vms || 0; });
   for (const [j, t] of Object.entries(scale)) prof[j] = autoProfile(t.hosts, t.vms);
@@ -1068,10 +1084,10 @@ function fleetHint(s, sd) {
   });
   for (const [j, list] of Object.entries(wld)) {
     const nodes = (PROFILES[s.profile && s.profile !== "Auto" ? s.profile : prof[j]] || PROFILES["HA Small"]).ha ? 3 : 1;
-    if (s.wldNsx === "shared") { const all = list.reduce((a, w) => a + w.hosts, 0); list[0].nsx = nsxSizeFor(all); list[0].nsxNodes = nodes; if (list.length > 1) list[0].shared = list.length; }
+    if (wldShared(s, list, n)) { shared[j] = true; const all = list.reduce((a, w) => a + w.hosts, 0); list[0].nsx = nsxSizeFor(all); list[0].nsxNodes = nodes; if (list.length > 1) list[0].shared = list.length; }
     else for (const w of list) { w.nsx = nsxSizeFor(w.hosts); w.nsxNodes = nodes; }
   }
-  return { prof, wld, n };
+  return { prof, wld, n, shared };
 }
 const hintKey = (h) => JSON.stringify(h || {});
 // each environment's place in the fleet design: role, fleet number, the environment whose management domain runs it
@@ -1084,7 +1100,7 @@ function hintMax(a, b) {
     const l = wld[j] || (wld[j] = []), cur = l.find(q => q.k === w.k);
     if (!cur) l.push({ ...w }); else { if (w.vc[1] > cur.vc[1]) cur.vc = w.vc; if (w.nsx && (!cur.nsx || w.nsx[1] > cur.nsx[1])) { cur.nsx = w.nsx; cur.nsxNodes = w.nsxNodes; } }
   }
-  return { prof, wld, n: Math.max((a && a.n) || 0, (b && b.n) || 0) };
+  return { prof, wld, n: Math.max((a && a.n) || 0, (b && b.n) || 0), shared: { ...((a && a.shared) || {}), ...((b && b.shared) || {}) } };
 }
 
 // d = { cores (physical cores needed, incl. management at 1:1), ram (GiB of host RAM), vsan TiB }
@@ -1223,10 +1239,11 @@ function maxShare(p, xmax, base, ctx, s, floor, cap, ext) {
 const EXT_SVC = { fsxn: { name: "FSx for NetApp ONTAP", protos: ["nfs3", "nfs41", "iscsi", "nvmetcp"] }, openzfs: { name: "FSx for OpenZFS", protos: ["nfs3"] }, everpure: { name: "Everpure Cloud Dedicated", protos: ["iscsi"] } };
 const EXT_PROTO = { nfs3: "NFS v3", nfs41: "NFS v4.1", iscsi: "iSCSI (VMFS)", nvmetcp: "NVMe/TCP (VMFS)" };
 // a cluster's service and protocol: its own (per-cluster scope) or the global ones, kept to what the service supports
-function extSvcAt(s, n, k) {
+// mgmtDiskless: a diskless management domain's Cluster-1 uses NFS v3 (the VCF Installer deploys only onto NFS v3) unless its protocol is set
+function extSvcAt(s, n, k, mgmtDiskless) {
   const o = s.extScope === "cluster" ? (((s.extCl || {})[String(n)] || {})[String(k)] || {}) : {};
   const svc = EXT_SVC[o.svc] ? o.svc : EXT_SVC[s.extSvc] ? s.extSvc : "fsxn", protos = EXT_SVC[svc].protos;
-  const want = o.proto || s.extProto, proto = protos.includes(want) ? want : protos[0];
+  const want = o.proto || (mgmtDiskless && protos.includes("nfs3") ? "nfs3" : s.extProto), proto = protos.includes(want) ? want : protos[0];
   return { svc, proto };
 }
 // external storage TiB by service and protocol, across every cluster: [{ svc, proto, tib, clusters }]
@@ -1452,7 +1469,7 @@ function fillSddc(rem, cfg, s0, appliance, lim, allowOver, idx, relax) {
     }
   }
   // each cluster's external storage: its share of the workload's storage (and the management load on a diskless Cluster-1)
-  clusters.forEach((c, i) => { const k = i + 1, e = extAt(k), t = take.find(q => q.p.key === c.pool), sv = extSvcAt(s, idx + 1, k);
+  clusters.forEach((c, i) => { const k = i + 1, e = extAt(k), t = take.find(q => q.p.key === c.pool), sv = extSvcAt(s, idx + 1, k, k === 1 && appliance !== "wld" && csAt(1).B.host.diskless);
     c.ext = e; c.extSvc = e > 0 ? sv.svc : ""; c.extProto = e > 0 ? sv.proto : "";
     c.extTiB = (t && c.share > 1e-9 ? t.p.stor * c.share * e : 0) + (k === 1 && csAt(1).B.host.diskless ? m.stor : 0); });
   const total = clusters.reduce((a, c) => a + c.total, 0);
@@ -1506,7 +1523,20 @@ function drVmsOf(s, groups) {
   return groups.filter(gr => gr.include && gr.opts && /^sddc:\d+$/.test(gr.opts.drTo || "")).reduce((a, gr) => a + (Number(gr.values.vms) || 0) * g, 0);
 }
 
+// Management domain Auto (Dec 2026): a dedicated management cluster (Broadcom's standard architecture, VCF-ARCH-RCMD-CFG-001, recommended
+// for production), except a fleet that is one small environment with no workload domains: consolidated (management and workloads share
+// Cluster-1) when that needs at most MGMT_AUTO_MAX hosts and fewer than dedicated. Broadcom suggests the consolidated model for small
+// environments and proofs of concept without giving a number; 6 hosts is a vCloudOne choice.
+const MGMT_AUTO_MAX = 6;
 function size(s, groups, opts = {}) {
+  if (s.mgmtCluster !== "dedicated" && s.mgmtCluster !== "shared") {
+    const rD = size({ ...s, mgmtCluster: "dedicated" }, groups, opts);
+    if (rD.n === 1 && rD.sddcs && rD.sddcs.length === 1) {
+      const rS = size({ ...s, mgmtCluster: "shared" }, groups, opts);
+      if (rS.feasible !== false && rS.hosts <= MGMT_AUTO_MAX && rS.hosts < rD.hosts) { rS.mgmtMode = "shared"; rS.mgmtAuto = true; rS.warnings = [{ lvl: "info", t: `Management domain Auto: consolidated. ${EN(1)} is one small environment with no workload domains, so management and workloads share ${CN(1, 1)} (${fmtN(rS.hosts)} hosts instead of ${fmtN(rD.hosts)} with a dedicated management cluster). Broadcom recommends a dedicated management cluster (the standard architecture) for production; choose Management only to keep it.` }, ...(rS.warnings || [])]; return rS; }
+    }
+    rD.mgmtMode = "dedicated"; rD.mgmtAuto = true; return rD;
+  }
   const sIn = s;
   s = advOf(s);
   if (opts.hostId) s = { ...s, hostSel: {} };   // comparing host types: every cluster on that type
@@ -1671,6 +1701,12 @@ function advSum(s, sd, h, res) {
   if (pickMiss.length) res.pickMiss = pickMiss;
 }
 function hostCapacity(s, opts = {}) {
+  if (s.mgmtCluster !== "dedicated" && s.mgmtCluster !== "shared") {   // Auto: consolidated for one small environment (see size)
+    const L = (s.hbLayout || []).filter(l => l && l.length), one = L.length === 1 && L[0].reduce((a, v) => a + (+v || 0), 0) <= MGMT_AUTO_MAX;
+    const r = hostCapacity({ ...s, mgmtCluster: one ? "shared" : "dedicated" }, opts); r.mgmtMode = one ? "shared" : "dedicated"; r.mgmtAuto = true;
+    if (one && r.warnings) r.warnings.unshift({ lvl: "info", t: `Management domain Auto: consolidated. ${EN(1)} is one small environment (at most ${MGMT_AUTO_MAX} hosts) with no workload domains, so management and workloads share ${CN(1, 1)}. Broadcom recommends a dedicated management cluster for production; choose Management only to keep it.` });
+    return r;
+  }
   s = advOf(s);
   const h = hostById(opts.hostId || s.hostType);
   const a = s.avg || {}, vcpu = Math.max(0, +a.vcpu || 0), ramG = Math.max(0, +a.ram || 0), storG = Math.max(0, +a.stor || 0);
@@ -1710,7 +1746,7 @@ function hostCapacity(s, opts = {}) {
       const ctx = ctxOf(P, csN, tier, stS, s, here);
       const c1 = n === 1, work = !c1 || wldEnv || s.mgmtCluster !== "dedicated";
       const floor = c1 ? c1Min : minHostsFor(P, csN, false, c1Min, stS, ctx.stretched, s);
-      const base = c1 ? mD : ZERO_D, e = extShareAt(s, cfg, csN, k, n), sv = extSvcAt(s, k, n);
+      const base = c1 ? mD : ZERO_D, e = extShareAt(s, cfg, csN, k, n), sv = extSvcAt(s, k, n, c1 && !wldEnv && !!hh.diskless);
       const vms = work ? fit(per(tier, ALL, ctx.adj, e), base, ctx, floor, T) : 0;
       const by = Object.fromEntries(Object.entries(PARTS).map(([r, part]) => [r, work ? fit(per(tier, part, ctx.adj, e), base, ctx, floor, T) : 0]));
       const x = isFinite(vms) ? vms : 0;
@@ -2239,7 +2275,7 @@ function refreshForm() {
   $("tierast").innerHTML = ast(SOON_TIER);
   $("afwtip").innerHTML = tip("vDefend Firewall, including Distributed IDS/IPS, is a VCF add-on. Turning IDS/IPS on deducts 2 GB of RAM per host for its engine; its CPU (up to 5 cores per host) depends on how much traffic your policies inspect and comes out of the CPU ratio's headroom, so for heavy inspection lower the CPU ratio. Advanced Threat Prevention (Malware Prevention, NDR) isn't included and has no appliances here.");
   updateTips();
-  const ded = S.mgmtCluster === "dedicated", hbm = S.sizeBy === "hosts";
+  const ded = mgmtNow() === "dedicated", hbm = S.sizeBy === "hosts";
   $("mgmtHosts").disabled = !ded || hbm; $("mgmtHostsWrap").style.opacity = ded && !hbm ? 1 : DIM;
   if (!ded || hbm) { $("mgmtHosts").value = ""; $("mgmtHosts").placeholder = hbm ? "set in Hosts" : "set by workload"; }
   else if (!(Math.round(Number(S.mgmtHosts)) > 0)) { $("mgmtHosts").value = ""; $("mgmtHosts").placeholder = "Auto"; }
@@ -2517,7 +2553,7 @@ function recalc() {
   </section>
 
   <section class="card">
-    <header><h3>Environments and clusters</h3><span class="hint">Cluster-1 ${S.mgmtCluster === "dedicated" ? "runs management only" : "runs management and workloads"} · ${r.N ? `${r.N} clusters per environment, hosts spread evenly` : "clusters filled in order, last two evened out"}</span></header>
+    <header><h3>Environments and clusters</h3><span class="hint">Cluster-1 ${mgmtNow() === "dedicated" ? "runs management only" : "runs management and workloads"}${S.mgmtCluster === "auto" ? " (Auto)" : ""} · ${r.N ? `${r.N} clusters per environment, hosts spread evenly` : "clusters filled in order, last two evened out"}</span></header>
     <div class="tablewrap"><table><thead><tr><th>Environment / cluster</th><th class="n">Hosts</th><th class="n">Cores</th><th class="n">RAM GiB${r.tierAny ? " (DRAM + tier*)" : ""}</th><th class="n">vSAN usable TiB</th><th>Limited by</th><th>vSAN policy</th></tr></thead><tbody>
       ${sdRows}
       <tr class="tot"><td>Total: ${nf(r.n)} environment${r.n > 1 ? "s" : ""} · ${nf(r.clusters)} clusters</td><td class="n">${nf(r.hosts)}</td><td class="n">${nf(r.cores)}</td><td class="n">${ramCell(allCl)}</td><td class="n">${nf(r.vsanUsable, 1)}</td><td colspan="2"></td></tr></tbody></table></div>
@@ -2861,6 +2897,7 @@ function cpuPolicyText(h) { const pf = perfOf(S, h), cu = S.cpuUtil ?? 100;
 // allocated vCPU per physical core, explained: why it's higher than the policy ratio
 function allocNote(h) { const pf = perfOf(S, h), cu = S.cpuUtil ?? 100;
   return cu < 100 || pf !== 1 ? `Every vCPU allocated ÷ every physical core. Higher than the policy's ${+S.cpuRatio}:1 because that ratio applies to the ${nf(cu)}% of vCPU in use${pf !== 1 ? `, on ${h.id} cores worth ${nf(pf, 2)} × i4i` : ""} (≈ ${nf(S.cpuRatio * pf * 100 / Math.max(1, cu), 1)} allocated per core before hyper-threading, headroom, HA and management).` : `Every vCPU allocated ÷ every physical core.`; }
+const mgmtNow = () => (last && last.mgmtMode) || (S.mgmtCluster === "shared" ? "shared" : "dedicated");   // Auto resolved by the last sizing
 function stNow() { return !!S.stOn && S.adv !== false; }
 // an environment's region for labels: its own (Advanced) or the project region
 // what an environment's management runs: the first carries the VCF fleet and its instance, each additional one its own instance
@@ -3037,7 +3074,7 @@ function advClusters(r, k, x, budget, dh) {
     return `<select data-hsel="${k}:${c}" class="${v ? "ovr" : ""}" aria-label="${EN(k)} Cluster-${c} host type"><option value="" ${!v ? "selected" : ""}>Default (${esc(dh.id)})</option>${HOSTS.map(hh => `<option value="${hh.id}" ${v === hh.id ? "selected" : ""}>${hh.id}${hh.future ? " (not on EVS yet)" : ""}</option>`).join("")}</select>`; };
   const field = (c) => hb ? "<span></span>" : `<input type="number" class="sth${hs[c] ? " ovr" : ""}" data-sth="${k}:${c}" min="2" max="16" step="2" placeholder="Auto" value="${hs[c] || ""}" aria-label="${EN(k)} Cluster-${c} hosts" title="Hosts (even, 2–16). Empty: sized automatically.">`;
   // a cluster's hosts (2-32, any number); Cluster-1 with a dedicated management cluster shows Management cluster hosts
-  const sgField = (c) => { const ph = c === 1 && S.mgmtCluster === "dedicated" && x.appliance !== "wld" ? String(Math.max(2, Math.round(S.mgmtHosts) || 4)) : "Auto";
+  const sgField = (c) => { const ph = c === 1 && mgmtNow() === "dedicated" && x.appliance !== "wld" ? String(Math.max(2, Math.round(S.mgmtHosts) || 4)) : "Auto";
     return `<input type="number" class="sth${gs[c] ? " ovr" : ""}" data-sgh="${k}:${c}" min="2" max="${Math.min(SDDC_MAX_CLUSTER, S.maxCluster)}" step="1" placeholder="${ph}" value="${gs[c] || ""}" aria-label="${EN(k)} Cluster-${c} hosts" title="Hosts (2–${Math.min(16, S.maxCluster)}). Empty: ${ph === "Auto" ? "sized automatically" : "Management cluster hosts"}. Raised if a minimum or the management load needs more; workload that doesn't fit moves to the next cluster.">`; };
   // external storage per cluster (scope "cluster"): share of its workload storage, and its service and protocol
   const exC = S.extScope === "cluster", ex = ((S.extCl || {})[String(k)]) || {};
@@ -3104,7 +3141,7 @@ function stretchPicks(r, k, x, budget) {
     const c1 = c === 1, on = c1 || cl.stretched, pick = sel.includes(c);
     const what = hb ? `${nf(cl.vms)} VMs${c1 ? (cl.role === "mgmt" ? " · management only" : " · management + workloads") : ""}` : c1 ? (cl.role === "mgmt" ? "management" : "management + workloads") : esc(cl.groups.join(", ") || "workload");
     const size_ = cl.stretched ? `${nf(cl.total)} hosts (${nf(cl.total / 2)} | ${nf(cl.total / 2)})${cl.setHosts ? (cl.total > cl.setHosts ? `, set ${cl.setHosts}, needs ${cl.total}` : ", set") : ""}` : `${nf(cl.total)} hosts, single AZ`;
-    const why = c1 ? (hb || cl.role === "mgmt" || S.mgmtCluster === "dedicated" ? "always stretched" : c1Cost()) : !pick && cl.stretched ? "stretched: its workload is set to always run stretched" : impact(c, pick);
+    const why = c1 ? (hb || cl.role === "mgmt" || mgmtNow() === "dedicated" ? "always stretched" : c1Cost()) : !pick && cl.stretched ? "stretched: its workload is set to always run stretched" : impact(c, pick);
     return `<div class="stl"><input type="checkbox" ${on ? "checked" : ""} ${c1 || (!pick && cl.stretched) ? "disabled" : ""} data-stp="${k}:${c}" aria-label="Stretch ${EN(k)} Cluster-${c}">
       <span><b>Cluster-${c}</b> · ${size_}<br><span class="hint">${what}</span></span><span class="hint">${why}</span>${on ? field(c) : "<span></span>"}</div>`;
   }).join("") + `</div>`;
@@ -3738,7 +3775,7 @@ async function saveFile(name, data, type, msg) {
 async function exportReport(kind) {
   const r = last, msg = $("xlsmsg"); if (!r) return;
   try {
-    if (!RPT) RPT = await import("./report.js?v=5c0333de");
+    if (!RPT) RPT = await import("./report.js?v=48e7e941");
     const today = new Date().toISOString().slice(0, 10);
     const sources = [...document.querySelectorAll("#sources li")].map(li => li.textContent);   // every source, open or closed
     const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "Amazon EVS Advanced Designer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r), cap: capBreakAll(r), topo: topoParts(r), design: designData(r) }) : RPT.vmcReport({ S, groups, r: { ...r, warnings: [...r.warnings, ...networkWarnings(r)] }, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "Amazon EVS Advanced Designer", set: assumptionSet(), region: regionLabel(S.region), cap: capBreakAll(r), topo: topoParts(r) , design: designData(r)});
@@ -3759,7 +3796,7 @@ async function exportReport(kind) {
     }
   } catch (e) { msg.textContent = "Couldn't make the report: " + (e && e.message ? e.message : e); }
 }
-import("./report.js?v=5c0333de").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
+import("./report.js?v=48e7e941").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
 
 // ---------- settings copy / load ----------
 function settingsJSON() {

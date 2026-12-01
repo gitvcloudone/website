@@ -36,7 +36,7 @@ const S = (o: object = {}) => ({ ...JSON.parse(JSON.stringify(api.DEFAULTS)), ti
 test("EVS rebuilt: best-practice defaults", () => {
   const d = api.DEFAULTS;
   assert.deepStrictEqual([d.cpuRatio, d.cpuUtil, d.htWeight, d.cpuHeadroom, d.ramRatio, d.memOvEsa, d.memReserve, d.memFill, d.vsanOvEsa, d.vsanSlack, d.haSpare, d.hostsPerInstance, d.maxCluster, d.mgmtCluster, d.profile, d.hostType],
-    [4, 100, 0, 0, 1, 56.3, 0, 90, 23.1, 10, 1, 32, 32, "dedicated", "Auto", "i7i.metal-24xl"]);
+    [4, 100, 0, 0, 1, 56.3, 0, 90, 23.1, 10, 1, 32, 32, "auto", "Auto", "i7i.metal-24xl"]);
   assert.equal(api.HOSTS.find((h: any) => h.id === "i7i.metal-24xl").perf, 1.23);
   assert.equal(api.HOSTS.find((h: any) => h.id === "r7i.metal-24xl").perf, 1);
   assert.match(page, /return same\(best\) \? "VCF best-practice policy"/);
@@ -218,7 +218,11 @@ test("EVS external storage: diskless clusters keep all storage external; a diskl
   const r = api.size(S({ hostType: "r7i.metal-24xl" }), G);
   assert.ok(Array.from(r.sddcs[0].clusters).every((c: any) => c.ext === 1));
   assert.ok(!r.warnings.some((w: any) => /Converge workflow/.test(w.t)), "FSx for NetApp ONTAP over NFS v3 deploys");
-  const ip = api.size(S({ hostType: "r7i.metal-24xl", extSvc: "fsxn", extProto: "iscsi" }), G);
+  // Auto: a diskless management domain gets NFS v3 even when the other clusters use iSCSI; set iSCSI on it and the warning shows
+  const ia = api.size(S({ hostType: "r7i.metal-24xl", extSvc: "fsxn", extProto: "iscsi" }), G);
+  assert.equal(ia.sddcs[0].clusters[0].extProto, "nfs3"); assert.equal(ia.sddcs[0].clusters[1].extProto, "iscsi");
+  assert.ok(!ia.warnings.some((w: any) => /Converge workflow/.test(w.t)));
+  const ip = api.size(S({ hostType: "r7i.metal-24xl", extSvc: "fsxn", extProto: "iscsi", extScope: "cluster", extCl: { 1: { 1: { proto: "iscsi" } } } }), G);
   assert.ok(ip.warnings.some((w: any) => /Converge workflow/.test(w.t)));
   const mixed = api.size(S({ adv: true, hostSel: { 1: { 2: "r7i.metal-24xl" } } }), G);
   assert.equal(mixed.sddcs[0].clusters[1].ext, 1, "an r7i cluster in a vSAN environment keeps its storage external");
@@ -260,17 +264,17 @@ test("EVS reports and Excel: fleet design, external storage and network sections
 test("EVS NSX Federation: management domains by default, Global Manager active in environment 1, off by default", () => {
   const G3 = [{ ...G[0], values: { vms: 3000, vcpu: 12000, vramGiB: 48000, usedTiB: 300, allocTiB: 300, templTiB: 0 } }];
   const gm = (r: any) => Array.from(r.sddcs, (x: any) => Array.from(x.mgmt.items).filter((q: any) => q.kind === "fed").map((q: any) => q.name).join("+")).join("|");
-  assert.equal(api.DEFAULTS.fedOn, false); assert.equal(api.DEFAULTS.fedScope, "mgmt");
+  assert.equal(api.DEFAULTS.fedOn, false); assert.equal(api.DEFAULTS.fedScope, "auto");
   assert.equal(gm(api.size(S(), G3)), "||");
-  const r = api.size(S({ fedOn: true, envRoleDefault: "instance" }), G3);
+  const r = api.size(S({ fedOn: true, fedScope: "mgmt", envRoleDefault: "instance" }), G3);
   assert.equal(gm(r), "NSX Global Manager for management domains (active, 3 x Medium)|NSX Global Manager for management domains (standby, 3 x Medium)|");
   const ia = r.sddcs[0].mgmt.items.find((q: any) => q.kind === "fed");
   assert.deepStrictEqual([ia.vcpu, ia.ram, ia.disk], [18, 72, 900]);
-  assert.equal(gm(api.size(S({ fedOn: true, envRoleDefault: "instance", fedGm: "large", fedStandby: 3 }), G3)), "NSX Global Manager for management domains (active, 3 x Large)||NSX Global Manager for management domains (standby, 3 x Large)");
-  const solo = api.size(S({ fedOn: true, envRoleDefault: "instance", fedStandby: -1 }), G3);
+  assert.equal(gm(api.size(S({ fedOn: true, fedScope: "mgmt", envRoleDefault: "instance", fedGm: "large", fedStandby: 3 }), G3)), "NSX Global Manager for management domains (active, 3 x Large)||NSX Global Manager for management domains (standby, 3 x Large)");
+  const solo = api.size(S({ fedOn: true, fedScope: "mgmt", envRoleDefault: "instance", fedStandby: -1 }), G3);
   assert.ok(!gm(solo).includes("standby"), "another site: the standby isn't sized here");
   assert.ok(r.warnings.some((w: any) => /NSX Federation of the management domains: 3 locations here/.test(w.t)));
-  assert.ok(api.size(S({ fedOn: true, envRoleDefault: "instance", edgePairs: 0 }), G3).warnings.some((w: any) => /needs an Edge cluster with RTEPs in every location/.test(w.t)));
+  assert.ok(api.size(S({ fedOn: true, fedScope: "mgmt", envRoleDefault: "instance", edgePairs: 0 }), G3).warnings.some((w: any) => /needs an Edge cluster with RTEPs in every location/.test(w.t)));
 });
 
 test("EVS NSX Federation never joins a management domain with a workload domain", () => {
@@ -285,9 +289,9 @@ test("EVS NSX Federation never joins a management domain with a workload domain"
   }
   // the default layout (environments 2 and up are workload domains of environment 1): management-domain federation has one location here
   // and the standby goes to another site, not to a workload domain
-  const d = fed({}); assert.deepStrictEqual([Array.from(d.sets[0].envs), d.sets[0].active, d.sets[0].standby], [[1], 1, -1]);
+  const d = fed({ fedScope: "mgmt" }); assert.deepStrictEqual([Array.from(d.sets[0].envs), d.sets[0].active, d.sets[0].standby], [[1], 1, -1]);
   assert.equal(d.rtep(2), false);
-  const r = api.size(S({ fedOn: true }), G3);
+  const r = api.size(S({ fedOn: true, fedScope: "mgmt" }), G3);
   assert.equal(r.sddcs.length, 3);
   assert.deepStrictEqual(Array.from(r.sddcs, (x: any) => x.rtep), [true, false, false], "RTEPs only on federated locations");
   // workload domains: dedicated NSX Managers are each a location; the Global Managers run in the owning management domain
@@ -309,7 +313,7 @@ test("EVS NSX Federation never joins a management domain with a workload domain"
 
 test("EVS NSX Federation: RTEP on Expansion 1, the diagram, report and Excel say so", () => {
   assert.match(page, /expansionVlan1: x\.rtep \? nodes : 0/);
-  assert.match(page, /<select id="fedScope" data-k="fedScope"><option value="mgmt">Management domains<\/option><option value="wld">Workload domains<\/option>/);
+  assert.match(page, /<select id="fedScope" data-k="fedScope"><option value="auto">Auto<\/option><option value="mgmt">Management domains<\/option><option value="wld">Workload domains<\/option>/);
   assert.match(page, /NSX Federation remote tunnel endpoints \(RTEP\), one per Edge node/);
   assert.match(page, /Edge RTEPs \(Expansion 1\) tunnel between locations over the Transit Gateway/);
   assert.match(page, /<input type="checkbox" id="fedOn" data-k="fedOn"> NSX Federation/);
@@ -373,4 +377,26 @@ test("EVS fleet design card: a fleet's hosts fill environments to 32 or split ev
   assert.match(page, /data-fhosts="\$\{f\}"/); assert.match(page, /data-addwld="\$\{f\}"/); assert.match(page, /id="addfleet"/); assert.match(page, /id="fleetundo"/); assert.match(page, /data-ename="\$\{k\}"/);
   // a save from before with Advanced off drops its per-environment settings (they weren't used), with it on keeps them
   assert.match(page, /if \(!\(\(src\.adv !== undefined && !!src\.adv\) \|\| \[S\.sgHosts, S\.hostSel, S\.sddcRegion\]\.some\(x => Object\.keys\(x \|\| \{\}\)\.length > 0\)\)\) for \(const k of \["sgHosts", "hostSel", "sddcRegion", "envRole", "envEdges", "extCl"\]\) S\[k\] = \{\};/);
+});
+
+test("EVS Auto defaults (Dec 2026): management domain, workload domain NSX Manager, what Federation joins", () => {
+  const G3 = [{ ...G[0], values: { vms: 3000, vcpu: 12000, vramGiB: 48000, usedTiB: 300, allocTiB: 300, templTiB: 0 } }];
+  assert.equal(api.DEFAULTS.mgmtCluster, "auto"); assert.equal(api.DEFAULTS.wldNsx, "auto"); assert.equal(api.DEFAULTS.fedScope, "auto");
+  // management: dedicated unless one small environment fits consolidated in at most 6 hosts
+  const tiny = [{ ...G[0], values: { vms: 20, vcpu: 40, vramGiB: 160, usedTiB: 2, allocTiB: 2, templTiB: 0 } }];
+  const t = api.size(S(), tiny), td = api.size(S({ mgmtCluster: "dedicated" }), tiny);
+  assert.equal(t.mgmtMode, "shared"); assert.ok(t.hosts <= 6 && t.hosts < td.hosts, `${t.hosts} vs ${td.hosts}`);
+  assert.ok(t.warnings.some((w: any) => /^Management domain Auto: consolidated/.test(w.t)));
+  const big = api.size(S(), G3); assert.equal(big.mgmtMode, "dedicated"); assert.equal(big.hosts, api.size(S({ mgmtCluster: "dedicated" }), G3).hosts);
+  assert.equal(api.hostCapacity(S({ sizeBy: "hosts", hbLayout: [[5]] })).mgmtMode, "shared");
+  assert.equal(api.hostCapacity(S({ sizeBy: "hosts", hbLayout: [[4, 8]] })).mgmtMode, "dedicated");
+  // workload domain NSX Manager: shared for two or more small workload domains of one instance, dedicated otherwise or when federated
+  const nsx = (o: any) => Array.from(api.size(S({ hostsPerInstance: 12, ...o }), G3).sddcs[0].mgmt.items, (q: any) => q.name).filter((n: string) => /NSX Manager/.test(n) && /Workload domain/.test(n)).length;
+  assert.equal(nsx({}), 1, "small workload domains share one NSX Manager");
+  assert.ok(nsx({ wldNsx: "dedicated" }) > 1);
+  assert.ok(nsx({ fedOn: true, fedScope: "wld" }) > 1, "federated workload domains keep their own");
+  assert.ok(api.size(S(), G3).sddcs[0].mgmt.items.filter((q: any) => /Workload domain .*NSX Manager/.test(q.name)).length > 1, "32-host workload domains keep their own");
+  // Federation Auto: workload domains when they're the type with two or more locations here, management domains when those are
+  const sc = (o: any, n: number) => api.fedOf({ ...api.DEFAULTS, fedOn: true, ...o }, n).scope;
+  assert.equal(sc({}, 3), "wld"); assert.equal(sc({ envRoleDefault: "instance" }, 3), "mgmt"); assert.equal(sc({ envRole: { 3: "instance", 4: "wld" } }, 4), "both"); assert.equal(sc({}, 1), "mgmt");
 });

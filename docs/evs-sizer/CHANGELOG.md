@@ -6,6 +6,27 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: Auto defaults on the fleet design card
+
+**Changed**
+- **Management domain (Cluster-1): Auto** is the new default. A dedicated management cluster (Broadcom's standard architecture,
+  recommended for production), except a fleet that is one small environment with no workload domains: consolidated (management and
+  workloads share mgmt-cl01) when that needs at most 6 hosts and fewer than dedicated. Broadcom suggests the consolidated model for
+  small environments and proofs of concept without a number; 6 hosts is a vCloudOne choice. The page says when Auto consolidates.
+- **Workload domain NSX Manager: Auto** (new default): one per workload domain, except one shared NSX Manager when an instance has
+  two or more workload domains under 16 hosts each and workload domains aren't federated.
+- **NSX Federation, Federate: Auto** (new default): whichever domain type has two or more locations here (both if both).
+- A diskless (r7i) management domain's principal storage uses **NFS v3** unless set per cluster (the VCF Installer deploys only onto
+  NFS v3); other clusters keep the chosen protocol.
+
+**Results** (hosts / licensed cores, before → now). Saved sizings keep their own choices (Management only, Dedicated, the protocol).
+
+| Case | Before | Now | Why |
+|---|---|---|---|
+| vc04 | 8 / 384 | 4 / 192 | one small environment: consolidated |
+| vc04, tight policy | 9 / 432 | 6 / 288 | one small environment: consolidated |
+| every other locked case | | unchanged | |
+
 ## 1 Dec 2026: one VCF fleet design card
 
 **Changed**
