@@ -43,12 +43,12 @@
    }
   ],
   "warnings": [
-   "info: The sizing uses 2 EVS environments because of the 32-host limit per environment: environment 1 holds the fleet's management (fleet 1); environment 2 is a workload domain of environment 1.",
+   "info: The sizing uses 2 EVS environments because of the 32-host limit per environment: Fleet 1 · Management holds the fleet's management (fleet 1); Fleet 1 · WLD-01 is a workload domain of Fleet 1 · Management.",
    "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 32 hosts per environment, and enough EC2 On-Demand vCPU quota for the hosts (5,952 vCPU).",
    "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count.",
-   "info: Workload domains in their own EVS environments (environment 2): their vCenter and NSX Manager run in the owning instance's management domain, so the hosts in each environment must reach it across VPCs through the Transit Gateway (VPC peering isn't supported; overlay MTU up to 8500). AWS's EVS documentation doesn't describe this layout: confirm it with AWS and Broadcom for the design.",
+   "info: Workload domains in their own EVS environments (Fleet 1 · WLD-01): their vCenter and NSX Manager run in the owning instance's management domain, so the hosts in each environment must reach it across VPCs through the Transit Gateway (VPC peering isn't supported; overlay MTU up to 8500). AWS's EVS documentation doesn't describe this layout: confirm it with AWS and Broadcom for the design.",
    "info: NSX Edges are active/standby: only the active node forwards, so add pairs (up to 10 per environment) for more north-south throughput. Workloads run on NSX overlay networks only (EVS VLAN subnets carry VCF underlay traffic), so there's no distributed, Edge-less NSX connectivity. Each VPC Route Server installs at most 100 routes: summarize overlay prefixes.",
-   "info: Deployment profile Auto: environment 1 HA Medium, from each instance's managed hosts and VMs (HA Small up to 100 hosts and 1,000 VMs, HA Medium up to 128 hosts and 4,000 VMs, HA Large above)."
+   "info: Deployment profile Auto: Fleet 1 · Management HA Medium, from each instance's managed hosts and VMs (HA Small up to 100 hosts and 1,000 VMs, HA Medium up to 128 hosts and 4,000 VMs, HA Large above)."
   ]
  },
  "byHost": [

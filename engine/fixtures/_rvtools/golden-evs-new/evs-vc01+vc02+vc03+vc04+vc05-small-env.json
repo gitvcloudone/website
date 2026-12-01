@@ -23,7 +23,7 @@
    }
   ],
   "warnings": [
-   "crit: Environment 1's management cluster fills the environment: it runs the vCenter and NSX Manager of 42 workload domains. Make some later environments additional instances or new fleets (VCF fleet design), or raise Max hosts per environment.",
+   "crit: Fleet 1 · Management's management cluster fills the environment: it runs the vCenter and NSX Manager of 42 workload domains. Make some later environments additional instances or new fleets (VCF fleet design), or raise Max hosts per environment.",
    "crit: This configuration doesn't fit the limits, or vSAN can't hold the storage. Reduce the memory tier, use FSx for NetApp ONTAP, or raise Max hosts per cluster or environment.",
    "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 8 hosts per environment, and enough EC2 On-Demand vCPU quota for the hosts (768 vCPU).",
    "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count.",
