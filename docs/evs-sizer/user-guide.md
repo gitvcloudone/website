@@ -83,7 +83,7 @@ types) and a cluster's host count. Changed values are highlighted; *Reset all* c
 ## 6. Storage and memory tiering
 
 External storage applies to **every cluster** or to **each cluster** (set in Advanced: share of the cluster's workload storage, its service
-and protocol). Services: FSx for NetApp ONTAP (NFS v3, NFS v4.1, iSCSI, NVMe/TCP), FSx for OpenZFS (NFS), Everpure Cloud Dedicated (iSCSI).
+and protocol). Services: FSx for NetApp ONTAP (NFS v3, NFS v4.1, iSCSI, NVMe/TCP) and Everpure Cloud Dedicated (iSCSI).
 Diskless r7i clusters keep all their storage external; a diskless management domain's principal datastore must be NFS v3 for the VCF
 Installer.
 

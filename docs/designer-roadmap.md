@@ -215,7 +215,7 @@ Update VCF Design Studio (don't recreate it) to use the shared fleet card, polic
 | Limits | 32 hosts per environment, one AZ, 10 VLAN subnets | VCF and vSphere limits from the knowledge files |
 | Hardware | Fixed EVS host types | Defined by the user (CPU, cores, clock, RAM, drives, NICs, arrays): Design Studio's Hardware step |
 | Network | VPC, Route Server, Transit Gateway | VDS, VLANs, BGP to the customer's routers |
-| Storage | vSAN ESA, FSx for NetApp ONTAP, FSx for OpenZFS, Everpure | vSAN ESA or OSA, any array, stretched clusters and fault domains |
+| Storage | vSAN ESA, FSx for NetApp ONTAP, Everpure | vSAN ESA or OSA, any array, stretched clusters and fault domains |
 
 ## Proposed, not yet decided
 

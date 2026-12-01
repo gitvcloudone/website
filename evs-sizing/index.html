@@ -610,8 +610,8 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
     <p class="mgmt" id="policynote" style="margin:0"></p>
     <h3 style="margin:6px 0 0">External storage</h3>
     <div class="grid">
-      <label class="f">Applies to<select id="extScope" data-k="extScope"><option value="global">Every cluster</option><option value="cluster">Each cluster (set in Advanced)</option></select></label>
-      <label class="f">Service<select id="extSvc" data-k="extSvc"><option value="fsxn">FSx for NetApp ONTAP</option><option value="openzfs">FSx for OpenZFS</option><option value="everpure">Everpure Cloud Dedicated</option></select></label>
+      <label class="f">Applies to<select id="extScope" data-k="extScope"><option value="global">Every cluster</option><option value="cluster">Each cluster (set in VCF fleet design)</option></select></label>
+      <label class="f">Service<select id="extSvc" data-k="extSvc"><option value="fsxn" title="Amazon FSx for NetApp ONTAP">NetApp</option><option value="everpure" title="Everpure Cloud Dedicated">Everpure</option></select></label>
       <label class="f">Protocol<select id="extProto" data-k="extProto"></select></label>
     </div>
     <div class="row" id="extGlobal">
@@ -834,7 +834,7 @@ const DEFAULTS = {
   // storPct: size storage on guest used + this % of the gap to allocated (0 = guest used, 100 = allocated)
   storPct: 0, vsanSlack: 10, compression: 1.25, extOn: false, extPct: 100,
   // external storage: scope "global" (extOn, extPct for every cluster) or "cluster" (extCl["<env>"]["<cluster>"] = { pct, svc, proto });
-  // service and protocol: fsxn | openzfs | everpure; nfs3 | nfs41 | iscsi | nvmetcp
+  // service and protocol: fsxn | everpure; nfs3 | nfs41 | iscsi | nvmetcp
   extScope: "global", extSvc: "fsxn", extProto: "nfs3", extCl: {},
   tierOn: false, tierSel: {}, tierRatio: 100, tierDrives: 1, activePct: 20,   // tierSel: { "<environment>": [cluster numbers] }
   hcxOn: false, hcxMgr: "default", hcxNe: 1, hcxNeHa: false,
@@ -1241,9 +1241,9 @@ function maxShare(p, xmax, base, ctx, s, floor, cap, ext) {
 // Memory tiering is chosen per cluster position: s.tierSel[Environment number] lists the tiered cluster numbers.
 // ---------- external storage ----------
 // Services and protocols on EVS (Amazon EVS User Guide, "External storage options"): FSx for NetApp ONTAP (NFS v3, NFS v4.1, iSCSI,
-// NVMe/TCP), FSx for OpenZFS (NFS), Everpure Cloud Dedicated (iSCSI, VMFS). Principal storage for a diskless management domain: NFS v3
+// NVMe/TCP) and Everpure Cloud Dedicated (iSCSI, VMFS). Principal storage for a diskless management domain: NFS v3
 // through the VCF Installer; other protocols only through Broadcom's Converge workflow (KB 416270).
-const EXT_SVC = { fsxn: { name: "FSx for NetApp ONTAP", protos: ["nfs3", "nfs41", "iscsi", "nvmetcp"] }, openzfs: { name: "FSx for OpenZFS", protos: ["nfs3"] }, everpure: { name: "Everpure Cloud Dedicated", protos: ["iscsi"] } };
+const EXT_SVC = { fsxn: { name: "FSx for NetApp ONTAP", short: "NetApp", protos: ["nfs3", "nfs41", "iscsi", "nvmetcp"] }, everpure: { name: "Everpure Cloud Dedicated", short: "Everpure", protos: ["iscsi"] } };   // FSx for OpenZFS left out (Dec 2026, David)
 const EXT_PROTO = { nfs3: "NFS v3", nfs41: "NFS v4.1", iscsi: "iSCSI (VMFS)", nvmetcp: "NVMe/TCP (VMFS)" };
 // a cluster's service and protocol: its own (per-cluster scope) or the global ones, kept to what the service supports
 // mgmtDiskless: a diskless management domain's Cluster-1 uses NFS v3 (the VCF Installer deploys only onto NFS v3) unless its protocol is set
@@ -1264,12 +1264,11 @@ const extLabel = (q) => `${(EXT_SVC[q.svc] || EXT_SVC.fsxn).name} (${EXT_PROTO[q
 function storageWarnings(r, s) { NAMES_S = s;
   const w = [], sd = r.sddcs || [];
   sd.forEach((x, i) => { const c = x.clusters[0]; if (!c || x.role === "wld" || !(c.ext >= 1) || !hostById(c.hostId || r.host.id).diskless) return;
-    if (!(c.extProto === "nfs3" && (c.extSvc === "fsxn" || c.extSvc === "openzfs")))
-      w.push({ lvl: "warn", t: `${EN(i + 1)}: the management domain runs on diskless hosts, so its principal datastore is ${extLabel({ svc: c.extSvc, proto: c.extProto })}. The VCF Installer deploys only onto NFS v3 (FSx for NetApp ONTAP or FSx for OpenZFS); another protocol needs Broadcom's Converge workflow, run outside Amazon EVS (KB 416270).` }); });
+    if (!(c.extProto === "nfs3" && c.extSvc === "fsxn"))
+      w.push({ lvl: "warn", t: `${EN(i + 1)}: the management domain runs on diskless hosts, so its principal datastore is ${extLabel({ svc: c.extSvc, proto: c.extProto })}. The VCF Installer deploys only onto NFS v3 (FSx for NetApp ONTAP); another protocol needs Broadcom's Converge workflow, run outside Amazon EVS (KB 416270).` }); });
   const by = r.extBy || [];
   if (by.some(q => q.proto === "nvmetcp")) w.push({ lvl: "info", t: "NVMe/TCP datastores on FSx for NetApp ONTAP need a second-generation file system with 6 or fewer HA pairs." });
   if (by.some(q => q.svc === "everpure")) w.push({ lvl: "info", t: "Everpure Cloud Dedicated is an array you deploy from AWS Marketplace and operate in the same VPC and Availability Zone, on its own subnets (not an EVS VLAN subnet); it presents iSCSI VMFS datastores." });
-  if (by.some(q => q.svc === "openzfs")) w.push({ lvl: "info", t: "FSx for OpenZFS: AWS's EVS guide covers it as NFS v3 principal storage for diskless hosts; check supplemental use with AWS." });
   if (s.extScope === "cluster" && !sd.some(x => x.clusters.some(c => c.ext > 0 && c.ext < 1)) && !by.length) w.push({ lvl: "info", t: "External storage is set per cluster, but no cluster has a share yet: set it under the VCF fleet design card." });
   return w;
 }
@@ -2270,7 +2269,7 @@ function refreshForm() {
       ? "Each cluster's external storage is set in the VCF fleet design card, in its domain (share of its workload storage, and its own service and protocol if it differs). "
       : S.extOn ? `${S.extPct}% of workload storage (VMs and templates) goes to ${EXT_SVC[sv].name} (${EXT_PROTO[cur]}) on every cluster. ` : "")
       + (anyOn || cl ? "vSAN stays the principal storage on hosts with local NVMe and holds the management appliances and the rest; " : `Principal storage is vSAN ${arch.toUpperCase()} on the hosts' local drives (minus memory-tier drives on tiered clusters); `)
-      + "diskless r7i clusters keep all their storage, management included, on external storage. EVS supports FSx for NetApp ONTAP (NFS v3, NFS v4.1, iSCSI, NVMe/TCP), FSx for OpenZFS (NFS) and Everpure Cloud Dedicated (iSCSI). A diskless management domain's principal datastore must be NFS v3 (FSx for NetApp ONTAP or FSx for OpenZFS) to deploy with the VCF Installer.";
+      + "diskless r7i clusters keep all their storage, management included, on external storage. EVS supports FSx for NetApp ONTAP (NFS v3, NFS v4.1, iSCSI, NVMe/TCP) and Everpure Cloud Dedicated (iSCSI). A diskless management domain's principal datastore must be NFS v3 (FSx for NetApp ONTAP or FSx for OpenZFS) to deploy with the VCF Installer.";
   }
   const pf = (n) => policy(arch, st, n).label;
   const pE = (n) => policy("esa", false, n).label, pO = (n) => policy("osa", false, n).label;
@@ -3111,7 +3110,7 @@ function advClusters(r, k, x, budget, dh) {
     if (dl) return `<span class="hint">all (diskless)</span>`;
     const sv = EXT_SVC[o.svc] ? o.svc : "", pr = EXT_SVC[sv || S.extSvc] ? EXT_SVC[sv || S.extSvc].protos : ["nfs3"];
     return `<span class="row excell" style="gap:4px"><input type="number" class="sth${+o.pct > 0 ? " ovr" : ""}" data-expct="${k}:${c}" min="0" max="100" step="5" placeholder="0%" value="${+o.pct > 0 ? +o.pct : ""}" style="width:56px" aria-label="${EN(k)} Cluster-${c} share on external storage (%)">
-      <select data-exsvc="${k}:${c}" class="${sv ? "ovr" : ""}" aria-label="${EN(k)} Cluster-${c} external storage service" style="min-width:0"><option value="">${esc(EXT_SVC[S.extSvc] ? EXT_SVC[S.extSvc].name.replace("FSx for ", "") : "NetApp ONTAP")}</option>${Object.entries(EXT_SVC).filter(([id]) => id !== S.extSvc).map(([id, v]) => `<option value="${id}" ${sv === id ? "selected" : ""}>${esc(v.name.replace("FSx for ", ""))}</option>`).join("")}</select>
+      <select data-exsvc="${k}:${c}" class="${sv ? "ovr" : ""}" aria-label="${EN(k)} Cluster-${c} external storage service" style="min-width:0"><option value="">${esc(EXT_SVC[S.extSvc] ? EXT_SVC[S.extSvc].short : "NetApp")}</option>${Object.entries(EXT_SVC).filter(([id]) => id !== S.extSvc).map(([id, v]) => `<option value="${id}" ${sv === id ? "selected" : ""}>${esc(v.short)}</option>`).join("")}</select>
       ${pr.length > 1 ? `<select data-exproto="${k}:${c}" class="${o.proto ? "ovr" : ""}" aria-label="${EN(k)} Cluster-${c} protocol" style="min-width:0"><option value="">${EXT_PROTO[pr.includes(S.extProto) ? S.extProto : pr[0]].replace(" (VMFS)", "")}</option>${pr.map(q => `<option value="${q}" ${o.proto === q ? "selected" : ""}>${EXT_PROTO[q].replace(" (VMFS)", "")}</option>`).join("")}</select>` : ""}</span>`; };
   return `<div class="strun advl${exC ? " advx" : ""}"><div class="advh"><span>Cluster</span><span>Host type</span>${exC ? "<span>External storage</span>" : ""}<span>Hosts</span></div>` + nums.map(c => {
     const cl = x.clusters[c - 1];
@@ -3874,6 +3873,8 @@ function applySettings(o) {
   if (!["mgmt", "wld", "both"].includes(S.fedScope)) S.fedScope = "mgmt";
   S.fedStandby = Number.isInteger(+S.fedStandby) && +S.fedStandby >= -1 ? +S.fedStandby : 0; S.fedOn = !!S.fedOn;
   S.vlanMtu = Object.fromEntries(Object.entries(src.vlanMtu && typeof src.vlanMtu === "object" ? src.vlanMtu : {}).filter(([k, v]) => VLANS.some(q => q.fn === k) && +v >= 1280 && +v <= 9001).map(([k, v]) => [k, Math.round(+v)]));
+  if (S.extSvc === "openzfs") { S.extSvc = "fsxn"; S.extProto = "nfs3"; }   // FSx for OpenZFS left out (Dec 2026): NetApp over NFS v3, the same capacity
+  for (const e of Object.values(S.extCl || {})) for (const o of Object.values(e || {})) if (o && o.svc === "openzfs") { o.svc = "fsxn"; o.proto = "nfs3"; }
   if (!EXT_SVC[S.extSvc]) S.extSvc = "fsxn";
   if (!EXT_SVC[S.extSvc].protos.includes(S.extProto)) S.extProto = EXT_SVC[S.extSvc].protos[0];
   if (!["wld", "instance", "fleet"].includes(S.envRoleDefault)) S.envRoleDefault = DEFAULTS.envRoleDefault;
@@ -3890,9 +3891,9 @@ function applySettings(o) {
     .map(([k, v]) => [k, Object.fromEntries(Object.entries(v).filter(([c, id]) => +c > 0 && hostById(id)))]).filter(([, v]) => Object.keys(v).length));
   S.sddcRegion = Object.fromEntries(Object.entries(src.sddcRegion && typeof src.sddcRegion === "object" ? src.sddcRegion : {}).filter(([k, v]) => +k > 0 && typeof EVS_REGIONS !== "undefined" && EVS_REGIONS.some(x => x.code === v)));
   // Advanced as saved; a save with per-environment picks opens with it on, so it sizes as it did
-  // Advanced as saved: before Dec 2026 per-environment settings applied only with Advanced on. The toggle is gone (the fleet design card
+  // Advanced as saved: before Dec 2026 per-environment settings applied only with Advanced on (a save without the key is a new one). The toggle is gone (the fleet design card
   // always shows them), so a save with it off drops them and sizes as it did.
-  if (!((src.adv !== undefined && !!src.adv) || [S.sgHosts, S.hostSel, S.sddcRegion].some(x => Object.keys(x || {}).length > 0))) for (const k of ["sgHosts", "hostSel", "sddcRegion", "envRole", "envEdges", "extCl"]) S[k] = {};
+  if (src.adv === false && ![S.sgHosts, S.hostSel, S.sddcRegion].some(x => Object.keys(x || {}).length > 0)) for (const k of ["sgHosts", "hostSel", "sddcRegion", "envRole", "envEdges", "extCl"]) S[k] = {};
   S.adv = true;
   S.fleetSplit = Object.fromEntries(Object.entries(src.fleetSplit && typeof src.fleetSplit === "object" ? src.fleetSplit : {}).filter(([k, v]) => +k > 0 && (v === "even" || v === "fill")));
   S.sizeBy = src.sizeBy === "hosts" ? "hosts" : "workload";

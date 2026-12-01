@@ -376,7 +376,7 @@ test("EVS fleet design card: a fleet's hosts fill environments to 32 or split ev
   assert.doesNotMatch(page, /id="hostscard"|<h2>Environments and clusters<\/h2>|id="adv"/);
   assert.match(page, /data-fhosts="\$\{f\}"/); assert.match(page, /data-addwld="\$\{f\}"/); assert.match(page, /id="addfleet"/); assert.match(page, /id="fleetundo"/); assert.match(page, /data-ename="\$\{k\}"/);
   // a save from before with Advanced off drops its per-environment settings (they weren't used), with it on keeps them
-  assert.match(page, /if \(!\(\(src\.adv !== undefined && !!src\.adv\) \|\| \[S\.sgHosts, S\.hostSel, S\.sddcRegion\]\.some\(x => Object\.keys\(x \|\| \{\}\)\.length > 0\)\)\) for \(const k of \["sgHosts", "hostSel", "sddcRegion", "envRole", "envEdges", "extCl"\]\) S\[k\] = \{\};/);
+  assert.match(page, /if \(src\.adv === false && !\[S\.sgHosts, S\.hostSel, S\.sddcRegion\]\.some\(x => Object\.keys\(x \|\| \{\}\)\.length > 0\)\) for \(const k of \["sgHosts", "hostSel", "sddcRegion", "envRole", "envEdges", "extCl"\]\) S\[k\] = \{\};/);
 });
 
 test("EVS Auto defaults (Dec 2026): management domain, workload domain NSX Manager, what Federation joins", () => {
@@ -412,4 +412,11 @@ test("EVS Place in a domain's own clusters; slots for policies and outside sites
   assert.match(page, /\["own:" \+ \(i \+ 1\), `\$\{sddcLabel\(i \+ 1\)\} · own clusters`\]/);
   for (const k of ["policyFleet", "policyEnv", "policyCl", "sites"]) assert.ok(k in api.DEFAULTS, k);
   assert.match(page, /"policyEnv", "policyCl"\];/, "policy slots renumber with the environments");
+});
+
+test("EVS external storage: NetApp and Everpure only, short names on the page; a save on FSx for OpenZFS loads on NetApp over NFS v3", () => {
+  assert.match(page, /const EXT_SVC = \{ fsxn: \{ name: "FSx for NetApp ONTAP", short: "NetApp",[^\n]*everpure: \{ name: "Everpure Cloud Dedicated", short: "Everpure"/);
+  assert.doesNotMatch(page, /<option value="openzfs"|q\.svc === "openzfs"/);
+  assert.match(page, /<option value="fsxn" title="Amazon FSx for NetApp ONTAP">NetApp<\/option><option value="everpure" title="Everpure Cloud Dedicated">Everpure<\/option>/);
+  assert.match(page, /if \(S\.extSvc === "openzfs"\) \{ S\.extSvc = "fsxn"; S\.extProto = "nfs3"; \}/);
 });
