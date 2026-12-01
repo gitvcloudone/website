@@ -6,8 +6,16 @@
   <atom:link href="https://vcloudone.com/feed.xml" rel="self" type="application/rss+xml"/>
   <description>David Chung on AI, cloud and infrastructure</description>
   <language>en-us</language>
-  <lastBuildDate>Mon, 30 Nov 2026 12:00:00 +0000</lastBuildDate>
+  <lastBuildDate>Tue, 01 Dec 2026 12:00:00 +0000</lastBuildDate>
   <image><url>https://vcloudone.com/vcloudone_button.png</url><title>vCloudOne</title><link>https://vcloudone.com/</link></image>
+  <item>
+    <title>Deploying Amazon EVS with an AI agent: a hands-on guide to the EVS Agent Skill</title>
+    <link>https://vcloudone.com/articles/evs-agent-skill/</link>
+    <guid isPermaLink="true">https://vcloudone.com/articles/evs-agent-skill/</guid>
+    <pubDate>Tue, 01 Dec 2026 12:00:00 +0000</pubDate>
+    <category>Hyperscalers</category><category>VMware</category><category>AI</category>
+    <description>The Amazon EVS Agent Skill turns the EVS Deployment Orchestrator into a guided conversation: your AI agent checks your account, writes and validates the blueprint, waits for your approval, then launches and watches a full VCF 9 deployment. Here&#x27;s how it works, step by step, with the commands behind each phase.</description>
+  </item>
   <item>
     <title>VMware HyperArmor is now generally available</title>
     <link>https://vcloudone.com/updates/#vmware-hyperarmor-ga</link>
@@ -239,14 +247,6 @@
     <pubDate>Thu, 11 Jun 2026 12:00:00 +0000</pubDate>
     <category>Hyperscalers</category><category>VMware</category>
     <description>First-generation ve1 nodes on Google Cloud VMware Engine are being retired in batches, one placement group at a time. Targeted end-of-life notices started in Q1 2026, and the first batches reach end of life by Q1 2027. On May 15 a migration guide was published. Each notice comes with its own…</description>
-  </item>
-  <item>
-    <title>You can now take EVS VCF issues straight to Broadcom</title>
-    <link>https://vcloudone.com/updates/#evs-broadcom-support</link>
-    <guid isPermaLink="true">https://vcloudone.com/updates/#evs-broadcom-support</guid>
-    <pubDate>Tue, 26 May 2026 12:00:00 +0000</pubDate>
-    <category>Hyperscalers</category><category>VMware</category>
-    <description>Until now every Amazon EVS support case went through AWS, whatever the problem was. Now customers with an active VCF subscription can also open VCF software cases directly with Broadcom. How the two paths split: AWS Support still covers everything: EC2 hosts, VPC networking, the EVS service and…</description>
   </item>
 </channel>
 </rss>
