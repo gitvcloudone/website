@@ -5,11 +5,13 @@ type: update
 product: vcf
 topics: vmware
 sources:
+  - William Lam on X: VMware HyperArmor has officially GA'ed | https://x.com/lamw/status/2127582764778287196
+  - VMware: VMware HyperArmor product page | https://www.vmware.com/products/security/hyperarmor
   - VCF blog: Proactive Defense: Enhancing Hypervisor Security in the AI Era | https://blogs.vmware.com/cloud-foundation/2026/10/13/proactive-hypervisor-defense-introducing-vmware-hyperarmor/
   - Broadcom: Broadcom Introduces VMware HyperArmor, Expanding Hypervisor Security and Protections for VMware Cloud Foundation | https://www.broadcom.com/company/news/product-releases/64761
   - VMware: VMware HyperArmor solution brief | https://www.vmware.com/docs/vmw-hyperarmor-solution-brief
 ---
-VMware HyperArmor is now generally available. It's a security layer for the ESX hypervisor in VCF and VVF environments, first announced in October, and it protects the host itself rather than the VMs running on it. It works with ESX 8.x and later.
+VMware HyperArmor is now generally available, as Broadcom's William Lam shared today. It's a security layer for the ESX hypervisor in VCF and VVF environments, first announced in October, and it protects the host itself rather than the VMs running on it. It works with ESX 8.x and later, so it covers vSphere 8 hosts that haven't moved to VCF 9 yet as well as new VCF 9.0 and 9.1 environments.
 
 The headline feature is virtual patching at the host. When a hypervisor vulnerability is disclosed, there's usually a gap of days or weeks before you've tested the patch and rolled it out to every host. HyperArmor closes that gap by watching process execution on the host and blocking the actions an exploit needs, with no reboot and no upgrade. Broadcom points to how fast that window has shrunk: the Cloud Security Alliance put the average time from disclosure to exploitation at 32 days in 2022 and 5 days in 2023. Virtual patching doesn't replace the real patch. It buys your team time to test it properly, and it complements the network-layer virtual patching that vDefend already does.
 
