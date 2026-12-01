@@ -1,4 +1,4 @@
-// The EVS Sizing page (evs-sizing/index.html) as it was before the Dec 2026 rebuild: its sizing engine and RVTools
+// The EVS Sizing page as it was before the Dec 2026 rebuild (a copy in engine/baseline/evs-legacy.html): its sizing engine and RVTools
 // reader, evaluated unchanged in their own context, run on the sanitized RVTools exports the way the page does
 // (rebuildRV → size). Golden outputs in engine/fixtures/_rvtools/golden-evs/ lock those numbers, so the rebuilt page
 // can be checked against them and every difference called out.
@@ -7,7 +7,9 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { canonical } from "./harness.mjs";
 
-const PAGE = fileURLToPath(new URL("../../evs-sizing/index.html", import.meta.url));
+// the page as it was before the rebuild, kept here so its locked numbers stay reproducible
+const PAGE = fileURLToPath(new URL("./evs-legacy.html", import.meta.url));
+const NEW_PAGE = fileURLToPath(new URL("../../evs-sizing/index.html", import.meta.url));
 const NAMES = ["DEFAULTS", "HOSTS", "PROFILES", "size", "breakEven", "parseRVTools", "buildGroups", "workloadTotals"];
 
 /** The script blocks that hold the engine (size) and the RVTools reader (parseRVTools, buildGroups). */
@@ -65,4 +67,27 @@ export function runEvs(api, kase, files) {
   const byHost = api.HOSTS.map(h => { const rr = api.size(S, groups, { hostId: h.id }); return [h.id, rr.hosts, rr.n, rr.clusters, rr.cores, rr.licCores, rr.limiter]; });
   const be = api.breakEven(S, groups, S.hostType);
   return canonical({ totals: api.workloadTotals(groups), groups: groups.map(g => [g.name, g.values]), result: r, byHost, breakEven: be });
+}
+
+// ----- The rebuilt page (evs-sizing/index.html, built on the VMC sizer's engine) -----
+const NEW_NAMES = ["DEFAULTS", "CLASSIC", "PERF_NEUTRAL", "HOSTS", "PROFILES", "size", "breakEven", "hostCapacity", "parseRVTools", "buildGroups", "workloadTotals"];
+export function evsNewSource(html = readFileSync(NEW_PAGE, "utf8")) {
+  const blocks = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+  const src = blocks.find(b => /\nfunction size\(s, groups, opts = \{\}\)/.test(b));
+  if (!src) throw new Error("EVS engine script not found");
+  return src;
+}
+export function loadEvsNew(html) {
+  const ctx = vm.createContext({ console, Math, JSON, Number, String, Object, Array, Set, Map, RegExp, Date, Infinity, NaN, isFinite, parseFloat, parseInt });
+  vm.runInContext(`${evsNewSource(html)}\n;globalThis.__api = { ${NEW_NAMES.map(n => `${n}: typeof ${n} === "undefined" ? undefined : ${n}`).join(", ")} };`, ctx, { filename: "evs-sizing/index.html#engine" });
+  return ctx.__api;
+}
+// the old page's settings in the new engine: its own values (CLASSIC) and every host type at 1.00, as the old page sized
+export function oldToNew(api, old) {
+  const o = { ...old };
+  if (o.spares !== undefined) { o.haSpare = o.spares; delete o.spares; }
+  if (o.storageBasis !== undefined) { o.storPct = o.storageBasis === "allocated" ? 100 : 0; delete o.storageBasis; }
+  // the old "workload clusters per instance" is the new "clusters per environment" less the management cluster
+  if (+o.wlClusters > 0) o.wlClusters = +o.wlClusters + (o.mgmtCluster === "shared" ? 0 : 1);
+  return { ...api.DEFAULTS, ...api.CLASSIC, hostPerf: { ...api.PERF_NEUTRAL }, tierSel: {}, azSel: {}, customer: "", region: "", notes: "", ...o };
 }
