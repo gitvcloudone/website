@@ -1,6 +1,6 @@
-# Amazon EVS Advanced Sizer
+# Amazon EVS Advanced Designer
 
-A free, browser-only sizing tool for VMware Cloud Foundation on Amazon Elastic VMware Service (EVS). It works in two directions:
+A free, browser-only design and sizing tool for VMware Cloud Foundation on Amazon Elastic VMware Service (EVS). It works in two directions:
 
 - **Workload-based:** import RVTools exports (or type totals) and get the hosts, EVS environments and clusters the workload needs.
 - **Host-based:** set the hosts per cluster and an average VM size, and get how many VMs fit.
@@ -10,7 +10,7 @@ Live page: <https://vcloudone.com/evs-sizing/> · Source: [`evs-sizing/`](../../
 Everything runs in the browser. RVTools files and settings are never uploaded; the sizing is kept in the browser's local storage
 until you start a new one.
 
-Since December 2026 the page is built on the [VMware Cloud on AWS Advanced Sizer](../vmc-sizer/README.md)'s engine, with EVS's
+Since December 2026 the page is built on the [VMware Cloud on AWS Advanced Designer](../vmc-sizer/README.md)'s engine, with EVS's
 own limits. The [change log](CHANGELOG.md) lists every result that moved in the rebuild.
 
 ## Documents

@@ -1,4 +1,4 @@
-# Change log: Amazon EVS Advanced Sizer
+# Change log: Amazon EVS Advanced Designer
 
 Every change to the sizer (`evs-sizing/`), newest first. Each entry says whether **results** (host counts, environments, VMs
 that fit) move. Dates are when the change went live on vcloudone.com.
@@ -6,16 +6,25 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
-## 1 Dec 2026: NSX Federation
+## 1 Dec 2026: renamed Amazon EVS Advanced Designer, NSX Federation
+
+**Changed**
+- Renamed **Amazon EVS Advanced Designer** (it was Amazon EVS Advanced Sizer): the page, reports, Excel, disclaimer, and the site's menus,
+  footer and front page ("EVS Advanced Designer"). The address stays `/evs-sizing/`, and saved sizings load as before.
 
 **Added**
-- NSX Federation (VCF fleet design card, off by default): a 3-node Global Manager cluster (Auto Medium, or Large) in environment 1's management
-  domain and a standby cluster in another location (Auto: the next management domain, else environment 2, else another site not sized here),
-  counted in that environment's Cluster-1. Every Edge node gets a remote tunnel endpoint (RTEP) on the environment's Expansion 1 VLAN subnet.
-- The network diagram, VLAN tables, topology, report (design decision and an NSX Federation part of the network section) and Excel (Network
-  sheet) show the Global Managers, RTEPs and locations. Checks: 500 ms round trip, no NAT between RTEPs, RTEP MTU, an Edge pair in every location.
+- NSX Federation (VCF fleet design card, off by default). Broadcom federates domains of one type only, so **Federate** picks the management
+  domains (default), the workload domains, or both as two federations, each with its own 3-node Global Manager cluster (Auto Medium, or
+  Large). The active cluster runs in environment 1's management domain (management domains) or the first federated workload domain's
+  owning management domain; the standby in another management domain (Auto: the next one, else another site not sized here), counted in
+  that environment's Cluster-1. Workload domains on a shared NSX Manager are one location. Every Edge node in a federated location gets a
+  remote tunnel endpoint (RTEP) on the environment's Expansion 1 VLAN subnet; environments outside the federation get none.
+- The network diagram, VLAN tables, topology, report (design decision and an NSX Federation part of the network section with each
+  federation's locations) and Excel (Network sheet) show the Global Managers, RTEPs and locations. Checks: 500 ms round trip, no NAT between
+  RTEPs, RTEP MTU, an Edge pair in every location, one location here, workload domains sharing an NSX Manager, no workload domain to federate.
 
-**Results**: unchanged unless NSX Federation is turned on (then +18 vCPU, 72 GB and 900 GB per Medium Global Manager cluster).
+**Results**: unchanged unless NSX Federation is turned on (then +18 vCPU, 72 GB and 900 GB per Medium Global Manager cluster in the
+management domain that runs it).
 
 ## 1 Dec 2026: fleet topology, reports and Excel
 
