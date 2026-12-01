@@ -325,8 +325,8 @@ SIDEBAR = """<aside class="side">
   </div>
   <div class="box">
     <h4>Tools</h4>
-    <a class="item" href="/evs-sizing/"><span><b>EVS Sizing</b><small>Hosts and clusters for Amazon EVS</small></span><i>&rarr;</i></a>
-    <a class="item" href="/vmc-sizing/"><span><b>VMC Sizing</b><small>SDDCs and hosts for VMware Cloud on AWS</small></span><i>&rarr;</i></a>
+    <a class="item" href="/evs-sizing/"><span><b>EVS Advanced Designer</b><small>Design and sizing for Amazon EVS</small></span><i>&rarr;</i></a>
+    <a class="item" href="/vmc-sizing/"><span><b>VMC Advanced Designer</b><small>Design and sizing for VMware Cloud on AWS</small></span><i>&rarr;</i></a>
     <a class="item" href="/vcf-sizing/"><span><b>VCF Sizing</b><small>Fleets and clusters on your own hardware</small></span><i>&rarr;</i></a>
     <a class="item" href="/evs-guide/"><span><b>EVS deployment guide</b><small>Prerequisites, Terraform, validator</small></span><i>&rarr;</i></a>
   </div>
@@ -401,10 +401,10 @@ def write(rel, text, sitemap=True):
 
 # ── pages ────────────────────────────────────────────────────────────────────
 TOOLS = [
-    ("evs", "/evs-sizing/", "EVS Sizing", "Hosts and clusters for Amazon EVS on i4i, i7i or r7i.",
-     ["RVTools import or manual totals", "VCF cores for BYOL licensing", "Memory tiering and FSx for ONTAP"],
+    ("evs", "/evs-sizing/", "EVS Advanced Designer", "VCF fleet, network and host design and sizing for Amazon EVS on i4i, i7i or r7i.",
+     ["RVTools import or manual totals", "VCF fleet, EVS network and NSX design", "Word, PDF and Excel design report"],
      '<path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"/><rect x="3" y="4" width="18" height="16" rx="2.5"/>'),
-    ("vmc", "/vmc-sizing/", "VMC Sizing", "SDDCs, clusters and hosts for VMware Cloud on AWS.",
+    ("vmc", "/vmc-sizing/", "VMC Advanced Designer", "SDDC, cluster, storage and host design and sizing for VMware Cloud on AWS.",
      ["Stretched or single AZ per SDDC", "Placement and DR per workload group", "Topology diagram and Excel export"],
      '<path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.5a4 4 0 0 1-.5 9.5H7z" stroke-linejoin="round"/>'),
     ("vcf", "/vcf-sizing/", "VCF Sizing", "Fleets, domains and clusters on your own hardware.",

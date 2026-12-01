@@ -1,4 +1,4 @@
-# User guide: VMware Cloud on AWS Advanced Sizer
+# User guide: VMware Cloud on AWS Advanced Designer
 
 This guide walks through the sizer card by card. The left column holds the inputs; the right column shows the results and
 updates as you type. On a phone the results follow the inputs, and wide tables scroll sideways inside their card.
@@ -361,7 +361,7 @@ At the bottom of the results:
 | Report (Word) | A `.docx` report: executive summary, workload, sizing assumptions, recommended configuration with the topology diagram, resource demand and the deciding factor with the "limited by" chart, the capacity breakdown chart (totals and per cluster) with Broadcom-style *Total resources and usage* tables (consumed: workloads and SDDC appliances; reserved: headroom, HA admission control, system overheads, slack, vSAN overheads; free; total, for cores, memory and storage), options compared, management and add-ons, checks and sources. The host-based report is shorter but has the same three pictures. Pictures are always in the light colours, whatever theme the page is in. |
 | Report (PDF) | The same report, with the pictures as sharp vector graphics, in your browser's print dialog: choose *Save as PDF*. The topology is one figure per SDDC (a very large SDDC continues in a second figure), so no figure breaks across pages. |
 
-Every page of the report has a header with the vCloudOne wordmark and "Created with VMware Cloud on AWS Advanced Sizer on
+Every page of the report has a header with the vCloudOne wordmark and "Created with VMware Cloud on AWS Advanced Designer on
 vCloudOne.com", and a footer with the customer, the report name and "Page X of Y". In the PDF these need Chrome or Edge.
 
 The diagram downloads (SVG, PNG) are on the Topology card.

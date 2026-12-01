@@ -1,4 +1,4 @@
-# Architecture: Amazon EVS Advanced Sizer
+# Architecture: Amazon EVS Advanced Designer
 
 How the EVS sizer is built and how to change it safely. It shares its design with the VMware Cloud on AWS sizer, so the
 [VMC architecture](../vmc-sizer/architecture.md) explains the engine pipeline, per-host capacity, `sizeCluster`, host-based
@@ -48,6 +48,7 @@ update the tag in `index.html` (a test checks it).
   clusters carry `ext`, `extSvc`, `extProto`, `extTiB`; `extByOf` totals by service.
 - **Network (page code):** `VLANS`, `vlanNeeds`, `cidrFit`, `networkWarnings`, `networkSvg`, `vlanTable`. Topology: `diagramSvg` with
   `domainNames` and `domainApps`. Report and Excel get `designData(r)`; `report.js` `designBlocks` builds the sections.
+- **NSX Federation:** `fedOf(s, n)` returns one set per federation (`fedScope`: mgmt, wld or both), each with its locations from `fedLocations` (management domains, or workload domains with workload domains on a shared NSX Manager grouped as one), the active and standby environments and `rtep(k)`; `mgmtLoad` adds each Global Manager cluster (`GM_NODES`, `NSX_SIZES`) to its environment (the plan's environment count comes from `s._fleet.n`); `fleetMark` sets `x.rtep`, and `vlanNeeds` puts the RTEPs on Expansion 1 only there (`vlanName`, `vlanUse`). A test checks that no federation joins a management domain with a workload domain.
 - **Saved sizings:** before settings v3 they load with `PRE_FLEET` (every environment an instance, no Log Management, no Edges).
 
 ## 3. Policy defaults and presets

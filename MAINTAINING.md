@@ -28,11 +28,11 @@ date with the source, so always run `npm run build` and commit its output with y
 | Change the easy button (options, vSAN floor) | `studio/src/easy.ts` | Its options must meet every Required and Recommended rule (tested) |
 | Change a guided step's screen | `studio/src/guided.ts`, fields in `studio/src/fields.ts`, step list in `studio/src/flow.ts` | Tests, then look at the page |
 | Change the Expert view | `studio/src/expert.ts` | Same |
-| VMC Sizing: new SDDC release | `VMC_SDDC_VERSION` in `vmc-sizing/regions.js` (version and release date), then check limits and host types against the release notes | Tests |
-| VMC Sizing: add or change an AWS region (or which regions offer i7i, support stretched clusters or need opt-in) | `vmc-sizing/regions.js`: one line per region from Broadcom's region grid, and the verified date at the top; then update the `?v=` tag on `regions.js` in `vmc-sizing/index.html` (first 8 characters of its SHA-1, `sha1sum vmc-sizing/regions.js`) | Tests check every entry, the count and the tag |
+| VMC Advanced Designer (`vmc-sizing/`): new SDDC release | `VMC_SDDC_VERSION` in `vmc-sizing/regions.js` (version and release date), then check limits and host types against the release notes | Tests |
+| VMC Advanced Designer (`vmc-sizing/`): add or change an AWS region (or which regions offer i7i, support stretched clusters or need opt-in) | `vmc-sizing/regions.js`: one line per region from Broadcom's region grid, and the verified date at the top; then update the `?v=` tag on `regions.js` in `vmc-sizing/index.html` (first 8 characters of its SHA-1, `sha1sum vmc-sizing/regions.js`) | Tests check every entry, the count and the tag |
 | VMC Advanced Sizer preview (`vmc-adv-sizer/`): any change | The preview's own copies: `vmc-adv-sizer/index.html`, `regions.js`, `report.js` (update the `?v=` tags after editing the last two); notes and change log in `docs/vmc-adv-sizer/` | `engine/test/vmc-adv.test.ts` |
-| VMC Sizing: change the report (`vmc-sizing/report.js`: sections, pictures, branding) | `vmc-sizing/report.js`; then update the `?v=` tag on both `import("./report.js?v=…")` lines in `vmc-sizing/index.html` (first 8 characters of `sha1sum vmc-sizing/report.js`), so browsers load the new file | A test checks the tag matches the file |
-| VMC Sizing: change the sizing policy defaults or presets | `DEFAULTS` (engine script), `BROADCOM_SIZER` and `CONSERVATIVE` in `vmc-sizing/index.html`, plus the copies in `engine/baseline/vmc.mjs` | Golden tests flag every sizing that moves; re-record only if intended |
+| VMC Advanced Designer (`vmc-sizing/`): change the report (`vmc-sizing/report.js`: sections, pictures, branding) | `vmc-sizing/report.js`; then update the `?v=` tag on both `import("./report.js?v=…")` lines in `vmc-sizing/index.html` (first 8 characters of `sha1sum vmc-sizing/report.js`), so browsers load the new file | A test checks the tag matches the file |
+| VMC Advanced Designer (`vmc-sizing/`): change the sizing policy defaults or presets | `DEFAULTS` (engine script), `BROADCOM_SIZER` and `CONSERVATIVE` in `vmc-sizing/index.html`, plus the copies in `engine/baseline/vmc.mjs` | Golden tests flag every sizing that moves; re-record only if intended |
 | Change what the design file holds | `engine/src/design/document.ts`, with a migration in `engine/src/design/migrations.ts` and a bumped format version | Add a fixture in `engine/fixtures/designs/`; old files must still open |
 | Change what the design document (HLD) says | `studio/src/hld.ts`: one content model that the page preview, Word and PDF all render | Tests check every section is there with no blanks; open the Word file to look |
 | Change the prerequisite checklist | `studio/src/prereqs.ts` (items by owning team, and when each counts as Done) | Tests |
@@ -73,4 +73,4 @@ itself is public, so only add files that are fully sanitized. `npm run golden:re
 
 ## Don't touch from here
 
-The blog (`blog/`, see `blog/AGENTS.md`), and the EVS Sizing and VCF Sizing pages. VMC Sizing is changed only on request (see the rows above).
+The blog (`blog/`, see `blog/AGENTS.md`), and the EVS Advanced Designer (`evs-sizing/`) and VCF Sizing pages. VMC Advanced Designer is changed only on request (see the rows above).

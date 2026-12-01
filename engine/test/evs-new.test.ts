@@ -93,8 +93,8 @@ test("EVS rebuilt: the page names EVS, not VMC, and loads its own data and repor
     assert.ok(used.length > 0 && used.every(t => t === tag), `${f}: update its ?v= tag in evs-sizing/index.html`);
   }
   const body = page.replace(/<!-- vc:nav -->[\s\S]*?<!-- \/vc:nav -->|<!-- vc:footer -->[\s\S]*?<!-- \/vc:footer -->/g, "");
-  assert.doesNotMatch(body, /VMC hosts|not yet on VMC|VMC_sizing|"VMware Cloud on AWS Advanced Sizer"/);
-  assert.match(page, /<title>Amazon EVS Advanced Sizer/);
+  assert.doesNotMatch(body, /VMC hosts|not yet on VMC|VMC_sizing|"VMware Cloud on AWS Advanced Designer"/);
+  assert.match(page, /<title>Amazon EVS Advanced Designer/);
 });
 
 test("EVS rebuilt: the management cluster counts as set only when a host count is typed", () => {
@@ -192,8 +192,8 @@ test("EVS fleet design: the diagram tells fleet managers, instances and workload
   assert.match(page, /\{ name: `WLD-\$\{n\}`, pre: `wld\$\{n\}` \}/);
   assert.match(page, /edge-\$\{q\.edge \+ 1\}/);
   const report = readFileSync(new URL("../../evs-sizing/report.js", import.meta.url), "utf8");
-  assert.match(report, /export const DISCLAIMER = "Amazon EVS Advanced Sizer is an independent tool by vCloudOne\. It is not an official AWS or Broadcom tool/);
-  assert.match(report, /cover: "Created with the Amazon EVS Advanced Sizer on vCloudOne\.com \(vcloudone\.com\/evs-sizing\)\. " \+ DISCLAIMER/);
+  assert.match(report, /export const DISCLAIMER = "Amazon EVS Advanced Designer is an independent tool by vCloudOne\. It is not an official AWS or Broadcom tool/);
+  assert.match(report, /cover: "Created with the Amazon EVS Advanced Designer on vCloudOne\.com \(vcloudone\.com\/evs-sizing\)\. " \+ DISCLAIMER/);
   assert.equal((report.match(/p\("Disclaimer\. " \+ DISCLAIMER\)/g) || []).length, 2, "both reports end with it");
   assert.match(page, /\["Disclaimer", DISCLAIMER\]/);
   assert.equal((page.match(/\+ disclaimerCard\(\)/g) || []).length, 4, "every results view shows it");
@@ -253,4 +253,68 @@ test("EVS reports and Excel: fleet design, external storage and network sections
   assert.match(page, /"Fleet design"\);/); assert.match(page, /"Network"\);/);
   assert.equal((page.match(/design: designData\(r\)/g) || []).length, 2);
   assert.match(page, /topology: diagramSvg\(r, 680, \{ print: true \}\), network: networkSvg\(r, 680, \{ print: true \}\)/);
+});
+
+// ---------- NSX Federation (Dec 2026) ----------
+test("EVS NSX Federation: management domains by default, Global Manager active in environment 1, off by default", () => {
+  const G3 = [{ ...G[0], values: { vms: 3000, vcpu: 12000, vramGiB: 48000, usedTiB: 300, allocTiB: 300, templTiB: 0 } }];
+  const gm = (r: any) => Array.from(r.sddcs, (x: any) => Array.from(x.mgmt.items).filter((q: any) => q.kind === "fed").map((q: any) => q.name).join("+")).join("|");
+  assert.equal(api.DEFAULTS.fedOn, false); assert.equal(api.DEFAULTS.fedScope, "mgmt");
+  assert.equal(gm(api.size(S(), G3)), "||");
+  const r = api.size(S({ fedOn: true, envRoleDefault: "instance" }), G3);
+  assert.equal(gm(r), "NSX Global Manager for management domains (active, 3 x Medium)|NSX Global Manager for management domains (standby, 3 x Medium)|");
+  const ia = r.sddcs[0].mgmt.items.find((q: any) => q.kind === "fed");
+  assert.deepStrictEqual([ia.vcpu, ia.ram, ia.disk], [18, 72, 900]);
+  assert.equal(gm(api.size(S({ fedOn: true, envRoleDefault: "instance", fedGm: "large", fedStandby: 3 }), G3)), "NSX Global Manager for management domains (active, 3 x Large)||NSX Global Manager for management domains (standby, 3 x Large)");
+  const solo = api.size(S({ fedOn: true, envRoleDefault: "instance", fedStandby: -1 }), G3);
+  assert.ok(!gm(solo).includes("standby"), "another site: the standby isn't sized here");
+  assert.ok(r.warnings.some((w: any) => /NSX Federation of the management domains: 3 locations here/.test(w.t)));
+  assert.ok(api.size(S({ fedOn: true, envRoleDefault: "instance", edgePairs: 0 }), G3).warnings.some((w: any) => /needs an Edge cluster with RTEPs in every location/.test(w.t)));
+});
+
+test("EVS NSX Federation never joins a management domain with a workload domain", () => {
+  const G3 = [{ ...G[0], values: { vms: 3000, vcpu: 12000, vramGiB: 48000, usedTiB: 300, allocTiB: 300, templTiB: 0 } }];
+  const fed = (o: any) => api.fedOf({ ...api.DEFAULTS, fedOn: true, ...o }, 3);
+  for (const envRoleDefault of ["wld", "instance", "fleet"]) for (const fedScope of ["mgmt", "wld", "both"]) for (const wldNsx of ["dedicated", "shared"]) for (const fedStandby of [0, 2, 3, -1]) {
+    const o = { envRoleDefault, fedScope, wldNsx, fedStandby }, f = fed(o);
+    for (const t of f.sets) {
+      for (const k of t.envs) assert.equal(api.roleOf(o, k) === "wld", t.type === "wld", `${JSON.stringify(o)}: environment ${k} in the ${t.label} federation`);
+      if (t.standby > 0) { assert.notEqual(api.roleOf(o, t.standby), "wld", "a standby Global Manager runs in a management domain"); assert.notEqual(t.standby, t.active); }
+    }
+  }
+  // the default layout (environments 2 and up are workload domains of environment 1): management-domain federation has one location here
+  // and the standby goes to another site, not to a workload domain
+  const d = fed({}); assert.deepStrictEqual([Array.from(d.sets[0].envs), d.sets[0].active, d.sets[0].standby], [[1], 1, -1]);
+  assert.equal(d.rtep(2), false);
+  const r = api.size(S({ fedOn: true }), G3);
+  assert.equal(r.sddcs.length, 3);
+  assert.deepStrictEqual(Array.from(r.sddcs, (x: any) => x.rtep), [true, false, false], "RTEPs only on federated locations");
+  // workload domains: dedicated NSX Managers are each a location; the Global Managers run in the owning management domain
+  const w = api.size(S({ fedOn: true, fedScope: "wld" }), G3);
+  assert.deepStrictEqual(Array.from(w.sddcs, (x: any) => x.rtep), [false, true, true]);
+  assert.match(Array.from(w.sddcs[0].mgmt.items, (q: any) => q.name).join(";"), /NSX Global Manager for workload domains \(active, 3 x Medium\)/);
+  assert.ok(!w.sddcs[1].mgmt.items.some((q: any) => q.kind === "fed"), "no Global Manager on a workload domain's Cluster-1");
+  // shared NSX Manager: one location, and the page says why
+  const sh = api.size(S({ fedOn: true, fedScope: "wld", wldNsx: "shared" }), G3);
+  assert.ok(sh.warnings.some((q: any) => /share one NSX Manager, so they're one Federation location/.test(q.t)));
+  assert.ok(sh.warnings.some((q: any) => /workload domains with one location here/.test(q.t)));
+  // both: two Global Manager clusters in environment 1
+  const b = api.size(S({ fedOn: true, fedScope: "both" }), G3);
+  assert.equal(b.sddcs[0].mgmt.items.filter((q: any) => q.kind === "fed").length, 2);
+  assert.deepStrictEqual(Array.from(b.sddcs, (x: any) => x.rtep), [true, true, true]);
+  // no workload domain to federate
+  assert.ok(api.size(S({ fedOn: true, fedScope: "wld", envRoleDefault: "instance" }), G3).warnings.some((q: any) => /no workload domain to federate/.test(q.t)));
+});
+
+test("EVS NSX Federation: RTEP on Expansion 1, the diagram, report and Excel say so", () => {
+  assert.match(page, /expansionVlan1: x\.rtep \? nodes : 0/);
+  assert.match(page, /<select id="fedScope" data-k="fedScope"><option value="mgmt">Management domains<\/option><option value="wld">Workload domains<\/option>/);
+  assert.match(page, /NSX Federation remote tunnel endpoints \(RTEP\), one per Edge node/);
+  assert.match(page, /Edge RTEPs \(Expansion 1\) tunnel between locations over the Transit Gateway/);
+  assert.match(page, /<input type="checkbox" id="fedOn" data-k="fedOn"> NSX Federation/);
+  assert.match(page, /\["NSX Federation", ""\]/);
+  const report = readFileSync(new URL("../../evs-sizing/report.js", import.meta.url), "utf8");
+  assert.match(report, /NSX Federation\. Each federation joins domains of one type/);
+  assert.match(report, /Design decision: NSX Federation of the \$\{q\.label\}/);
+  assert.equal((report.match(/\["NSX Federation", S\.fedOn/g) || []).length, 2);
 });

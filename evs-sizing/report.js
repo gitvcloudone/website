@@ -1,4 +1,4 @@
-// Amazon EVS Advanced Sizer (built on the VMware Cloud on AWS sizer's report): the ranked recommendation across host types and storage, and the sizing report (one content
+// Amazon EVS Advanced Designer (built on the VMware Cloud on AWS sizer's report): the ranked recommendation across host types and storage, and the sizing report (one content
 // model, rendered by VCF Design Studio's exporters to Word and to HTML for printing to PDF). Pure functions:
 // the page passes its engine (size, HOSTS) and state in; tested with the page's own engine on real exports.
 
@@ -12,7 +12,7 @@ const LIMIT = { CPU: "CPU", RAM: "memory", Storage: "storage", VMs: "the VMs-per
  *  cores. The first is recommended; older-generation hosts are alternatives, recommended only where the newer one isn't offered. */
 /** @param {(hostId: string) => boolean} [offered] */
 // The disclaimer on the page, in the report (cover and end) and in Excel
-export const DISCLAIMER = "Amazon EVS Advanced Sizer is an independent tool by vCloudOne. It is not an official AWS or Broadcom tool and is not affiliated with, endorsed by or supported by Amazon Web Services or Broadcom. Results are estimates based on public documentation and the inputs you provide. Validate every design against current AWS and Broadcom documentation, and confirm sizing, limits and quotas with your account team before you order. Amazon EVS, AWS, VMware and VCF are trademarks of their respective owners.";
+export const DISCLAIMER = "Amazon EVS Advanced Designer is an independent tool by vCloudOne. It is not an official AWS or Broadcom tool and is not affiliated with, endorsed by or supported by Amazon Web Services or Broadcom. Results are estimates based on public documentation and the inputs you provide. Validate every design against current AWS and Broadcom documentation, and confirm sizing, limits and quotas with your account team before you order. Amazon EVS, AWS, VMware and VCF are trademarks of their respective owners.";
 
 export function rankOptions(size, HOSTS, S, groups, offered = (hostId) => true) {
   const fsxPct = S.extOn ? S.extPct : 100;
@@ -120,9 +120,9 @@ function topoFigs(r, topo, S) {
 // The report's branding: a header on every page (wordmark, and the credit with a link), "Page X of Y" in the footer, the cover line
 export const BRAND = {
   mark: [{ text: "vCloud", color: "#0f1923" }, { text: "One", color: "#ff9900" }],
-  credit: "Created with Amazon EVS Advanced Sizer on",
+  credit: "Created with Amazon EVS Advanced Designer on",
   link: { text: "vCloudOne.com", url: "https://vcloudone.com/vmc-sizing/" },
-  cover: "Created with the Amazon EVS Advanced Sizer on vCloudOne.com (vcloudone.com/evs-sizing). " + DISCLAIMER,
+  cover: "Created with the Amazon EVS Advanced Designer on vCloudOne.com (vcloudone.com/evs-sizing). " + DISCLAIMER,
 };
 const plain = (t) => String(t).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
@@ -143,6 +143,7 @@ function designBlocks(design, S) {
     table(["Fleet", "Environment", "Domain", "Role", "Profile", "vCenter", "NSX Manager", "Hosts", "Clusters", "NSX Edges"], D.map(d => [`Fleet ${d.fleet}`, `${d.k}${d.region ? ` (${d.region})` : ""}`, d.name,
       d.role === "wld" ? `workload domain of environment ${d.owner}` : d.role === "first" ? "fleet and instance management" : "additional instance", d.profile || "–", d.vc || "–", d.nsx || "–", nf(d.hosts), nf(d.clusters), d.edges]), [7, 8]),
     ...(nW ? [p("Design decision: workload domains in their own EVS environments. Their hosts reach the owning instance's vCenter and NSX Manager across VPCs through the Transit Gateway (VPC peering isn't supported). Amazon EVS documentation doesn't describe this layout, so confirm it with AWS and Broadcom.")] : []),
+    ...(design.fed ? design.fed.sets.map(q => p(q.active ? `Design decision: NSX Federation of the ${q.label} (${q.locations.map(l => `environment ${l.envs.join(" + ")}`).join(", ")}), with the Global Manager active in environment ${q.active}'s management domain and standby ${q.standby > 0 ? `in environment ${q.standby}'s` : "in another site"}, for multi-site networking and disaster recovery at the NSX layer (EVS can't stretch the VLAN underlay between environments). Broadcom federates only domains of the same type: management domains with management domains, workload domains with workload domains.${q.shared ? " Workload domains that share an NSX Manager are one location." : ""}` : `NSX Federation of the ${q.label}: this design has no workload domain to federate.`)) : []),
     p(`NSX: workload domain NSX Managers are ${S.wldNsx === "shared" ? "shared per instance" : "dedicated per workload domain"}. Every NSX Edge pair is active/standby on its own Tier-0, up to 10 pairs per environment (two VPC Route Server endpoints with 20 BGP sessions each). Workloads run on NSX overlay networks only; there is no distributed, Edge-less connectivity on EVS.`),
   ];
   const ext = (design.ext || []).length ? [
@@ -156,12 +157,14 @@ function designBlocks(design, S) {
     ...(design.needs || []).map(e => table([`Environment ${e.k}: ${e.label}`, "IPs needed", "Fits in"], e.rows, [1])),
     p("AWS recommends /24 for every VLAN subnet (251 usable addresses, the largest EVS allows); they can't be added or resized after the environment is created. IPs needed is an estimate from this sizing."),
     ...((design.netChecks || []).length ? [list(design.netChecks.map(plain))] : []),
+    ...(design.fed ? [p(`NSX Federation. Each federation joins domains of one type and has its own Global Manager cluster (${design.fed.nodes} × ${design.fed.gm}) in a management domain, with a standby cluster in another location and its own compute manager. Each location's NSX Manager is a Local Manager. Every Edge node in a federated location carries a remote tunnel endpoint (RTEP) on the environment's Expansion 1 VLAN subnet (MTU ${design.fed.rtepMtu}; set it as high as the Transit Gateway path allows, up to 8500), with no NAT between locations and at most 500 ms round trip between Global Managers, Local Managers and RTEPs. Stateful Tier-0 failover uses active/standby Tier-0 gateways, which EVS already requires.`),
+      table(["Federation", "Global Manager", "Location", "Domain", "Edge pairs with RTEP"], design.fed.sets.flatMap(q => q.active ? q.locations.map((l, i) => [i ? "" : `${q.label[0].toUpperCase()}${q.label.slice(1)}`, i ? "" : `active in environment ${q.active}; standby ${q.standby > 0 ? `in environment ${q.standby}` : "in another site"}`, `Environment ${l.envs.join(" + ")}`, l.name, nf(l.pairs)]) : [[`${q.label[0].toUpperCase()}${q.label.slice(1)}`, "none (no workload domain)", "–", "–", "–"]]), [4])] : []),
   ] : [];
   const mgmt = (design.mgmt || []).flatMap(m => [p(`Environment ${m.k} Cluster-1 (${m.label}).`), table(["Component", "vCPU", "RAM GB", "Disk GB"], m.items.map(i => [i.name, nf(i.vcpu), nf(i.ram), nf(i.disk)]), [1, 2, 3])]);
   return { fleet, ext, net, mgmt };
 }
 
-export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], sources = [], today, tool = "Amazon EVS Advanced Sizer", set = "", region = "", cap = null, topo = null, design = null }) {
+export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], sources = [], today, tool = "Amazon EVS Advanced Designer", set = "", region = "", cap = null, topo = null, design = null }) {
   const DB = designBlocks(design, S);
   const h = r.host, inc = groups.filter(g => g.include), w = r.workload;
   const lim = LIMIT[r.limiter] || r.limiter;
@@ -197,7 +200,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
     const kv = [...(set ? [["Assumption set", set]] : []), ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["CPU utilization", `${S.cpuUtil ?? 100}%`], ["Memory utilization", `${S.memUtil ?? 100}%`], ["Host memory overhead (ESA / OSA)", `${S.memOvEsa ?? 0} / ${S.memOvOsa ?? 0} GiB per host`], ["HA admission control", S.haSpare ? `${S.haSpare} host${S.haSpare > 1 ? "s" : ""} per cluster` : "none (no spare host for HA)"], ["Max VMs per host", S.maxVmsHost ? nf(S.maxVmsHost) : "no limit"], ["CPU performance (× i4i)", `${h.id} ${nf((Number((S.hostPerf || {})[h.id]) > 0 ? +S.hostPerf[h.id] : (h.perf || 1)), 2)}: workload ${nf(S.cpuRatio * (Number((S.hostPerf || {})[h.id]) > 0 ? +S.hostPerf[h.id] : (h.perf || 1)), 2)} vCPU per core`], ["VCF management vCPU per core", S.mgmtCpuRatio ? `${S.mgmtCpuRatio}:1` : "at the CPU ratio"], ["Target RAM ratio", `${S.ramRatio}:1`], ["Host memory reserve", `${S.memReserve}%`], ["Memory fill target", `${S.memFill}%`],
       ["VM memory overhead", `${S.vmOverhead}%`], ["Growth over the term", `${S.growth}%`], ["Size storage on", storPct >= 100 ? "allocated" : storPct <= 0 ? "guest used" : `guest used + ${storPct}% of the gap to allocated`], ["vSAN overhead (ESA / OSA)", `${S.vsanOvEsa ?? 0}% / ${S.vsanOvOsa ?? 0}% of raw`], ["vSAN free-space reserve", `${S.vsanSlack}%`],
       ["Compression ratio", `${S.compression}:1`], ["Max hosts per cluster", nf(S.maxCluster)], ["Clusters per environment (max)", nf(S.maxClusters)], ["Management cluster", S.mgmtCluster === "separate" ? `separate (${S.mgmtHosts} hosts)` : "shared with workloads"],
-      ["VCF deployment profile", S.profile], ["VCF licensed cores", nf(r.licCores || 0)], ["External storage", S.extScope === "cluster" ? "set per cluster" : S.extOn ? `${S.extPct}% of workload storage` : "off"], ["VCF fleet design", `environments 2+: ${{ wld: "workload domains", instance: "additional instances", fleet: "new fleets" }[S.envRoleDefault] || "workload domains"}; NSX ${S.wldNsx}`], ["NSX Edges", `${S.edgePairs} pair${+S.edgePairs === 1 ? "" : "s"} per environment, ${S.edgeSize}`], ["Log Management / VCF Automation", `${S.logMgmt ? "on" : "off"} / ${S.vcfAutomation ? "on" : "off"}`], ["Memory tiering", S.tierOn ? `on (${S.tierRatio}% of DRAM, active ${S.activePct}%)` : "off"],
+      ["VCF deployment profile", S.profile], ["VCF licensed cores", nf(r.licCores || 0)], ["External storage", S.extScope === "cluster" ? "set per cluster" : S.extOn ? `${S.extPct}% of workload storage` : "off"], ["VCF fleet design", `environments 2+: ${{ wld: "workload domains", instance: "additional instances", fleet: "new fleets" }[S.envRoleDefault] || "workload domains"}; NSX ${S.wldNsx}`], ["NSX Edges", `${S.edgePairs} pair${+S.edgePairs === 1 ? "" : "s"} per environment, ${S.edgeSize}`], ["NSX Federation", S.fedOn ? `${{ mgmt: "management domains", wld: "workload domains", both: "management domains and workload domains (two federations)" }[S.fedScope] || "management domains"}, Global Manager ${S.fedGm === "large" ? "Large" : "Medium"}` : "off"], ["Log Management / VCF Automation", `${S.logMgmt ? "on" : "off"} / ${S.vcfAutomation ? "on" : "off"}`], ["Memory tiering", S.tierOn ? `on (${S.tierRatio}% of DRAM, active ${S.activePct}%)` : "off"],
       ["HCX", S.hcxOn ? `on (${S.hcxNe} Network Extension${S.hcxNe === 1 ? "" : "s"}${S.hcxNeHa ? ", HA" : ""})` : "off"], ["VMware Live Recovery", S.vlrOn ? `on (${nf(r.drVms || S.vlrVms)} protected VMs)` : "off"], ["vDefend distributed IDS/IPS", S.afwOn ? "on" : "off"]];
     const rows = []; for (let i = 0; i < kv.length; i += 2) rows.push([...kv[i], ...(kv[i + 1] || ["", ""])]); return rows;
   })());
@@ -269,7 +272,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
 }
 
 /** Host-based report: how many average VMs fit on the hosts set per cluster (r from hostCapacity). Same shape as vmcReport. */
-export function hostReport({ S, r, sources = [], today, tool = "Amazon EVS Advanced Sizer", set = "", region = "", notes = [], deducted = "", cap = null, topo = null, design = null }) {
+export function hostReport({ S, r, sources = [], today, tool = "Amazon EVS Advanced Designer", set = "", region = "", notes = [], deducted = "", cap = null, topo = null, design = null }) {
   const DB = designBlocks(design, S);
   const a = r.avg, LIM = { cpu: "CPU", ram: "RAM", stor: "Storage" };
   const fin = (v) => (isFinite(v) ? nf(v) : "no limit");
@@ -289,7 +292,7 @@ export function hostReport({ S, r, sources = [], today, tool = "Amazon EVS Advan
     ["CPU ratio (vCPU : core)", `${S.cpuRatio}:1`], ["Hyper-threading weight", `${S.htWeight || 0}%`], ["CPU headroom", `${S.cpuHeadroom || 0}%`], ["Target RAM ratio", `${S.ramRatio}:1`],
     ["VM memory overhead", `${S.vmOverhead}%`], ["Memory fill target", `${S.memFill}%`], ["CPU utilization", `${S.cpuUtil ?? 100}%`], ["Memory utilization", `${S.memUtil ?? 100}%`], ["Host memory overhead (ESA / OSA)", `${S.memOvEsa ?? 0} / ${S.memOvOsa ?? 0} GiB per host`], ["HA admission control", S.haSpare ? `${S.haSpare} host${S.haSpare > 1 ? "s" : ""} per cluster` : "none"], ["Max VMs per host", S.maxVmsHost ? nf(S.maxVmsHost) : "no limit"], ["CPU performance (× i4i)", nf(Number((S.hostPerf || {})[r.host.id]) > 0 ? +S.hostPerf[r.host.id] : (r.host.perf || 1), 2)], ["vSAN overhead (ESA / OSA)", `${S.vsanOvEsa ?? 0}% / ${S.vsanOvOsa ?? 0}% of raw`],
     ["vSAN free-space reserve", `${S.vsanSlack}%`], ["Compression ratio", `${S.compression}:1`], ["Management cluster", S.mgmtCluster === "dedicated" ? "Cluster-1 runs management only" : "Cluster-1 runs management and workloads"],
-    ["VCF deployment profile", S.profile], ["VCF licensed cores", nf(r.licCores || 0)], ["External storage", S.extScope === "cluster" ? "set per cluster" : S.extOn ? `${S.extPct}% of VM storage` : "off"], ["VCF fleet design", `environments 2+: ${{ wld: "workload domains", instance: "additional instances", fleet: "new fleets" }[S.envRoleDefault] || "workload domains"}; NSX ${S.wldNsx}`], ["NSX Edges", `${S.edgePairs} pair${+S.edgePairs === 1 ? "" : "s"} per environment, ${S.edgeSize}`]];
+    ["VCF deployment profile", S.profile], ["VCF licensed cores", nf(r.licCores || 0)], ["External storage", S.extScope === "cluster" ? "set per cluster" : S.extOn ? `${S.extPct}% of VM storage` : "off"], ["VCF fleet design", `environments 2+: ${{ wld: "workload domains", instance: "additional instances", fleet: "new fleets" }[S.envRoleDefault] || "workload domains"}; NSX ${S.wldNsx}`], ["NSX Edges", `${S.edgePairs} pair${+S.edgePairs === 1 ? "" : "s"} per environment, ${S.edgeSize}`], ["NSX Federation", S.fedOn ? `${{ mgmt: "management domains", wld: "workload domains", both: "management domains and workload domains (two federations)" }[S.fedScope] || "management domains"}, Global Manager ${S.fedGm === "large" ? "Large" : "Medium"}` : "off"]];
   const rows2 = []; for (let i = 0; i < kv.length; i += 2) rows2.push([...kv[i], ...(kv[i + 1] || ["", ""])]);
   const rows = r.sddcs.flatMap((x, i) => x.clusters.map((c, ci) => [ci === 0 ? `Environment ${i + 1}${regOf(x, S) ? ` (${regionName(regOf(x, S))})` : ""}` : "",
     (ci === 0 ? (c.role === "mgmt" ? "Cluster-1 (management only)" : "Cluster-1 (management + workloads)") : `Cluster-${ci + 1}`) + (c.hostId ? ` · ${c.hostId}` : "") + (c.stretched ? " · stretched" : r.stAny ? " · single AZ" : ""),

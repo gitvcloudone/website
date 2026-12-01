@@ -1,10 +1,18 @@
-# Change log: VMware Cloud on AWS Advanced Sizer
+# Change log: VMware Cloud on AWS Advanced Designer
 
 Every change to the sizer (`vmc-sizing/`), newest first. Each entry says whether **results** (host counts, VMs that fit) move.
 Dates are when the change went live on vcloudone.com.
 
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
+
+## 1 Dec 2026: renamed VMware Cloud on AWS Advanced Designer
+
+**Changed**
+- Renamed **VMware Cloud on AWS Advanced Designer** (it was VMware Cloud on AWS Advanced Sizer): the page, reports, Excel, disclaimer, and the
+  site's menus, footer and front page ("VMC Advanced Designer"). The address stays `/vmc-sizing/`, and saved sizings load as before.
+
+**Results**: unchanged.
 
 ## 1 Dec 2026
 

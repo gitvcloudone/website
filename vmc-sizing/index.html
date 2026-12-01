@@ -6,13 +6,13 @@
 <script>(function(){var d=document.documentElement,t=null,m=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)');try{t=localStorage.getItem('theme')}catch(e){}function a(){d.setAttribute('data-theme',t||(m&&m.matches?'dark':'light'))}a();if(m&&m.addEventListener)m.addEventListener('change',function(){try{t=localStorage.getItem('theme')}catch(e){}if(!t){a();window.dispatchEvent(new Event('themechange'))}})})();</script>
 <!-- /vc:theme -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VMware Cloud on AWS Advanced Sizer | vCloudOne</title>
-<meta name="description" content="VMware Cloud on AWS Advanced Sizer: hosts, SDDCs and clusters from RVTools exports or manual totals, or how many VMs fit on a set of hosts; single-AZ or stretched. Runs entirely in your browser.">
+<title>VMware Cloud on AWS Advanced Designer | vCloudOne</title>
+<meta name="description" content="VMware Cloud on AWS Advanced Designer: hosts, SDDCs and clusters from RVTools exports or manual totals, or how many VMs fit on a set of hosts; single-AZ or stretched. Runs entirely in your browser.">
 <link rel="canonical" href="https://vcloudone.com/vmc-sizing/">
 <meta property="og:site_name" content="vCloudOne">
 <meta property="og:type" content="website">
-<meta property="og:title" content="VMware Cloud on AWS Advanced Sizer">
-<meta property="og:description" content="VMware Cloud on AWS Advanced Sizer: hosts, SDDCs and clusters from RVTools exports or manual totals, or how many VMs fit on a set of hosts; single-AZ or stretched. Runs entirely in your browser.">
+<meta property="og:title" content="VMware Cloud on AWS Advanced Designer">
+<meta property="og:description" content="VMware Cloud on AWS Advanced Designer: hosts, SDDCs and clusters from RVTools exports or manual totals, or how many VMs fit on a set of hosts; single-AZ or stretched. Runs entirely in your browser.">
 <meta property="og:url" content="https://vcloudone.com/vmc-sizing/">
 <meta property="og:image" content="https://vcloudone.com/assets/og/default.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -352,8 +352,8 @@ dialog::backdrop { background: rgb(0 0 0 / .35); }
         <button type="button" class="sn-dd-btn on" aria-expanded="false">Tools <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
         <div class="sn-menu">
           <span class="sn-h">Sizing</span>
-          <a href="/evs-sizing/">EVS Sizing<small>Hosts and clusters for Amazon EVS</small></a>
-          <a href="/vmc-sizing/">VMC Sizing<small>SDDCs and hosts for VMware Cloud on AWS</small></a>
+          <a href="/evs-sizing/">EVS Advanced Designer<small>Design and sizing for Amazon EVS</small></a>
+          <a href="/vmc-sizing/">VMC Advanced Designer<small>Design and sizing for VMware Cloud on AWS</small></a>
           <a href="/vcf-sizing/">VCF Sizing<small>Fleets and clusters on your own hardware</small></a>
           <span class="sn-h">Amazon EVS</span>
           <a href="/evs/">EVS overview</a>
@@ -422,7 +422,7 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
 .tpop label small { color: var(--muted); }
 </style>
 <header class="top"><div class="topin">
-  <h1>VMware Cloud on AWS Advanced Sizer</h1>
+  <h1>VMware Cloud on AWS Advanced Designer</h1>
   <p>Hosts, SDDCs and clusters from RVTools or manual totals, or how many VMs fit on your hosts · single-AZ or stretched</p>
   <ul class="notes"><li><span id="sddcver"></span> <a href="#disclaimer">Disclaimer</a></li><li>Everything you enter, including RVTools files, is processed and saved in this browser only. Nothing is uploaded or stored on a server.</li></ul>
 </div></header>
@@ -1873,7 +1873,7 @@ function renderStorPct() {
 // header: the SDDC version the sizer follows (regions.js)
 { const el = $("sddcver"); if (el && typeof VMC_SDDC_VERSION === "object") el.textContent = `Follows VMware Cloud on AWS SDDC version ${VMC_SDDC_VERSION.version} (released ${VMC_SDDC_VERSION.released}), the latest in Broadcom's release notes.`; }
 // the disclaimer (also in the report and Excel: report.js DISCLAIMER)
-const DISCLAIMER = "VMware Cloud on AWS Advanced Sizer is an independent tool by vCloudOne. It is not an official AWS or Broadcom tool and is not affiliated with, endorsed by or supported by Amazon Web Services or Broadcom. Results are estimates based on public documentation and the inputs you provide. Validate every design against current AWS and Broadcom documentation, and confirm sizing, limits and quotas with your account team before you order. VMware Cloud on AWS, AWS, VMware and VCF are trademarks of their respective owners.";
+const DISCLAIMER = "VMware Cloud on AWS Advanced Designer is an independent tool by vCloudOne. It is not an official AWS or Broadcom tool and is not affiliated with, endorsed by or supported by Amazon Web Services or Broadcom. Results are estimates based on public documentation and the inputs you provide. Validate every design against current AWS and Broadcom documentation, and confirm sizing, limits and quotas with your account team before you order. VMware Cloud on AWS, AWS, VMware and VCF are trademarks of their respective owners.";
 const disclaimerCard = () => `<section class="card" id="disclaimer"><header><h3>Disclaimer</h3></header><p class="hint" style="margin:0">${esc(DISCLAIMER)}</p></section>`;
 function renderRegions() {
   const el = $("p_region"); if (!el) return;
@@ -3038,7 +3038,7 @@ let downloads = null;
 async function exportHostXlsx(r, msg) {
   const wb = XLSX.utils.book_new(), today = new Date().toISOString().slice(0, 10), a = r.avg, fin = (v) => isFinite(v) ? v : "no limit";
   const LIM = { cpu: "CPU", ram: "RAM", stor: "Storage" };
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["VMware Cloud on AWS Advanced Sizer: host-based sizing", ""], ["Disclaimer", DISCLAIMER], ["Customer", S.customer], ["Region", regionLabel(S.region)], ["Date", today], ["Notes", S.notes], [],
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["VMware Cloud on AWS Advanced Designer: host-based sizing", ""], ["Disclaimer", DISCLAIMER], ["Customer", S.customer], ["Region", regionLabel(S.region)], ["Date", today], ["Notes", S.notes], [],
     ["Average VM size", `${a.vcpu} vCPU · ${a.ram} GiB RAM · ${a.stor} GiB storage`], ["VMs that fit", r.vms], ["Limited by", r.limiter],
     ["VMs CPU allows", fin(r.by.cpu)], ["VMs RAM allows", fin(r.by.ram)], ["VMs storage allows", fin(r.by.stor)],
     ["Host type", r.host.id + (r.host.future ? " (not yet offered on VMC: estimate)" : "")], ["VMs that fit today (before growth)", r.vmsToday !== null ? r.vmsToday : r.vms], ["Growth over the term %", S.growth], ["Hosts", r.hosts], ["SDDCs", r.n], ["After management and overheads", hostDeducted(r)], ["Clusters", r.clusters], ["Physical cores", r.cores], ["Sizing assumptions", assumptionSet()],
@@ -3062,7 +3062,7 @@ async function exportXlsx() {
   const wb = XLSX.utils.book_new();
   const today = new Date().toISOString().slice(0, 10);
   const st = r.stAny;
-  const sum = [["VMware Cloud on AWS Advanced Sizer", ""], ["Disclaimer", DISCLAIMER], ["Customer", S.customer], ["Region", regionLabel(S.region)], ["Date", today], ["Notes", S.notes], [],
+  const sum = [["VMware Cloud on AWS Advanced Designer", ""], ["Disclaimer", DISCLAIMER], ["Customer", S.customer], ["Region", regionLabel(S.region)], ["Date", today], ["Notes", S.notes], [],
     ["Host type", r.host.id + (r.host.future ? " (not yet offered on VMC: estimate)" : "")], ["Sizing assumptions", assumptionSet()], ["Stretched clusters", stNow() ? r.sddcs.map((x, i) => x.stretched ? `SDDC ${i + 1}: ` + x.clusters.map((c, ci) => c.stretched ? `Cluster-${ci + 1}${c.setHosts ? " (set)" : ""}` : "").filter(Boolean).join(", ") : "").filter(Boolean).join("; ") || "none" : "off"], ["SDDC types", r.sddcs.map((x, i) => `SDDC ${i + 1}: ${x.stretched ? "stretched (vSAN OSA)" : "single AZ (vSAN ESA)"}`).join("; ")],
     ["VMC hosts", r.hosts], ["SDDCs", r.n], ["SDDCs needed by limits", r.nNeed], ["Management CIDR per SDDC", r.sddcs.map(x => x.cidr.label).join("; ")], ["Clusters", r.clusters], ["Limited by", r.limiter], ["SDDC appliances", r.sddcs.map(x => x.appliance).join(", ")],
     ["Physical cores", r.cores], ["Distributed IDS/IPS (vDefend, included)", S.afwOn ? "on: 2 GB RAM per host" : "off"], ["CPU policy", cpuPolicyText(r.host)], ["Allocated vCPU per physical core (all hosts)", +r.vcpuPerCore.toFixed(2)], ["vSAN used %", r.vsanPct === null ? "n/a" : +(r.vsanPct * 100).toFixed(1)], ["External NFS TiB", +r.fsxTiB.toFixed(1)],
@@ -3137,10 +3137,10 @@ async function saveFile(name, data, type, msg) {
 async function exportReport(kind) {
   const r = last, msg = $("xlsmsg"); if (!r) return;
   try {
-    if (!RPT) RPT = await import("./report.js?v=c5968498");
+    if (!RPT) RPT = await import("./report.js?v=73024f14");
     const today = new Date().toISOString().slice(0, 10);
     const sources = [...document.querySelectorAll("#sources li")].map(li => li.textContent);   // every source, open or closed
-    const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "VMware Cloud on AWS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r), cap: capBreakAll(r), topo: topoParts(r) }) : RPT.vmcReport({ S, groups, r, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "VMware Cloud on AWS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), cap: capBreakAll(r), topo: topoParts(r) });
+    const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "VMware Cloud on AWS Advanced Designer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r), cap: capBreakAll(r), topo: topoParts(r) }) : RPT.vmcReport({ S, groups, r, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "VMware Cloud on AWS Advanced Designer", set: assumptionSet(), region: regionLabel(S.region), cap: capBreakAll(r), topo: topoParts(r) });
     const charts = reportCharts(r);
     const base = `VMC_${r.mode === "hosts" ? "host_" : ""}sizing_report_${(S.customer || "customer").replace(/[^\w-]+/g, "_")}_${today}`;
     if (kind === "docx") {
@@ -3158,7 +3158,7 @@ async function exportReport(kind) {
     }
   } catch (e) { msg.textContent = "Couldn't make the report: " + (e && e.message ? e.message : e); }
 }
-import("./report.js?v=c5968498").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
+import("./report.js?v=73024f14").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
 
 // ---------- settings copy / load ----------
 function settingsJSON() {
@@ -3289,8 +3289,8 @@ placeTips();
     </div>
     <div>
       <h5>Tools</h5>
-      <a href="/evs-sizing/">EVS Sizing</a>
-      <a href="/vmc-sizing/">VMC Sizing</a>
+      <a href="/evs-sizing/">EVS Advanced Designer</a>
+      <a href="/vmc-sizing/">VMC Advanced Designer</a>
       <a href="/vcf-sizing/">VCF Sizing</a>
       <a href="/evs-guide/">EVS deployment guide</a>
     </div>

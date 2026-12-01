@@ -272,8 +272,8 @@ test("VMC host-based sizing: how many average VMs fit; agrees with workload-base
   assert.match(page, /return \{ vcpu: h\.cores, ram: h\.ramGiB, stor:/, "slider limits come from the host");
 });
 
-test("VMC host-based report and page name: Advanced Sizer, client-side note, host report sections", () => {
-  assert.match(page, /<h1>VMware Cloud on AWS Advanced Sizer<\/h1>/); assert.match(page, /<title>VMware Cloud on AWS Advanced Sizer \| vCloudOne<\/title>/);
+test("VMC host-based report and page name: Advanced Designer, client-side note, host report sections", () => {
+  assert.match(page, /<h1>VMware Cloud on AWS Advanced Designer<\/h1>/); assert.match(page, /<title>VMware Cloud on AWS Advanced Designer \| vCloudOne<\/title>/);
   assert.match(page, /including RVTools files, is processed and saved in this browser only\. Nothing is uploaded or stored on a server\./);
   for (const m of page.matchAll(/<script src="([^"]+)"/g)) assert.ok(m[1].startsWith("/") || !m[1].includes("//"), `local script only: ${m[1]}`);
   const r = api.hostCapacity(S0({ hbLayout: [[16, 16]], customer: "Example" }));
@@ -309,7 +309,7 @@ test("VMC page: regions.js is loaded with a version tag that matches the file, s
 });
 
 test("VMC page header: title, subtitle and notes stacked, aligned with the content", () => {
-  assert.match(page, /<header class="top"><div class="topin">\s*<h1>VMware Cloud on AWS Advanced Sizer<\/h1>\s*<p>[^<]+<\/p>\s*<ul class="notes"><li><span id="sddcver"><\/span> <a href="#disclaimer">Disclaimer<\/a><\/li><li>Everything you enter/);
+  assert.match(page, /<header class="top"><div class="topin">\s*<h1>VMware Cloud on AWS Advanced Designer<\/h1>\s*<p>[^<]+<\/p>\s*<ul class="notes"><li><span id="sddcver"><\/span> <a href="#disclaimer">Disclaimer<\/a><\/li><li>Everything you enter/);
   assert.match(page, /header\.top \{ display: block;/, "not a flex row that splits the header into columns");
 });
 
@@ -446,13 +446,13 @@ test("VMC page: report.js is loaded with a version tag that matches the file, so
   for (const t of tags) assert.equal(t, createHash("sha1").update(src).digest("hex").slice(0, 8), "update the ?v= tag on report.js in index.html after editing report.js");
 });
 
-test("VMC reports are branded: header with the vCloudOne wordmark and 'Created with VMware Cloud on AWS Advanced Sizer on vCloudOne.com', footer with Page X of Y; Design Studio documents unchanged", async () => {
+test("VMC reports are branded: header with the vCloudOne wordmark and 'Created with VMware Cloud on AWS Advanced Designer on vCloudOne.com', footer with Page X of Y; Design Studio documents unchanged", async () => {
   const { BRAND } = await import("../../vmc-sizing/report.js");
   const st = stateOf({ files: ["vc03"], settings: {}, groupBy: "file" });
   const rep: any = vmcReport({ ...st, ranked: rankOptions(api.size, api.HOSTS, st.S, st.groups), today: "2026-11-29" } as any);
   const hr: any = hostReport({ S: { ...st.S, hbLayout: [[4]] }, r: api.hostCapacity({ ...st.S, hbLayout: [[4]] }), today: "2026-11-29" } as any);
   for (const x of [rep, hr]) assert.equal(x.brand, BRAND);
-  assert.equal(BRAND.credit + " " + BRAND.link.text, "Created with VMware Cloud on AWS Advanced Sizer on vCloudOne.com");
+  assert.equal(BRAND.credit + " " + BRAND.link.text, "Created with VMware Cloud on AWS Advanced Designer on vCloudOne.com");
   assert.deepStrictEqual(BRAND.mark.map((m: any) => m.text).join(""), "vCloudOne");
   // Word: header part with the wordmark, credit and a working link; footer with PAGE of NUMPAGES; cover line
   // the package is stored uncompressed (studio/src/export/zip.ts): read its parts
@@ -460,25 +460,25 @@ test("VMC reports are branded: header with the vCloudOne wordmark and 'Created w
     while (v.getUint32(q, true) === 0x04034b50) { const size = v.getUint32(q + 18, true), n = v.getUint16(q + 26, true), x = v.getUint16(q + 28, true);
       out[dec.decode(u.subarray(q + 30, q + 30 + n))] = dec.decode(u.subarray(q + 30 + n + x, q + 30 + n + x + size)); q += 30 + n + x + size; } return out; };
   const P = parts(hldDocx(rep));
-  assert.match(P["word/header1.xml"], /vCloud<\/w:t>.*One<\/w:t>.*Created with VMware Cloud on AWS Advanced Sizer on <\/w:t>.*<w:hyperlink r:id="rIdBrandLink"[^>]*>.*vCloudOne\.com/s);
+  assert.match(P["word/header1.xml"], /vCloud<\/w:t>.*One<\/w:t>.*Created with VMware Cloud on AWS Advanced Designer on <\/w:t>.*<w:hyperlink r:id="rIdBrandLink"[^>]*>.*vCloudOne\.com/s);
   assert.match(P["word/_rels/header1.xml.rels"], /Id="rIdBrandLink"[^>]*Target="https:\/\/vcloudone\.com\/vmc-sizing\/" TargetMode="External"/);
   assert.match(P["word/_rels/document.xml.rels"], /Id="rIdHeader"[^>]*Target="header1\.xml"/);
   assert.match(P["[Content_Types].xml"], /\/word\/header1\.xml/);
   assert.match(P["word/document.xml"], /<w:headerReference w:type="default" r:id="rIdHeader"\/>/);
   assert.match(P["word/footer1.xml"], / PAGE .* of .* NUMPAGES /s);
-  assert.ok(P["word/document.xml"].includes("Created with the VMware Cloud on AWS Advanced Sizer on vCloudOne.com"));
+  assert.ok(P["word/document.xml"].includes("Created with the VMware Cloud on AWS Advanced Designer on vCloudOne.com"));
   assert.ok(parts(hldDocx(hr))["word/header1.xml"], "host-based report too");
   // Design Studio documents (no brand): no header, footer without "of N", the original cover line
   const plain = parts(hldDocx({ ...rep, brand: undefined }));
   assert.ok(!plain["word/header1.xml"] && !/headerReference/.test(plain["word/document.xml"]) && !/NUMPAGES/.test(plain["word/footer1.xml"]));
-  assert.ok(plain["word/document.xml"].includes("Prepared with VMware Cloud on AWS Advanced Sizer by vCloudOne"), "Design Studio's cover line");
+  assert.ok(plain["word/document.xml"].includes("Prepared with VMware Cloud on AWS Advanced Designer by vCloudOne"), "Design Studio's cover line");
   // PDF: page margin boxes with the wordmark, credit and Page X of Y; none without a brand
   const page2 = reportPage(hldHtml(rep), "T", { brand: rep.brand, footer: "Example Corp: VMware Cloud on AWS sizing report" });
   assert.match(page2, /@top-left \{ content: url\("data:image\/svg\+xml,/);
-  assert.match(page2, /@top-right \{ content: "Created with VMware Cloud on AWS Advanced Sizer on vCloudOne\.com"/);
+  assert.match(page2, /@top-right \{ content: "Created with VMware Cloud on AWS Advanced Designer on vCloudOne\.com"/);
   assert.match(page2, /@bottom-left \{ content: "Example Corp: VMware Cloud on AWS sizing report"/);
   assert.match(page2, /@bottom-right \{ content: "Page " counter\(page\) " of " counter\(pages\)/);
-  assert.ok(page2.includes("Created with the VMware Cloud on AWS Advanced Sizer on vCloudOne.com"), "cover line");
+  assert.ok(page2.includes("Created with the VMware Cloud on AWS Advanced Designer on vCloudOne.com"), "cover line");
   assert.ok(!/@top-left/.test(reportPage("<p></p>", "T")), "no header without a brand");
   // a customer name can't break out of the CSS string or the style element
   const evil = reportPage("", "T", { brand: BRAND, footer: 'A"; } </style><script>x</script>' });
@@ -868,8 +868,8 @@ test("VMC FSxN: every cluster (global) or each cluster on its own share; global 
 
 test("VMC disclaimer: on the page, in both reports and in Excel", () => {
   const html = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8"), rep = readFileSync(new URL("../../vmc-sizing/report.js", import.meta.url), "utf8");
-  assert.match(rep, /export const DISCLAIMER = "VMware Cloud on AWS Advanced Sizer is an independent tool by vCloudOne\. It is not an official AWS or Broadcom tool/);
-  assert.match(rep, /cover: "Created with the VMware Cloud on AWS Advanced Sizer on vCloudOne\.com \(vcloudone\.com\/vmc-sizing\)\. " \+ DISCLAIMER/);
+  assert.match(rep, /export const DISCLAIMER = "VMware Cloud on AWS Advanced Designer is an independent tool by vCloudOne\. It is not an official AWS or Broadcom tool/);
+  assert.match(rep, /cover: "Created with the VMware Cloud on AWS Advanced Designer on vCloudOne\.com \(vcloudone\.com\/vmc-sizing\)\. " \+ DISCLAIMER/);
   assert.equal((rep.match(/p\("Disclaimer\. " \+ DISCLAIMER\)/g) || []).length, 2);
   assert.equal((html.match(/\["Disclaimer", DISCLAIMER\]/g) || []).length, 2);
   assert.equal((html.match(/\+ disclaimerCard\(\)/g) || []).length, 4);
