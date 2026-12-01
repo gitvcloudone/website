@@ -189,7 +189,7 @@ test("EVS fleet design: host-based sizing uses the same roles and Edges", () => 
 });
 
 test("EVS fleet design: the diagram tells fleet managers, instances and workload domains apart, and the disclaimer is everywhere", () => {
-  assert.match(page, /txt\(FX \+ 12, fTop \+ 21, `Fleet \$\{f\}`/);
+  assert.match(page, /txt\(FX \+ 12, fTop \+ 21, fleetLabel\(S, f\)/);
   assert.match(page, /name = `WLD-\$\{z\}`; pre = `\$\{fp\}wld\$\{z\}`;/);
   assert.match(page, /edge-\$\{q\.edge \+ 1\}/);
   const report = readFileSync(new URL("../../evs-sizing/report.js", import.meta.url), "utf8");
@@ -360,7 +360,7 @@ test("EVS names, not numbers (Dec 2026): Fleet 1 · Management, Fleet 1 · WLD-0
   assert.ok(r.warnings.some((w: any) => /^Fleet 1 · WLD-01 has no NSX Edge pair/.test(w.t)));
   assert.ok(!r.warnings.some((w: any) => /\benvironment \d/i.test(w.t)), r.warnings.map((w: any) => w.t).filter((t: string) => /\benvironment \d/i.test(t)).join("\n"));
   const report = readFileSync(new URL("../../evs-sizing/report.js", import.meta.url), "utf8");
-  for (const [n, src] of [["page", page], ["report", report]]) assert.doesNotMatch(src, /[Ee]nvironment \$\{(?!k\})/, `${n}: an environment number in text`);
+  for (const [n, src] of [["page", page], ["report", report]]) assert.doesNotMatch(src, /(?<!EVS )[Ee]nvironment \$\{(?!k\})/, `${n}: an environment number in text (only as "EVS environment n", AWS\'s term)`);
 });
 
 test("EVS fleet design card: a fleet's hosts fill environments to 32 or split evenly; saves with Advanced off size as before", () => {
@@ -419,4 +419,22 @@ test("EVS external storage: NetApp and Everpure only, short names on the page; a
   assert.doesNotMatch(page, /<option value="openzfs"|q\.svc === "openzfs"/);
   assert.match(page, /<option value="fsxn" title="Amazon FSx for NetApp ONTAP">NetApp<\/option><option value="everpure" title="Everpure Cloud Dedicated">Everpure<\/option>/);
   assert.match(page, /if \(S\.extSvc === "openzfs"\) \{ S\.extSvc = "fsxn"; S\.extProto = "nfs3"; \}/);
+});
+
+test("EVS: EVS environment 1, 2 on the card and topology, VPC 1, 2 in the network diagram, report and Excel; colours by role", () => {
+  assert.match(page, /`\$\{nm\.name\} · EVS environment \$\{i \+ 1\}/);
+  assert.match(page, /<span class="tag">EVS environment \$\{k\}<\/span>/);
+  // colours mean roles in every fleet, never one colour per fleet
+  assert.doesNotMatch(page, /fleetCol/); assert.equal((page.match(/const roleCol = \(x\) => \(x\.appliance === "wld" \|\| x\.role === "wld" \? C\.wld : C\.accent\);/g) || []).length, 2);
+  assert.match(page, /`VPC \$\{i \+ 1\} · \$\{EN\(i \+ 1\)\}/);
+  assert.match(page, /\[\["Fleet", "Domain \(EVS environment\)", "VPC", "Role",/);
+  const report = readFileSync(new URL("../../evs-sizing/report.js", import.meta.url), "utf8");
+  assert.match(report, /table\(\["Fleet", "Domain", "VPC", "Region", "Role",/);
+});
+
+test("EVS fleets can be named; unnamed ones stay Fleet 1, Fleet 2", () => {
+  const N = (o: any, n: number) => Array.from(api.domainNamesOf({ ...api.DEFAULTS, ...o }, n), (q: any) => q.full).join(" ; ");
+  assert.equal(N({ envRole: { 3: "fleet" } }, 3), "Fleet 1 · Management ; Fleet 1 · WLD-01 ; Fleet 2 · Management");
+  assert.equal(N({ envRole: { 3: "fleet" }, fleetName: { 1: " Production ", 2: "" } }, 3), "Production · Management ; Production · WLD-01 ; Fleet 2 · Management");
+  assert.match(page, /data-fname="\$\{f\}"/); assert.match(page, /txt\(FX \+ 12, fTop \+ 21, fleetLabel\(S, f\)/);
 });
