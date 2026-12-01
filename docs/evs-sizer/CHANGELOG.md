@@ -6,6 +6,48 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: VCF fleet design
+
+**Added**
+- **VCF fleet design card.** Environment 1 holds the first instance of fleet 1. Environments 2 and up are, by default, workload domains of the
+  instance before them; each can instead be an additional instance in the same fleet or a new fleet (default and per environment, in Advanced).
+  A workload-domain environment has no management cluster: its vCenter (sized by its hosts and VMs) and NSX Manager (dedicated 3-node by default,
+  or one shared per instance) run in the owning instance's management domain.
+- **Auto deployment profile** (the new default): each instance gets HA Small (up to 100 hosts and 1,000 VMs), HA Medium (up to 128 hosts and 4,000
+  VMs) or HA Large, from the limits of each profile's vCenter and NSX Manager. A chosen profile is kept.
+- **Log Management** (on by default): upsizes the VCF Management Services workers to Large and adds 500 GB per replica (3 on HA, 1 on Simple).
+  **VCF Automation** (off by default): its nodes come out of the profile totals when off.
+- **NSX Edges**: 1 to 10 active/standby pairs per environment (the VPC Route Server full-mesh limit), Auto (Large, AWS's recommendation; Extra
+  Large above about 10 Gbps or for VPN with L7 at several Gbps) or a set size, per environment in Advanced. Every pair counts in Cluster-1.
+- **HCX** add-on back on the page (Cloud Manager, Interconnect, Network Extension in each management domain).
+- Topology: fleet managers, instances and workload domains are told apart (solid frame and fleet colour for management domains, dashed for
+  workload domains, linked to their management domain); a tile counts fleets, instances and workload domains; a management load table per
+  environment; checks for the fleet design, Edges and cross-VPC workload domains.
+- A disclaimer on the page, in the report (cover and end) and in Excel.
+
+**Fixed**
+- r7i host card: 3.2 GHz all-core turbo (3.8 GHz maximum), not 3.8 GHz all-core.
+
+**Results** at the new defaults on the locked cases (hosts / environments, before → now). Fewer hosts come from workload-domain environments
+needing no management cluster; Edges (16 vCPU and 64 GB per environment) and the workload domains' vCenter and NSX Manager add some back.
+
+| Case | Before | Now |
+|---|---|---|
+| vc01 | 19 / 1 | 19 / 1 |
+| vc02 | 217 / 7 | 191 / 6 |
+| vc03 | 48 / 2 | 44 / 2 |
+| vc04 | 8 / 1 | 8 / 1 |
+| vc05 | 72 / 3 | 62 / 2 |
+| all five, i7i.metal-24xl | 352 / 11 | 304 / 10 |
+| all five, i4i.metal | 256 / 8 | 224 / 7 |
+| all five, i7i.metal-48xl | 174 / 6 | 148 / 5 |
+| all five, shared management | 310 / 10 | 302 / 10 |
+| all five, Simple profile | 341 / 11 | 303 / 10 |
+| all five, 8 hosts per environment | 512 / 64 (incomplete) | flagged: environment 1's management cluster would have to run 42 workload domains |
+
+Sizings saved before this change keep their numbers: they load with every environment an instance, the profile and VCF Automation as saved,
+no Log Management and no Edges.
+
 ## Unreleased: the rebuild (branch `evs-rebuild`, 1 Dec 2026)
 
 The page is rebuilt on the VMware Cloud on AWS Advanced Sizer's engine, with EVS limits. The page before the rebuild is kept
