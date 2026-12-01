@@ -75,6 +75,7 @@ input[type=text], textarea { font-family: var(--body); }
 .advx .advh, .advx .advr { grid-template-columns: minmax(0, 1fr) 170px minmax(150px, 260px) 74px; }
 .advr select[data-exsvc], .advr select[data-exproto] { width: auto; flex: 1 1 0; min-width: 0; }
 .excell { flex-wrap: nowrap; min-width: 0; }
+@media (max-width: 620px) { .vcarry { display: none; } }
 #azsel select { font-family: var(--body); max-width: 300px; }
 #azsel select.ovr, #azsel input.ovr { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-soft); }
 @media (max-width: 620px) { .advh { display: none; } .advr, .advx .advr { grid-template-columns: 1fr 1fr; } .advr > span:first-child { grid-column: 1 / -1; } .advr > .excell { grid-column: 1 / -1; flex-wrap: wrap; } }
@@ -794,6 +795,7 @@ const DEFAULTS = {
   // NSX Edges per environment: pairs (active/standby), size "auto" or a form factor, north-south Gbps and services for Auto;
   // envEdges["<n>"] = { pairs, size } overrides an environment
   edgePairs: 1, edgeSize: "auto", edgeGbps: 0, edgeSvc: "l4", envEdges: {},
+  vlanMtu: {},   // EVS VLAN subnet MTU overrides { "<function>": bytes }, up to 8500 (Transit Gateway and Direct Connect limit)
 };
 // Sizings saved before the fleet design (Dec 2026): every environment its own instance, the profile and its Automation as saved, no
 // Log Management and no Edges, so their numbers hold
@@ -1936,7 +1938,7 @@ if (typeof module !== "undefined") module.exports = { parseRVTools, buildGroups,
 <script>
 "use strict";
 const DIM = .7;   // opacity of greyed-out fields: still readable (3:1) in both themes
-const S = { ...DEFAULTS, envRole: {}, envEdges: {}, extCl: {}, hbLayout: [[]], tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, sgHosts: {}, hostSel: {}, sddcRegion: {}, adv: false, customer: "", region: "", notes: "" };   // host-based starts with no clusters
+const S = { ...DEFAULTS, envRole: {}, envEdges: {}, extCl: {}, vlanMtu: {}, hbLayout: [[]], tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, sgHosts: {}, hostSel: {}, sddcRegion: {}, adv: false, customer: "", region: "", notes: "" };   // host-based starts with no clusters
 // Policy presets. The defaults (DEFAULTS) are VCF and industry best practice; CLASSIC is this sizer's own method before Dec 2026.
 // VDI desktops: the VDI starting point from the VMware Cloud on AWS sizer (full vCPU at 4.8:1, no memory overcommit, no host
 // reserved for HA, no per-VM overhead). The other policy values stay at their defaults.
@@ -2415,6 +2417,12 @@ function recalc() {
   </section>
 
   <section class="card">
+    <header><h3>EVS network design</h3><button type="button" class="ghost" data-dlnet>Download SVG</button></header>
+    <div id="netdiagram"></div>
+    ${vlanTable(r)}
+  </section>
+
+  <section class="card">
     <header><h3>Environments and clusters</h3><span class="hint">Cluster-1 ${S.mgmtCluster === "dedicated" ? "runs management only" : "runs management and workloads"} · ${r.N ? `${r.N} clusters per environment, hosts spread evenly` : "clusters filled in order, last two evened out"}</span></header>
     <div class="tablewrap"><table><thead><tr><th>Environment / cluster</th><th class="n">Hosts</th><th class="n">Cores</th><th class="n">RAM GiB${r.tierAny ? " (DRAM + tier*)" : ""}</th><th class="n">vSAN usable TiB</th><th>Limited by</th><th>vSAN policy</th></tr></thead><tbody>
       ${sdRows}
@@ -2453,7 +2461,7 @@ function recalc() {
 ${RPT ? recCard(RPT.rankOptions(size, HOSTS, S, groups, offeredHere)) : ""}
   <section class="card">
     <header><h3>Checks</h3></header>
-    <ul class="warns">${regionWarnings(r.warnings).map(w => `<li class="${w.lvl}">${esc(w.t)}</li>`).join("") || "<li>No issues found.</li>"}</ul>
+    <ul class="warns">${regionWarnings([...r.warnings, ...networkWarnings(r)]).map(w => `<li class="${w.lvl}">${esc(w.t)}</li>`).join("") || "<li>No issues found.</li>"}</ul>
   </section>
 
   <section class="card">
@@ -2692,6 +2700,12 @@ function recalcHosts() {
   </section>
 
   <section class="card">
+    <header><h3>EVS network design</h3><button type="button" class="ghost" data-dlnet>Download SVG</button></header>
+    <div id="netdiagram"></div>
+    ${vlanTable(r)}
+  </section>
+
+  <section class="card">
     <header><h3>Environments and clusters</h3><span class="hint">Use is at the number of VMs that fit</span></header>
     <div class="tablewrap"><table><thead><tr><th>Environment / cluster</th><th class="n">Hosts</th><th class="n">VMs</th><th class="n">CPU</th><th class="n">RAM</th><th class="n">vSAN</th><th class="n">Limited by</th></tr></thead><tbody>
       ${rows}
@@ -2719,6 +2733,7 @@ function hostDeducted(r) {
 }
 function hostNotes(r) {
   const notes = [];
+  for (const w of networkWarnings(r)) notes.push(w.t);
   if (r.host.future) notes.push(`${r.host.id} isn't offered on EVS yet: figures use the EC2 specification, so treat them as an estimate.`);
   if (r.vmsToday !== null) notes.push(`Growth over the term (${nf(S.growth)}%) is applied to each VM: ${nf(r.vmsToday)} fit today; ${nf(r.vms)} leaves room for that growth.`);
   for (const q of r.issues) notes.push(`Environment ${q.sddc} Cluster-${q.cl}: ${q.set} host${q.set === 1 ? "" : "s"} ${q.set < q.floor ? `is below the minimum of ${q.floor}${q.cl === 1 ? " for Cluster-1" : q.stretched ? "" : " for a single-AZ cluster in a stretched environment"}` : q.set > S.maxCluster ? `is above the ${S.maxCluster}-host limit` : "isn't an even number, which a stretched cluster needs"}.`);
@@ -3179,10 +3194,10 @@ function reportCharts(r) {
   for (const q of topoParts(r)) out[q.id] = diagramSvg(r, 680, { print: true, only: q.sddc, rows: q.rows });
   return out;
 }
-async function downloadDiagram(kind, from) {
+async function downloadDiagram(kind, from, what = "topology") {
   const svg = (from || $("diagram")).querySelector("svg"); if (!svg) return;
   const t = new XMLSerializer().serializeToString(svg);
-  const name = `EVS_topology_${(S.customer || "customer").replace(/[^\w-]+/g, "_")}.${kind}`;
+  const name = `EVS_${what}_${(S.customer || "customer").replace(/[^\w-]+/g, "_")}.${kind}`;
   const save = async (blob) => {
     if (downloads) { try { await downloads.save({ filename: name, data: blob }); return; } catch (e) { if (e && e.code === "declined") return; } }
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
@@ -3198,7 +3213,120 @@ function goCluster(g) {
   row.scrollIntoView({ behavior: "smooth", block: "center" });
   row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 1600);
 }
-function drawPanelDiagram() { const el = $("diagram"); if (el && last) el.innerHTML = diagramSvg(last, el.clientWidth); }
+
+document.addEventListener("click", e => { if (e.target.closest("[data-dlnet]")) downloadDiagram("svg", $("netdiagram"), "network"); });
+document.addEventListener("change", e => { const el = e.target.closest("[data-mtu]"); if (!el) return;
+  const v = Math.round(+el.value || 0), t = { ...(S.vlanMtu || {}) }, def = VLANS.find(q => q.fn === el.dataset.mtu);
+  if (v > 0 && def && v !== def.mtu) t[el.dataset.mtu] = Math.max(1280, Math.min(9001, v)); else delete t[el.dataset.mtu];
+  S.vlanMtu = t; recalc(); });
+// ---------- EVS network design ----------
+// The 10 VLAN subnets EVS creates per environment (Amazon EVS User Guide, "VLAN subnets, VLAN IDs, and IP addresses"): /28 to /24,
+// fixed at creation (AWS recommends /24), VCF underlay only (no workload VMs on VLANs). MTU: AWS's configured values, up to 8500.
+const VLANS = [
+  { fn: "vmkManagement", name: "Host management", use: "ESX host management (and NFS datastores on diskless hosts)", mtu: 1500 },
+  { fn: "vmManagement", name: "Management VM", use: "vCenter, NSX Managers, Edges, SDDC Manager, VCF Operations and other appliances", mtu: 1500 },
+  { fn: "vMotion", name: "vMotion", use: "vMotion", mtu: 8500 },
+  { fn: "vSan", name: "vSAN", use: "vSAN storage traffic", mtu: 8500 },
+  { fn: "vTep", name: "VTEP (host overlay)", use: "NSX host tunnel endpoints, 2 per host", mtu: 8500 },
+  { fn: "edgeVTep", name: "Edge VTEP", use: "NSX Edge tunnel endpoints", mtu: 8500 },
+  { fn: "nsxUplink", name: "NSX uplink", use: "Tier-0 uplinks to VPC Route Server", mtu: 1500 },
+  { fn: "hcx", name: "HCX uplink", use: "HCX Interconnect and Network Extension uplinks", mtu: 1500 },
+  { fn: "expansionVlan1", name: "Expansion 1", use: "Spare (for example NSX Federation)", mtu: 1500 },
+  { fn: "expansionVlan2", name: "Expansion 2", use: "Spare", mtu: 1500 },
+];
+const VLAN_USABLE = 251;   // a /24 VLAN subnet: 256 less the 5 addresses AWS reserves (the largest EVS allows)
+const mtuOf = (v) => { const o = +((S.vlanMtu || {})[v.fn]); return o > 0 ? Math.round(o) : v.mtu; };
+// management appliance nodes per profile (Broadcom VCF fleet sizing models), plus one virtual IP for each three-node cluster
+const PROFILE_NODES = { "Simple": { first: 10, add: 5 }, "HA Small": { first: 19, add: 11 }, "HA Medium": { first: 23, add: 11 }, "HA Large": { first: 24, add: 11 } };
+// addresses each VLAN needs in an environment, from its hosts, appliances and Edges (an estimate for planning, with room to grow kept in the /24)
+function vlanNeeds(x, s) {
+  const hosts = x.total, it = (x.mgmt && x.mgmt.items) || [], e = (x.mgmt && x.mgmt.edges) || { pairs: 0 }, nodes = e.pairs * 2;
+  const vsan = x.clusters.some(c => c.vsanUsable > 0);
+  let mv = nodes;   // Edge management interfaces
+  if (x.mgmt && x.mgmt.profile) mv += (PROFILE_NODES[x.mgmt.profile] || PROFILE_NODES["HA Medium"])[x.appliance === "first" ? "first" : "add"];
+  for (const q of it) { if (/vCenter/.test(q.name)) mv += 1; const n = /NSX Manager \((\d+) x/.exec(q.name); if (n) mv += +n[1] + (+n[1] > 1 ? 1 : 0); if (/^Log Management/.test(q.name)) mv += 6 + (+(/(\d+) replica/.exec(q.name) || [0, 1])[1]); if (/^HCX/.test(q.name)) mv += /Network Extension/.test(q.name) ? Math.max(1, Math.round(q.vcpu / 8)) : 1; }
+  const hcx = it.filter(q => /^HCX (Interconnect|Network Extension)/.test(q.name)).reduce((a, q) => a + Math.max(1, Math.round(q.vcpu / 8)), 0);
+  return { vmkManagement: hosts, vmManagement: mv, vMotion: hosts, vSan: vsan ? hosts : 0, vTep: hosts * 2, edgeVTep: nodes * 2, nsxUplink: nodes * 2, hcx, expansionVlan1: 0, expansionVlan2: 0 };
+}
+// the smallest VLAN subnet that holds n addresses (/28 to /24), or null when even a /24 is too small
+function cidrFit(n) { for (const b of [28, 27, 26, 25, 24]) if (n <= 2 ** (32 - b) - 5) return "/" + b; return null; }
+// network checks: MTU limits and the Geneve overhead, /24 limits
+function networkWarnings(r) {
+  const w = [], over = VLANS.filter(v => mtuOf(v) > 8500), low = VLANS.filter(v => mtuOf(v) < 1500);
+  if (over.length) w.push({ lvl: "warn", t: `MTU above 8500 on ${over.map(v => v.name).join(", ")}: traffic leaving the VPC through the Transit Gateway or Direct Connect (8500 maximum) is dropped or fragmented.` });
+  if (low.length) w.push({ lvl: "warn", t: `MTU below 1500 on ${low.map(v => v.name).join(", ")}.` });
+  const tep = Math.min(mtuOf(VLANS[4]), mtuOf(VLANS[5]));
+  if (tep < 1600) w.push({ lvl: "crit", t: `Overlay (VTEP and Edge VTEP) MTU ${tep}: Geneve needs at least 1600 for 1500-byte guest packets. AWS configures 8500.` });
+  else if (tep < 1700 && mtuOf(VLANS[6]) > 1500) w.push({ lvl: "warn", t: "NSX uplink MTU above 1500 with a small overlay MTU: keep the overlay at least about 100 bytes above the largest guest MTU for Geneve." });
+  (r.sddcs || []).forEach((x, i) => { const n = vlanNeeds(x, S), big = VLANS.filter(v => n[v.fn] > VLAN_USABLE);
+    if (big.length) w.push({ lvl: "crit", t: `Environment ${i + 1}: ${big.map(v => v.name).join(", ")} need${big.length === 1 ? "s" : ""} more than the ${VLAN_USABLE} addresses of a /24, the largest VLAN subnet EVS allows.` }); });
+  return w;
+}
+// VLAN table per environment: function, MTU (editable), addresses needed, smallest fit, AWS's recommendation
+function vlanTable(r) {
+  return (r.sddcs || []).map((x, i) => { const n = vlanNeeds(x, S);
+    return `<div class="mgmt"><b>Environment ${i + 1} VLAN subnets (${esc(envRole(x))})</b><div class="tablewrap"><table><thead><tr><th>VLAN subnet</th><th class="vcarry">Carries</th><th class="n">MTU</th><th class="n">IPs needed</th><th class="n">Fits in</th></tr></thead><tbody>
+      ${VLANS.map(v => `<tr><td>${esc(v.name)}</td><td class="hint vcarry">${esc(v.use)}</td><td class="n">${i === 0 ? `<input type="number" data-mtu="${v.fn}" class="sth${(S.vlanMtu || {})[v.fn] ? " ovr" : ""}" min="1280" max="9001" step="1" value="${mtuOf(v)}" style="width:70px" aria-label="${esc(v.name)} MTU">` : nf(mtuOf(v))}</td><td class="n">${n[v.fn] ? nf(n[v.fn]) : "–"}</td><td class="n">${n[v.fn] ? (cidrFit(n[v.fn]) || '<span style="color:var(--crit)">over /24</span>') : "–"}</td></tr>`).join("")}
+      </tbody></table></div></div>`; }).join("") + `<p class="hint" style="margin:0">Each VLAN subnet is /28 to /24 and can't be added or resized after the environment is created, so AWS recommends /24 (${VLAN_USABLE} usable addresses) for every one; vMotion, vSAN and VTEP must be the same size as host management. IPs needed is an estimate from this sizing's hosts, appliances and Edges (one virtual IP per three-node appliance cluster). MTU applies to every environment; up to 8500, the Transit Gateway and Direct Connect limit. VLAN subnets carry VCF underlay traffic only: workloads run on NSX overlay segments.</p>`;
+}
+// The EVS network: per environment its VPC (one AZ) with the 10 VLAN subnets, the service access subnet with two VPC Route Server
+// endpoints, each active/standby Edge pair's Tier-0 peering with both endpoints over BGP, the NSX overlay behind the Tier-0s and a NAT
+// gateway; every VPC on one Transit Gateway with Direct Connect or Site-to-Site VPN to on-premises (static routes for overlay prefixes).
+function networkSvg(r, width, opts = {}) {
+  const C = chartColors(opts.print), F = "IBM Plex Sans, Segoe UI, Arial, sans-serif";
+  const W = Math.max(380, Math.round(width || 660)), PAD = 10, out = [];
+  const t = (x, y, s0, o = {}) => `<text x="${x}" y="${y}" font-family="${F}" font-size="${o.size || 10}"${o.bold ? ' font-weight="600"' : ""}${o.anchor ? ` text-anchor="${o.anchor}"` : ""} fill="${o.fill || C.ink}">${esc(s0)}</text>`;
+  const rect = (x, y, w, h, o = {}) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${o.rx || 5}" fill="${o.fill || C.panel}" stroke="${o.stroke || C.line}" stroke-width="${o.sw || 1}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}/>`;
+  const ln = (x1, y1, x2, y2, o = {}) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${o.stroke || C.muted}" stroke-width="${o.sw || 1.2}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}/>`;
+  const fleetCol = (f) => [C.accent, C.orange, C.good, C.warn, C.ink][((f || 1) - 1) % 5];
+  const narrow = W < 560, sd = r.sddcs || [], TG = opts.only === undefined && sd.length ? 14 : 0;   // TG: a left gutter for the Transit Gateway trunk
+  const colW = narrow ? W - 2 * PAD - TG - 16 : Math.floor((W - 2 * PAD - TG - 24) / 2);
+  let y = 8; const tops = [];
+  sd.forEach((x, i) => {
+    if (opts.only !== undefined && i !== opts.only) return;
+    const e = (x.mgmt && x.mgmt.edges) || { pairs: 0, size: "large" }, fc = fleetCol(x.fleet);
+    const vlH = 5 * 22 + 8, egH = Math.max(1, e.pairs) * 30 + 84, bodyH = narrow ? vlH + egH + 14 : Math.max(vlH, egH);
+    const h = 40 + bodyH + 12, X = PAD + TG, Wb = W - 2 * PAD - TG;
+    out.push(rect(X, y, Wb, h, { rx: 8, stroke: fc, sw: x.role === "wld" ? 1.3 : 2, dash: x.role === "wld" ? "6 4" : "" }),
+      t(X + 10, y + 16, `VPC · Environment ${i + 1} · ${x.role === "wld" ? `workload domain of env ${x.owner}` : x.appliance === "first" ? `fleet ${x.fleet} manager` : `fleet ${x.fleet} instance`}`, { bold: true, size: 12 }),
+      t(X + 10, y + 30, `${sddcRegName(x) || "Project region"} · one Availability Zone · ${x.total} hosts`, { size: 9.5, fill: C.muted }));
+    // VLAN subnets: two columns of five chips
+    const vx = X + 10, vy = y + 40, cw = Math.floor((colW - 8) / 2);
+    VLANS.forEach((v, j) => { const cx = vx + (j % 2) * (cw + 6), cy = vy + Math.floor(j / 2) * 22, used = v.fn.startsWith("expansion") ? false : !(v.fn === "hcx" && !(x.mgmt && x.mgmt.items.some(q => /^HCX/.test(q.name))));
+      out.push(rect(cx, cy, cw, 18, { fill: used ? C.soft : C.bg, stroke: used ? C.accent : C.line, dash: used ? "" : "3 2" }), t(cx + 5, cy + 12.5, `${v.name} · ${mtuOf(v)}`, { size: 9, fill: used ? C.ink : C.muted })); });
+    out.push(t(vx, vy + 5 * 22 + 6, "VLAN subnets (VCF underlay only) · MTU", { size: 8.5, fill: C.muted }));
+    // service access subnet with the two Route Server endpoints, the Edge pairs and their Tier-0s, overlay, NAT gateway
+    const ex = narrow ? vx : vx + colW + 14, ey = narrow ? vy + vlH + 8 : vy, ew = narrow ? Wb - 20 : Wb - (colW + 34);
+    out.push(rect(ex, ey, ew, 26, { fill: C.bg }), t(ex + 6, ey + 11, "Service access subnet", { size: 9, bold: true }),
+      rect(ex + ew - 150, ey + 4, 66, 18, { fill: C.warnSoft, stroke: C.warn }), t(ex + ew - 117, ey + 16, "RS endpoint 1", { size: 8, anchor: "middle" }),
+      rect(ex + ew - 78, ey + 4, 66, 18, { fill: C.warnSoft, stroke: C.warn }), t(ex + ew - 45, ey + 16, "RS endpoint 2", { size: 8, anchor: "middle" }),
+      t(ex + 6, ey + 22, "VPC Route Server · NAT gateway", { size: 8.5, fill: C.muted }));
+    const pairs = Math.max(0, e.pairs);
+    for (let k = 0; k < pairs; k++) { const py = ey + 36 + k * 30;
+      out.push(rect(ex, py, 62, 22, { fill: C.panel, stroke: C.accent }), t(ex + 31, py + 9, "Edge (A)", { size: 8.5, anchor: "middle" }), t(ex + 31, py + 19, EDGE_NAME[e.size], { size: 8, anchor: "middle", fill: C.muted }),
+        rect(ex + 66, py, 62, 22, { fill: C.bg, stroke: C.line, dash: "3 2" }), t(ex + 97, py + 9, "Edge (S)", { size: 8.5, anchor: "middle", fill: C.muted }), t(ex + 97, py + 19, "standby", { size: 8, anchor: "middle", fill: C.muted }),
+        rect(ex + 134, py + 2, 50, 18, { fill: C.soft, stroke: C.accent }), t(ex + 159, py + 14, `Tier-0 ${k + 1}`, { size: 8.5, anchor: "middle" }),
+        ln(ex + 184, py + 11, ex + ew - 117, ey + 22, { stroke: C.warn, dash: "2 2", sw: 0.9 }), ln(ex + 184, py + 11, ex + ew - 45, ey + 22, { stroke: C.warn, dash: "2 2", sw: 0.9 })); }
+    const oy = ey + 36 + Math.max(1, pairs) * 30;
+    out.push(rect(ex, oy, Math.min(ew, 200), 22, { fill: C.panel, stroke: C.good }), t(ex + 6, oy + 14, pairs ? "NSX overlay segments (workloads)" : "No Edge pair: no Tier-0 to the VPC", { size: 9, fill: pairs ? C.ink : C.crit }),
+      t(ex, oy + 36, pairs ? `BGP: every Edge peers with both endpoints · ${pairs} of 10 pairs` : "", { size: 8.5, fill: C.warn }));
+    tops.push({ ym: y + 20 }); y += h + 10;
+  });
+  // Transit Gateway and on-premises
+  if (opts.only === undefined && sd.length) {
+    const ty = y + 6, tw = Math.min(260, W - 2 * PAD), tx = Math.round((W - tw) / 2);
+    const gx = PAD + 5;   // trunk: every VPC's Transit Gateway attachment
+    out.push(ln(gx, tops[0].ym, gx, ty + 12, { stroke: C.accent, sw: 1.4 }), ln(gx, ty + 12, tx, ty + 12, { stroke: C.accent, sw: 1.4 }));
+    tops.forEach(q => out.push(ln(gx, q.ym, PAD + TG, q.ym, { stroke: C.accent, sw: 1.4 }), `<circle cx="${gx}" cy="${q.ym}" r="2.5" fill="${C.accent}"/>`));
+    out.push(rect(tx, ty, tw, 24, { fill: C.soft, stroke: C.accent, sw: 1.4 }), t(tx + tw / 2, ty + 16, "AWS Transit Gateway (MTU 8500)", { size: 10, bold: true, anchor: "middle" }),
+      ln(tx + tw / 2, ty + 24, tx + tw / 2, ty + 40, { stroke: C.accent }), rect(tx, ty + 40, tw, 24, { fill: C.panel }), t(tx + tw / 2, ty + 56, "Direct Connect or Site-to-Site VPN · on-premises", { size: 9.5, anchor: "middle" }),
+      t(PAD, ty + 80, "No VPC peering. The Transit Gateway doesn't learn NSX routes from Route Server: add static routes for overlay prefixes.", { size: 9, fill: C.muted }));
+    y = ty + 88;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${y}" width="${W}" height="${y}" style="max-width:100%;height:auto;display:block" role="img" aria-label="EVS network design diagram">${out.join("")}</svg>`;
+}
+function drawNetDiagram() { const el = $("netdiagram"); if (el && last) el.innerHTML = networkSvg(last, el.clientWidth); }
+function drawPanelDiagram() { const el = $("diagram"); if (el && last) el.innerHTML = diagramSvg(last, el.clientWidth); drawNetDiagram(); }
 
 // ---------- enlarged diagram ----------
 const ov = { open: false, scale: 1, w: 0, h: 0, fitted: false };
@@ -3317,7 +3445,7 @@ async function exportXlsx() {
     ["EVS hosts", r.hosts], ["Environments", r.n], ["Environments needed by limits", r.nNeed], ["VCF licensed cores", r.licCores], ["VCF deployment profile", S.profile], ["Clusters", r.clusters], ["Limited by", r.limiter], ["VCF management", r.sddcs.map(x => envRole(x)).join("; ")],
     ["Physical cores", r.cores], ["Distributed IDS/IPS (vDefend add-on)", S.afwOn ? "on: 2 GB RAM per host" : "off"], ["CPU policy", cpuPolicyText(r.host)], ["Allocated vCPU per physical core (all hosts)", +r.vcpuPerCore.toFixed(2)], ["vSAN used %", r.vsanPct === null ? "n/a" : +(r.vsanPct * 100).toFixed(1)], ["External NFS TiB", +r.fsxTiB.toFixed(1)],
     ["Memory tiering (not yet on EVS)", r.tierAny ? `${r.tierHosts} hosts in tiered clusters (on-premises vSphere memory tiering limits)` : "off"], ["Protected VMs (VMware Live Recovery)", r.drVms || (S.vlrOn ? S.vlrVms : "off")], [],
-    ["Demand vCPU", Math.round(r.D.vcpu)], ["Demand RAM GiB", Math.round(r.D.ram)], ["Demand storage TiB", +r.D.stor.toFixed(1)], [], ["Checks"], ...regionWarnings(r.warnings).map(w => [w.lvl, w.t])];
+    ["Demand vCPU", Math.round(r.D.vcpu)], ["Demand RAM GiB", Math.round(r.D.ram)], ["Demand storage TiB", +r.D.stor.toFixed(1)], [], ["Checks"], ...regionWarnings([...r.warnings, ...networkWarnings(r)]).map(w => [w.lvl, w.t])];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sum), "Summary");
   const crow = [];
   r.sddcs.forEach((x, ii) => { x.clusters.forEach((c, ci) => {
@@ -3447,6 +3575,7 @@ function applySettings(o) {
   S.extCl = Object.fromEntries(Object.entries(src.extCl && typeof src.extCl === "object" ? src.extCl : {}).filter(([k, v]) => +k > 0 && v && typeof v === "object")
     .map(([k, v]) => [k, Object.fromEntries(Object.entries(v).filter(([c, o]) => +c > 0 && o && typeof o === "object"))]).filter(([, v]) => Object.keys(v).length));
   if (!["global", "cluster"].includes(S.extScope)) S.extScope = "global";
+  S.vlanMtu = Object.fromEntries(Object.entries(src.vlanMtu && typeof src.vlanMtu === "object" ? src.vlanMtu : {}).filter(([k, v]) => VLANS.some(q => q.fn === k) && +v >= 1280 && +v <= 9001).map(([k, v]) => [k, Math.round(+v)]));
   if (!EXT_SVC[S.extSvc]) S.extSvc = "fsxn";
   if (!EXT_SVC[S.extSvc].protos.includes(S.extProto)) S.extProto = EXT_SVC[S.extSvc].protos[0];
   if (!["wld", "instance", "fleet"].includes(S.envRoleDefault)) S.envRoleDefault = DEFAULTS.envRoleDefault;

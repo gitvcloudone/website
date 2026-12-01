@@ -6,6 +6,19 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: EVS network design
+
+**Added**
+- An EVS network design card in both sizing modes: per environment its VPC (one Availability Zone) with the 10 VLAN subnets and their MTUs,
+  the service access subnet with the two VPC Route Server endpoints and the NAT gateway, every active/standby Edge pair and its Tier-0 peering
+  with both endpoints, and the NSX overlay; every VPC attached to one Transit Gateway with Direct Connect or Site-to-Site VPN to on-premises.
+  Workload-domain VPCs are dashed, in their fleet's colour. Downloads as SVG.
+- A VLAN table per environment: what each subnet carries, its MTU (editable, applies to every environment), the addresses this sizing needs
+  and the smallest subnet that holds them. AWS recommends /24 for all; /24 is the largest.
+- Checks: MTU above 8500 (Transit Gateway and Direct Connect limit), overlay MTU under 1600 (Geneve), a VLAN that needs more than a /24.
+
+**Results**: unchanged.
+
 ## 1 Dec 2026: external storage per cluster, every EVS protocol
 
 **Added**

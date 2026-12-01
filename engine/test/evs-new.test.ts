@@ -231,3 +231,15 @@ test("EVS external storage: host-based sizing follows each cluster's share", () 
   assert.ok(b.fsxTiB > 0 && b.sddcs[0].clusters[1].ext === 1 && b.sddcs[0].clusters[0].ext === 0);
   assert.ok(b.sddcs[0].clusters[1].by.stor >= a.sddcs[0].clusters[1].by.stor);
 });
+
+// ---------- EVS network design (Dec 2026) ----------
+test("EVS network design: 10 VLAN subnets with AWS's MTUs, a /24 limit, Route Server and Transit Gateway in the diagram", () => {
+  const fns = [...page.matchAll(/\{ fn: "(\w+)", name: "[^"]+", use: "[^"]+", mtu: (\d+) \}/g)].map(m => `${m[1]}:${m[2]}`);
+  assert.deepStrictEqual(fns, ["vmkManagement:1500", "vmManagement:1500", "vMotion:8500", "vSan:8500", "vTep:8500", "edgeVTep:8500", "nsxUplink:1500", "hcx:1500", "expansionVlan1:1500", "expansionVlan2:1500"]);
+  assert.match(page, /const VLAN_USABLE = 251;/);
+  assert.match(page, /if \(over\.length\) w\.push\(\{ lvl: "warn", t: `MTU above 8500/);
+  assert.match(page, /Geneve needs at least 1600/);
+  for (const t of ["Service access subnet", "RS endpoint 1", "RS endpoint 2", "AWS Transit Gateway (MTU 8500)", "Direct Connect or Site-to-Site VPN", "No VPC peering", "NSX overlay segments (workloads)", "VLAN subnets (VCF underlay only)"]) assert.ok(page.includes(t), t);
+  assert.equal((page.match(/\$\{vlanTable\(r\)\}/g) || []).length, 2, "both sizing modes show the network design");
+  assert.match(page, /S\.vlanMtu = Object\.fromEntries/);
+});
