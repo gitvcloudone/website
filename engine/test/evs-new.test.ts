@@ -199,3 +199,35 @@ test("EVS fleet design: the diagram tells fleet managers, instances and workload
   assert.equal((page.match(/\+ disclaimerCard\(\)/g) || []).length, 4, "every results view shows it");
   assert.match(page, /<a href="#disclaimer">Disclaimer<\/a>/);
 });
+
+// ---------- external storage (Dec 2026) ----------
+test("EVS external storage: every cluster (global) or each cluster on its own share, service and protocol", () => {
+  const g = api.size(S({ extOn: true, extPct: 60, edgePairs: 0 }), G), noExt = api.size(S({ edgePairs: 0 }), G);
+  assert.ok(g.fsxTiB > 0 && Array.from(g.sddcs).every((x: any) => Array.from(x.clusters).every((c: any) => c.role === "mgmt" || c.ext === 0.6)));
+  assert.equal(noExt.fsxTiB, 0);
+  const pc = api.size(S({ extScope: "cluster", extOn: true, extPct: 60, extCl: { 1: { 2: { pct: 50, svc: "everpure" } } } }), G);
+  const c2 = pc.sddcs[0].clusters[1];
+  assert.deepStrictEqual([c2.ext, c2.extSvc, c2.extProto], [0.5, "everpure", "iscsi"], "a cluster's own service, and the protocol it supports");
+  assert.equal(Array.from(pc.sddcs[1].clusters).every((c: any) => c.ext === 0), true, "per cluster: clusters not set stay on vSAN even with the global switch on");
+  assert.deepStrictEqual(Array.from(pc.extBy, (q: any) => q.svc), ["everpure"]);
+  assert.equal(api.size(S({ extScope: "cluster", adv: false, extCl: { 1: { 2: { pct: 50 } } } }), G).fsxTiB, 0, "Advanced off ignores per-cluster settings");
+});
+
+test("EVS external storage: diskless clusters keep all storage external; a diskless management domain needs NFS v3 for the VCF Installer", () => {
+  const r = api.size(S({ hostType: "r7i.metal-24xl" }), G);
+  assert.ok(Array.from(r.sddcs[0].clusters).every((c: any) => c.ext === 1));
+  assert.ok(!r.warnings.some((w: any) => /Converge workflow/.test(w.t)), "FSx for NetApp ONTAP over NFS v3 deploys");
+  const ip = api.size(S({ hostType: "r7i.metal-24xl", extSvc: "fsxn", extProto: "iscsi" }), G);
+  assert.ok(ip.warnings.some((w: any) => /Converge workflow/.test(w.t)));
+  const mixed = api.size(S({ adv: true, hostSel: { 1: { 2: "r7i.metal-24xl" } } }), G);
+  assert.equal(mixed.sddcs[0].clusters[1].ext, 1, "an r7i cluster in a vSAN environment keeps its storage external");
+  assert.ok(api.size(S({ extOn: true, extProto: "nvmetcp" }), G).warnings.some((w: any) => /second-generation file system/.test(w.t)));
+});
+
+test("EVS external storage: host-based sizing follows each cluster's share", () => {
+  const base = { sizeBy: "hosts", hbLayout: [[4, 8]], edgePairs: 0, adv: true };
+  const a = api.hostCapacity(S(base)), b = api.hostCapacity(S({ ...base, extScope: "cluster", extCl: { 1: { 2: { pct: 100 } } } }));
+  assert.equal(a.fsxTiB, 0);
+  assert.ok(b.fsxTiB > 0 && b.sddcs[0].clusters[1].ext === 1 && b.sddcs[0].clusters[0].ext === 0);
+  assert.ok(b.sddcs[0].clusters[1].by.stor >= a.sddcs[0].clusters[1].by.stor);
+});

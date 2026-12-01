@@ -6,6 +6,21 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: external storage per cluster, every EVS protocol
+
+**Added**
+- External storage applies to every cluster (as before) or to each cluster on its own (set in Environments and clusters, Advanced: share of
+  the cluster's workload storage, and its own service and protocol).
+- Services and protocols EVS supports: FSx for NetApp ONTAP (NFS v3, NFS v4.1, iSCSI, NVMe/TCP), FSx for OpenZFS (NFS) and Everpure Cloud
+  Dedicated (iSCSI, VMFS). Results, the storage panel and host-based notes give external TiB per service and protocol and per cluster.
+- Checks: a diskless management domain whose principal datastore isn't NFS v3 (the VCF Installer deploys only onto NFS v3; other protocols
+  need Broadcom's Converge workflow), NVMe/TCP's second-generation file system, Everpure and FSx for OpenZFS notes.
+
+**Fixed**
+- An r7i cluster in an environment of hosts with local NVMe now keeps all its storage external (it was sized on the environment's default host).
+
+**Results**: unchanged for every locked case (global external storage sizes as before).
+
 ## 1 Dec 2026: VCF fleet design
 
 **Added**
