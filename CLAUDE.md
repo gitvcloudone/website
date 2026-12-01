@@ -178,3 +178,12 @@ Diagrams redraw live from the design and export to SVG, PNG and draw.io.
    writer (executive summary, design rationale, risk mitigations), with the user's own key first; a hosted
    backend later. Design format 10 adds `decisions.ai` and `narrative`. (27 Nov, later:) bring any AI —
    provider picker with setup guides; the first release's Claude-only settings still load.
+
+## EVS, VMC and VCF designers: roadmap (agreed 1 Dec 2026)
+
+The Amazon EVS Advanced Designer (`evs-sizing/`) and VMware Cloud on AWS Advanced Designer (`vmc-sizing/`) grow into
+full designers, and VCF Design Studio later reuses their shared pieces. **Read `docs/designer-roadmap.md` before working on
+any of them**: it holds every decision (fleet card, Auto defaults, names instead of numbers, sizing policies and their
+values and sources, the deployment workbook, DR, the VCF profile) and the order:
+1 VM size fix → 2 fleet design card (shared) → 3 sizing policies (shared engine; VMC keeps Broadcom's types) →
+4 deployment workbook (EVS) → 5 DR (EVS) → 6 VCF Design Studio on the shared pieces. Update that file as steps ship.

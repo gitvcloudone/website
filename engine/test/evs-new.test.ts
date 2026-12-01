@@ -93,7 +93,7 @@ test("EVS rebuilt: the page names EVS, not VMC, and loads its own data and repor
     assert.ok(used.length > 0 && used.every(t => t === tag), `${f}: update its ?v= tag in evs-sizing/index.html`);
   }
   const body = page.replace(/<!-- vc:nav -->[\s\S]*?<!-- \/vc:nav -->|<!-- vc:footer -->[\s\S]*?<!-- \/vc:footer -->/g, "");
-  assert.doesNotMatch(body, /VMC hosts|not yet on VMC|VMC_sizing|"VMware Cloud on AWS Advanced Designer"/);
+  assert.doesNotMatch(body, /VMC hosts|not yet on VMC|VMC_Advanced_Designer|"VMware Cloud on AWS Advanced Designer"/);
   assert.match(page, /<title>Amazon EVS Advanced Designer/);
 });
 
@@ -317,4 +317,14 @@ test("EVS NSX Federation: RTEP on Expansion 1, the diagram, report and Excel say
   assert.match(report, /NSX Federation\. Each federation joins domains of one type/);
   assert.match(report, /Design decision: NSX Federation of the \$\{q\.label\}/);
   assert.equal((report.match(/\["NSX Federation", S\.fedOn/g) || []).length, 2);
+});
+
+test("Downloads are named after the designers (Dec 2026)", () => {
+  const vmcPage = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
+  for (const [p, src] of [["EVS", page], ["VMC", vmcPage]] as const) {
+    assert.match(src, new RegExp("`" + p + "_Advanced_Designer_\\$\\{"), `${p} Excel`);
+    assert.match(src, new RegExp("`" + p + "_Advanced_Designer_host_based_\\$\\{"), `${p} host-based Excel`);
+    assert.match(src, new RegExp("`" + p + "_Advanced_Designer_\\$\\{r\\.mode === \"hosts\" \\? \"host_based_\" : \"\"\\}report_"), `${p} report`);
+    assert.doesNotMatch(src, new RegExp(p + "_(host_)?sizing"), `${p}: no old file names`);
+  }
 });

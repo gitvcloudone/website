@@ -6,6 +6,14 @@ Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: download names
+
+**Changed**
+- Downloads are named after the designer: `VMC_Advanced_Designer_<customer>_<date>.xlsx`, `VMC_Advanced_Designer_report_…`
+  and, for host-based sizing, `VMC_Advanced_Designer_host_based_…` (they were `VMC_sizing_…`).
+
+**Results**: unchanged.
+
 ## 1 Dec 2026: renamed VMware Cloud on AWS Advanced Designer
 
 **Changed**
