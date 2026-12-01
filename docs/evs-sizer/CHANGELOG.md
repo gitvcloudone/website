@@ -6,6 +6,21 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: sizing policies
+
+**Added**
+- The Sizing policy card has a **Policy** choice. Built-in (read-only, versioned, each value with its source or marked as a vCloudOne
+  choice under "Where these values come from"): General purpose (today's defaults), Broadcom sizer method, VDI, Database production,
+  Database non-production, Conservative. Choosing one sets every value; changing a value shows "edited".
+- **Your policies**: Save as policy (a full set of values, named), Delete, Export and Import as a file. They're kept in this browser
+  and shared with every vCloudOne designer (a policy saved here shows in the VMC designer too).
+- Memory tiering follows the policy: Database production turns it off and greys it out.
+- The report and Excel name the policy (for example "Database production policy, edited").
+- The VDI desktops button is gone: VDI is a built-in policy.
+
+**Results**: unchanged (a design starts on General purpose, which is today's defaults; a saved sizing loads with its own values and
+shows the built-in they match, if any).
+
 ## 1 Dec 2026: Place in a domain's own clusters
 
 **Added**

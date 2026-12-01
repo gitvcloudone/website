@@ -15,7 +15,7 @@ every change, and merge only when David says so.
 | 0 | Plan written down, download file names, small items | EVS, VMC | Done 1 Dec (#62) |
 | 1 | Average VM size default and blank boxes | EVS, VMC | Done 1 Dec |
 | 2 | VCF fleet design card (shared component) | EVS (VCF later) | Done 1 Dec (#67 names, #68 card, #69 Auto, Place in and slots) |
-| 3 | Sizing policies (shared engine) | EVS, VMC, VCF | Next |
+| 3 | Sizing policies (shared engine) | EVS, VMC, VCF | Part 1 done 1 Dec: built-ins, library, import/export, global policy. Next: policies per fleet, domain and cluster, vSAN override |
 | 4 | Deployment workbook (IP plan, DNS, routing) | EVS | Planned |
 | 5 | Disaster recovery | EVS | Later; step 2 must leave room for it |
 | 6 | VCF Design Studio on the shared pieces | VCF | After steps 2 and 3 |

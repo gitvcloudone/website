@@ -6,6 +6,16 @@ Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: sizing policies
+
+**Added**
+- The Sizing policy card has a **Policy** choice matching Broadcom VMware Cloud Sizer's workload types: General Purpose (the default,
+  Broadcom's method), Databases - Oracle and Databases - Microsoft SQL Server (the same values, as in Broadcom's sizer, which differs only in
+  I/O profile), VDI - Full Clone and VDI - Instant Clone (the VDI values fitted to Broadcom's results). The VDI desktops button is gone.
+- **Your policies**: Save as policy, Delete, Export and Import; shared with the other vCloudOne designers in this browser.
+
+**Results**: unchanged.
+
 ## 1 Dec 2026: average VM size
 
 **Fixed**
