@@ -1,4 +1,4 @@
-// VMware Cloud on AWS Advanced Sizer: the ranked recommendation across host types and storage, and the sizing report (one content
+// VMware Cloud on AWS Advanced Designer: the ranked recommendation across host types and storage, and the sizing report (one content
 // model, rendered by VCF Design Studio's exporters to Word and to HTML for printing to PDF). Pure functions:
 // the page passes its engine (size, HOSTS) and state in; tested with the page's own engine on real exports.
 
@@ -12,7 +12,7 @@ const LIMIT = { CPU: "CPU", RAM: "memory", Storage: "storage", VMs: "the VMs-per
  *  cores. The first is recommended; older-generation hosts are alternatives, recommended only where the newer one isn't offered. */
 /** @param {(hostId: string) => boolean} [offered] */
 // The disclaimer on the page, in the report (cover and end) and in Excel
-export const DISCLAIMER = "VMware Cloud on AWS Advanced Sizer is an independent tool by vCloudOne. It is not an official AWS or Broadcom tool and is not affiliated with, endorsed by or supported by Amazon Web Services or Broadcom. Results are estimates based on public documentation and the inputs you provide. Validate every design against current AWS and Broadcom documentation, and confirm sizing, limits and quotas with your account team before you order. VMware Cloud on AWS, AWS, VMware and VCF are trademarks of their respective owners.";
+export const DISCLAIMER = "VMware Cloud on AWS Advanced Designer is an independent tool by vCloudOne. It is not an official AWS or Broadcom tool and is not affiliated with, endorsed by or supported by Amazon Web Services or Broadcom. Results are estimates based on public documentation and the inputs you provide. Validate every design against current AWS and Broadcom documentation, and confirm sizing, limits and quotas with your account team before you order. VMware Cloud on AWS, AWS, VMware and VCF are trademarks of their respective owners.";
 
 export function rankOptions(size, HOSTS, S, groups, offered = (hostId) => true) {
   const fsxPct = S.extOn ? S.extPct : 100;
@@ -116,9 +116,9 @@ function topoFigs(r, topo, S) {
 // The report's branding: a header on every page (wordmark, and the credit with a link), "Page X of Y" in the footer, the cover line
 export const BRAND = {
   mark: [{ text: "vCloud", color: "#0f1923" }, { text: "One", color: "#ff9900" }],
-  credit: "Created with VMware Cloud on AWS Advanced Sizer on",
+  credit: "Created with VMware Cloud on AWS Advanced Designer on",
   link: { text: "vCloudOne.com", url: "https://vcloudone.com/vmc-sizing/" },
-  cover: "Created with the VMware Cloud on AWS Advanced Sizer on vCloudOne.com (vcloudone.com/vmc-sizing). " + DISCLAIMER,
+  cover: "Created with the VMware Cloud on AWS Advanced Designer on vCloudOne.com (vcloudone.com/vmc-sizing). " + DISCLAIMER,
 };
 const plain = (t) => String(t).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
@@ -126,7 +126,7 @@ const plain = (t) => String(t).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").r
  * The sizing report as a document content model (the same shape VCF Design Studio's HLD uses), for Word and PDF.
  * @param {object} x { S, groups, r, ranked, scope, files, sources, today, tool }
  */
-export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], sources = [], today, tool = "VMware Cloud on AWS Advanced Sizer", set = "", region = "", cap = null, topo = null }) {
+export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], sources = [], today, tool = "VMware Cloud on AWS Advanced Designer", set = "", region = "", cap = null, topo = null }) {
   const h = r.host, inc = groups.filter(g => g.include), w = r.workload;
   const lim = LIMIT[r.limiter] || r.limiter;
   const sddcType = (x) => (x.stretched ? "stretched (two AZs, vSAN OSA)" : "single AZ (vSAN ESA)");
@@ -231,7 +231,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
 }
 
 /** Host-based report: how many average VMs fit on the hosts set per cluster (r from hostCapacity). Same shape as vmcReport. */
-export function hostReport({ S, r, sources = [], today, tool = "VMware Cloud on AWS Advanced Sizer", set = "", region = "", notes = [], deducted = "", cap = null, topo = null }) {
+export function hostReport({ S, r, sources = [], today, tool = "VMware Cloud on AWS Advanced Designer", set = "", region = "", notes = [], deducted = "", cap = null, topo = null }) {
   const a = r.avg, LIM = { cpu: "CPU", ram: "RAM", stor: "Storage" };
   const fin = (v) => (isFinite(v) ? nf(v) : "no limit");
   const summary = `${nf(r.vms)} VMs of ${a.vcpu} vCPU, ${nf(a.ram)} GiB RAM and ${nf(a.stor)} GiB storage fit on ${r.bom ? `${nf(r.hosts)} hosts (${r.bom.map(b => `${nf(b.hosts)} × ${b.id}`).join(" + ")})` : `${nf(r.hosts)} × ${r.host.id} hosts`} in ${r.n === 1 ? "1 SDDC" : `${nf(r.n)} SDDCs`} (${nf(r.clusters)} cluster${r.clusters === 1 ? "" : "s"}), limited by ${LIMIT[r.limiter] || r.limiter}.`;

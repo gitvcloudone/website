@@ -1,4 +1,4 @@
-# VMware Cloud on AWS Advanced Sizer
+# VMware Cloud on AWS Advanced Designer
 
 A free, browser-only sizing tool for VMware Cloud on AWS (VMC). It works in two directions:
 

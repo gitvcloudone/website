@@ -1,4 +1,4 @@
-# Architecture: VMware Cloud on AWS Advanced Sizer
+# Architecture: VMware Cloud on AWS Advanced Designer
 
 How the sizer is built, how it sizes, and how to change it safely. For using it, see the [user guide](user-guide.md).
 
