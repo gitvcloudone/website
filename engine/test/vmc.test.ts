@@ -246,7 +246,7 @@ test("VMC VDI desktops button: fitted to the Broadcom VMC Sizer's VDI results (q
 });
 
 test("VMC host-based sizing: how many average VMs fit; agrees with workload-based sizing; every rule applies", () => {
-  assert.equal(api.DEFAULTS.sizeBy, "workload"); assert.equal(JSON.stringify(api.DEFAULTS.avg), '{"vcpu":4,"ram":8,"stor":200}');
+  assert.equal(api.DEFAULTS.sizeBy, "workload"); assert.equal(JSON.stringify(api.DEFAULTS.avg), '{"vcpu":4,"ram":8,"stor":60}');
   const H = (x: object) => api.hostCapacity(S0(x));
   // forward and reverse agree: the VMs that fit on 3 × 16 hosts size back to at most 48 hosts, and 5% more need more
   for (const avg of [{ vcpu: 4, ram: 8, stor: 200 }, { vcpu: 2, ram: 32, stor: 100 }, { vcpu: 8, ram: 16, stor: 2000 }]) {

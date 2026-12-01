@@ -712,7 +712,7 @@ function cidrFor(hosts, stretched) {
 const DEFAULTS = {
   hostType: "i7i.metal-24xl", stOn: false, azSel: {}, azDefault: "first", appliance: "auto",
   // Host-based sizing: sizeBy "hosts" sizes how many average VMs fit on a set number of hosts (hbLayout: hosts per cluster, per SDDC)
-  sizeBy: "workload", avg: { vcpu: 4, ram: 8, stor: 200 }, hbLayout: [[4]],   // azSel: { "<SDDC number>": "single" } (unlisted SDDCs are stretched when stOn)
+  sizeBy: "workload", avg: { vcpu: 4, ram: 8, stor: 60 }, hbLayout: [[4]],   // azSel: { "<SDDC number>": "single" } (unlisted SDDCs are stretched when stOn)
   stSel: {}, stHosts: {}, sgHosts: {},   // sgHosts { "<SDDC>": { "<cluster>": hosts } }: a single-AZ cluster's set size (2-16). Stretched cluster picks: stSel { "<SDDC>": [cluster numbers] }, stHosts { "<SDDC>": { "<cluster>": hosts } }
   // Sizing policy: the Broadcom VMware Cloud Sizer's method (v5.7, calibrated with its reports; see METHOD below). Every value is editable.
   cpuRatio: 4, cpuUtil: 30, memUtil: 100, memReserve: 0, memFill: 100, ramRatio: 1.25, vmOverhead: 0, growth: 0,
@@ -2364,7 +2364,8 @@ function setLayout(l) {
 function avgCaps(r) {
   const h = hostById(S.hostType);
   const stor = r && r.sddcs ? Math.max(0, ...r.sddcs.flatMap(x => x.clusters.map(c => c.total ? c.vsanUsable / c.total : 0))) * 1024 : 0;
-  return { vcpu: h.cores, ram: h.ramGiB, stor: Math.max(1, Math.floor(stor)) };
+  // before any cluster exists (a new host-based sizing) there's no usable vSAN to cap storage by: the slider's last stop
+  return { vcpu: h.cores, ram: h.ramGiB, stor: r && r.sddcs ? Math.max(1, Math.floor(stor)) : AVG_STEPS.stor[AVG_STEPS.stor.length - 1] };
 }
 // RAM and storage sliders move through common sizes (more travel for small values); the box takes any exact value
 const AVG_STEPS = { ram: [1, 2, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024],
@@ -2382,7 +2383,7 @@ const gib = (v) => v >= 1024 ? `${nf(v / 1024, v % 1024 ? 1 : 0)} TiB` : `${nf(v
 function renderAvg(r) {
   const cap = avgCaps(r), a = { ...(S.avg || {}) }, capped = [];
   for (const [k, id] of [["vcpu", "avgVcpu"], ["ram", "avgRam"], ["stor", "avgStor"]]) {
-    if ((+a[k] || 0) > cap[k]) { a[k] = cap[k]; capped.push(k); }
+    if (r && (+a[k] || 0) > cap[k]) { a[k] = cap[k]; capped.push(k); }
     const box = $(id), rng = $(id + "R");
     box.max = cap[k]; if (document.activeElement !== box) box.value = a[k];
     const stp = k === "vcpu" ? vcpuSteps(hostById(S.hostType), cap[k]) : AVG_STEPS[k] ? avgSteps(k, cap[k]) : null;
@@ -2434,7 +2435,7 @@ $("hblayout").addEventListener("click", e => {
 function recalcHosts() {
   saveSession();
   if (hbEmpty()) {   // a new host-based sizing: no clusters yet
-    last = null; renderLayout(null); renderTierSel(null); renderAzSel(null);
+    last = null; renderAvg(null); renderLayout(null); renderTierSel(null); renderAzSel(null);
     $("storneed").innerHTML = ""; $("vlrhint").textContent = ""; $("addonload").innerHTML = "";
     $("results").innerHTML = `<section class="card"><header><h2>Results</h2><span class="hint">Host-based: how many average VMs fit</span></header>
       <p class="hint" style="margin:0">Add a cluster to see how many VMs fit.</p>
