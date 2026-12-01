@@ -3543,7 +3543,7 @@ async function exportHostXlsx(r, msg) {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Setting", "Value"], ...Object.entries(S).filter(([k]) => !["customer", "region", "notes"].includes(k)).map(([k, v]) => [k, typeof v === "object" ? JSON.stringify(v) : v]),
     [], ["Settings (paste into Load settings)", settingsJSON()]]), "Inputs");
   const out = XLSX.write(wb, { bookType: "xlsx", type: "array" });
-  await saveFile(`EVS_host_sizing_${(S.customer || "customer").replace(/[^\w-]+/g, "_")}_${today}.xlsx`, out, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", msg);
+  await saveFile(`EVS_Advanced_Designer_host_based_${(S.customer || "customer").replace(/[^\w-]+/g, "_")}_${today}.xlsx`, out, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", msg);
 }
 async function exportXlsx() {
   const r = last; if (!r) return;
@@ -3591,7 +3591,7 @@ async function exportXlsx() {
     [], ["Files", ""], ...files.map(f => [f.fileName, f.status + (f.vms ? ` (${f.vms.length} VMs)` : "")]),
     [], ...(settingsJSON().match(/[\s\S]{1,32000}/g) || [""]).map((part, i) => [i ? "Settings (JSON, continued)" : "Settings (JSON: paste into Load settings)", part])]), "Inputs");
   const data = XLSX.write(wb, { bookType: "xlsx", type: "array" });
-  const name = `EVS_sizing_${(S.customer || "customer").replace(/[^\w-]+/g, "_")}_${today}.xlsx`;
+  const name = `EVS_Advanced_Designer_${(S.customer || "customer").replace(/[^\w-]+/g, "_")}_${today}.xlsx`;
   if (!downloads) {
     const url = URL.createObjectURL(new Blob([data], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
@@ -3634,7 +3634,7 @@ async function exportReport(kind) {
     const sources = [...document.querySelectorAll("#sources li")].map(li => li.textContent);   // every source, open or closed
     const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "Amazon EVS Advanced Designer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r), cap: capBreakAll(r), topo: topoParts(r), design: designData(r) }) : RPT.vmcReport({ S, groups, r: { ...r, warnings: [...r.warnings, ...networkWarnings(r)] }, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "Amazon EVS Advanced Designer", set: assumptionSet(), region: regionLabel(S.region), cap: capBreakAll(r), topo: topoParts(r) , design: designData(r)});
     const charts = reportCharts(r);
-    const base = `EVS_${r.mode === "hosts" ? "host_" : ""}sizing_report_${(S.customer || "customer").replace(/[^\w-]+/g, "_")}_${today}`;
+    const base = `EVS_Advanced_Designer_${r.mode === "hosts" ? "host_based_" : ""}report_${(S.customer || "customer").replace(/[^\w-]+/g, "_")}_${today}`;
     if (kind === "docx") {
       const { hldDocx } = await import("/vcf-design-studio/app/studio/src/export/docx.js");
       const images = {};

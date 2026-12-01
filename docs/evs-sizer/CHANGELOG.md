@@ -6,6 +6,17 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: download names
+
+**Changed**
+- Downloads are named after the designer: `EVS_Advanced_Designer_<customer>_<date>.xlsx`, `EVS_Advanced_Designer_report_…`
+  and, for host-based sizing, `EVS_Advanced_Designer_host_based_…` (they were `EVS_sizing_…`).
+
+**Docs**
+- The plan for the designers is in [`docs/designer-roadmap.md`](../designer-roadmap.md).
+
+**Results**: unchanged.
+
 ## 1 Dec 2026: renamed Amazon EVS Advanced Designer, NSX Federation
 
 **Changed**

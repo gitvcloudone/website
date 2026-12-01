@@ -19,6 +19,7 @@ date with the source, so always run `npm run build` and commit its output with y
 
 | You want to… | Edit | Then |
 | --- | --- | --- |
+| Plan or check what comes next for the EVS, VMC and VCF designers | `docs/designer-roadmap.md` (decisions and order agreed 1 Dec 2026) | Update its status table when a step ships |
 | Change a VCF limit, appliance size or licensing rule | `engine/knowledge/*.json` (the table, its `source` and `verified` date) | Run the tests. If a golden test fails, the numbers moved: check it's intended, then re-record (below) |
 | Add or change a best-practice rule | `engine/knowledge/rules.json` (text, level, pillar, source, url, verified) **and** its check in `studio/src/rules.ts` (`CHECKS`, same id) | Add a test in `engine/test/studio.test.ts`. Set `"input": "customer"` if only the customer can supply what it checks |
 | Add a server CPU or memory option | `engine/knowledge/hardware.json` | Tests |
