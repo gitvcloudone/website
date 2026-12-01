@@ -53,7 +53,7 @@ const list = (items) => ({ t: "list", items });
 const sec = (id, title, blocks, sub) => ({ id, title, blocks, ...(sub ? { sub } : {}) });
 const fig = (id, caption) => ({ t: "diagram", id, caption });   // the page supplies the picture: SVG for the PDF, PNG for Word
 const CAP = {
-  topology: "Topology: environments and clusters with hosts per cluster (both AZs for stretched clusters). Under each cluster: CPU, RAM and vSAN use after headroom.",
+  topology: "Topology: environments and clusters with hosts per cluster. Under each cluster: CPU, RAM and vSAN use after headroom.",
   capacity: "Capacity breakdown: where CPU, RAM and storage go (overheads, headroom and slack, HA admission control, vSAN policy copies, VCF management, workload and free), in total and per cluster.",
 };
 
@@ -98,6 +98,8 @@ function usageBlocks(cap, stretched) {
   return out;
 }
 // a region's name when the page's region list is loaded (the report module runs in the page)
+// what an environment runs: the first carries the VCF fleet and its instance, each additional one its own instance (one AZ each on EVS)
+const sddcType = (x) => (x.appliance === "first" ? "fleet and VCF instance management, one AZ" : "VCF instance management, one AZ");
 // an environment's region: its own (set per environment) or the project region
 const regOf = (x, S) => (x && x.region) || (S && S.region) || "";
 const regionName = (code) => { const l = typeof globalThis !== "undefined" && globalThis.EVS_REGIONS; const x = l && l.find(y => y.code === code); return x ? x.name : code; };
@@ -108,7 +110,7 @@ function topoFigs(r, topo, S) {
   for (const q of topo) {
     const x = r.sddcs[q.sddc]; if (!x) continue;
     const dr = [...new Set(x.clusters.filter(c => c.dr).flatMap(c => c.groups))];
-    out.push(fig(q.id, `Environment ${q.sddc + 1}${regOf(x, S) ? ` (${regionName(regOf(x, S))})` : ""}${q.cont ? " (continued)" : ""}: ${nf(x.total)} hosts, ${nf(x.clusters.length)} cluster${x.clusters.length === 1 ? "" : "s"}, ${x.appliance === "large" ? "Large" : "Medium"} appliances${x.stretched ? ", stretched" : r.stAny ? ", single AZ" : ""}${x.cidr ? `, management CIDR ${x.cidr.rec || x.cidr.fit}` : ""}${dr.length ? `; DR replicas of ${dr.join(", ")}` : ""}.`));
+    out.push(fig(q.id, `Environment ${q.sddc + 1}${regOf(x, S) ? ` (${regionName(regOf(x, S))})` : ""}${q.cont ? " (continued)" : ""}: ${nf(x.total)} hosts, ${nf(x.clusters.length)} cluster${x.clusters.length === 1 ? "" : "s"}, ${sddcType(x)}${dr.length ? `; DR replicas of ${dr.join(", ")}` : ""}.`));
   }
   return out;
 }
@@ -128,7 +130,6 @@ const plain = (t) => String(t).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").r
 export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], sources = [], today, tool = "Amazon EVS Advanced Sizer", set = "", region = "", cap = null, topo = null }) {
   const h = r.host, inc = groups.filter(g => g.include), w = r.workload;
   const lim = LIMIT[r.limiter] || r.limiter;
-  const sddcType = (x) => (x.appliance === "first" ? "fleet and VCF instance management, one AZ" : "VCF instance management, one AZ");
   const role = (c, i) => (c.role === "mgmt" ? "Cluster-1 (management only)" : c.role === "shared" ? "Cluster-1 (management + workloads)" : `Cluster-${i + 1}`) + (c.hostId ? ` · ${c.hostId}` : "") + (c.dr ? " · DR replica" : "") + (c.stretched ? " · stretched" : r.stAny ? " · single AZ" : "") + (c.setHosts ? " · set hosts" : "");
   const storPct = S.storPct !== undefined && isFinite(+S.storPct) ? Math.min(100, Math.max(0, +S.storPct)) : (S.storageBasis === "allocated" ? 100 : 0);
   const stor = (x) => x.usedTiB + (x.allocTiB - x.usedTiB) * storPct / 100;
@@ -169,7 +170,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
   const sddcRows = r.sddcs.flatMap((x, i) => x.clusters.map((c, ci) => [ci === 0 ? `Environment ${i + 1}${regOf(x, S) ? ` (${regionName(regOf(x, S))})` : ""}` : "", role(c, ci), c.stretched ? `${nf(c.total)} (${nf(c.total / 2)} per AZ)` : nf(c.total), nf(c.total * c.hostCores), nf(c.total * c.effRamGiB),
     nf(c.vsanUsable, 1), c.atMin ? `minimum (${c.floor})` : (LIMIT[c.limiter] || c.limiter), c.prot]));
   const sddcBlocks = [
-    p(`${r.n === 1 ? "One environment" : `${nf(r.n)} environments`}${r.n > 1 && r.splitWhy ? ` (split by ${r.splitWhy === "hosts" ? "the hosts-per-environment limit" : r.splitWhy})` : ""}. ${r.sddcs.map((x, i) => `Environment ${i + 1}: ${sddcType(x)}, ${x.appliance === "large" ? "Large" : "Medium"} appliances, management CIDR ${x.cidr.label}`).join("; ")}.`),
+    p(`${r.n === 1 ? "One environment" : `${nf(r.n)} environments`}${r.n > 1 && r.splitWhy ? ` (split by ${r.splitWhy === "hosts" ? "the hosts-per-environment limit" : r.splitWhy})` : ""}. ${r.sddcs.map((x, i) => `Environment ${i + 1}: ${sddcType(x)}`).join("; ")}.`),
     ...topoFigs(r, topo, S),
     table(["Environment", "Cluster", "Hosts", "Cores", "RAM GiB", "vSAN usable TiB", "Hosts set by", "vSAN policy"], sddcRows, [2, 3, 4, 5]),
   ];
@@ -179,7 +180,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
     fig("limits", "Hosts each resource needs across workload clusters: the longest sets the host count."),
     table(["Resource", "Workload and management", "Sized as", "Hosts needed"], [
       ["CPU", `${nf(r.D.vcpu)} vCPU`, `${nf(dCores, 2)} cores (vCPU × ${cu}% ÷ ${pf !== 1 ? `${nf(S.cpuRatio * pf, 2)} per core: ${S.cpuRatio} × ${nf(pf, 2)} CPU performance` : `${S.cpuRatio} per core`}; VCF management ${S.mgmtCpuRatio > 0 ? `at ${S.mgmtCpuRatio} vCPU per core` : "at the same ratio"})`, nf(r.need.cpu)],
-      ["Memory", `${nf(r.D.ram)} GiB`, `${nf(dRam)} GiB of host memory (vRAM × ${mu}% ÷ ${S.ramRatio}; appliances 1:1)`, nf(r.need.ram)],
+      ["Memory", `${nf(r.D.ram)} GiB`, `${nf(dRam)} GiB of host memory (vRAM × ${mu}% ÷ ${S.ramRatio}; VCF management 1:1)`, nf(r.need.ram)],
       ["Storage", `${nf(r.D.stor, 1)} TiB`, `${nf(r.vsanDemand, 1)} TiB on vSAN, before compression and the vSAN policy${r.fsxTiB ? `; ${nf(r.fsxTiB, 1)} TiB on FSxN` : ""}`, nf(r.need.stor)]], [3]),
     p(`The largest of the three sets the host count (${lim}). Each host gives ${nf(h.cores)} cores × ${nf(1 + (S.htWeight || 0) / 100, 2)} for hyper-threading, less ${S.cpuHeadroom || 0}% headroom; memory less ${nf(r.sddcs[0] && r.sddcs[0].stretched ? (S.memOvOsa ?? 0) : (S.memOvEsa ?? 0), 1)} GiB system overhead per host. Physical cores: ${nf(r.cores)}; ${nf(r.vcpuPerCore, 2)} vCPU per core across all hosts.`),
   ];

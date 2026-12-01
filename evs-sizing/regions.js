@@ -33,3 +33,5 @@ var EVS_REGIONS = [
   { code: "ap-northeast-3", name: "Asia Pacific (Osaka)", geo: "Asia Pacific", i7i: true },
   { code: "ap-east-2", name: "Asia Pacific (Taipei)", geo: "Asia Pacific", i7i: true, optIn: true },
 ];
+// "us-east-1" -> "US East (N. Virginia), us-east-1"; anything else (free text from older saved settings) as typed
+function regionLabel(code) { const r = EVS_REGIONS.find(x => x.code === code); return r ? `${r.name}, ${r.code}` : (code || ""); }

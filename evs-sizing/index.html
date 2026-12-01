@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap">
 <script src="/assets/vendor/xlsx-0.20.3.full.min.js"></script>
-<script src="regions.js?v=5b643d93"></script>
+<script src="regions.js?v=01d9938b"></script>
 <style>
 /* Layout idea: form on the left, live results pinned on the right – an engineer's worksheet. */
 /* Layout idea: form on the left, live results pinned on the right – an engineer's worksheet. Colours follow vcloudone.com. */
@@ -1046,10 +1046,11 @@ function fillSddc(rem, cfg, s, appliance, lim, allowOver, idx, relax) {
   }
   if (spareX > 1e-9) { /* Cluster-1 placed above */ }
   else if (s.mgmtCluster === "dedicated" || !okC1(main)) {
-    // EVS: a management cluster's set host count, or (0, the default) the smallest the profile and its load allow
+    // EVS: a management cluster's set host count, or (0, the default) the smallest the profile and its load allow; only a
+    // number typed by the user counts as set (Auto is not a set size)
     const set = c1Set || (s.mgmtCluster === "dedicated" ? (Math.round(Number(s.mgmtHosts)) > 0 ? Math.max(2, Math.round(s.mgmtHosts)) : c1Min) : 2);
     if (s.mgmtCluster !== "dedicated") c1Why = take.some(t => t.avail > 1e-7) ? (take.some(t => t.avail > 1e-7 && t.p.own) ? "own" : "az") : "empty";
-    push({ role: "mgmt", pool: main.p.key, share: 0, setHosts: s.mgmtCluster === "dedicated" || c1Set ? set : null, ...sizeCluster(mD, mctx, s, Math.max(c1Min, set)) });
+    push({ role: "mgmt", pool: main.p.key, share: 0, setHosts: c1Set || (s.mgmtCluster === "dedicated" && Math.round(Number(s.mgmtHosts)) > 0) ? set : null, ...sizeCluster(mD, mctx, s, Math.max(c1Min, set)) });
   } else {
     const floor = Math.max(c1Min, c1Set);
     const x = maxShare(main.p, main.avail, mD, mctx, s, floor, c1Set ? Math.min(floor, capLeft()) : capLeft(), ext);
@@ -2452,7 +2453,7 @@ function recalcHosts() {
 // what the VMs that fit are net of: Cluster-1's management load and the overheads
 function hostDeducted(r) {
   const m = r.sddcs[0].mgmt;
-  return `After management and overheads: Cluster-1 in each environment reserves ${nf(m.vcpu)} vCPU, ${nf(m.ram)} GB and ${nf(m.stor, 1)} TiB for ${m.items.map(i => i.name.replace(/ \(.*\)/, "").replace(/^VCF management$/, "the VCF management (vCenter, NSX Managers and NSX Edges)")).join(", ")}${r.n > 1 ? " (Environment 1)" : ""}${S.mgmtCluster === "dedicated" ? ", and runs no VMs" : ""}; overheads are vSAN memory per host (${nf(S.vsanMemGiB || 0)} GiB), ${nf(S.vmOverhead)}% VM memory overhead, ${nf(S.cpuHeadroom || 0)}% CPU headroom, the vSAN policy and ${nf(S.vsanSlack)}% free-space reserve${S.haSpare > 0 ? `, and N+${S.haSpare} spare hosts` : ""}.`;
+  return `After management and overheads: Cluster-1 in each environment reserves ${nf(m.vcpu)} vCPU, ${nf(m.ram)} GB and ${nf(m.stor, 1)} TiB for ${m.items.map(i => i.name.replace(/ \(.*\)/, "").replace(/^VCF management$/, "the VCF management of the " + S.profile + " profile")).join(", ")}${r.n > 1 ? " (Environment 1)" : ""}${S.mgmtCluster === "dedicated" ? ", and runs no VMs" : ""}; overheads are ESX and vSAN memory per host (${nf(S.memOvEsa || 0, 1)} GiB), ${nf(S.vmOverhead)}% VM memory overhead, ${nf(S.cpuHeadroom || 0)}% CPU headroom, the vSAN policy and ${nf(S.vsanSlack)}% free-space reserve${S.haSpare > 0 ? `, and N+${S.haSpare} spare hosts` : ""}.`;
 }
 function hostNotes(r) {
   const notes = [];
@@ -2980,7 +2981,7 @@ async function exportHostXlsx(r, msg) {
     ["Average VM size", `${a.vcpu} vCPU · ${a.ram} GiB RAM · ${a.stor} GiB storage`], ["VMs that fit", r.vms], ["Limited by", r.limiter],
     ["VMs CPU allows", fin(r.by.cpu)], ["VMs RAM allows", fin(r.by.ram)], ["VMs storage allows", fin(r.by.stor)],
     ["Host type", r.host.id + (r.host.future ? " (not yet offered on EVS: estimate)" : "")], ["VMs that fit today (before growth)", r.vmsToday !== null ? r.vmsToday : r.vms], ["Growth over the term %", S.growth], ["Hosts", r.hosts], ["Environments", r.n], ["After management and overheads", hostDeducted(r)], ["Clusters", r.clusters], ["Physical cores", r.cores], ["Sizing assumptions", assumptionSet()],
-    ["Stretched clusters", stNow() ? r.sddcs.map((x, i) => x.stretched ? `Environment ${i + 1}: ` + x.clusters.map((c, ci) => c.stretched ? `Cluster-${ci + 1}` : "").filter(Boolean).join(", ") : "").filter(Boolean).join("; ") || "none" : "off"],
+    ["VCF deployment profile", S.profile], ["VCF licensed cores", r.licCores || 0],
     ["FSx for NetApp ONTAP TiB", +r.fsxTiB.toFixed(1)], [], ["Checks", ""], ...hostNotes(r).map(n => ["", n])]), "Summary");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Environment", "Region", "VCF management", "Cluster", "Host type", "Hosts", "VMs", "CPU %", "RAM %", "vSAN %", "Limited by", "VMs CPU allows", "VMs RAM allows", "VMs storage allows", "vSAN usable TiB", "vSAN policy"],
     ...r.sddcs.flatMap((x, ii) => x.clusters.map((c, ci) => [ii + 1, ci === 0 ? sddcRegName(x) : "", ci === 0 ? envRole(x) : "", `Cluster-${ci + 1}` + (ci === 0 ? (c.role === "mgmt" ? " (management only)" : " (management + workloads)") : ""), c.hostId || r.host.id,
@@ -3001,7 +3002,7 @@ async function exportXlsx() {
   const today = new Date().toISOString().slice(0, 10);
   const st = r.stAny;
   const sum = [["Amazon EVS Advanced Sizer", ""], ["Customer", S.customer], ["Region", regionLabel(S.region)], ["Date", today], ["Notes", S.notes], [],
-    ["Host type", r.host.id + (r.host.future ? " (not yet offered on EVS: estimate)" : "")], ["Sizing assumptions", assumptionSet()], ["Stretched clusters", stNow() ? r.sddcs.map((x, i) => x.stretched ? `Environment ${i + 1}: ` + x.clusters.map((c, ci) => c.stretched ? `Cluster-${ci + 1}${c.setHosts ? " (set)" : ""}` : "").filter(Boolean).join(", ") : "").filter(Boolean).join("; ") || "none" : "off"], ["Environment types", r.sddcs.map((x, i) => `Environment ${i + 1}: ${x.stretched ? "stretched (vSAN OSA)" : "single AZ (vSAN ESA)"}`).join("; ")],
+    ["Host type", r.host.id + (r.host.future ? " (not yet offered on EVS: estimate)" : "")], ["Sizing assumptions", assumptionSet()], 
     ["EVS hosts", r.hosts], ["Environments", r.n], ["Environments needed by limits", r.nNeed], ["VCF licensed cores", r.licCores], ["VCF deployment profile", S.profile], ["Clusters", r.clusters], ["Limited by", r.limiter], ["VCF management", r.sddcs.map(x => envRole(x)).join("; ")],
     ["Physical cores", r.cores], ["Distributed IDS/IPS (vDefend add-on)", S.afwOn ? "on: 2 GB RAM per host" : "off"], ["CPU policy", cpuPolicyText(r.host)], ["Allocated vCPU per physical core (all hosts)", +r.vcpuPerCore.toFixed(2)], ["vSAN used %", r.vsanPct === null ? "n/a" : +(r.vsanPct * 100).toFixed(1)], ["External NFS TiB", +r.fsxTiB.toFixed(1)],
     ["Memory tiering (not yet on EVS)", r.tierAny ? `${r.tierHosts} hosts in tiered clusters (on-premises vSphere memory tiering limits)` : "off"], ["Protected VMs (VMware Live Recovery)", r.drVms || (S.vlrOn ? S.vlrVms : "off")], [],
@@ -3075,7 +3076,7 @@ async function saveFile(name, data, type, msg) {
 async function exportReport(kind) {
   const r = last, msg = $("xlsmsg"); if (!r) return;
   try {
-    if (!RPT) RPT = await import("./report.js?v=fcd387b6");
+    if (!RPT) RPT = await import("./report.js?v=3e4dc18f");
     const today = new Date().toISOString().slice(0, 10);
     const sources = [...document.querySelectorAll("#sources li")].map(li => li.textContent);   // every source, open or closed
     const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "Amazon EVS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r), cap: capBreakAll(r), topo: topoParts(r) }) : RPT.vmcReport({ S, groups, r, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "Amazon EVS Advanced Sizer", set: assumptionSet(), region: regionLabel(S.region), cap: capBreakAll(r), topo: topoParts(r) });
@@ -3096,7 +3097,7 @@ async function exportReport(kind) {
     }
   } catch (e) { msg.textContent = "Couldn't make the report: " + (e && e.message ? e.message : e); }
 }
-import("./report.js?v=fcd387b6").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
+import("./report.js?v=3e4dc18f").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
 
 // ---------- settings copy / load ----------
 function settingsJSON() {

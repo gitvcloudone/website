@@ -96,3 +96,17 @@ test("EVS rebuilt: the page names EVS, not VMC, and loads its own data and repor
   assert.doesNotMatch(body, /VMC hosts|not yet on VMC|VMC_sizing|"VMware Cloud on AWS Advanced Sizer"/);
   assert.match(page, /<title>Amazon EVS Advanced Sizer/);
 });
+
+test("EVS rebuilt: the management cluster counts as set only when a host count is typed", () => {
+  assert.equal(api.size(S(), G).sddcs[0].clusters[0].setHosts, null);
+  const r = api.size(S({ mgmtHosts: 5 }), G);
+  assert.deepStrictEqual([r.sddcs[0].clusters[0].setHosts, r.sddcs[0].clusters[0].total], [5, 5]);
+});
+
+test("EVS rebuilt: regions.js has everything the page calls, and the exports have no stretched or CIDR rows", () => {
+  const regions = readFileSync(new URL("../../evs-sizing/regions.js", import.meta.url), "utf8");
+  for (const f of ["EVS_REGIONS", "EVS_REGIONS_VERIFIED", "regionLabel"]) assert.match(regions, new RegExp(`(var|const|function) ${f}\\b`), f);
+  assert.doesNotMatch(page, /\["Stretched clusters"|\["Environment types"|Management CIDR/);
+  const report = readFileSync(new URL("../../evs-sizing/report.js", import.meta.url), "utf8");
+  assert.doesNotMatch(report, /management CIDR|appliances, management|SDDC appliance/);
+});
