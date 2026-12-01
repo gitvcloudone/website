@@ -301,6 +301,8 @@
       "tierGiB": 0,
       "effRamGiB": 768,
       "vmH": 3,
+      "ext": 0.6,
+      "extTiB": 45.0930476703378,
       "sddc": 1,
       "groups": [
        "vcenter-01.example.local",
@@ -346,6 +348,8 @@
       "tierGiB": 0,
       "effRamGiB": 768,
       "vmH": 4,
+      "ext": 0.6,
+      "extTiB": 53.49071518969006,
       "sddc": 1,
       "groups": [
        "vcenter-01.example.local",
@@ -391,6 +395,8 @@
       "tierGiB": 0,
       "effRamGiB": 768,
       "vmH": 4,
+      "ext": 0.6,
+      "extTiB": 53.490715189834354,
       "sddc": 1,
       "groups": [
        "vcenter-01.example.local",
@@ -436,6 +442,8 @@
       "tierGiB": 0,
       "effRamGiB": 768,
       "vmH": 4,
+      "ext": 0.6,
+      "extTiB": 53.49071518954757,
       "sddc": 1,
       "groups": [
        "vcenter-01.example.local",
@@ -481,6 +489,8 @@
       "tierGiB": 0,
       "effRamGiB": 768,
       "vmH": 4,
+      "ext": 0.6,
+      "extTiB": 53.490715189822176,
       "sddc": 1,
       "groups": [
        "vcenter-01.example.local",
@@ -526,6 +536,8 @@
       "tierGiB": 0,
       "effRamGiB": 768,
       "vmH": 4,
+      "ext": 0.6,
+      "extTiB": 53.490715189603215,
       "sddc": 1,
       "groups": [
        "vcenter-01.example.local",
@@ -571,6 +583,8 @@
       "tierGiB": 0,
       "effRamGiB": 768,
       "vmH": 4,
+      "ext": 0.6,
+      "extTiB": 53.490715189967666,
       "sddc": 1,
       "groups": [
        "vcenter-01.example.local",
@@ -616,6 +630,8 @@
       "tierGiB": 0,
       "effRamGiB": 768,
       "vmH": 4,
+      "ext": 0.6,
+      "extTiB": 53.49071518992239,
       "sddc": 1,
       "groups": [
        "vcenter-01.example.local",
@@ -661,6 +677,8 @@
       "tierGiB": 0,
       "effRamGiB": 768,
       "vmH": 4,
+      "ext": 0.6,
+      "extTiB": 53.49071518978732,
       "sddc": 1,
       "groups": [
        "vcenter-01.example.local",
@@ -706,6 +724,8 @@
       "tierGiB": 0,
       "effRamGiB": 768,
       "vmH": 4,
+      "ext": 0.6,
+      "extTiB": 53.49071518978398,
       "sddc": 1,
       "groups": [
        "vcenter-01.example.local",
@@ -751,6 +771,8 @@
       "tierGiB": 0,
       "effRamGiB": 768,
       "vmH": 4,
+      "ext": 0.6,
+      "extTiB": 53.49071518997641,
       "sddc": 1,
       "groups": [
        "vcenter-01.example.local",
@@ -796,6 +818,8 @@
       "tierGiB": 0,
       "effRamGiB": 768,
       "vmH": 4,
+      "ext": 0.6,
+      "extTiB": 53.49071518989995,
       "sddc": 1,
       "groups": [
        "vcenter-01.example.local",
@@ -841,6 +865,8 @@
       "tierGiB": 0,
       "effRamGiB": 768,
       "vmH": 4,
+      "ext": 0.6,
+      "extTiB": 53.49071518995955,
       "sddc": 1,
       "groups": [
        "vcenter-01.example.local",
@@ -886,6 +912,8 @@
       "tierGiB": 0,
       "effRamGiB": 768,
       "vmH": 3,
+      "ext": 0.6,
+      "extTiB": 35.550579341279374,
       "sddc": 1,
       "groups": [
        "vcenter-01.example.local",

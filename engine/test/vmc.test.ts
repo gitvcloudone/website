@@ -309,7 +309,7 @@ test("VMC page: regions.js is loaded with a version tag that matches the file, s
 });
 
 test("VMC page header: title, subtitle and notes stacked, aligned with the content", () => {
-  assert.match(page, /<header class="top"><div class="topin">\s*<h1>VMware Cloud on AWS Advanced Sizer<\/h1>\s*<p>[^<]+<\/p>\s*<ul class="notes"><li id="sddcver"><\/li><li>Everything you enter/);
+  assert.match(page, /<header class="top"><div class="topin">\s*<h1>VMware Cloud on AWS Advanced Sizer<\/h1>\s*<p>[^<]+<\/p>\s*<ul class="notes"><li><span id="sddcver"><\/span> <a href="#disclaimer">Disclaimer<\/a><\/li><li>Everything you enter/);
   assert.match(page, /header\.top \{ display: block;/, "not a flex row that splits the header into columns");
 });
 
@@ -510,7 +510,7 @@ test("VMC method calibration: the inputs of a Broadcom VMware Cloud Sizer report
 
 test("VMC method: the values of this sizer's method before Dec 2026 still give its locked results, file by file (golden-vmc-classic)", () => {
   // warning text and the host types' descriptive data (performance factor, platform) aside: every number must be the same
-  const strip = (o: any) => JSON.stringify(o, (k, v) => ["warnings", "perf", "perfSrc", "platform", "rank"].includes(k) ? undefined : v);
+  const strip = (o: any) => JSON.stringify(o, (k, v) => ["warnings", "perf", "perfSrc", "platform", "rank", "ext", "extTiB"].includes(k) ? undefined : v);   // ext, extTiB: per-cluster FSxN fields added Dec 2026 (no number changed)
   for (const c of vmcCases(san.files)) {
     const old = JSON.parse(readFileSync(new URL(`../fixtures/_rvtools/golden-vmc-classic/${c.name}.json`, import.meta.url), "utf8"));
     assert.equal(strip(runVmc(api, { ...c, settings: classicOf(api, c.settings) }, san.files)), strip(old), c.name);
@@ -827,7 +827,7 @@ test("VMC matches Broadcom's VMware Cloud Sizer (v5.7.1, run 30 Nov 2026 at its 
 
 test("VMC host-based Hosts card: a new sizing has no clusters (only + Cluster); the first cluster is 4 hosts; nothing sized or exported while empty", () => {
   const page = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
-  assert.match(page, /const S = \{ \.\.\.DEFAULTS, hbLayout: \[\[\]\],/, "first visit");
+  assert.match(page, /const S = \{ \.\.\.DEFAULTS, extCl: \{\}, hbLayout: \[\[\]\],/, "first visit");
   assert.match(page, /\{ customer: "", region: "", notes: "", hbLayout: \[\[\]\],/, "Start new");
   assert.match(page, /l\.push\(l\.length \? l\[l\.length - 1\] : 4\);/, "first + Cluster: 4 hosts, then copies the last");
   assert.match(page, /if \(t\.id === "hbaddsddc"\) L\.push\(\[4\]\);/);
@@ -847,4 +847,32 @@ test("VMC host-based average VM: vCPU slider stops stay inside one socket (NUMA 
   assert.deepEqual(f.vcpuSteps({ cores: 64, sockets: 2 }, 64), [1, 2, 4, 6, 8, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64], "i4i: 32 per socket");
   assert.match(page, /const stp = k === "vcpu" \? vcpuSteps\(hostById\(S\.hostType\), cap\[k\]\)/);
   assert.match(page, /cores per socket on \$\{h\.id\}: a VM above \$\{perSocket\(h\)\} vCPU spans both NUMA nodes\./);
+});
+
+// ---------- FSx for NetApp ONTAP per cluster, and the disclaimer (Dec 2026) ----------
+test("VMC FSxN: every cluster (global) or each cluster on its own share; global results unchanged", () => {
+  const G = [{ id: 1, name: "Apps", source: "manual", include: true, opts: { place: "auto", drTo: "" }, values: { vms: 3000, vcpu: 12000, vramGiB: 48000, usedTiB: 900, allocTiB: 900, templTiB: 0 } }];
+  const Sx = (o: object = {}) => ({ ...JSON.parse(JSON.stringify(api.DEFAULTS)), tierSel: {}, azSel: {}, customer: "", region: "", notes: "", ...o });
+  const g = api.size(Sx({ extOn: true, extPct: 60 }), G);
+  assert.ok(g.fsxTiB > 0 && Array.from(g.sddcs[0].clusters).every((c: any) => c.ext === 0.6));
+  const pc = api.size(Sx({ adv: true, extScope: "cluster", extOn: true, extPct: 60, extCl: { 1: { 2: { pct: 100 } } } }), G);
+  const cl = Array.from(pc.sddcs[0].clusters) as any[];
+  assert.deepStrictEqual([cl[0].ext, cl[1].ext], [undefined, 1], "only the cluster set uses FSxN; the global switch doesn't apply per cluster");
+  assert.ok(Math.abs(pc.fsxTiB - cl[1].extTiB) < 1e-9);
+  assert.equal(api.size(Sx({ adv: false, extScope: "cluster", extCl: { 1: { 2: { pct: 100 } } } }), G).fsxTiB, 0, "Advanced off ignores per-cluster settings");
+  const rk = rankOptions(api.size, api.HOSTS, Sx({ adv: true, extScope: "cluster", extCl: {} }), G);
+  assert.ok(rk.some((o: any) => o.storage === "fsxn" && o.fsxTiB > 0), "the ranking's FSxN option still compares a global share");
+  const h = api.hostCapacity(Sx({ sizeBy: "hosts", hbLayout: [[4, 8]], adv: true, extScope: "cluster", extCl: { 1: { 2: { pct: 100 } } } }));
+  assert.ok(h.fsxTiB > 0 && h.sddcs[0].clusters[1].ext === 1 && h.sddcs[0].clusters[0].ext === undefined);
+});
+
+test("VMC disclaimer: on the page, in both reports and in Excel", () => {
+  const html = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8"), rep = readFileSync(new URL("../../vmc-sizing/report.js", import.meta.url), "utf8");
+  assert.match(rep, /export const DISCLAIMER = "VMware Cloud on AWS Advanced Sizer is an independent tool by vCloudOne\. It is not an official AWS or Broadcom tool/);
+  assert.match(rep, /cover: "Created with the VMware Cloud on AWS Advanced Sizer on vCloudOne\.com \(vcloudone\.com\/vmc-sizing\)\. " \+ DISCLAIMER/);
+  assert.equal((rep.match(/p\("Disclaimer\. " \+ DISCLAIMER\)/g) || []).length, 2);
+  assert.equal((html.match(/\["Disclaimer", DISCLAIMER\]/g) || []).length, 2);
+  assert.equal((html.match(/\+ disclaimerCard\(\)/g) || []).length, 4);
+  assert.match(html, /<a href="#disclaimer">Disclaimer<\/a>/);
+  assert.match(html, /<select id="extScope" data-k="extScope">/);
 });

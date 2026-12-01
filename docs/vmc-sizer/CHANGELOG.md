@@ -6,6 +6,15 @@ Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026
+
+**Added**
+- FSx for NetApp ONTAP applies to every cluster (as before) or to each cluster on its own: choose "Each cluster" under Storage and set each
+  cluster's share in SDDCs and clusters, Advanced. The storage panel lists FSxN TiB per SDDC and cluster.
+- A disclaimer on the page (linked from the header), in the Word and PDF reports (cover and end) and at the top of the Excel summary.
+
+**Results**: unchanged. With FSxN on every cluster, every locked case gives the same numbers; clusters now also carry their FSxN share.
+
 ## 30 Nov 2026
 
 **Changed (results)**
