@@ -87,7 +87,35 @@ export function oldToNew(api, old) {
   const o = { ...old };
   if (o.spares !== undefined) { o.haSpare = o.spares; delete o.spares; }
   if (o.storageBasis !== undefined) { o.storPct = o.storageBasis === "allocated" ? 100 : 0; delete o.storageBasis; }
-  // the old "workload clusters per instance" is the new "clusters per environment" less the management cluster
-  if (+o.wlClusters > 0) o.wlClusters = +o.wlClusters + (o.mgmtCluster === "shared" ? 0 : 1);
+  // the old "workload clusters per instance" was a minimum; the new "clusters per environment" is a maximum, so it loads as Auto
+  // (as the page's Load settings does)
+  o.wlClusters = 0;
   return { ...api.DEFAULTS, ...api.CLASSIC, hostPerf: { ...api.PERF_NEUTRAL }, tierSel: {}, azSel: {}, customer: "", region: "", notes: "", ...o };
+}
+
+// the case settings in today's names (the cases were written for the old page)
+function newNames(set) {
+  const o = { ...set };
+  if (o.spares !== undefined) { o.haSpare = o.spares; delete o.spares; }
+  if (o.storageBasis !== undefined) { o.storPct = o.storageBasis === "allocated" ? 100 : 0; delete o.storageBasis; }
+  if (o.wlClusters !== undefined) o.wlClusters = 0;   // the old minimum loads as Auto
+  if (o.tierOn) o.tierSel = { 1: [2] };                  // tiering: the first workload cluster of environment 1
+  return o;
+}
+/** The rebuilt page at its own defaults (VCF best practice), on the same cases: locked in golden-evs-new/. */
+export function runEvsNew(api, kase, files, oldApi) {
+  const S = { ...JSON.parse(JSON.stringify(api.DEFAULTS)), tierSel: {}, azSel: {}, customer: "", region: "", notes: "", ...newNames(kase.settings) };
+  const groups = evsGroups(oldApi, kase, files).map(x => ({ ...x, opts: { place: "auto", drTo: "" } }));
+  const r = api.size(S, groups);
+  const byHost = api.HOSTS.map(h => { const rr = api.size(S, groups, { hostId: h.id }); return [h.id, rr.hosts, rr.n, rr.clusters, rr.cores, rr.licCores, rr.limiter]; });
+  const pick = (x) => ({ hosts: x.hosts, n: x.n, clusters: x.clusters, cores: x.cores, licCores: x.licCores, limiter: x.limiter, feasible: x.feasible,
+    envs: x.sddcs.map(e => ({ total: e.total, role: e.appliance, clusters: e.clusters.map(c => [c.role, c.total, c.hostId || "", c.prot, c.limiter]) })),
+    warnings: x.warnings.map(w => w.lvl + ": " + w.t) });
+  return canonical({ result: pick(r), byHost });
+}
+/** The old page's settings in the rebuilt engine (what Load settings does with a pre-rebuild save): hosts, environments, clusters, licensed cores. */
+export function runEvsOldOnNew(api, kase, files, oldApi) {
+  const groups = evsGroups(oldApi, kase, files).map(x => ({ ...x, opts: { place: "auto", drTo: "" } }));
+  const r = api.size(oldToNew(api, { ...oldApi.DEFAULTS, ...kase.settings }), groups);
+  return [r.hosts, r.n, r.clusters, r.licCores];
 }

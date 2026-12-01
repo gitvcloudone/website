@@ -1,0 +1,84 @@
+{
+ "result": {
+  "hosts": 8,
+  "n": 1,
+  "clusters": 2,
+  "cores": 384,
+  "licCores": 384,
+  "limiter": "RAM",
+  "feasible": true,
+  "envs": [
+   {
+    "total": 8,
+    "role": "first",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "RAID-5 2+1 (FTT=1)",
+      "Minimum"
+     ],
+     [
+      "work",
+      4,
+      "",
+      "RAID-5 2+1 (FTT=1)",
+      "RAM"
+     ]
+    ]
+   }
+  ],
+  "warnings": [
+   "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 8 hosts per environment, and enough EC2 On-Demand vCPU quota for the hosts (768 vCPU).",
+   "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count."
+  ]
+ },
+ "byHost": [
+  [
+   "i4i.metal",
+   7,
+   1,
+   2,
+   448,
+   448,
+   "CPU"
+  ],
+  [
+   "i7i.metal-24xl",
+   8,
+   1,
+   2,
+   384,
+   384,
+   "RAM"
+  ],
+  [
+   "i7i.metal-48xl",
+   7,
+   1,
+   2,
+   672,
+   672,
+   "RAM"
+  ],
+  [
+   "r7i.metal-24xl",
+   8,
+   1,
+   2,
+   384,
+   384,
+   "RAM"
+  ],
+  [
+   "r7i.metal-48xl",
+   7,
+   1,
+   2,
+   672,
+   672,
+   "RAM"
+  ]
+ ]
+}

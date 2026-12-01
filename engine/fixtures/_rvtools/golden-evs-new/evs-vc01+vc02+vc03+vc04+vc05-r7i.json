@@ -1,0 +1,286 @@
+{
+ "result": {
+  "hosts": 352,
+  "n": 11,
+  "clusters": 22,
+  "cores": 16896,
+  "licCores": 16896,
+  "limiter": "RAM",
+  "feasible": true,
+  "envs": [
+   {
+    "total": 32,
+    "role": "first",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "External",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "External",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 32,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "External",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "External",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 32,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "External",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "External",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 32,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "External",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "External",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 32,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "External",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "External",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 32,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "External",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "External",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 32,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "External",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "External",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 32,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "External",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "External",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 32,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "External",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "External",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 32,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "External",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "External",
+      "RAM"
+     ]
+    ]
+   },
+   {
+    "total": 32,
+    "role": "add",
+    "clusters": [
+     [
+      "mgmt",
+      4,
+      "",
+      "External",
+      "Minimum"
+     ],
+     [
+      "work",
+      28,
+      "",
+      "External",
+      "RAM"
+     ]
+    ]
+   }
+  ],
+  "warnings": [
+   "info: r7i.metal-24xl has no local NVMe: every datastore, VCF management included, is external principal storage (for example FSx for NetApp ONTAP, 1,267 TiB here), it needs VCF 9.x, and memory tiering isn't available.",
+   "info: The sizing uses 11 EVS environments because of the 32-host limit per environment. The first holds the VCF fleet's management; each additional environment is its own VCF instance (SDDC Manager, vCenter, NSX).",
+   "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 32 hosts per environment and 11 environments, and enough EC2 On-Demand vCPU quota for the hosts (33,792 vCPU).",
+   "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count."
+  ]
+ },
+ "byHost": [
+  [
+   "i4i.metal",
+   256,
+   8,
+   16,
+   16384,
+   16384,
+   "RAM"
+  ],
+  [
+   "i7i.metal-24xl",
+   352,
+   11,
+   22,
+   16896,
+   16896,
+   "RAM"
+  ],
+  [
+   "i7i.metal-48xl",
+   174,
+   6,
+   12,
+   16704,
+   16704,
+   "RAM"
+  ],
+  [
+   "r7i.metal-24xl",
+   352,
+   11,
+   22,
+   16896,
+   16896,
+   "RAM"
+  ],
+  [
+   "r7i.metal-48xl",
+   174,
+   6,
+   12,
+   16704,
+   16704,
+   "RAM"
+  ]
+ ]
+}

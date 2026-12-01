@@ -530,7 +530,7 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
     <div id="azsel"></div>
     <div class="grid">
       <label class="f" id="sddcCountWrap">EVS environments<select id="sddcCount" data-k="sddcCount" data-num="1"></select><span class="hint hb-only">set in Hosts</span></label>
-      <label class="f">Max hosts per environment<input type="number" id="hostsPerInstance" data-k="hostsPerInstance" step="1" min="2" max="64"></label>
+      <label class="f">Max hosts per environment<input type="number" id="hostsPerInstance" data-k="hostsPerInstance" step="1" min="2" max="32"></label>
       <label class="f">Cluster-1<select id="mgmtCluster" data-k="mgmtCluster"><option value="dedicated">Management only</option><option value="shared">Management + workloads</option></select></label>
       <label class="f" id="mgmtHostsWrap">Management cluster hosts<input type="number" id="mgmtHosts" data-k="mgmtHosts" step="1" min="0" max="32" placeholder="Auto"></label>
       <label class="f" id="wlClustersWrap">Clusters per environment (incl. Cluster-1)<select id="wlClusters" data-k="wlClusters" data-num="1"></select><span class="hint hb-only">set in Hosts</span></label>
@@ -668,6 +668,7 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
 
 <script>
 // ===== Amazon EVS sizing engine (pure functions; no DOM), built on the VMware Cloud on AWS sizer's engine =====
+const fmtN = (x) => Math.round(x).toLocaleString("en-US");   // numbers in engine messages (the page's nf isn't in scope here)
 const TIB = 1024 ** 4, GIB = 1024 ** 3;
 
 // Amazon EVS host types (Amazon EVS User Guide, "Supported VCF versions and instance types"; EC2 specifications for cores and memory).
@@ -707,7 +708,7 @@ const CPU_PEAK_TARGET = 0.8;   // groups sized on peak CPU keep cores ≤ 80% bu
 const AFW_RAM_GIB = 2;   // Distributed IDS/IPS host memory per host (Broadcom KB 313654); CPU use is up to 5 cores, in proportion to inspected traffic
 
 const SDDC_MAX_CLUSTER = 32;   // most hosts per cluster (vSphere and the EVS environment limit)
-const SDDC_MAX = 64;   // most hosts per EVS environment this sizer allows (the EVS service quota is set per account; s.hostsPerInstance)
+const SDDC_MAX = 32;   // most hosts per EVS environment (Amazon EVS limit; the service quota default is lower, s.hostsPerInstance)
 const envMax = (s) => Math.max(1, Math.min(SDDC_MAX, Math.round(Number(s.hostsPerInstance) || 32)));
 const CIDR_CAP = { single: [["/23", 27], ["/20", 251], ["/16", 300]], stretched: [["/23", 22], ["/20", 246], ["/16", 300]] };
 function cidrFor(hosts, stretched) {
@@ -798,6 +799,7 @@ function defaultHostAt(s, k, h) {
 function hostAt(s, k, c, h) { const id = ((s.hostSel || {})[String(k)] || {})[String(c)]; return (c > 0 && hostById(id)) || defaultHostAt(s, k, h); }
 // Advanced off (s.adv === false): the top-level choices only (every environment single AZ); per-environment and per-cluster settings are kept but not used
 function advOf(s) {
+  s = { ...s, stOn: false, azSel: {}, stSel: {}, stHosts: {} };   // EVS: every environment is in one Availability Zone
   if (s.adv === false) return { ...s, stOn: false, azSel: {}, stSel: {}, stHosts: {}, sgHosts: {}, hostSel: {}, sddcRegion: {} };
   // an environment in a region without stretched clusters is single AZ
   const az = { ...(s.azSel || {}) }; let ch = false;
@@ -1316,7 +1318,7 @@ function size(s, groups, opts = {}) {
   for (const [i, x] of sd.entries()) for (const c of x.clusters) { c.sddc = i + 1; const p = pools.find(q => q.key === c.pool); c.groups = p && c.share > 1e-9 ? p.groups : []; c.dr = !!(p && p.dr) && c.share > 1e-9; c.own = p && c.share > 1e-9 ? p.own : ""; c.pin = p ? p.pin : 0; }
   const c0 = sd[0] && sd[0].stretched ? cfg.osa : cfg.esa;
   // environment types picked for environments this plan doesn't have; groups placed in a single-AZ environment that ask for AZ resilience
-  const azMiss = s0.stOn ? singleNums(s0).filter(k => k > sd.length).sort((a, b) => a - b) : [];
+  const azMiss = s.stOn ? singleNums(s).filter(k => k > sd.length).sort((a, b) => a - b) : [];
   const azForced = pools.filter(p => p.stretched && p.pin && !p.dr && !sddcStretched(s, p.pin) && p.groups.length).map(p => ({ groups: p.groups, n: p.pin }));
   const azEmpty = s.stOn ? sd.map((x, i) => !x.stretched && x.placed <= 1e-9 ? i + 1 : 0).filter(Boolean) : [];
   const res = {
@@ -1482,7 +1484,7 @@ function warnings(r, s, groups) {
   const crit = r.fit.filter(f => f.lvl === "crit"), wf = r.fit.filter(f => f.lvl === "warn");
   if (crit.length) w.push({ lvl: "crit", t: `${crit.length} VM${crit.length > 1 ? "s" : ""} won't fit on one ${r.host.id} host (largest: ${crit[0].name}, ${crit[0].cpus} vCPU, ${Math.round(crit[0].memGiB)} GiB). See "Large VMs".` });
   if (wf.length) w.push({ lvl: "warn", t: `${wf.length} VM${wf.length > 1 ? "s have" : " has"} more vCPU than a host's physical cores and ${wf.length > 1 ? "rely" : "relies"} on hyperthreads. See "Large VMs".` });
-  if (r.host.diskless) w.push({ lvl: "info", t: `${r.host.id} has no local NVMe: every datastore, VCF management included, is external principal storage (for example FSx for NetApp ONTAP, ${nf(r.fsxTiB, 1)} TiB here), it needs VCF 9.x, and memory tiering isn't available.` });
+  if (r.host.diskless) w.push({ lvl: "info", t: `${r.host.id} has no local NVMe: every datastore, VCF management included, is external principal storage (for example FSx for NetApp ONTAP, ${fmtN(r.fsxTiB, 1)} TiB here), it needs VCF 9.x, and memory tiering isn't available.` });
   const T = r.cfgT;
   if (s.tierOn && !r.tierAny && !r.tierMiss.length) w.push({ lvl: "info", t: "Memory tiering is on, but no clusters are picked. Pick clusters under Memory tiering." });
   if (r.tierAny) w.push({ lvl: "info", t: "Memory tiering needs VCF 9.x. Don't combine it with memory overcommit." });
@@ -1533,7 +1535,7 @@ function warnings(r, s, groups) {
   if (r.n > 1 && !N && !(s.sddcCount > 0 && r.n > r.nNeed) && r.need0 > 1)
     w.push({ lvl: "info", t: `The sizing uses ${r.n} EVS environments because of the ${envMax(s)}-host limit per environment. The first holds the VCF fleet's management; each additional environment is its own VCF instance (SDDC Manager, vCenter, NSX).` });
   const maxH = Math.max(...r.sddcs.map(x => x.total));
-  if (maxH > 5 || r.n > 3) w.push({ lvl: "info", t: `EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request ${maxH} hosts per environment${r.n > 3 ? ` and ${r.n} environments` : ""}, and enough EC2 On-Demand vCPU quota for the hosts (${nf(r.hosts * r.host.threads)} vCPU).` });
+  if (maxH > 5 || r.n > 3) w.push({ lvl: "info", t: `EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request ${maxH} hosts per environment${r.n > 3 ? ` and ${r.n} environments` : ""}, and enough EC2 On-Demand vCPU quota for the hosts (${fmtN(r.hosts * r.host.threads)} vCPU).` });
   w.push({ lvl: "info", t: "Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count." });
   return w;
 }
@@ -3118,8 +3120,8 @@ function applySettings(o) {
   const legacy = !o.tool && (o.v || 0) < 2, src = { ...(o.settings || {}) };
   if (legacy) {
     if (src.spares !== undefined) { src.haSpare = src.spares; delete src.spares; }
-    // its "workload clusters per environment" (0 = as needed) is now "clusters per environment", which counts the management cluster
-    if (+src.wlClusters > 0) src.wlClusters = +src.wlClusters + (src.mgmtCluster === "shared" ? 0 : 1);
+    // its "workload clusters per environment" was a minimum that grew with the workload; today's setting is a maximum, so it loads as Auto
+    src.wlClusters = 0;
   }
   const keep = Object.fromEntries(Object.entries(src).filter(([k]) => k in DEFAULTS || ["customer", "region", "notes"].includes(k)));
   for (const k of Object.keys(S)) delete S[k];
