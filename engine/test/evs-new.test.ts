@@ -188,9 +188,9 @@ test("EVS fleet design: host-based sizing uses the same roles and Edges", () => 
 });
 
 test("EVS fleet design: the diagram tells fleet managers, instances and workload domains apart, and the disclaimer is everywhere", () => {
-  assert.match(page, /\$\{sd0\.fleet \|\| 1\} · fleet manager/);
-  assert.match(page, /workload domain of env \$\{sd0\.owner\}/);
-  assert.match(page, /wldLinks\.forEach/);
+  assert.match(page, /txt\(FX \+ 12, fTop \+ 21, `Fleet \$\{f\}`/);
+  assert.match(page, /\{ name: `WLD-\$\{n\}`, pre: `wld\$\{n\}` \}/);
+  assert.match(page, /edge-\$\{q\.edge \+ 1\}/);
   const report = readFileSync(new URL("../../evs-sizing/report.js", import.meta.url), "utf8");
   assert.match(report, /export const DISCLAIMER = "Amazon EVS Advanced Sizer is an independent tool by vCloudOne\. It is not an official AWS or Broadcom tool/);
   assert.match(report, /cover: "Created with the Amazon EVS Advanced Sizer on vCloudOne\.com \(vcloudone\.com\/evs-sizing\)\. " \+ DISCLAIMER/);
@@ -242,4 +242,15 @@ test("EVS network design: 10 VLAN subnets with AWS's MTUs, a /24 limit, Route Se
   for (const t of ["Service access subnet", "RS endpoint 1", "RS endpoint 2", "AWS Transit Gateway (MTU 8500)", "Direct Connect or Site-to-Site VPN", "No VPC peering", "NSX overlay segments (workloads)", "VLAN subnets (VCF underlay only)"]) assert.ok(page.includes(t), t);
   assert.equal((page.match(/\$\{vlanTable\(r\)\}/g) || []).length, 2, "both sizing modes show the network design");
   assert.match(page, /S\.vlanMtu = Object\.fromEntries/);
+});
+
+test("EVS reports and Excel: fleet design, external storage and network sections in both reports and both workbooks", () => {
+  const report = readFileSync(new URL("../../evs-sizing/report.js", import.meta.url), "utf8");
+  for (const s0 of ['sec("fleet", "VCF fleet design", DB.fleet)', 'sec("storage", "External storage", DB.ext)', 'sec("network", "EVS network design", DB.net)']) assert.equal(report.split(s0).length - 1, 2, s0);
+  assert.match(report, /fig\("network", "EVS network design/);
+  assert.doesNotMatch(report, /Extra NSX Edge pairs/);
+  assert.equal((page.match(/designSheets\(wb, r\);/g) || []).length, 2);
+  assert.match(page, /"Fleet design"\);/); assert.match(page, /"Network"\);/);
+  assert.equal((page.match(/design: designData\(r\)/g) || []).length, 2);
+  assert.match(page, /topology: diagramSvg\(r, 680, \{ print: true \}\), network: networkSvg\(r, 680, \{ print: true \}\)/);
 });
