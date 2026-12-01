@@ -1,36 +1,29 @@
 {
  "result": {
-  "hosts": 8,
+  "hosts": 4,
   "n": 1,
-  "clusters": 2,
-  "cores": 384,
-  "licCores": 384,
-  "limiter": "RAM",
+  "clusters": 1,
+  "cores": 192,
+  "licCores": 192,
+  "limiter": "CPU",
   "feasible": true,
   "envs": [
    {
-    "total": 8,
+    "total": 4,
     "role": "first",
     "clusters": [
      [
-      "mgmt",
+      "shared",
       4,
       "",
       "RAID-5 2+1 (FTT=1)",
-      "Minimum"
-     ],
-     [
-      "work",
-      4,
-      "",
-      "RAID-5 2+1 (FTT=1)",
-      "RAM"
+      "CPU"
      ]
     ]
    }
   ],
   "warnings": [
-   "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 8 hosts per environment, and enough EC2 On-Demand vCPU quota for the hosts (768 vCPU).",
+   "info: Management domain Auto: consolidated. Fleet 1 · Management is one small environment with no workload domains, so management and workloads share mgmt-cl01 (4 hosts instead of 8 with a dedicated management cluster). Broadcom recommends a dedicated management cluster (the standard architecture) for production; choose Management only to keep it.",
    "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count.",
    "info: NSX Edges are active/standby: only the active node forwards, so add pairs (up to 10 per environment) for more north-south throughput. Workloads run on NSX overlay networks only (EVS VLAN subnets carry VCF underlay traffic), so there's no distributed, Edge-less NSX connectivity. Each VPC Route Server installs at most 100 routes: summarize overlay prefixes.",
    "info: Deployment profile Auto: Fleet 1 · Management HA Small, from each instance's managed hosts and VMs (HA Small up to 100 hosts and 1,000 VMs, HA Medium up to 128 hosts and 4,000 VMs, HA Large above)."
@@ -39,48 +32,48 @@
  "byHost": [
   [
    "i4i.metal",
-   7,
+   4,
    1,
-   2,
-   448,
-   448,
-   "CPU"
+   1,
+   256,
+   256,
+   "RAM"
   ],
   [
    "i7i.metal-24xl",
-   8,
+   4,
    1,
-   2,
-   384,
-   384,
-   "RAM"
+   1,
+   192,
+   192,
+   "CPU"
   ],
   [
    "i7i.metal-48xl",
-   7,
+   4,
    1,
-   2,
-   672,
-   672,
-   "RAM"
+   1,
+   384,
+   384,
+   "Minimum"
   ],
   [
    "r7i.metal-24xl",
-   8,
+   4,
    1,
-   2,
-   384,
-   384,
-   "RAM"
+   1,
+   192,
+   192,
+   "CPU"
   ],
   [
    "r7i.metal-48xl",
-   7,
+   4,
    1,
-   2,
-   672,
-   672,
-   "RAM"
+   1,
+   384,
+   384,
+   "Minimum"
   ]
  ]
 }

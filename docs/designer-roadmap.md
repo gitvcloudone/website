@@ -14,7 +14,7 @@ every change, and merge only when David says so.
 |---|---|---|---|
 | 0 | Plan written down, download file names, small items | EVS, VMC | Done 1 Dec (#62) |
 | 1 | Average VM size default and blank boxes | EVS, VMC | Done 1 Dec |
-| 2 | VCF fleet design card (shared component) | EVS (VCF later) | Next |
+| 2 | VCF fleet design card (shared component) | EVS (VCF later) | Names (#67), card (#68), Auto defaults; Place in by cluster next |
 | 3 | Sizing policies (shared engine) | EVS, VMC, VCF | Planned |
 | 4 | Deployment workbook (IP plan, DNS, routing) | EVS | Planned |
 | 5 | Disaster recovery | EVS | Later; step 2 must leave room for it |
@@ -43,7 +43,8 @@ Environments and clusters goes away; results become read-only.
   Broadcom's guidance (look it up and cite it) and list every locked case that moves in the change log.
 - Workload domain NSX Manager: **Auto** (default): dedicated, except shared when one instance has two or more workload
   domains under 16 hosts each and workload domains aren't federated (Federation needs dedicated). Or Dedicated, or Shared.
-- NSX Edge pairs: **Auto** (1 pair, more when north-south Gbps needs it). Edge size Auto already exists.
+- NSX Edge pairs: **Auto** (1 pair, more when north-south Gbps needs it). Edge size Auto already exists. **Deferred** (1 Dec): needs a
+  published per-pair throughput figure for NSX Edge VMs on EVS to be defensible; the pair count stays a number (default 1).
 - NSX Federation (off by default): what it joins is **Auto** (whichever domain type has two or more locations; both if both;
   management domains if neither), or Management domains, Workload domains, Both.
 - Hosts per EVS environment: default **32** (the EVS maximum), editable for a lower service quota or for growth room.
