@@ -6,6 +6,20 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: average VM size
+
+**Changed**
+- Host-based sizing's average VM is 4 vCPU, 8 GiB RAM and **60 GiB** storage by default (storage was 200 GiB).
+- The Hosts card's note says 1 to 32 hosts per cluster and no stretched clusters on EVS (it said 1 to 16, from the VMC page).
+
+**Fixed**
+- The three average VM boxes were blank on a new host-based sizing (before any cluster was added); they now show their values
+  and the sliders match.
+
+**Results**: unchanged on the tested layouts (i4i.metal, i7i.metal-24xl and i7i.metal-48xl; 4, 8 and 4 + 8 hosts): CPU or
+memory is the limit at 4 vCPU and 8 GiB, not storage. A sizing that keeps the default VM and is storage-bound fits more VMs.
+Saved sizings keep their own VM size.
+
 ## 1 Dec 2026: download names
 
 **Changed**

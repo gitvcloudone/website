@@ -12,9 +12,9 @@ every change, and merge only when David says so.
 
 | Step | What | Designers | Status |
 |---|---|---|---|
-| 0 | Plan written down, download file names, small items | EVS, VMC | This pull request |
-| 1 | Average VM size default and blank boxes | EVS, VMC | Next |
-| 2 | VCF fleet design card (shared component) | EVS (VCF later) | Planned |
+| 0 | Plan written down, download file names, small items | EVS, VMC | Done 1 Dec (#62) |
+| 1 | Average VM size default and blank boxes | EVS, VMC | Done 1 Dec |
+| 2 | VCF fleet design card (shared component) | EVS (VCF later) | Next |
 | 3 | Sizing policies (shared engine) | EVS, VMC, VCF | Planned |
 | 4 | Deployment workbook (IP plan, DNS, routing) | EVS | Planned |
 | 5 | Disaster recovery | EVS | Later; step 2 must leave room for it |

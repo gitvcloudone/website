@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { sanitizedCases } from "../baseline/rvtools-files.mjs";
 import { loadEvs, loadEvsNew, evsCases, runEvsNew, runEvsOldOnNew } from "../baseline/evs.mjs";
+import { loadVmc } from "../baseline/vmc.mjs";
 
 const san = await sanitizedCases(), oldApi = loadEvs(), api = loadEvsNew();
 const page = readFileSync(new URL("../../evs-sizing/index.html", import.meta.url), "utf8");
@@ -327,4 +328,19 @@ test("Downloads are named after the designers (Dec 2026)", () => {
     assert.match(src, new RegExp("`" + p + "_Advanced_Designer_\\$\\{r\\.mode === \"hosts\" \\? \"host_based_\" : \"\"\\}report_"), `${p} report`);
     assert.doesNotMatch(src, new RegExp(p + "_(host_)?sizing"), `${p}: no old file names`);
   }
+});
+
+test("Average VM: 4 vCPU, 8 GiB, 60 GiB by default, and the boxes are filled before any cluster exists (EVS and VMC)", () => {
+  const vmcPage = readFileSync(new URL("../../vmc-sizing/index.html", import.meta.url), "utf8");
+  for (const [name, src, eng] of [["EVS", page, api], ["VMC", vmcPage, loadVmc(vmcPage) as any]] as any[]) {
+    assert.deepStrictEqual({ ...eng.DEFAULTS.avg }, { vcpu: 4, ram: 8, stor: 60 }, `${name} default VM`);
+    // a new host-based sizing (no clusters yet) used to return before renderAvg, leaving the three boxes blank
+    assert.match(src, /if \(hbEmpty\(\)\) \{[^\n]*\n\s*last = null; renderAvg\(null\);/, `${name}: boxes rendered with no clusters`);
+    assert.match(src, /if \(r && \(\+a\[k\] \|\| 0\) > cap\[k\]\)/, `${name}: nothing is capped before there's a result`);
+    // the default VM still sizes, and 60 GiB fits more than 200 GiB where storage is the limit (VMC i4i, 4 hosts)
+    const fit = (stor: number) => eng.hostCapacity({ ...JSON.parse(JSON.stringify(eng.DEFAULTS)), sizeBy: "hosts", hostType: "i4i.metal", hbLayout: [[4, 8]], avg: { vcpu: 4, ram: 8, stor } }).vms;
+    assert.ok(fit(60) >= fit(200), `${name}: a smaller VM never fits fewer`);
+  }
+  assert.match(page, /Hosts per cluster, 1–32 \(EVS: one Availability Zone, no stretched clusters\)/);
+  assert.doesNotMatch(page, /Hosts per cluster, 1–16/);
 });
