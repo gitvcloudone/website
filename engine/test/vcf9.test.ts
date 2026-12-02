@@ -608,3 +608,33 @@ test("Planning and Preparation Workbook: a stretched cluster's second site and w
   assert.match(apply(d, [{ op: "update", id: "plan", values: { ppwWld: W[0].dom.id } }]).errors.join(" "), /No workload domain/);
   assert.equal(new Set(F2.fields.map(f => f.name)).size, F2.fields.length, "each cell once");
 });
+
+// ---------- VCF Installer spec ----------
+import { installerSpec } from "../../vcf9/src/installer.ts";
+
+test("VCF Installer spec: the management domain as the installer API's SddcSpec, without a single password", () => {
+  const d0 = base(), w = walk(d0);
+  const d = ok(d0, [{ op: "update", id: "s1", values: { code: "sfo" } }, { op: "update", id: "plan", values: { ...NAMING_PRESETS.broadcom, namesReplace: true } }, { op: "update", id: w[0].fleet.id, values: { automation: true } }]).design;
+  const r = run(d), L = layout(d, r), X = installerSpec(d, r, L), S = X.spec as Record<string, any>;
+  // the API's required parts, and the names the design gives
+  for (const k of ["sddcId", "vcenterSpec", "networkSpecs", "dnsSpec"]) assert.ok(S[k], k);
+  assert.equal(S.sddcId, "sfo-m01"); assert.match(S.sddcId, /^[a-zA-Z0-9-]{3,20}$/); assert.equal(S.workflowType, "VCF");
+  assert.equal(S.vcenterSpec.vcenterHostname, "sfo-m01-vc01.acme.com"); assert.deepStrictEqual(S.clusterSpec, { datacenterName: "sfo-m01-dc01", clusterName: "sfo-m01-cl01" });
+  assert.deepStrictEqual(S.hostSpecs.map((h: any) => h.hostname), ["sfo-m01-r01-esx01", "sfo-m01-r01-esx02", "sfo-m01-r01-esx03", "sfo-m01-r01-esx04"], "host names without the DNS domain");
+  assert.deepStrictEqual(S.networkSpecs.map((n: any) => n.networkType), ["MANAGEMENT", "VM_MANAGEMENT", "FLEET_MANAGEMENT", "VMOTION", "VSAN"]);
+  const vmo = S.networkSpecs.find((n: any) => n.networkType === "VMOTION"); assert.equal(vmo.mtu, 9000); assert.ok(vmo.includeIpAddressRanges[0].startIpAddress); assert.equal(vmo.portGroupKey, "sfo-m01-cl01-vds01-pg-vmotion");
+  assert.equal(S.dvsSpecs[0].dvsName, "sfo-m01-cl01-vds01"); assert.deepStrictEqual(S.dvsSpecs[0].vmnicsToUplinks.map((x: any) => x.id), ["vmnic0", "vmnic1"]);
+  assert.equal(S.nsxtSpec.nsxtManagers.length, 3); assert.equal(S.nsxtSpec.vipFqdn, "sfo-m01-nsx01.acme.com"); assert.ok(S.nsxtSpec.transportVlanId > 0);
+  assert.deepStrictEqual(S.vcfOperationsSpec.nodes.map((n: any) => n.type), ["master", "replica", "data"]);
+  assert.ok(S.vspClusterSpec.ipv4Pool.ipRange.startIpAddress && S.vspClusterSpec.fleetFqdn && S.vspClusterSpec.instanceFqdn);
+  assert.equal(S.vcfAutomationSpec.ipPool.length, 5); assert.equal(S.vcfAutomationSpec.internalClusterCidr, "240.0.0.0/15");
+  assert.equal(S.vcfManagementComponentsInfrastructureSpec.xRegionNetwork.networkName, "sfo-m01-cl01-vds01-pg-vcf-mgmt");
+  assert.ok(!/password/i.test(JSON.stringify(S)), "no password anywhere"); assert.ok(X.notes.some(t => /root passwords/.test(t)));
+  // VCF management on VM management: no fleet management network; an embedded broker: no vidbSpec; distributed connectivity: the VPC spec
+  const v2 = ok(d, [{ op: "update", id: "plan", values: { vcfNet: "vm" } }, { op: "update", id: "identity", values: { mode: "embedded" } }, { op: "update", id: w[0].dom.id, values: { nsxCfg: { conn: "distributed", ext: "10.70.0.0/24", priv: "172.16.0.0/16" } } }]).design;
+  const S2 = installerSpec(v2, run(v2), layout(v2, run(v2))).spec as Record<string, any>;
+  assert.ok(!S2.networkSpecs.some((n: any) => n.networkType === "FLEET_MANAGEMENT") && !S2.vcfManagementComponentsInfrastructureSpec && !S2.vidbSpec);
+  assert.equal(S2.nsxtSpec.vpcSpec.dtgwSpec.externalIpBlockCidr, "10.70.0.0/24"); assert.ok(S2.nsxtSpec.vpcSpec.dtgwSpec.vlan > 0);
+  // a skipped plan: nothing to export
+  assert.equal(installerSpec(ok(d, [{ op: "update", id: "plan", values: { skip: true } }]).design, r, L).spec, null);
+});

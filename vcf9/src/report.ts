@@ -8,6 +8,7 @@ import type { Sheet } from "../../studio/src/export/xlsx.ts";
 import type { Design } from "./design.ts";
 import { fleetName, instName, domName, arrayName, clName } from "./design.ts";
 import { connOf, edgeOf, connLabel, haLabel, EDGE_SIZES } from "./nsx.ts";
+import { INSTALLER_SOURCE } from "./installer.ts";
 import type { Result } from "./engine.ts";
 import type { NetLayout } from "./network.ts";
 import { plan } from "./ipplan.ts";
@@ -35,7 +36,7 @@ const PROT: Record<string, string> = { auto: "Auto", raid1: "RAID-1", raid5: "RA
 /** Every source the design rests on: the knowledge tables with their check dates, plus the policy library. */
 export function sources(): string[] {
   const des = Object.entries(designer.tables as Record<string, { source?: string; url?: string; verified?: string }>).filter(([, t]) => t.source).map(([, t]) => `${t.source}${t.url ? ` (${t.url})` : ""}, checked ${t.verified}`);
-  return [...SOURCES.map(s => `${s.source}${s.url ? ` (${s.url})` : ""}, checked ${s.verified}`), ...des, "Sizing policies: assets/policies.js (built-ins with their sources), checked 2026-12-01"];
+  return [...SOURCES.map(s => `${s.source}${s.url ? ` (${s.url})` : ""}, checked ${s.verified}`), ...des, "Sizing policies: assets/policies.js (built-ins with their sources), checked 2026-12-01", INSTALLER_SOURCE];
 }
 
 export function buildReport(d: Design, r: Result, L: NetLayout, today: string): Hld {

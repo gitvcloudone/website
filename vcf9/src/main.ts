@@ -113,6 +113,13 @@ async function output(act: string) {
       download(`${base()}.docx`, hldDocx(buildReport(d, r, L, today()), images), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"); say("Design document saved.");
     }
     if (act === "out:ppw") ($("ppwfile") as HTMLInputElement).click();
+    if (act === "out:installer") {
+      const { installerSpec } = await import("./installer.ts"), X = installerSpec(d, r, L);
+      if (!X.spec) { say(X.notes[0]); return; }
+      download(`${base()}_vcf-installer.json`, JSON.stringify(X.spec, null, 2)); say("VCF Installer spec saved.");
+      ppwLog = `<details class="hint" open><summary>About the installer spec</summary><ul style="margin:4px 0">${X.notes.map(t => `<li>${esc(t)}</li>`).join("")}</ul></details>`;
+      const g = document.getElementById("ppwlog"); if (g) g.innerHTML = ppwLog;
+    }
     if (act === "out:pdf") {
       const { hldHtml } = await import("../../studio/src/export/html.ts"), h = buildReport(d, r, L, today());
       const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; document.body.appendChild(f);

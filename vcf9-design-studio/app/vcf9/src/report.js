@@ -9,6 +9,7 @@ import designer from "../../engine/knowledge/designer.json" with { type: "json" 
                                           
 import { fleetName, instName, domName, arrayName, clName } from "./design.js";
 import { connOf, edgeOf, connLabel, haLabel, EDGE_SIZES } from "./nsx.js";
+import { INSTALLER_SOURCE } from "./installer.js";
                                           
                                               
 import { plan } from "./ipplan.js";
@@ -36,7 +37,7 @@ const PROT                         = { auto: "Auto", raid1: "RAID-1", raid5: "RA
 /** Every source the design rests on: the knowledge tables with their check dates, plus the policy library. */
 export function sources()           {
   const des = Object.entries(designer.tables                                                                        ).filter(([, t]) => t.source).map(([, t]) => `${t.source}${t.url ? ` (${t.url})` : ""}, checked ${t.verified}`);
-  return [...SOURCES.map(s => `${s.source}${s.url ? ` (${s.url})` : ""}, checked ${s.verified}`), ...des, "Sizing policies: assets/policies.js (built-ins with their sources), checked 2026-12-01"];
+  return [...SOURCES.map(s => `${s.source}${s.url ? ` (${s.url})` : ""}, checked ${s.verified}`), ...des, "Sizing policies: assets/policies.js (built-ins with their sources), checked 2026-12-01", INSTALLER_SOURCE];
 }
 
 export function buildReport(d        , r        , L           , today        )      {
