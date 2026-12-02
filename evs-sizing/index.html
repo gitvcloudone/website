@@ -33,6 +33,7 @@
   --accent: #0073bb; --accent-soft: #e8f4fd; --orange: #ff9900; --orange-dk: #e68900; --orange-soft: #fff4e0;
   --nav-bg: #161f2c; --primary: #0f1923; --white: #ffffff;
   --good: #1f7a45; --warn: #b45309; --crit: #b42318;
+  --wld: #0f8b8d;   /* workload domains (teal), as in the diagrams */
   --good-soft: #e7f6ec; --warn-soft: #fff4e0; --crit-soft: #fde8e6;
   --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
   --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
@@ -74,6 +75,20 @@ input[type=text], textarea { font-family: var(--body); }
 .advr .cc { display: grid; gap: 2px; font-size: 11.5px; color: var(--muted); min-width: 0; }
 .advr .cc > select { width: 190px; max-width: 100%; }
 .advr .cc .excell { display: flex; gap: 4px; }
+.envh .dc { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: end; margin-top: 8px; }
+.envh .dc .cc { display: grid; gap: 2px; font-size: 11.5px; color: var(--muted); min-width: 0; }
+.envh .dc .cc > select { width: 200px; max-width: 100%; }
+.envh .dc .cc > input[type=number] { width: 70px; }
+.envh .dc > button { align-self: center; margin-top: 16px; }
+/* host-based: a fleet's hosts decide its environments and clusters, so they lead the fleet block */
+.fhosts { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: end; padding: 10px 14px; margin: 8px 0 12px; border: 1.5px solid var(--accent); border-radius: 10px; background: var(--accent-soft); }
+.fhosts .cc { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+.fhosts .cc.big > span { font-family: var(--body); font-size: 13px; font-weight: 700; color: var(--ink); }
+.fhosts .cc.big > input { width: 130px; height: 46px; font-size: 22px; font-weight: 700; box-sizing: border-box; }
+.fhosts .cc > select { height: 46px; box-sizing: border-box; }
+.fhosts .fhres { align-self: center; font-size: 14px; font-weight: 600; color: var(--ink); }
+/* one control height in the domain and cluster rows, so labels line up whether the control is a select or a number box */
+.envh .dc .cc > select, .envh .dc .cc > input, .advr .cc > select, .advr .cc > input, .advr .cc .excell > select, .advr .cc .excell > input { height: 34px; box-sizing: border-box; }
 .advh { color: var(--muted); font-size: 11.5px; font-weight: 500; border-bottom: 1px solid var(--line); }
 .advr { border-bottom: 1px solid var(--line); font-size: 13px; }
 .advr select { width: 100%; font-family: var(--body); }
@@ -90,6 +105,17 @@ select.polsel { max-width: 100%; min-width: 0; }
 .fleetb > summary { cursor: pointer; padding: 4px 0; font-size: 15px; }
 .fleetb .fleetctl { margin: 4px 0 6px; }
 .envb { border-top: 1px solid var(--line); padding: 6px 0; }
+/* names by level (Dec 2026): fleet largest in the accent colour; domains by role (management blue, workload teal) with a stripe
+   down their block; clusters smaller, in the monospace used for names elsewhere */
+.fleetb > summary > b { font-size: 17px; color: var(--accent); }
+.envb.dmgmt, .envb.dwld { border-left: 3px solid var(--accent); padding-left: 10px; margin-top: 10px; }
+.envb.dwld { border-left-color: var(--wld); }
+.envb .envh .nm b { font-size: 12px; font-weight: 500; color: var(--muted); }
+.envb.dmgmt input.ename { font-size: 15px; font-weight: 700; color: var(--accent); }
+.envb.dwld input.ename { font-size: 15px; font-weight: 700; color: var(--wld); }
+.envb.dmgmt input.ename::placeholder { color: var(--accent); opacity: 1; }
+.envb.dwld input.ename::placeholder { color: var(--wld); opacity: 1; }
+.advr .cn > b { font-family: var(--mono, ui-monospace, Menlo, monospace); font-size: 13px; font-weight: 600; color: var(--ink); }
 .envb .tsel.envh { border-top: 0; grid-template-columns: minmax(0, 1fr); }
 .envb .tsel.envh .nm > span:last-child { display: block; margin-top: 2px; }
 .envb .cl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 6px; }
@@ -324,7 +350,7 @@ dialog::backdrop { background: rgb(0 0 0 / .35); }
 [data-theme="dark"] #form .tdd, [data-theme="dark"] #form .seg button[aria-pressed="false"] { color: var(--ink); }
 [data-theme="dark"] #form .seg button[aria-pressed="true"] .hint { color: rgb(10 16 23 / .75); }
 [data-theme="dark"] { --seg-mg: #ff9900; --seg-pol: #8a94a3; --tier: #a78bfa; }
-[data-theme="dark"] { --seg-ov: #aab3c0; --seg-ac: #2dd4bf; }
+[data-theme="dark"] { --seg-ov: #aab3c0; --seg-ac: #2dd4bf; --wld: #3cc4c6; }
 [data-theme="dark"] .pill:not(.good):not(.warn):not(.crit) { color: #8cc8f5; }
 .avg3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 22px;margin:2px 0 8px}@media (max-width:700px){.avg3{grid-template-columns:1fr}}
 .avgc{display:flex;flex-direction:column;gap:4px;min-width:0}.avgc .k{font-size:13px;color:var(--muted)}
@@ -3138,18 +3164,18 @@ function renderAzSel(r) {
     const dh = defaultHostAt(S, k, h0), roleV = (S.envRole || {})[String(k)] || "";
     const dn = { wld: "workload domain", instance: "additional instance", fleet: "new fleet" }[S.envRoleDefault] || "workload domain";
     const head = `<div class="tsel envh"><div class="nm"><span class="row" style="gap:6px;align-items:baseline"><b>${esc(nm.fleetName)} ·</b><input type="text" class="ename${own ? " ovr" : ""}" data-ename="${k}" value="${esc(own)}" placeholder="${esc(nm.auto)}" maxlength="40" aria-label="${esc(nm.full)} name"><span class="tag">EVS environment ${k} · VPC ${k}</span></span><span>${info}${info ? " · " : ""}${pol}</span></div>
-      <div class="row" style="gap:8px">
-      <select data-reg="${k}" class="${reg ? "ovr" : ""}" aria-label="${esc(nm.full)} region">${regionOpts(reg)}</select>
-      <label class="hint row" style="gap:6px;align-items:center">Sizing policy ${polSelect(`data-poldom="${k}"`, dpol, din, `${nm.full} sizing policy`)}</label>
-      ${k > 1 ? `<select data-role="${k}" class="${roleV ? "ovr" : ""}" aria-label="${esc(nm.full)} role"><option value="" ${!roleV ? "selected" : ""}>Default (${dn})</option><option value="wld" ${roleV === "wld" ? "selected" : ""}>Workload domain</option><option value="instance" ${roleV === "instance" ? "selected" : ""}>Additional instance</option><option value="fleet" ${roleV === "fleet" ? "selected" : ""}>New fleet</option></select>` : ""}
+      <div class="dc">
+      <label class="cc"><span>Region</span><select data-reg="${k}" class="${reg ? "ovr" : ""}" aria-label="${esc(nm.full)} region">${regionOpts(reg)}</select></label>
+      <label class="cc"><span>Sizing policy</span>${polSelect(`data-poldom="${k}"`, dpol, din, `${nm.full} sizing policy`)}</label>
+      ${k > 1 ? `<label class="cc"><span>Role</span><select data-role="${k}" class="${roleV ? "ovr" : ""}" aria-label="${esc(nm.full)} role"><option value="" ${!roleV ? "selected" : ""}>Default (${dn})</option><option value="wld" ${roleV === "wld" ? "selected" : ""}>Workload domain</option><option value="instance" ${roleV === "instance" ? "selected" : ""}>Additional instance</option><option value="fleet" ${roleV === "fleet" ? "selected" : ""}>New fleet</option></select></label>` : ""}
       ${(() => { const o = (S.envEdges || {})[String(k)] || {};
-        return `<label class="hint">Edge pairs <input type="number" data-epairs="${k}" class="sth${o.pairs !== undefined && o.pairs !== "" ? " ovr" : ""}" min="0" max="10" step="1" value="${o.pairs !== undefined ? o.pairs : ""}" placeholder="${nf(+S.edgePairs || 0)}" style="width:52px" aria-label="${esc(nm.full)} NSX Edge pairs"></label>
-        <select data-esize="${k}" class="${o.size ? "ovr" : ""}" aria-label="${esc(nm.full)} Edge size"><option value="" ${!o.size ? "selected" : ""}>Edges: default (${EDGE_NAME[edgesOf({ ...S, envEdges: {} }, k).size]})</option>${Object.keys(EDGE_SIZES).map(z => `<option value="${z}" ${o.size === z ? "selected" : ""}>${EDGE_NAME[z]}</option>`).join("")}</select>`; })()}
+        return `<label class="cc"><span>Edge pairs</span><input type="number" data-epairs="${k}" class="sth${o.pairs !== undefined && o.pairs !== "" ? " ovr" : ""}" min="0" max="10" step="1" value="${o.pairs !== undefined ? o.pairs : ""}" placeholder="${nf(+S.edgePairs || 0)}" style="width:52px" aria-label="${esc(nm.full)} NSX Edge pairs"></label>
+        <label class="cc"><span>Edge size</span><select data-esize="${k}" class="${o.size ? "ovr" : ""}" aria-label="${esc(nm.full)} Edge size"><option value="" ${!o.size ? "selected" : ""}>Default (${EDGE_NAME[edgesOf({ ...S, envEdges: {} }, k).size]})</option>${Object.keys(EDGE_SIZES).map(z => `<option value="${z}" ${o.size === z ? "selected" : ""}>${EDGE_NAME[z]}</option>`).join("")}</select></label>`; })()}
       ${n > 1 && !(k === 1) ? `<button type="button" class="link" data-envdel="${k}">Remove</button>` : ""}</div></div>`;
     // host-based: this environment's clusters and their hosts
     const lay = hb ? `<div class="cl">${(L[k - 1] || []).map((v, j) => `<label>${CN(k, j + 1)}<span class="row" style="gap:4px"><input type="number" min="1" max="${SDDC_MAX_CLUSTER}" step="1" value="${v}" data-hb="${k - 1}:${j}" aria-label="${CN(k, j + 1)} hosts">${(L[k - 1] || []).length > 1 || n === 1 ? `<button type="button" class="link" data-hbrm="${k - 1}:${j}" aria-label="Remove ${CN(k, j + 1)}">×</button>` : ""}</span></label>`).join("")}
       ${(L[k - 1] || []).length < S.maxClusters && envHosts(k) < max ? `<button type="button" class="ghost" data-hbadd="${k - 1}">+ Cluster</button>` : `<span class="hint">${envHosts(k) >= max ? `${nf(max)} of ${nf(max)} hosts` : ""}</span>`}</div>` : "";
-    return `<div class="envb">${head}${lay}${x ? advClusters(r, k, x, budget, dh) : ""}</div>`;
+    return `<div class="envb ${roleOf(S, k) === "wld" ? "dwld" : "dmgmt"}">${head}${lay}${x ? advClusters(r, k, x, budget, dh) : ""}</div>`;
   };
   const fleets = fleetEnvs(n);
   const block = (ks, fi) => {
@@ -3159,6 +3185,10 @@ function renderAzSel(r) {
       ...(small.length ? [`${small.map(k => esc(nameAt(k).name)).join(", ")} ${small.length > 1 ? "have" : "has"} fewer than 3 hosts (vSAN needs 3; 2 on external storage).${hb ? ` <button type="button" class="link" data-rebal="${f}">Rebalance the fleet evenly</button>` : ""}`] : []),
     ];
     return `<details class="fleetb" open data-fleet="${f}"><summary><b>${esc(fleetLabel(S, f))}</b> <span class="hint">· ${nf(tot)} hosts · ${ks.length} EVS environment${ks.length === 1 ? "" : "s"}${ks.length > 1 ? ` · ${sizes.map(v => nf(v)).join(" / ")}` : ""}</span></summary>
+      ${hb ? `<div class="fhosts">
+        <label class="cc big"><span>Hosts in ${esc(fleetLabel(S, f))}</span><input type="number" min="1" max="2048" step="1" data-fhosts="${f}" value="${tot || ""}" placeholder="8" aria-label="Hosts in ${esc(fleetLabel(S, f))}"></label>
+        <label class="cc"><span>Split</span><select data-fsplit="${f}"><option value="fill" ${split === "fill" ? "selected" : ""}>Fill to ${max}</option><option value="even" ${split === "even" ? "selected" : ""}>Even</option></select></label>
+        <span class="fhres">${tot ? `→ ${ks.length} EVS environment${ks.length === 1 ? "" : "s"} · ${sizes.map(v => nf(v)).join(" / ")}` : "Set the hosts to lay out the fleet"}</span></div>` : ""}
       <div class="row fleetctl" style="gap:12px;align-items:end"><label class="f">Fleet name<input type="text" data-fname="${f}" value="${esc(((S.fleetName || {})[String(f)]) || "")}" placeholder="Fleet ${f}" maxlength="40" style="width:14em"></label>
       <label class="f">Sizing policy${polSelect(`data-polfleet="${f}"`, (S.policyFleet || {})[String(f)], polInherit(null, "fleet"), `${fleetLabel(S, f)} sizing policy`)}</label>
       ${(() => { const k1 = ks[0], pv = profAt(S, k1), own = ((S.fleetProfile || {})[String(f)]) || "", lg = logAt(S, k1), au = autoAt(S, k1);
@@ -3167,8 +3197,7 @@ function renderAzSel(r) {
         return `<label class="f"><span>Deployment profile${tip(profTipText())}</span><select data-fprof="${f}" class="${own ? "ovr" : ""}" aria-label="${esc(fleetLabel(S, f))} deployment profile">${["Auto", "Simple", "HA Small", "HA Medium", "HA Large"].map(v => `<option value="${v}" ${pv === v ? "selected" : ""}>${v === "Auto" ? esc(autoLbl) : v === "Simple" ? "Simple (one NSX Manager, no HA)" : v}</option>`).join("")}</select></label>
         <label class="toggle"><input type="checkbox" data-flog="${f}" ${lg ? "checked" : ""}> Log Management</label>
         <label class="toggle"><input type="checkbox" data-fauto="${f}" ${au ? "checked" : ""}> VCF Automation</label>`; })()}
-      ${hb ? `<label class="f">Hosts in fleet ${f}<input type="number" min="1" max="2048" step="1" data-fhosts="${f}" value="${tot || ""}" placeholder="8" style="width:90px"></label>
-        <label class="f">Split<select data-fsplit="${f}"><option value="fill" ${split === "fill" ? "selected" : ""}>Fill to ${max}</option><option value="even" ${split === "even" ? "selected" : ""}>Even</option></select></label>` : ""}</div>
+</div>
       ${ks.map(envBlock).join("")}
       ${notes.length ? `<p class="hint" style="color:var(--warn);margin:4px 0">${notes.join(" ")}</p>` : ""}
       <div class="row" style="gap:10px;margin-top:6px"><button type="button" class="ghost" data-addwld="${f}">+ Workload domain</button><span class="hint">${hb ? "spreads this fleet's hosts evenly over its environments" : "adds an EVS environment to this fleet; the workload spreads over its environments"}</span></div></details>`;
