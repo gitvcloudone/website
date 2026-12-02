@@ -89,8 +89,10 @@ export const newNetwork = (): NetworkD => ({ edgeRacks: false });
 export interface SiteD { id: string; name: string; block: string; vlanStart: number; vlanEnd: number; code: string; witness?: boolean; dns?: string; ntp?: string; torAsn?: number;
   /** the site's fabric (Auto when unset) and racks: size and the units kept for switches and cabling (42U and 4U when unset), an
    *  optional power budget per rack, and hosts per rack (Auto when unset: what fits the rack's units and power) */
-  topology?: Topology; rackU?: number; reservedU?: number; powerKw?: number; hostsPerRack?: number }
-export const newSite = (id: string, n: number): SiteD => ({ id, name: `Site ${n}`, block: "", vlanStart: n * 1000, vlanEnd: n * 1000 + 999, code: "" });
+  topology?: Topology; rackU?: number; reservedU?: number; powerKw?: number; hostsPerRack?: number;
+  /** racks as vSAN fault domains: "auto" (new sites), a number of racks, or 0 (off; sites saved before this) */
+  fdRacks?: "auto" | number }
+export const newSite = (id: string, n: number): SiteD => ({ id, name: `Site ${n}`, block: "", vlanStart: n * 1000, vlanEnd: n * 1000 + 999, code: "", fdRacks: "auto" });
 
 /** The IP, VLAN and DNS plan. skip: left for later (outputs list every row, blank). mode "auto": the planner fills what isn't
  *  entered; "manual": nothing is filled. nets: what the user typed, by network key; kept: planned values fixed with "Keep these

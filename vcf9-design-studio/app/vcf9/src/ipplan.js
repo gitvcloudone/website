@@ -75,6 +75,7 @@ export function plan(d        , r        , L           )          {
   const add = (n                                                                                                     ) =>
     nets.push({ ...n, prefix: n.prefix ?? sizeP(n.need), siteName: sName(n.site), cidr: "", vlan: null, gw: "", mtu: MTU[n.kind] || 1500, src: "" });
   const siteTopo = (sid        ) => L.sites.find(s => s.id === sid)?.topology || L.topology;
+  const fdSpread = new Set(L.sites.flatMap(s => s.racks.flatMap(k => k.segs.filter(g => g.fd || k.fdSet !== undefined).map(g => g.cluster))));
   // the racks each cluster's hosts are in, by site (from the network layout), for Layer 3 per-rack networks
   const racksOf = (clName        , siteId        ) => {
     const S = L.sites.find(s => s.id === siteId); if (!S) return []                                     ;
@@ -145,7 +146,10 @@ export function plan(d        , r        , L           )          {
         const order = (L.sites.find(x => x.id === sid)?.racks || []).map(k => k.name), up = new Map                ();
         const root = (r        )         => { const p = up.get(r) ?? r; return p === r ? r : root(p); };
         const join = (a        , b        ) => { const x = root(a), y = root(b); if (x !== y) up.set(order.indexOf(x) > order.indexOf(y) ? x : y, order.indexOf(x) > order.indexOf(y) ? y : x); };
-        for (const c of new Set(parts.map(p => p.cluster))) { const rs = parts.filter(p => p.cluster === c && p.rack).map(p => p.rack); rs.forEach(r => join(rs[0], r)); }
+        // a cluster over fault-domain racks (its own fault domains or the site's) keeps a set of networks in each rack, as Broadcom's
+        // workbook lays out Additional Racks; any other cluster over several racks joins them into one set
+        for (const c of new Set(parts.map(p => p.cluster))) { if (fdSpread.has(parts.find(p => p.cluster === c) .name)) continue;
+          const rs = parts.filter(p => p.cluster === c && p.rack).map(p => p.rack); rs.forEach(r => join(rs[0], r)); }
         const groups = new Map                (); for (const p of parts) { const g = p.rack ? root(p.rack) : ""; groups.set(g, [...(groups.get(g) || []), p]); }
         for (const [g, gp] of [...groups].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]))) {
           const racks = [...new Set(gp.map(p => p.rack).filter(Boolean))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
@@ -159,8 +163,8 @@ export function plan(d        , r        , L           )          {
           add({ ...base, key: `${dm.id}:tep:${sid}${rk}`, kind: "tep", name: NET_LABEL.tep, need: n * 2 });
           if (ns) add({ ...base, key: `${dm.id}:ipstor:${sid}${rk}`, kind: "ipstor", name: NET_LABEL.ipstor, need: ns, parts: base.parts.filter(p => gp.find(q => q.cluster === p.cluster) .ipStor) });
           if (racks.length > 1) {
-            const span = cls.filter(c => new Set(gp.filter(p => p.name === c).map(p => p.rack)).size > 1);
-            warnings.push({ lvl: "warn", t: `${span.join(", ")} span${span.length === 1 ? "s" : ""} ${racks.join(", ")} with Layer 3 at the leaf. A cluster's hosts share one set of networks, so ${tag}${domName(f, ii, dm)}'s host network VLANs must reach each of those racks (VLANs across racks, or BGP-EVPN). Or keep each cluster in one rack: raise Hosts per rack, or pick its rack in Fleet design.` });
+            const span = cls.filter(c => !fdSpread.has(c) && new Set(gp.filter(p => p.name === c).map(p => p.rack)).size > 1);
+            if (span.length) warnings.push({ lvl: "warn", t: `${span.join(", ")} span${span.length === 1 ? "s" : ""} ${racks.join(", ")} with Layer 3 at the leaf. A cluster's hosts share one set of networks, so ${tag}${domName(f, ii, dm)}'s host network VLANs must reach each of those racks (VLANs across racks, or BGP-EVPN). Or keep each cluster in one rack: give racks more room in Sites and network, or pick its rack in Fleet design.` });
           }
         }
       }

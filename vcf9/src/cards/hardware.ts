@@ -1,10 +1,10 @@
 // Hardware: the host types clusters are built from. Four templates to start (S, M, L and M without local storage), each editable, and
 // any number of your own. Values come from the hardware catalogue (engine/knowledge/hardware.json): balanced memory only.
 import type { Card } from "../ui.ts";
-import { frame, textIn, selectIn, numIn, checkIn, button, esc, nf } from "../ui.ts";
+import { frame, textIn, selectIn, numIn, checkIn, button, esc, nf, tip } from "../ui.ts";
 import { VENDORS, NVME_TB } from "../../../engine/src/knowledge.ts";
 import { ramOptions, hwText } from "../../../engine/src/hardware.ts";
-import { TEMPLATES, ETHERNET, VSAN_NET, walk, hostTypeOf, diskless } from "../design.ts";
+import { TEMPLATES, ETHERNET, VSAN_NET, walk, hostTypeOf, diskless, hostU } from "../design.ts";
 
 export const hardware: Card = {
   id: "hardware", title: "Hardware",
@@ -16,7 +16,7 @@ export const hardware: Card = {
       return `<div class="hostcard hwcard" data-host="${esc(h.id)}">
         <div class="row" style="gap:8px;align-items:center;justify-content:space-between"><b>${esc(h.name)}</b>
           <label class="toggle" title="Clusters use the default host type unless they pick another"><input type="radio" name="defhost" data-id="settings" data-key="defaultHost" data-t="str" value="${esc(h.id)}"${def ? " checked" : ""}> ${def ? "Default" : "Make default"}</label></div>
-        <small>${esc(hwText(h))} · ${h.nics} × ${h.nicGbps} GbE${diskless(h) ? " · needs external storage" : ""}</small>
+        <small>${esc(hwText(h))} · ${h.nics} × ${h.nicGbps} GbE · ${hostU(h)}U${h.watts ? ` · ${nf(h.watts)} W` : ""}${diskless(h) ? " · needs external storage" : ""}</small>
         <details class="hwedit" data-host="${esc(h.id)}"><summary class="hint">Edit</summary><div class="grid hwgrid">
           ${textIn("Name", h.id, "name", h.name, { max: 60 })}
           ${selectIn("CPU", h.id, "vendor", h.vendor, Object.entries(VENDORS).map(([k, x]) => [k, x.label]))}
@@ -26,6 +26,8 @@ export const hardware: Card = {
           ${numIn("NVMe drives", h.id, "nvme", h.nvme, { min: 0, max: 24, step: 1, t: "int", tip: "Data drives for vSAN ESA (and the memory tier). 0: boot devices only, so clusters of this type need external storage." })}
           ${selectIn("Drive size", h.id, "nvmeTB", h.nvmeTB, NVME_TB.map(x => [x, `${x} TB`]), { t: "num" })}
           ${selectIn("Ethernet", h.id, "nic", `${h.nics}x${h.nicGbps}`, ETHERNET.map(([a, b]) => [`${a}x${b}`, `${a} × ${b} GbE${b < VSAN_NET.esaRecommendedGbps ? " (below vSAN ESA's recommended 25 GbE)" : ""}`]), { t: "nic", tip: "Data NICs per host. Broadcom highly recommends 25 GbE or faster for vSAN ESA; 10 GbE meets its minimum." })}
+          ${numIn("Height (U)", h.id, "u", hostU(h), { min: 1, max: 8, step: 1, t: "int", tip: "Rack units per server, for how many fit a rack (Sites and network). Templates: S 1U; M and L 2U; M without local storage 1U." })}
+          <label class="f"><span>Power (W)${tip("Optional: typical draw per server, for a rack's power budget (Sites and network). Use the vendor's power calculator for your configuration.")}</span><input type="number" data-id="${esc(h.id)}" data-key="watts" data-t="str" value="${h.watts ?? ""}" placeholder="Not set" min="50" max="5000" step="10" aria-label="${esc(h.name)} power"></label>
         </div>${checkIn("Hyper-threading", h.id, "ht", h.ht)}</details>
         <div class="row" style="gap:12px;align-items:center;flex-wrap:wrap">
           <span class="hint">${nf(h.sockets * h.cores)} cores${h.cores < 16 ? `, licensed as ${nf(h.sockets * 16)} (16 per CPU minimum)` : ""} · ${n ? `${n} cluster${n === 1 ? "" : "s"}` : "not used"}</span>

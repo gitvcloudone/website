@@ -14,6 +14,7 @@ import { POLICY_DEFAULTS, VSAN_NET, fleetName, instName, domName, clName, hostTy
 import { osaCapacity } from "../../engine/src/cluster.ts";
 import { identityChecks } from "./identity.ts";
 import { edgeOf, nsxChecks, nsxMgrOf } from "./nsx.ts";
+import { fdOf, fdSites } from "./racks.ts";
 
 const FD = designer.tables.faultDomains.data;
 
@@ -131,6 +132,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
     const prof = f.profile !== "Auto" && PROFILES[f.profile] ? f.profile : (prev && prev.profiles[f.id]) || "HA Small";
     const sG = settingsFor(d, f, d.policy, prof);
     const meta = new Map<string, { cl: ClusterD; dom: DomainD; at: PolicyAt; below?: string; ii: number; ci: number }>();
+    const fdS = fdSites(d);
     const topo: Topology = { instances: f.instances.map((inst, ii) => {
       const mkDom = (dom: DomainD): Domain => {
         const hosts = dom.clusters.reduce((a, c) => a + c.hosts, 0), vms = (prev && prev.vms[dom.id]) || 0;
@@ -142,7 +144,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
           edges: dom.clusters.filter(c => c.edge).map((c, k) => { const E = edgeOf(f, c); return { id: `${c.id}:ec`, name: `ec${String(k + 1).padStart(2, "0")}`, nodes: E.nodes, size: E.size, on: c.id, bmCores: 0 }; }),
           clusters: dom.clusters.map((cl, ci) => {
             const at = policyAt(d, f, dom, cl), v = vals(at.pol), h = hostTypeOf(d, cl), pr = storageOf(d, cl);
-            const arr = d.arrays.find(a => a.id === pr), vs = pr === "esa" || pr === "osa", st = vs && !!cl.stretched, fd = vs && !st && (cl.fd || 0) >= 3 ? cl.fd! : 0;
+            const arr = d.arrays.find(a => a.id === pr), vs = pr === "esa" || pr === "osa", st = vs && !!cl.stretched, fd = vs && !st ? fdOf(d, f, inst, dom, cl, fdS) : 0;
             let prot = PROT[String(v.protection)] || "auto", below: string | undefined;
             // a policy asking for more hosts (or fault domains) than the cluster has never forces more: the cluster uses Auto and says so
             const need = vs && prot !== "auto" ? (POL[pr][prot] || [0, "", 0])[2] : 0;

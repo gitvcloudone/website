@@ -325,6 +325,8 @@ function siteRacks(site: SiteD, v: Record<string, unknown>): string | null {
   if ("rackU" in v) { if (clear(v.rackU)) delete site.rackU; else { const x = int(v.rackU, 4, 60); if (x === null || Number(v.rackU) < 4 || Number(v.rackU) > 60) return "Rack size: 4U to 60U."; site.rackU = x; } }
   if ("reservedU" in v) { if (clear(v.reservedU)) delete site.reservedU; else { const x = int(v.reservedU, 0, 20); if (x === null || Number(v.reservedU) < 0 || Number(v.reservedU) > 20) return "Units for switches and cabling: 0U to 20U."; site.reservedU = x; } }
   if (rackOf(site).kept >= rackOf(site).u) return "The rack has no room left for servers.";
+  if ("fdRacks" in v) { const x = v.fdRacks; if (x === "" || x === null || x === undefined || x === "auto") site.fdRacks = "auto"; else if (x === "off" || Number(x) === 0) site.fdRacks = 0;
+    else { const k = int(x, 2, 16); if (k === null || Number(x) < 2 || Number(x) > 16) return "Fault-domain racks: Auto, off, or 2 to 16 racks."; site.fdRacks = k; } }
   if ("powerKw" in v) { if (clear(v.powerKw) || Number(v.powerKw) === 0) delete site.powerKw; else { const x = num(v.powerKw, 1, 100); if (x === null || Number(v.powerKw) < 1 || Number(v.powerKw) > 100) return "Power per rack: 1 to 100 kW, or empty for no limit."; site.powerKw = x; } }
   return null;
 }
@@ -334,6 +336,8 @@ function siteRacks(site: SiteD, v: Record<string, unknown>): string | null {
 function rackPerSite(d: Design, n: Partial<Design>) {
   const N = (n.network || {}) as Record<string, unknown>;
   for (const st of d.sites.filter(x => !x.witness)) {
+    // racks as fault domains came later: a site saved before it keeps its racks (off)
+    if (!(n.sites || []).some(x => x.id === st.id && "fdRacks" in x) && n.sites) st.fdRacks = 0;
     if (typeof N.topology === "string" && N.topology !== "auto" && st.topology === undefined) st.topology = N.topology as "l3";
     if (typeof N.hostsPerRack === "number" && st.hostsPerRack === undefined) st.hostsPerRack = N.hostsPerRack;
   }
