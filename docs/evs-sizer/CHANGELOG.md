@@ -11,12 +11,12 @@ How to add an entry: under the date, one line per change in plain language, grou
 **Fixed**
 - With External storage on Chosen clusters, a cluster on diskless hosts (r7i) showed only "all (diskless)", so its service and
   protocol couldn't be chosen. It now shows its share as 100% (locked) with the same Service and Protocol choices as other clusters; a
-  management domain's diskless Cluster-1 offers NFS v3 only, which the VCF Installer needs (and the sizing keeps NFS v3 there even if
-  a saved design picked another protocol).
+  management domain's diskless Cluster-1 notes that the VCF Installer deploys it on NFS v3 (another protocol means the Converge
+  workflow, as the checks say).
 - With r7i as the host type, External storage None looked selected while every cluster used external storage. None is now disabled
   ("None (not with r7i)"), Service and Protocol stay in use, and a line under the choice says the hosts have no local disks.
 
-**Results**: unchanged, except a diskless management domain's principal datastore is always NFS v3.
+**Results**: unchanged.
 
 ## 1 Dec 2026: network diagrams: overview and VPC detail
 

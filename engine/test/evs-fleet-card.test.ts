@@ -153,9 +153,9 @@ test("External storage on diskless hosts (r7i): the cluster rows show 100%, the 
   assert.doesNotMatch(page, /<span class="hint">all \(diskless\)<\/span>/);
   assert.match(page, /const share = dl \? `<input type="text" class="sth" value="100%" disabled/);
   assert.match(page, /const mgmtNfs = dl && c === 1 && roleOf\(S, k\) !== "wld";/);
-  assert.match(page, /pr = mgmtNfs \? pr0\.filter\(q => q === "nfs3"\) : pr0;/, "a diskless management Cluster-1 offers NFS v3 only");
-  // the engine keeps NFS v3 there whatever was saved before
-  assert.match(page, /const want = mgmtDiskless && protos\.includes\("nfs3"\) \? "nfs3" : o\.proto \|\| s\.extProto/);
+  // a diskless management Cluster-1 keeps every protocol (another than NFS v3 means the Converge workflow, which the checks say); the
+  // row says NFS v3 is what the VCF Installer deploys
+  assert.match(page, />NFS v3 for the VCF Installer<\/span>/);
   // the Storage card: None disabled with a diskless host type, Service and Protocol stay in use, a line says why
   assert.match(page, /nOpt\.disabled = disk0;/); assert.match(page, /const mode = extModeOf\(S\), none = mode === "none" && !disk0;/);
   assert.match(page, /<p class="hint" id="extDl" hidden/);

@@ -1348,8 +1348,7 @@ const EXT_PROTO = { nfs3: "NFS v3", nfs41: "NFS v4.1", iscsi: "iSCSI (VMFS)", nv
 function extSvcAt(s, n, k, mgmtDiskless) {
   const o = s.extScope === "cluster" ? (((s.extCl || {})[String(n)] || {})[String(k)] || {}) : {};
   const svc = EXT_SVC[o.svc] ? o.svc : EXT_SVC[s.extSvc] ? s.extSvc : "fsxn", protos = EXT_SVC[svc].protos;
-  // a diskless management domain's principal datastore is NFS v3 (the VCF Installer needs it), whatever was picked before
-  const want = mgmtDiskless && protos.includes("nfs3") ? "nfs3" : o.proto || s.extProto, proto = protos.includes(want) ? want : protos[0];
+  const want = o.proto || (mgmtDiskless && protos.includes("nfs3") ? "nfs3" : s.extProto), proto = protos.includes(want) ? want : protos[0];
   return { svc, proto };
 }
 // external storage TiB by service and protocol, across every cluster: [{ svc, proto, tib, clusters }]
@@ -3355,14 +3354,15 @@ function advClusters(r, k, x, budget, dh) {
   const exC = S.extScope === "cluster", ex = ((S.extCl || {})[String(k)]) || {};
   const extCell = (c) => { if (!exC) return ""; const o = ex[c] || {}, cl = x.clusters[c - 1], dl = cl && hostById(cl.hostId || dh.id) && hostById(cl.hostId || dh.id).diskless;
     // diskless hosts (r7i) keep every datastore external: the share is fixed at 100%, the service and protocol are still chosen; a
-    // management domain's diskless Cluster-1 is NFS v3, which the VCF Installer needs (Dec 2026: these showed only "all (diskless)")
+    // management domain's diskless Cluster-1 defaults to NFS v3, which the VCF Installer needs (another protocol means the Converge
+    // workflow, and the checks say so) (Dec 2026: these showed only "all (diskless)")
     const mgmtNfs = dl && c === 1 && roleOf(S, k) !== "wld";
-    const sv = EXT_SVC[o.svc] ? o.svc : "", pr0 = EXT_SVC[sv || S.extSvc] ? EXT_SVC[sv || S.extSvc].protos : ["nfs3"], pr = mgmtNfs ? pr0.filter(q => q === "nfs3") : pr0;
+    const sv = EXT_SVC[o.svc] ? o.svc : "", pr0 = EXT_SVC[sv || S.extSvc] ? EXT_SVC[sv || S.extSvc].protos : ["nfs3"], pr = pr0;
     const share = dl ? `<input type="text" class="sth" value="100%" disabled style="width:56px" title="Diskless hosts keep every datastore on external storage" aria-label="${EN(k)} Cluster-${c} share on external storage: 100% (diskless hosts)">`
       : `<input type="number" class="sth${+o.pct > 0 ? " ovr" : ""}" data-expct="${k}:${c}" min="0" max="100" step="5" placeholder="0%" value="${+o.pct > 0 ? +o.pct : ""}" style="width:56px" aria-label="${EN(k)} Cluster-${c} share on external storage (%)">`;
     return `<span class="row excell" style="gap:4px">${share}
       <select data-exsvc="${k}:${c}" class="${sv ? "ovr" : ""}" aria-label="${EN(k)} Cluster-${c} external storage service" style="min-width:0"><option value="">${esc(EXT_SVC[S.extSvc] ? EXT_SVC[S.extSvc].short : "NetApp")}</option>${Object.entries(EXT_SVC).filter(([id]) => id !== S.extSvc).map(([id, v]) => `<option value="${id}" ${sv === id ? "selected" : ""}>${esc(v.short)}</option>`).join("")}</select>
-      ${pr.length > 1 ? `<select data-exproto="${k}:${c}" class="${o.proto ? "ovr" : ""}" aria-label="${EN(k)} Cluster-${c} protocol" style="min-width:0"><option value="">${EXT_PROTO[pr.includes(S.extProto) ? S.extProto : pr[0]].replace(" (VMFS)", "")}</option>${pr.map(q => `<option value="${q}" ${o.proto === q ? "selected" : ""}>${EXT_PROTO[q].replace(" (VMFS)", "")}</option>`).join("")}</select>` : ""}${mgmtNfs ? `<span class="hint" title="A diskless management domain&#39;s principal datastore must be NFS v3 to deploy with the VCF Installer">NFS v3 (VCF Installer)</span>` : ""}</span>`; };
+      ${pr.length > 1 ? `<select data-exproto="${k}:${c}" class="${o.proto ? "ovr" : ""}" aria-label="${EN(k)} Cluster-${c} protocol" style="min-width:0"><option value="">${EXT_PROTO[pr.includes(S.extProto) ? S.extProto : pr[0]].replace(" (VMFS)", "")}</option>${pr.map(q => `<option value="${q}" ${o.proto === q ? "selected" : ""}>${EXT_PROTO[q].replace(" (VMFS)", "")}</option>`).join("")}</select>` : ""}${mgmtNfs ? `<span class="hint" title="The VCF Installer deploys a diskless management domain on NFS v3; another protocol means the Converge workflow">NFS v3 for the VCF Installer</span>` : ""}</span>`; };
   // a cluster's sizing policy: host-based, every cluster; workload-based, Cluster-1 and a group's own clusters (keyed by the group, as
   // the planner numbers clusters); other clusters show theirs (their domain's for workload placed there, else the global)
   const pcl = (S.policyCl || {})[String(k)] || {};
