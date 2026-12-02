@@ -18,7 +18,7 @@ every change, and merge only when David says so.
 | 3 | Sizing policies (shared engine) | EVS, VMC, VCF | Part 1 done 1 Dec: built-ins, library, import/export, global policy. Part 2 (EVS) done 1 Dec: policies per fleet, domain and cluster. Next: per-cluster vSAN override, VMC (SDDC, cluster) |
 | 4 | Deployment workbook (IP plan, DNS, routing) | EVS | Planned |
 | 5 | Disaster recovery | EVS | Later; step 2 must leave room for it |
-| 6 | VCF Design Studio (VCF 9.1) from the EVS components | VCF | Parts 1 to 3 built 2 Dec on branch vcf9-design-studio (page, cards, design file, operations, Hardware, Sizing policy, Fleet design; Storage, Licensing; Network, design document, workbook). IP and DNS plan built 2 Dec (sites, placement, planner). Next: identity and access, NSX, then the AI-assist card |
+| 6 | VCF Design Studio (VCF 9.1) from the EVS components | VCF | Parts 1 to 3 built 2 Dec on branch vcf9-design-studio (page, cards, design file, operations, Hardware, Sizing policy, Fleet design; Storage, Licensing; Network, design document, workbook). IP and DNS plan built 2 Dec (sites, placement, planner), then aligned with the Planning and Preparation Workbook (VCF management network, MTUs, object names, filling the workbook). Next: identity and access, NSX, then the AI-assist card |
 
 Each step: its own pull request, tests (saved sizings keep their numbers), a browser check at desktop and phone width,
 Excel, Word and PDF export checks, change logs and docs updated, screenshots to David before merging.
@@ -355,6 +355,28 @@ guide did). Design output: one content model (`vcf9/src/report.ts`) rendered as 
 - **Modes**: Plan it for me, or I'll enter it; typed values always stay; "Keep these values" fixes planned ones (a change of racks or
   sites says when kept values no longer match). **Skip for now**: the design document marks the section To be defined and the
   workbook keeps every row (Prerequisites, Networks and VLANs, IP assignments, DNS records with PTR, BGP) with blank values.
+
+### Step 6, part 5: aligned with Broadcom's Planning and Preparation Workbook 9.1.1 (built 2 Dec)
+
+Compared against the official workbook (David's copy; never committed, the repo is public). Changes:
+- **VCF management network** per instance, as the workbook lays out (its own network, or on VM management): VCF Operations, the
+  fleet and instance management services, Identity Broker, License Server, VCF services runtime and VCF Automation, with the
+  management services range (30, at least 12) and the VCF Automation range (5). Record list: `designer.json` `ipRecords`.
+- **MTU** per network (`designer.json` `mtu`: 1500 management, 9000 vMotion, vSAN, IP storage, TEPs and uplinks); a host or Edge
+  TEP below 1700 is a must-fix. Typed MTUs stay.
+- **Edge uplinks** as in the workbook: gateway .1, Edges .2 and .3, the top-of-rack peer .10; a blank BGP password column in the
+  outputs (passwords are never stored).
+- **Naming tokens** {domain} (m01, w01), {rack} (r01) and {node} (a, b, c), a fleet code for fleet-wide components, and a
+  "Use Broadcom's naming" preset (sfo-m01-vc01, sfo-m01-nsx01a, flt-ops01a, sfo-m01-r01-esx01). Names stay unique with any pattern.
+  A domain's names carry its own site's code.
+- **Object names** (`vcf9/src/objects.ts`, from an object prefix, default {customer}{location}{domain}): domain, datacenter, cluster,
+  datastores, distributed switches (a second one for storage with four NICs), port groups, Edge clusters, Tier-0 gateways, vSAN
+  witnesses. In the panel, the design document and an Excel sheet; Tier-0 names in BGP come from them.
+- **Fill my Planning and Preparation Workbook** (Design output, `vcf9/src/ppw.ts`): the user picks their copy; values go into the
+  cells the workbook's defined names (`input_*`, `*_chosen`) point at, so a new release with moved cells still works. Fills the
+  first instance's management domain and its Edge cluster, and the first workload domain and its Edge cluster (about 200 cells);
+  formula cells and passwords are left alone; Excel recalculates on open. Reads and rewrites the zip in the browser
+  (`studio/src/export/zipedit.ts`). A test runs against a local copy when `PPW_XLSX` names one.
 
 ## Proposed, not yet decided
 

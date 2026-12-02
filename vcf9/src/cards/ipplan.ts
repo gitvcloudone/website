@@ -17,10 +17,10 @@ export const ipplan: Card = {
     const esx = out.addrs.find(a => a.component.startsWith("ESX host") && a.fqdn);
     const doms = walk(v.d).filter(w => w.ci === 0).map(w => ({ f: w.fleet, ii: w.ii, dm: w.dom }));
     const netRow = (n: typeof out.nets[number]) => {
-      const t = P.nets[n.key] || {}, ph = { vlan: n.vlan || undefined, cidr: n.cidr, gw: n.gw };   // what the plan has: typed, kept or planned
-      const inp = (f: "vlan" | "cidr" | "gw", val: string, place: string, w: number) => `<input type="${f === "vlan" ? "number" : "text"}" data-id="plan" data-key="net" data-t="net" data-net="${esc(n.key)}" data-f="${f}" value="${esc(val)}" placeholder="${esc(place)}" style="width:${w}px"${t[f] !== undefined ? ` class="ovr"` : ""} aria-label="${esc(`${n.name} ${n.scope} ${f}`)}">`;
+      const t = P.nets[n.key] || {}, ph = { vlan: n.vlan || undefined, cidr: n.cidr, gw: n.gw, mtu: n.mtu };   // what the plan has: typed, kept or planned
+      const inp = (f: "vlan" | "cidr" | "gw" | "mtu", val: string, place: string, w: number) => `<input type="${f === "vlan" || f === "mtu" ? "number" : "text"}" data-id="plan" data-key="net" data-t="net" data-net="${esc(n.key)}" data-f="${f}" value="${esc(val)}" placeholder="${esc(place)}" style="width:${w}px"${t[f] !== undefined ? ` class="ovr"` : ""} aria-label="${esc(`${n.name} ${n.scope} ${f}`)}">`;
       return `<tr><td>${esc(n.siteName)}</td><td><b>${esc(n.name)}</b><br><span class="hint">${esc(n.scope)}${n.rack ? ` · ${esc(n.rack)}` : ""}${n.stretched ? " · stretched" : ""}</span></td><td class="n">${nf(n.need)}<br><span class="hint">/${n.prefix}</span></td>
-        <td>${inp("vlan", t.vlan ? String(t.vlan) : "", ph.vlan ? String(ph.vlan) : "", 76)}</td><td>${inp("cidr", t.cidr || "", ph.cidr || "a.b.c.d/nn", 130)}</td><td>${inp("gw", t.gw || "", ph.gw || "", 110)}</td></tr>`;
+        <td>${inp("vlan", t.vlan ? String(t.vlan) : "", ph.vlan ? String(ph.vlan) : "", 76)}</td><td>${inp("cidr", t.cidr || "", ph.cidr || "a.b.c.d/nn", 130)}</td><td>${inp("gw", t.gw || "", ph.gw || "", 110)}</td><td>${inp("mtu", t.mtu ? String(t.mtu) : "", String(ph.mtu), 70)}</td></tr>`;
     };
     const edges = out.bgp;
     return frame("ipplan", "IP and DNS plan", head, `
@@ -29,16 +29,21 @@ export const ipplan: Card = {
         ${textIn("DNS servers", "plan", "dns", P.dns, { placeholder: "10.0.0.10, 10.0.0.11", max: 120 })}
         ${textIn("NTP servers", "plan", "ntp", P.ntp, { placeholder: "10.0.0.20 or ntp.acme.com", max: 160 })}
         ${textIn("DNS domain", "plan", "domain", P.domain, { placeholder: "acme.com", max: 120 })}
+        ${selectIn("VCF management network", "plan", "vcfNet", P.vcfNet, [["separate", "Its own network"], ["vm", "On VM management"]], { tip: "VCF Operations, the fleet and instance management services, Identity Broker and VCF Automation sit on the VCF management network. Its own network is what the Planning and Preparation Workbook lays out; sharing VM management saves a VLAN." })}
       </div>
       ${out.missing.length ? `<p class="hint" style="margin:0;color:var(--warn)">Still needed before deployment: ${esc(out.missing.join(", "))}.</p>` : ""}
-      <h3 class="sub" style="margin:0">DNS names${tip("Tokens: {customer} {env} {component} {location} {n}. The separator goes between tokens that sit next to each other. {env} comes from each domain, {location} from each site's DNS code.")}</h3>
+      <h3 class="sub" style="margin:0">DNS names${tip("Tokens: {customer} {env} {component} {location} {domain} {rack} {n} {node}. The separator goes between tokens that sit next to each other. {env} comes from each domain, {location} from each site's DNS code (the fleet code for fleet-wide components), {domain} is m01 for a management domain and w01, w02 for workload domains, {rack} is r01, r02 for ESX hosts, and {node} is a, b, c for appliances with several nodes.")}</h3>
       <div class="grid">
         <span class="span2">${textIn("Naming pattern", "plan", "pattern", P.pattern, { max: 120 })}</span>
         ${selectIn("Separator", "plan", "sep", P.sep, [["", "None"], ["-", "Hyphen"]])}
         ${selectIn("Number digits", "plan", "digits", P.digits, [[1, "1, 2, 3"], [2, "01, 02"], [3, "001, 002"]], { t: "int" })}
-        ${textIn("Customer", "plan", "customer", P.customer, { placeholder: "acme", max: 20 })}
+        ${P.pattern.includes("{customer}") ? textIn("Customer", "plan", "customer", P.customer, { placeholder: "acme", max: 20 }) : ""}
+        ${P.pattern.includes("{location}") ? textIn("Fleet code", "plan", "fleetCode", P.fleetCode, { placeholder: "flt", max: 12, tip: "Stands in for {location} on fleet-wide components (VCF Operations, fleet management services, Identity Broker, License Server), which serve every site." }) : ""}
       </div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">${button("Use Broadcom's naming", { "data-act": "plan:preset", "data-preset": "broadcom", title: "The convention in Broadcom's Planning and Preparation Workbook: sfo-m01-vc01, sfo-m01-nsx01a, flt-ops01a, sfo01-m01-r01-esx01" })}<span class="hint">As in the Planning and Preparation Workbook. Set each site's DNS code (sfo, sfo01) to match.</span></div>
       <p class="hint" style="margin:0">For example: ${pv.map(esc).join(", ")}${esx ? `, ${esc(esx.fqdn)}` : ""}.</p>
+      <div class="grid"><span class="span2">${textIn("Object name prefix", "plan", "objPattern", P.objPattern, { placeholder: "{location}-{domain}", max: 80, tip: "Starts the names of the objects VCF builds: domain, datacenter, cluster, datastores, distributed switches and port groups, Edge clusters and Tier-0 gateways. Tokens: {customer} {env} {location} {domain}, joined with hyphens." })}</span></div>
+      ${(() => { const o = out.objects, pick = (k: string) => o.find(x => x.kind === k)?.name; const ex = [pick("Cluster"), pick("Datastore (principal)"), o.find(x => x.kind === "Port group")?.name].filter(Boolean); return ex.length ? `<p class="hint" style="margin:0">Objects: ${ex.map(x => esc(x!)).join(", ")}. The IP and DNS plan panel lists them all.</p>` : ""; })()}
       ${P.pattern.includes("{env}") ? `<div class="grid">${doms.map(x => textIn(`${domName(x.f, x.ii, x.dm)} env`, x.dm.id, "env", x.dm.env || "", { placeholder: x.dm.kind === "mgmt" ? "mgmt" : "prod", max: 12 })).join("")}</div>` : ""}
       <details class="plannames"><summary class="hint">Component short names</summary><div class="grid" style="margin-top:8px">${Object.entries(NAME_DEFAULTS).map(([k, dflt]) => textIn(k, "plan", `names.${k}`, P.names[k] || "", { placeholder: dflt, max: 20 })).join("")}</div></details>
       ${L.topology === "l3" ? `<div class="grid">${selectIn("VLAN IDs per rack", "plan", "vlanPerRack", P.vlanPerRack, [["same", "The same IDs in every rack"], ["unique", "Unique IDs for each rack"]], { tip: "With Layer 3 at the leaf a VLAN only matters inside its rack: the same IDs keep switch configurations alike; unique IDs make a VLAN traceable to its rack." })}</div>` : ""}
@@ -49,7 +54,7 @@ export const ipplan: Card = {
           <td><input type="number" data-id="plan" data-key="bgp" data-t="bgp" data-cl="${esc(b.clusterId)}" data-f="peerAsn" value="${P.bgp[b.clusterId]?.peerAsn ?? ""}" placeholder="${b.peerAsn}" style="width:96px"></td>
           <td class="hint">${esc([b.torA, b.torB].filter(Boolean).join(", ") || "from the uplink subnets")}</td></tr>`).join("")}</tbody></table></div>` : ""}
       <details class="plannets"><summary><b>Networks</b> <span class="hint">· ${out.nets.length} · ${out.nets.filter(n => n.cidr).length} with a subnet${Object.keys(P.nets).length ? ` · ${Object.keys(P.nets).length} typed` : ""}${Object.keys(P.kept).length ? " · planned values kept" : ""}</span></summary>
-        <div class="tablewrap"><table><thead><tr><th>Site</th><th>Network</th><th class="n">IPs</th><th>VLAN</th><th>Subnet</th><th>Gateway</th></tr></thead><tbody>${out.nets.map(netRow).join("")}</tbody></table></div>
+        <div class="tablewrap"><table><thead><tr><th>Site</th><th>Network</th><th class="n">IPs</th><th>VLAN</th><th>Subnet</th><th>Gateway</th><th>MTU</th></tr></thead><tbody>${out.nets.map(netRow).join("")}</tbody></table></div>
         <p class="hint" style="margin:4px 0 0">Grey values are planned; type over any of them. The gateway is the first address; the next two are kept for the top-of-rack pair.</p></details>
       <div class="row" style="gap:8px;flex-wrap:wrap">${P.mode === "auto" ? button(Object.keys(P.kept).length ? "Keep these values (again)" : "Keep these values", { "data-act": "plan:keep", title: "Fix today's planned values, so later design changes don't move them" }) : ""}${Object.keys(P.kept).length ? button("Let the planner update them", { "data-act": "plan:release" }, "link") : ""}
         <span class="hint">Planned values follow the design until you keep them.</span></div>`);

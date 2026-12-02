@@ -9,9 +9,10 @@ import { design as evaluate } from "./engine.js";
                                           
 import { CARDS, PANELS } from "./cards/index.js";
                                                              
+import { esc } from "./ui.js";
 import { layout, svg as netSvg, PRINT } from "./network.js";
 import { buildReport, workbookSheets } from "./report.js";
-import { plan } from "./ipplan.js";
+import { plan, NAMING_PRESETS } from "./ipplan.js";
 import { reportPage } from "./print.js";
 
                                                                                                                                                                        
@@ -60,7 +61,8 @@ function renderForm() {
   for (const x of document.querySelectorAll                    ("#form details")) { const o = was.get(dkey(x)); if (o !== undefined) x.open = o; }
   if (focusKey) { const el = document.querySelector             (`#form ${focusKey}`); if (el) el.focus({ preventScroll: true }); }
 }
-function renderResults() { $("results").innerHTML = PANELS.map(p => p.render(view())).join(""); }
+let ppwLog = "";   // the last workbook fill's report, kept across redraws
+function renderResults() { $("results").innerHTML = PANELS.map(p => p.render(view())).join(""); const g = document.getElementById("ppwlog"); if (g) g.innerHTML = ppwLog; }
 
 function valueOf(el                                                            )          {
   const t = el.dataset.t;
@@ -111,6 +113,7 @@ async function output(act        ) {
       try { const p = await svgToPng(pic); images.network = { png: p.png, w: p.w, h: p.h }; } catch { /* the document says the diagram downloads separately */ }
       download(`${base()}.docx`, hldDocx(buildReport(d, r, L, today()), images), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"); say("Design document saved.");
     }
+    if (act === "out:ppw") ($("ppwfile")                    ).click();
     if (act === "out:pdf") {
       const { hldHtml } = await import("../../studio/src/export/html.js"), h = buildReport(d, r, L, today());
       const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; document.body.appendChild(f);
@@ -119,6 +122,24 @@ async function output(act        ) {
       say("Opening the print dialog: choose Save as PDF.");
     }
   } catch (e) { say(`Couldn't make it: ${e instanceof Error ? e.message : String(e)}`); }
+}
+/** Fill the user's copy of the Planning and Preparation Workbook and download it, with a short report of what went in. */
+async function fillWorkbook(file      ) {
+  const msg = document.getElementById("outmsg"), say = (t        ) => { if (msg) msg.textContent = t; };
+  say("Filling the workbook…");
+  try {
+    const { ppwFields, fillPpw } = await import("./ppw.js"), L = layout(d, r), F = ppwFields(d, r, L);
+    if (!F.fields.length) { say(F.notes[0] || "Nothing to fill yet."); return; }
+    const out = await fillPpw(new Uint8Array(await file.arrayBuffer()), F.fields, F.notes);
+    const name = file.name.replace(/\.xlsx$/i, "") + "_filled.xlsx";
+    download(name, out.bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    say(`Saved ${name}: ${out.filled.length} cells filled${out.skipped.length ? `, ${out.skipped.length} skipped` : ""}.`);
+    const by = new Map                (); for (const x of out.filled) by.set(x.sheet, (by.get(x.sheet) || 0) + 1);
+    ppwLog = `<details class="hint"><summary>What went into the workbook</summary><ul style="margin:4px 0">${[...by].map(([s, n]) => `<li>${esc(s)}: ${n} cells</li>`).join("")}
+      ${out.skipped.map(x => `<li>Not filled: ${esc(x.what)} (${esc(x.why)})</li>`).join("")}${out.notes.map(t => `<li>${esc(t)}</li>`).join("")}
+      <li>Excel recalculates the workbook when it opens; check its "Value Missing" flags for what's still to enter.</li></ul></details>`;
+    const g = document.getElementById("ppwlog"); if (g) g.innerHTML = ppwLog;
+  } catch (e) { say(`Couldn't fill it: ${e instanceof Error ? e.message : String(e)}`); }
 }
 const fileName = () => `VCF_Design_${(d.project.customer || "design").replace(/[^\w-]+/g, "_").slice(0, 40)}.json`;
 
@@ -157,10 +178,15 @@ function bind() {
     }
     const act = b.dataset.act;
     if (act === "plan:keep") { const P = plan(d, r, layout(d, r)); run([{ op: "update", id: "plan", values: { kept: P.planned } }]); status("Planned values kept: later design changes won't move them."); }
+    if (act === "plan:preset") { const B = NAMING_PRESETS[b.dataset.preset || ""]; if (B) { run([{ op: "update", id: "plan", values: { ...B, namesReplace: true } }]); status("Naming set to Broadcom's convention."); } }
     if (act === "plan:release") { run([{ op: "update", id: "plan", values: { kept: null } }]); status("The planner updates the values again."); }
     if (act === "project:save") { download(fileName(), JSON.stringify(d, null, 2)); status("Saved the design file."); }
     if (act === "project:open") ($("openfile")                    ).click();
     if (act === "project:new") { history.push(d); d = newDesign(); r = evaluate(d); store(); renderForm(); renderResults(); status("Started a new design. Undo brings the last one back."); }
+  });
+  $("results").addEventListener("change", (e) => {
+    const el = e.target                    ; if (el.id !== "ppwfile" || !el.files || !el.files[0]) return;
+    const file = el.files[0]; el.value = ""; fillWorkbook(file);
   });
   $("results").addEventListener("click", (e) => {
     const b = (e.target               ).closest             ("[data-act]"); if (!b) return;

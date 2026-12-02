@@ -17,9 +17,9 @@ export function numIn(label        , id        , key        , value        , o  
   const input = `<input type="number"${at({ ...bind(id, key, o.t || "num"), min: o.min, max: o.max, step: o.step, value, "aria-label": o.aria, class: o.cls })}>`;
   return label ? `<label class="f"><span>${esc(label)}${o.tip ? tip(o.tip) : ""}</span>${input}</label>` : input;
 }
-export function textIn(label        , id        , key        , value        , o                                                                      = {}) {
-  const input = `<input type="text"${at({ ...bind(id, key, "str"), value, placeholder: o.placeholder, maxlength: o.max || 60, class: o.cls, "aria-label": o.aria })}>`;
-  return label ? `<label class="f">${esc(label)}${input}</label>` : input;
+export function textIn(label        , id        , key        , value        , o                                                                                    = {}) {
+  const input = `<input type="text"${at({ ...bind(id, key, "str"), value, placeholder: o.placeholder, maxlength: o.max || 60, class: o.cls, "aria-label": o.aria || (o.tip ? label : undefined) })}>`;
+  return label ? `<label class="f">${o.tip ? `<span>${esc(label)}${tip(o.tip)}</span>` : esc(label)}${input}</label>` : input;
 }
 export function selectIn(label        , id        , key        , value                 , opts                             , o                                                            = {}) {
   const sel = `<select${at({ ...bind(id, key, o.t || "str"), "aria-label": o.aria || label, class: o.cls })}>${opts.map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(value) ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;

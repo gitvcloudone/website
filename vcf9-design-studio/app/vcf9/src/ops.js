@@ -256,7 +256,7 @@ function place(d        , x                                   , k               
 }
 
 const asnOk = (n         ) => { const x = Math.round(Number(n)); return Number.isFinite(x) && x >= 1 && x <= 4294967294 ? x : null; };
-const NAME_KEYS = ["vcenter", "nsxNode", "nsxVip", "sddc", "cloudProxy", "ops", "license", "fleetSvc", "instSvc", "runtime", "auto", "autoRuntime", "logs", "edge", "esx", "witness"];
+const NAME_KEYS = ["vcenter", "nsxNode", "nsxVip", "sddc", "cloudProxy", "ops", "license", "fleetSvc", "instSvc", "runtime", "idb", "auto", "autoRuntime", "edge", "esx", "witness"];
 /** The IP and DNS plan's fields. net: { key, cidr, vlan, gw } (empty removes); kept: every planned value, or null to release them. */
 function planUpdate(d        , v                         )                {
   const P = d.plan = { ...newPlan(), ...d.plan };
@@ -272,7 +272,13 @@ function planUpdate(d        , v                         )                {
   if ("pattern" in v) { const t = String(v.pattern ?? "").trim().slice(0, 120); if (!t.includes("{component}")) return "The naming pattern needs {component}."; if (!t.includes("{n}")) return "The naming pattern needs {n}, so names stay unique."; P.pattern = t; }
   if ("sep" in v) { if (!["", "-"].includes(String(v.sep))) return "Separator: none or a hyphen."; P.sep = String(v.sep); }
   if ("digits" in v) { const x = int(v.digits, 1, 3); if (x !== null) P.digits = x; }
+  if ("vcfNet" in v) { if (v.vcfNet !== "separate" && v.vcfNet !== "vm") return "vcfNet: separate or vm."; P.vcfNet = v.vcfNet; }
+  if ("fleetCode" in v) P.fleetCode = String(v.fleetCode ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 12);
+  if ("objPattern" in v) { const t = String(v.objPattern ?? "").trim().slice(0, 80), bad = [...t.matchAll(/\{([a-z]+)\}/g)].map(m => m[1]).filter(k => !["customer", "env", "location", "domain"].includes(k));
+    if (bad.length) return `Object name prefix: {${bad[0]}} isn't one of {customer} {env} {location} {domain}.`; P.objPattern = t; }
   if ("customer" in v) P.customer = String(v.customer ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 20);
+  // names: a whole set replaces them (a preset); a partial set changes those
+  if (v.names && typeof v.names === "object" && (v                              ).namesReplace) P.names = {};
   if (v.names && typeof v.names === "object") for (const [k, x] of Object.entries(v.names                           )) {
     if (!NAME_KEYS.includes(k)) return `names.${k}: not a component.`;
     const t = String(x ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 20); P.names = { ...P.names }; if (t) P.names[k] = t; else delete P.names[k];
@@ -293,12 +299,13 @@ function planUpdate(d        , v                         )                {
     if ("cidr" in n) { const t = String(n.cidr ?? "").trim(); if (!t) delete cur.cidr; else { const c = parseCidr(t); if (!c) return `"${t}" isn't a subnet (a.b.c.d/nn).`; if (c.hostBits) return `${t} has host bits set.`; cur.cidr = t; } }
     if ("vlan" in n) { const t = String(n.vlan ?? "").trim(); if (!t) delete cur.vlan; else { const x = Number(t); if (!Number.isInteger(x) || x < 1 || x > 4094) return "A VLAN ID is a whole number from 1 to 4094."; cur.vlan = x; } }
     if ("gw" in n) { const t = String(n.gw ?? "").trim(); if (!t) delete cur.gw; else { if (ipNum(t) === null) return `"${t}" isn't an IPv4 address.`; cur.gw = t; } }
+    if ("mtu" in n) { const t = String(n.mtu ?? "").trim(); if (!t) delete cur.mtu; else { const x = Number(t); if (!Number.isInteger(x) || x < 1280 || x > 9216) return "MTU: a whole number from 1280 to 9216."; cur.mtu = x; } }
     P.nets = { ...P.nets }; if (Object.keys(cur).length) P.nets[key] = cur; else delete P.nets[key];
   }
   if ("kept" in v) {
     if (v.kept === null) P.kept = {};
     else if (typeof v.kept === "object") { const k                                                                = {};
-      for (const [key, x] of Object.entries(v.kept                                                                 )) { if (x.cidr && !parseCidr(x.cidr)) return `kept: ${x.cidr} isn't a subnet.`; k[key] = { ...(x.cidr ? { cidr: x.cidr } : {}), ...(x.vlan ? { vlan: x.vlan } : {}), ...(x.gw ? { gw: x.gw } : {}) }; }
+      for (const [key, x] of Object.entries(v.kept                                                                               )) { if (x.cidr && !parseCidr(x.cidr)) return `kept: ${x.cidr} isn't a subnet.`; k[key] = { ...(x.cidr ? { cidr: x.cidr } : {}), ...(x.vlan ? { vlan: x.vlan } : {}), ...(x.gw ? { gw: x.gw } : {}), ...(x.mtu ? { mtu: x.mtu } : {}) }; }
       P.kept = k; }
   }
   return null;

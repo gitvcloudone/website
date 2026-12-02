@@ -64,14 +64,19 @@ export const newSite = (id        , n        )        => ({ id, name: `Site ${n}
 /** The IP, VLAN and DNS plan. skip: left for later (outputs list every row, blank). mode "auto": the planner fills what isn't
  *  entered; "manual": nothing is filled. nets: what the user typed, by network key; kept: planned values fixed with "Keep these
  *  values". Names: pattern tokens {customer} {env} {component} {location} {n}, sep between adjacent tokens, digits for {n}. */
-                                                                       
+                                                                                     
                         
                                                                                    
+                                                                                                                                   
+                            
                                                                                                 
+                                                                                                                                 
+                                        
                                                                                                  
                                                                                                                
  
-export const newPlan = ()        => ({ skip: false, mode: "auto", dns: "", ntp: "", domain: "", pattern: "{customer}{env}{component}{n}", sep: "", digits: 1, customer: "", names: {},
+export const newPlan = ()        => ({ skip: false, mode: "auto", dns: "", ntp: "", domain: "", vcfNet: "separate", pattern: "{customer}{env}{component}{n}", sep: "", digits: 1, customer: "", names: {},
+  fleetCode: "flt", objPattern: "{customer}{location}{domain}",
   vlanPerRack: "same", nets: {}, kept: {}, asn: { nsx: 65100, tor: 65000, perRack: true }, bgp: {} });
 
 /** Sizing values a policy carries, with this designer's defaults (General purpose). Same keys and meaning as assets/policies.js. */
@@ -136,6 +141,8 @@ export const fleetName = (f        , fi        ) => (f.name || "").trim() || `Fl
 export const instName = (i           , ii        ) => (i.name || "").trim() || `Instance ${ii + 1}`;
 /** a workload domain's number in its fleet (1-based), counted across instances */
 export function wldNo(f        , dom         ) { let n = 0; for (const i of f.instances) for (const x of i.domains) { if (x.kind === "wld") n++; if (x === dom) return n; } return 0; }
+/** The domain token in names ({domain}), as in the Planning and Preparation Workbook: m01 for an instance's management domain, w01, w02 for workload domains. */
+export const domToken = (f        , ii        , dom         ) => dom.kind === "mgmt" ? `m${String(ii + 1).padStart(2, "0")}` : `w${String(wldNo(f, dom)).padStart(2, "0")}`;
 export function domPrefix(f        , ii        , dom         ) { return dom.kind === "mgmt" ? (ii === 0 ? "mgmt" : `i${ii + 1}-mgmt`) : `wld${String(wldNo(f, dom)).padStart(2, "0")}`; }
 /** the name a domain has when it isn't renamed */
 export const domDefault = (f        , ii        , dom         ) => dom.kind === "mgmt" ? (ii === 0 ? "Management" : `Instance ${ii + 1} management`) : `WLD-${String(wldNo(f, dom)).padStart(2, "0")}`;

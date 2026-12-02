@@ -269,15 +269,15 @@ test("VCF 9 designer output: the design document (Word, PDF) and the workbook fr
   assert.ok(JSON.stringify(h).includes("KB 313548")); assert.ok(JSON.stringify(h).includes("not affiliated with, endorsed by or supported by Broadcom"));
   const docx = hldDocx(h, {}); assert.ok(docx.length > 5000 && docx[0] === 0x50 && docx[1] === 0x4b, "a zip (docx)");
   assert.match(hldHtml(h, { network: netSvg(L, PRINT) }), /<svg[^>]+aria-label="Physical network/);
-  const sheets = workbookSheets(d, r, L); assert.deepStrictEqual(sheets.map(s => s.name), ["Summary", "Clusters", "Host types", "External storage", "Racks", "Management appliances", "Checks", "Prerequisites", "Networks and VLANs", "IP assignments", "DNS records", "Sources"]);
+  const sheets = workbookSheets(d, r, L); assert.deepStrictEqual(sheets.map(s => s.name), ["Summary", "Clusters", "Host types", "External storage", "Racks", "Management appliances", "Checks", "Prerequisites", "Networks and VLANs", "IP assignments", "DNS records", "Object names", "Sources"]);
   assert.equal(sheets[1].rows.length, 2); const x = workbook(sheets); assert.ok(x[0] === 0x50 && x[1] === 0x4b);
   assert.deepStrictEqual(PANELS.map(p => p.id), ["summary", "output", "network", "ipplan", "clusters", "licensing", "checks"]);
   assert.ok(CARDS.some(c => c.id === "network"));
 });
 
 // ---------- IP, VLAN and DNS plan ----------
-import { plan as ipPlan, nameFrom } from "../../vcf9/src/ipplan.ts";
-import { parseCidr, sizeOf } from "../../vcf9/src/ipv4.ts";
+import { plan as ipPlan, nameFrom, NAMING_PRESETS } from "../../vcf9/src/ipplan.ts";
+import { parseCidr, sizeOf, ipNum } from "../../vcf9/src/ipv4.ts";
 const planOf = (d: Design) => { const r = run(d); return ipPlan(d, r, layout(d, r)); };
 const base = () => { let d = newDesign(); const w = walk(d);
   d = ok(d, [{ op: "update", id: "s1", values: { block: "10.10.0.0/16", code: "nyc" } }, { op: "update", id: "plan", values: { dns: "10.0.0.10, 10.0.0.11", ntp: "10.0.0.20", domain: "acme.com", customer: "acme" } },
@@ -286,18 +286,24 @@ const base = () => { let d = newDesign(); const w = walk(d);
 test("IP plan: every network the design needs, carved per domain from the site's block, VLANs in a fixed order, names from the pattern", () => {
   const d = base(), P = planOf(d);
   assert.deepStrictEqual(P.missing, []); assert.ok(!P.warnings.some(w => w.lvl === "crit"), P.warnings.map(w => w.t).join(" | "));
-  assert.deepStrictEqual(P.nets.map(n => n.kind), ["vmmgmt", "esx", "vmotion", "vsan", "tep", "esx", "vmotion", "vsan", "tep"]);
+  assert.deepStrictEqual(P.nets.map(n => n.kind), ["vmmgmt", "vcfmgmt", "esx", "vmotion", "vsan", "tep", "esx", "vmotion", "vsan", "tep"]);
   // each domain's subnets sit in one aligned chunk of the block, apart from the other domain's
   const chunk = (dm: number) => P.nets.filter(n => n.chunk === walk(d)[dm].dom.id + "@s1").map(n => parseCidr(n.cidr)!);
   const span = (xs: { net: number; prefix: number }[]) => [Math.min(...xs.map(x => x.net)), Math.max(...xs.map(x => x.net + sizeOf(x.prefix)))];
   const [a0, a1] = span(chunk(0)), [b0] = span(chunk(1)); assert.ok(a1 <= b0 || b0 < a0, "domains don't interleave"); assert.equal(a0 % 256, 0);
   for (const n of P.nets) { const c = parseCidr(n.cidr)!; assert.ok(c.prefix <= 29, n.key); assert.equal(n.gw, `${n.cidr.split("/")[0].replace(/\d+$/, x => String(+x + 1))}`, "the gateway is the first address"); assert.equal(n.src, "planned"); }
-  // VLANs: VM management first, then a block of ten per cluster: ESX management, vMotion, vSAN, host TEP
-  assert.deepStrictEqual(P.nets.map(n => n.vlan), [1000, 1010, 1011, 1012, 1013, 1020, 1021, 1022, 1023]);
+  // VLANs: VM management and VCF management first, then a block of ten per cluster: ESX management, vMotion, vSAN, host TEP
+  assert.deepStrictEqual(P.nets.map(n => n.vlan), [1000, 1001, 1010, 1011, 1012, 1013, 1020, 1021, 1022, 1023]);
   // addresses: appliances on VM management from the fourth address; one per ESX host on its cluster's network; pools for the rest
-  const vc = P.addrs.find(a => a.component === "vCenter for Management")!; assert.deepStrictEqual([vc.fqdn, vc.ip.split(".")[3]], ["acmeprodvcenter1.acme.com", "4"]);
+  const at = (a: { net: string; ip: string }) => ipNum(a.ip)! - parseCidr(P.nets.find(n => n.key === a.net)!.cidr)!.net;
+  const vc = P.addrs.find(a => a.component === "vCenter for Management")!; assert.deepStrictEqual([vc.fqdn, at(vc), P.nets.find(n => n.key === vc.net)!.kind], ["acmeprodvcenter1.acme.com", 4, "vmmgmt"]);
+  // the VCF management network carries VCF Operations, the management services and their address range (Planning and Preparation Workbook)
+  const ops = P.addrs.filter(a => a.component.startsWith("VCF Operations node")); assert.equal(ops.length, 3);
+  assert.ok(ops.every(a => P.nets.find(n => n.key === a.net)!.kind === "vcfmgmt" && /^\d/.test(a.ip)));
+  assert.ok(P.addrs.some(a => a.pool && a.component.startsWith("VCF management services") && / to /.test(a.ip)));
+  // names are unique under the default pattern, which has no {domain} or {node}
+  const fq = P.addrs.map(a => a.fqdn).filter(Boolean); assert.equal(new Set(fq).size, fq.length, "no DNS name twice");
   assert.equal(P.addrs.filter(a => a.component.startsWith("ESX host")).length, 8); assert.ok(P.addrs.some(a => /^vMotion pool/.test(a.component) && / to /.test(a.ip)));
-  assert.ok(P.addrs.some(a => a.ip === "VCF services runtime"), "FQDN-only components say where their address comes from");
   // the naming pattern: separator between tokens, digits, {location} from the site's DNS code, short names
   assert.equal(nameFrom("{customer}{env}{component}{location}{n}", "", { customer: "acme", env: "prod", component: "vcenter", location: "nyc", n: "1" }), "acmeprodvcenternyc1");
   assert.equal(nameFrom("{customer}{env}{component}{n}", "-", { customer: "acme", env: "", component: "esx", n: "01" }), "acme-esx-01");
@@ -306,7 +312,7 @@ test("IP plan: every network the design needs, carved per domain from the site's
 });
 
 test("IP plan: typed values stay, kept values don't move, manual mode plans nothing, and the checks catch mistakes", () => {
-  const d = base(), P = planOf(d), esx = P.nets[1];
+  const d = base(), P = planOf(d), esx = P.nets.find(n => n.kind === "esx")!, vmo = P.nets.find(n => n.kind === "vmotion")!;
   // typed: the planner works around it
   const t = ok(d, [{ op: "update", id: "plan", values: { net: { key: esx.key, cidr: "10.10.0.0/24", vlan: 1500 } } }]).design, T = planOf(t);
   const te = T.nets.find(n => n.key === esx.key)!; assert.deepStrictEqual([te.cidr, te.vlan, te.src], ["10.10.0.0/24", 1500, "typed"]);
@@ -321,7 +327,7 @@ test("IP plan: typed values stay, kept values don't move, manual mode plans noth
   // manual: nothing planned
   const m = planOf(ok(d, [{ op: "update", id: "plan", values: { mode: "manual" } }]).design); assert.ok(m.nets.every(n => !n.cidr && !n.vlan));
   // checks: overlap, reserved range, gateway outside, .local
-  const bad = planOf(ok(d, [{ op: "update", id: "plan", values: { mode: "manual", domain: "acme.local" } }, { op: "update", id: "plan", values: { net: { key: P.nets[1].key, cidr: "198.18.0.0/24", gw: "10.0.0.1" } } }, { op: "update", id: "plan", values: { net: { key: P.nets[2].key, cidr: "198.18.0.0/25" } } }]).design);
+  const bad = planOf(ok(d, [{ op: "update", id: "plan", values: { mode: "manual", domain: "acme.local" } }, { op: "update", id: "plan", values: { net: { key: esx.key, cidr: "198.18.0.0/24", gw: "10.0.0.1" } } }, { op: "update", id: "plan", values: { net: { key: vmo.key, cidr: "198.18.0.0/25" } } }]).design);
   const ws = bad.warnings.map(w => w.t).join("\n");
   assert.match(ws, /overlaps 198\.18\.0\.0\/15, reserved for VCF services runtime/); assert.match(ws, /198\.18\.0\.0\/24 \(ESX management.*overlaps 198\.18\.0\.0\/25/); assert.match(ws, /gateway 10\.0\.0\.1 isn't a usable address/); assert.match(ws, /don't support \.local/);
   // operations refuse bad input
@@ -338,6 +344,9 @@ test("IP plan: sites, stretched clusters, a witness site and a workload domain a
   const wld = P.nets.filter(n => n.chunk.startsWith(w[1].dom.id));
   assert.ok(wld.length && wld.every(n => n.site === s2 && n.cidr.startsWith("10.20.") && n.vlan! >= 2000), "the workload domain's networks come from its site");
   assert.ok(P.addrs.find(a => a.component === "vCenter for WLD-01")!.ip.startsWith("10.10."), "its vCenter runs (and is addressed) in the management domain");
+  // ... but named for its own site, as the workbook names a workload domain's appliances (sfo-w01-vc01 in San Francisco)
+  const named = planOf(ok(d, [{ op: "update", id: s2, values: { code: "bos" } }, { op: "update", id: "plan", values: { ...NAMING_PRESETS.broadcom, namesReplace: true } }]).design);
+  assert.equal(named.addrs.find(a => a.component === "vCenter for WLD-01")!.fqdn, "bos-w01-vc01.acme.com"); assert.equal(named.objects.find(o => o.kind === "Workload domain")!.name, "bos-w01");
   const r = run(d); assert.ok(layout(d, r).warnings.some(x => /at another site than its management domain.*100 ms/.test(x.t)));
   assert.match(apply(d, [{ op: "remove", id: s2 }]).errors[0], /chosen for part of the design/);
   // a stretched workload cluster: host networks unique per site, each from its site's block; the witness needs a site
@@ -366,13 +375,65 @@ test("IP plan: Layer 3 racks get their own subnets with the same VLAN IDs (or un
   assert.deepStrictEqual([o.asn, o.peerAsn], [64900, 64800]);
 });
 
+test("IP plan: the VCF management network, MTUs, ToR peers at .10 and Broadcom's naming (Planning and Preparation Workbook 9.1.1)", () => {
+  const d = base(), w = walk(d), P = planOf(d);
+  // MTUs: 9000 for vMotion, vSAN and TEPs, 1500 for management; a TEP below 1700 is a must-fix
+  const mtu = (k: string) => P.nets.find(n => n.kind === k)!.mtu;
+  assert.deepStrictEqual(["vmmgmt", "vcfmgmt", "esx", "vmotion", "vsan", "tep"].map(mtu), [1500, 1500, 1500, 9000, 9000, 9000]);
+  const tep = P.nets.find(n => n.kind === "tep")!;
+  assert.ok(planOf(ok(d, [{ op: "update", id: "plan", values: { net: { key: tep.key, mtu: 1600 } } }]).design).warnings.some(x => x.lvl === "crit" && /1700/.test(x.t)));
+  assert.match(apply(d, [{ op: "update", id: "plan", values: { net: { key: tep.key, mtu: 100 } } }]).errors.join(" "), /MTU/);
+  // on VM management: no VCF management network; VCF Operations moves to VM management
+  const vm = planOf(ok(d, [{ op: "update", id: "plan", values: { vcfNet: "vm" } }]).design);
+  assert.ok(!vm.nets.some(n => n.kind === "vcfmgmt")); assert.equal(vm.nets.find(n => n.key === vm.addrs.find(a => a.component.startsWith("VCF Operations node"))!.net)!.kind, "vmmgmt");
+  // VCF Automation adds its names and an address range
+  const auto = planOf(ok(d, [{ op: "update", id: w[0].fleet.id, values: { automation: true } }]).design);
+  assert.ok(auto.addrs.some(a => a.pool && /Automation/.test(a.component) && / to /.test(a.ip))); assert.ok(!P.addrs.some(a => /Automation/.test(a.component)));
+  // Edge uplinks: gateway .1, Edges .2 and .3, the top-of-rack peer .10
+  const e = planOf(ok(d, [{ op: "update", id: w[1].cl.id, values: { edge: true } }]).design), b = e.bgp[0];
+  const up = e.nets.find(n => n.kind === "up1")!, net = parseCidr(up.cidr)!.net;
+  assert.deepStrictEqual([ipNum(b.torA)! - net, ipNum(b.edges[0].split(", ")[0])! - net, ipNum(b.edges[1].split(", ")[0])! - net], [10, 2, 3]);
+  // Broadcom's naming, in one operation: sfo-m01-vc01, sfo-m01-nsx01a, flt-ops01a, sfo-m01-r01-esx01
+  const bd = ok(d, [{ op: "update", id: "s1", values: { code: "sfo" } }, { op: "update", id: "plan", values: { ...NAMING_PRESETS.broadcom, namesReplace: true } }]).design, B = planOf(bd);
+  const fq = (c: string) => B.addrs.filter(a => a.component.startsWith(c)).map(a => a.fqdn.replace(".acme.com", ""));
+  assert.deepStrictEqual(fq("vCenter for"), ["sfo-m01-vc01", "sfo-w01-vc01"]);
+  assert.deepStrictEqual(fq("NSX Manager node").slice(0, 3), ["sfo-m01-nsx01a", "sfo-m01-nsx01b", "sfo-m01-nsx01c"]);
+  assert.deepStrictEqual(fq("NSX Manager cluster VIP"), ["sfo-m01-nsx01", "sfo-w01-nsx01"]);
+  assert.deepStrictEqual(fq("VCF Operations node"), ["flt-ops01a", "flt-ops01b", "flt-ops01c"]);
+  assert.equal(fq("ESX host")[0], "sfo-m01-r01-esx01"); assert.equal(fq("SDDC Manager")[0], "sfo-vcf01");
+  const all = B.addrs.map(a => a.fqdn).filter(Boolean); assert.equal(new Set(all).size, all.length, "no DNS name twice");
+});
+
+test("IP plan: object names as the Planning and Preparation Workbook lays them out, and Tier-0 names from them", () => {
+  const d0 = base(), w = walk(d0);
+  const d = ok(d0, [{ op: "update", id: "s1", values: { code: "sfo" } }, { op: "update", id: "plan", values: { ...NAMING_PRESETS.broadcom, namesReplace: true } }, { op: "update", id: w[1].cl.id, values: { edge: true } }]).design, P = planOf(d);
+  const names = (dom: string, kind: string) => P.objects.filter(o => o.domain === dom && o.kind === kind).map(o => o.name);
+  assert.deepStrictEqual([names("Management", "Management domain"), names("Management", "Datacenter"), names("Management", "Cluster"), names("Management", "Datastore (principal)")],
+    [["sfo-m01"], ["sfo-m01-dc01"], ["sfo-m01-cl01"], ["sfo-m01-cl01-ds-vsan01"]]);
+  assert.deepStrictEqual(names("Management", "Port group"), ["sfo-m01-cl01-vds01-pg-esx-mgmt", "sfo-m01-cl01-vds01-pg-vm-mgmt", "sfo-m01-cl01-vds01-pg-vcf-mgmt", "sfo-m01-cl01-vds01-pg-vmotion", "sfo-m01-cl01-vds01-pg-vsan"]);
+  assert.deepStrictEqual([names("WLD-01", "Edge cluster"), names("WLD-01", "Tier-0 gateway")], [["sfo-w01-ec01"], ["sfo-w01-ec01-t0-gw01"]]);
+  assert.equal(P.bgp[0].t0, "sfo-w01-ec01-t0-gw01");
+  assert.ok(!names("WLD-01", "Port group").some(x => /vm-mgmt|vcf-mgmt/.test(x)), "VM and VCF management live in the management domain");
+  // four NICs: storage on a second switch; on VM management, no VCF management port group
+  const h = walk(d)[0].cl.hostType || d.defaultHost, four = ok(d, [{ op: "update", id: h, values: { nics: 4, nicGbps: 25 } }, { op: "update", id: "plan", values: { vcfNet: "vm" } }]).design, Q = planOf(four);
+  const pg = Q.objects.filter(o => o.domain === "Management" && o.kind === "Port group").map(o => o.name);
+  assert.ok(pg.includes("sfo-m01-cl01-vds02-pg-vsan"), pg.join(" ")); assert.ok(!pg.some(x => x.endsWith("vcf-mgmt")));
+  // an NFS array as principal storage: an NFS datastore and port group
+  const nfs = ok(d, [{ op: "add", kind: "array", name: "Array", protocol: "nfs3" }]).design, arr = nfs.arrays[nfs.arrays.length - 1].id;
+  const N = planOf(ok(nfs, [{ op: "update", id: walk(nfs)[1].cl.id, values: { storage: arr } }]).design);
+  assert.deepStrictEqual(N.objects.filter(o => o.domain === "WLD-01" && /Datastore|Port group/.test(o.kind) && /nfs/.test(o.name)).map(o => o.name), ["sfo-w01-cl01-ds-nfs01", "sfo-w01-cl01-vds01-pg-nfs"]);
+  // skipped: the rows stay, the names go
+  const S = planOf(ok(d, [{ op: "update", id: "plan", values: { skip: true } }]).design); assert.ok(S.objects.length === P.objects.length && S.objects.every(o => !o.name));
+  assert.match(apply(d, [{ op: "update", id: "plan", values: { objPattern: "{rack}-{domain}" } }]).errors.join(" "), /isn't one of/);
+});
+
 test("IP plan: skipped, the outputs keep every row with blank values", () => {
   const d = ok(base(), [{ op: "update", id: "plan", values: { skip: true } }]).design, r = run(d), L = layout(d, r), P = ipPlan(d, r, L);
-  assert.ok(P.skipped && P.nets.length === 9 && P.nets.every(n => !n.cidr && !n.vlan) && P.addrs.every(a => !a.fqdn && (!a.ip || a.ip === "VCF services runtime")));
+  assert.ok(P.skipped && P.nets.length === 10 && P.nets.every(n => !n.cidr && !n.vlan) && P.addrs.every(a => !a.fqdn && !a.ip));
   const h = buildReport(d, r, L, "2026-12-02"), sec = h.sections.find(s => s.id === "ipplan")!;
-  assert.equal(sec.blocks[0].t, "tbd"); assert.ok(sec.blocks.some(b => b.t === "table" && b.rows.length === 9));
+  assert.equal(sec.blocks[0].t, "tbd"); assert.ok(sec.blocks.some(b => b.t === "table" && b.rows.length === 10));
   const sheets = workbookSheets(d, r, L), nets = sheets.find(s => s.name === "Networks and VLANs")!, ips = sheets.find(s => s.name === "IP assignments")!;
-  assert.equal(nets.rows.length, 9); assert.ok(nets.rows.every(x => x[4] === "" && x[5] === "" && x[6] === ""));
+  assert.equal(nets.rows.length, 10); assert.ok(nets.rows.every(x => x[4] === "" && x[5] === "" && x[6] === ""));
   assert.ok(ips.rows.length > 20 && ips.rows.every(x => x[1] === ""));
   assert.ok(sheets.find(s => s.name === "Prerequisites")!.rows.every(x => x[1] === ""));
 });
@@ -381,4 +442,64 @@ test("IP plan: a network planned after others were kept lands in its cluster's V
   const d = base(), P = planOf(d), esx = P.nets.find(n => n.kind === "esx" && n.scope.includes("wld01"))!;
   const k = ok(d, [{ op: "update", id: "plan", values: { kept: Object.fromEntries(Object.entries(P.planned).filter(([key]) => key !== esx.key)) } }]).design;
   assert.equal(planOf(k).nets.find(n => n.key === esx.key)!.vlan, esx.vlan);
+});
+
+// ---------- filling the Planning and Preparation Workbook ----------
+import { ppwFields, fillPpw, setCell } from "../../vcf9/src/ppw.ts";
+import { readZip, itemText, newItem, writeZip } from "../../studio/src/export/zipedit.ts";
+import { zip as zipFiles } from "../../studio/src/export/zip.ts";
+
+// a stand-in for Broadcom's workbook (which can't be in this public repo): its sheet, defined names and the cell shapes it uses
+const fakePpw = async () => {
+  const S = "Deploy Management Domain";
+  const wb = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Notes" sheetId="1" r:id="rId1"/><sheet name="${S}" sheetId="2" r:id="rId2"/></sheets><definedNames>
+    <definedName name="input_mgmt_vc_fqdn">'${S}'!$L$196</definedName><definedName name="input_mgmt_sddc_domain">'${S}'!$L$70</definedName><definedName name="input_mgmt_vc_ip">'${S}'!$L$386</definedName>
+    <definedName name="input_mgmt_az1_mgmt_vlan">'${S}'!$L$107</definedName><definedName name="mgmt_vcf_management_network_chosen">'${S}'!$L$46</definedName><definedName name="input_mgmt_az1_mgmt_mtu">'${S}'!$L$108</definedName>
+    <definedName name="Some_Range">'${S}'!$A$1:$A$4</definedName></definedNames><calcPr/></workbook>`;
+  const rels = `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="x" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="x" Target="/xl/worksheets/sheet2.xml"/></Relationships>`;
+  const sheet = `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="46"><c r="J46" t="s"><v>1</v></c><c r="L46" s="22" t="s"><v>2</v></c></row><row r="70" spans="10:13"><c r="J70" t="s"><v>3</v></c><c r="M70" s="5"/></row><row r="107"><c r="L107" s="22"><f>K107</f><v>1111</v></c></row><row r="108"/><row r="196"><c r="L196" s="22"/></row><row r="400"><c r="A400"/></row></sheetData></worksheet>`;
+  const z = zipFiles([{ name: "[Content_Types].xml", data: "<Types/>" }, { name: "xl/workbook.xml", data: wb }, { name: "xl/_rels/workbook.xml.rels", data: rels }, { name: "xl/worksheets/sheet1.xml", data: "<worksheet><sheetData/></worksheet>" }, { name: "xl/worksheets/sheet2.xml", data: sheet }]);
+  // compress one entry, as Excel does, so reading deflated entries is covered too
+  const items = readZip(z), i = items.findIndex(x => x.name === "xl/worksheets/sheet2.xml"); items[i] = await newItem(items[i], sheet); assert.equal(items[i].method, 8);
+  return writeZip(items);
+};
+
+test("Planning and Preparation Workbook: values go to the cells the workbook's names point at; formulas, missing names and passwords stay out", async () => {
+  const d0 = base(), w = walk(d0);
+  const d = ok(d0, [{ op: "update", id: "s1", values: { code: "sfo" } }, { op: "update", id: "plan", values: { ...NAMING_PRESETS.broadcom, namesReplace: true } }, { op: "update", id: w[1].cl.id, values: { edge: true } }]).design;
+  const r = run(d), L = layout(d, r), F = ppwFields(d, r, L), v = (n: string) => F.fields.find(f => f.name === n)?.value;
+  // what the design gives: names, addresses, networks, the workbook's own choices
+  assert.equal(v("input_mgmt_sddc_domain"), "sfo-m01"); assert.equal(v("input_mgmt_vc_fqdn"), "sfo-m01-vc01.acme.com"); assert.match(String(v("input_mgmt_vc_ip")), /^10\.10\./);
+  assert.equal(v("input_mgmt_az1_host1_fqdn"), "sfo-m01-r01-esx01.acme.com"); assert.equal(v("input_mgmt_az1_vmotion_mtu"), 9000); assert.match(String(v("input_mgmt_az1_mgmt_gateway_cidr")), /^10\.10\.\d+\.\d+\/\d+$/);
+  assert.equal(v("mgmt_vcf_management_network_chosen"), "Use a separate dedicated network"); assert.equal(v("mgmt_principal_storage_chosen"), "vSAN-ESA"); assert.equal(v("mgmt_cl01_vds_profile_chosen"), "Default");
+  assert.equal(v("input_xreg_vrops_nodea_fqdn"), "flt-ops01a.acme.com"); assert.ok(v("input_flt_vcfms_node_pool_start_ip"));
+  assert.equal(v("input_wld_ec_name"), "sfo-w01-ec01"); assert.equal(v("input_wld_tier0_name"), "sfo-w01-ec01-t0-gw01"); assert.match(String(v("input_wld_az1_tor1_peer_ip")), /\.\d+$/);
+  assert.equal(String(v("input_wld_az1_en1_uplink01_interface_cidr")).split("/")[0].split(".")[3], String(+String(v("input_wld_az1_uplink01_cidr")).split("/")[0].split(".")[3] + 2));
+  assert.ok(!F.fields.some(f => /password|passphrase/.test(f.name)), "never a password");
+  assert.equal(new Set(F.fields.map(f => f.name)).size, F.fields.length, "each cell once");
+  // skipped plan: nothing to fill
+  assert.equal(ppwFields(ok(d, [{ op: "update", id: "plan", values: { skip: true } }]).design, r, L).fields.length, 0);
+  // into a workbook: replaced, added to an existing row in column order, added as a new row; the formula cell kept; calculation on open
+  const out = await fillPpw(await fakePpw(), [...F.fields, { name: "input_not_in_this_release", value: "x", what: "Nothing" }]);
+  const S = await itemText(readZip(out.bytes).find(x => x.name === "xl/worksheets/sheet2.xml")!), W = await itemText(readZip(out.bytes).find(x => x.name === "xl/workbook.xml")!);
+  assert.ok(S.includes(`<c r="L196" s="22" t="inlineStr"><is><t xml:space="preserve">sfo-m01-vc01.acme.com</t></is></c>`));
+  assert.ok(S.includes(`<c r="J70" t="s"><v>3</v></c><c r="L70" t="inlineStr"><is><t xml:space="preserve">sfo-m01</t></is></c><c r="M70" s="5"/>`), "in column order");
+  assert.match(S, /<row r="196">[\s\S]*<\/row><row r="386"><c r="L386"[^>]*>.*?<\/c><\/row><row r="400">/, "a new row in row order");
+  assert.ok(S.includes(`<c r="L46" s="22" t="inlineStr"><is><t xml:space="preserve">Use a separate dedicated network</t></is></c>`));
+  assert.ok(S.includes(`<row r="108"><c r="L108"><v>1500</v></c></row>`), "an empty row gets its cell; numbers stay numbers");
+  assert.ok(S.includes(`<f>K107</f>`)); assert.ok(out.skipped.some(x => x.name === "input_mgmt_az1_mgmt_vlan" && /formula/.test(x.why)));
+  assert.ok(out.skipped.some(x => x.name === "input_not_in_this_release" && /not in this release/.test(x.why)));
+  assert.equal(out.filled.length, 5); assert.ok(W.includes(`<calcPr fullCalcOnLoad="1"/>`));
+  // not the workbook: a clear message
+  await assert.rejects(fillPpw(zipFiles([{ name: "xl/workbook.xml", data: "<workbook/>" }, { name: "xl/_rels/workbook.xml.rels", data: "<Relationships/>" }]), F.fields), /Planning and Preparation Workbook/);
+  await assert.rejects(fillPpw(new Uint8Array([1, 2, 3]), F.fields), /isn't an Excel file/);
+  // setCell on its own: a sheet with no rows yet
+  assert.equal(setCell("<worksheet><sheetData/></worksheet>", "B2", 7), `<worksheet><sheetData><row r="2"><c r="B2"><v>7</v></c></row></sheetData></worksheet>`);
+});
+
+// Broadcom's real workbook, when a local copy is named (it can't be committed): every field this design gives finds its cell
+test("Planning and Preparation Workbook: a local copy of Broadcom's workbook takes every field", { skip: !process.env.PPW_XLSX }, async () => {
+  const d0 = base(), w = walk(d0), d = ok(d0, [{ op: "update", id: w[0].cl.id, values: { edge: true } }, { op: "update", id: w[1].cl.id, values: { edge: true } }, { op: "update", id: w[0].fleet.id, values: { automation: true } }]).design;
+  const r = run(d), L = layout(d, r), F = ppwFields(d, r, L), out = await fillPpw(new Uint8Array(readFileSync(process.env.PPW_XLSX!)), F.fields);
+  assert.deepStrictEqual(out.skipped, []); assert.equal(out.filled.length, F.fields.length); assert.ok(F.fields.length > 180);
 });

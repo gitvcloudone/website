@@ -179,6 +179,216 @@
           "instances": 300
         }
       }
+    },
+    "ipRecords": {
+      "source": "Broadcom VCF 9.1.1 Planning and Preparation Workbook: Deploy Management Domain (VCF MGMT Domain FQDN and IP Addresses; Network Options; VCF Management Services and VCF Automation IP ranges) and Configure Management Domain (NSX Edge cluster)",
+      "verified": "2026-12-02",
+      "notes": "net: vm (VM management network) or vcf (VCF management network; on VM management when the design shares them). per: domain, nsx, nsxNode, instance, fleet, edge. ips by deployment model [simple, HA]. ranges: address ranges VCF assigns from (VCF management services: at least 12, 30 recommended; VCF Automation: 4 active nodes and 1 for upgrades). The VCF Operations load balancer VIP is optional and left out; Log management is a Day-N fleet deployment and isn't in this list.",
+      "data": {
+        "records": [
+          {
+            "key": "vcenter",
+            "label": "vCenter",
+            "per": "domain",
+            "net": "vm",
+            "ips": [
+              1,
+              1
+            ]
+          },
+          {
+            "key": "nsxVip",
+            "label": "NSX Manager cluster VIP",
+            "per": "nsx",
+            "net": "vm",
+            "ips": [
+              1,
+              1
+            ]
+          },
+          {
+            "key": "nsxNode",
+            "label": "NSX Manager node",
+            "per": "nsxNode",
+            "net": "vm",
+            "ips": [
+              1,
+              1
+            ]
+          },
+          {
+            "key": "sddc",
+            "label": "SDDC Manager",
+            "per": "instance",
+            "net": "vm",
+            "ips": [
+              1,
+              1
+            ]
+          },
+          {
+            "key": "cloudProxy",
+            "label": "Cloud Proxy (VCF Operations collector)",
+            "per": "instance",
+            "net": "vm",
+            "ips": [
+              1,
+              1
+            ]
+          },
+          {
+            "key": "ops",
+            "label": "VCF Operations node",
+            "per": "fleet",
+            "net": "vcf",
+            "ips": [
+              1,
+              3
+            ],
+            "nodes": true
+          },
+          {
+            "key": "fleetSvc",
+            "label": "VCF management services: fleet components",
+            "per": "fleet",
+            "net": "vcf",
+            "ips": [
+              1,
+              1
+            ]
+          },
+          {
+            "key": "idb",
+            "label": "VCF Identity Broker",
+            "per": "fleet",
+            "net": "vcf",
+            "ips": [
+              1,
+              1
+            ]
+          },
+          {
+            "key": "license",
+            "label": "VCF License Server",
+            "per": "fleet",
+            "net": "vcf",
+            "ips": [
+              1,
+              1
+            ]
+          },
+          {
+            "key": "auto",
+            "label": "VCF Automation",
+            "per": "fleet",
+            "net": "vcf",
+            "when": "automation",
+            "ips": [
+              1,
+              1
+            ]
+          },
+          {
+            "key": "autoRuntime",
+            "label": "VCF services runtime for VCF Automation",
+            "per": "fleet",
+            "net": "vcf",
+            "when": "automation",
+            "ips": [
+              1,
+              1
+            ]
+          },
+          {
+            "key": "instSvc",
+            "label": "VCF management services: instance components",
+            "per": "instance",
+            "net": "vcf",
+            "ips": [
+              1,
+              1
+            ]
+          },
+          {
+            "key": "runtime",
+            "label": "VCF services runtime",
+            "per": "instance",
+            "net": "vcf",
+            "ips": [
+              1,
+              1
+            ]
+          }
+        ],
+        "ranges": [
+          {
+            "key": "mgmtSvcRange",
+            "label": "VCF management services address range",
+            "per": "fleet",
+            "net": "vcf",
+            "size": 30,
+            "min": 12
+          },
+          {
+            "key": "autoRange",
+            "label": "VCF Automation node address range",
+            "per": "fleet",
+            "net": "vcf",
+            "when": "automation",
+            "size": 5,
+            "min": 5
+          }
+        ]
+      }
+    },
+    "mtu": {
+      "source": "Broadcom VCF 9.1.1 Planning and Preparation Workbook (sample MTUs); Broadcom TechDocs VCF 9.1: Physical Data Center Network Design (host and Edge TEP ports at least 1700, 9000 recommended)",
+      "verified": "2026-12-02",
+      "data": {
+        "vmmgmt": 1500,
+        "vcfmgmt": 1500,
+        "esx": 1500,
+        "vmotion": 9000,
+        "vsan": 9000,
+        "ipstor": 9000,
+        "tep": 9000,
+        "etep": 9000,
+        "up1": 9000,
+        "up2": 9000,
+        "witness": 1500,
+        "tepMin": 1700
+      }
+    },
+    "namingPresets": {
+      "source": "Broadcom VCF 9.1.1 Planning and Preparation Workbook sample names (sfo-m01-vc01, sfo-m01-nsx01a, sfo01-m01-r01-esx01, flt-ops01a, sfo-m01-cl01-vds01-pg-esx-mgmt)",
+      "verified": "2026-12-02",
+      "data": {
+        "broadcom": {
+          "pattern": "{location}-{domain}-{rack}-{component}{n}{node}",
+          "sep": "",
+          "digits": 2,
+          "fleetCode": "flt",
+          "objPattern": "{location}-{domain}",
+          "names": {
+            "vcenter": "vc",
+            "nsxNode": "nsx",
+            "nsxVip": "nsx",
+            "sddc": "vcf",
+            "cloudProxy": "cp",
+            "ops": "ops",
+            "license": "lc",
+            "fleetSvc": "fc",
+            "instSvc": "ic",
+            "runtime": "sr",
+            "idb": "idb",
+            "auto": "auto",
+            "autoRuntime": "vcfa-sr",
+            "edge": "en",
+            "esx": "esx",
+            "witness": "wit"
+          }
+        }
+      }
     }
   }
 }
