@@ -419,6 +419,10 @@ test("EVS external storage: NetApp and Everpure only, short names on the page; a
   assert.doesNotMatch(page, /<option value="openzfs"|q\.svc === "openzfs"/);
   assert.match(page, /<option value="fsxn" title="Amazon FSx for NetApp ONTAP">NetApp<\/option><option value="everpure" title="Everpure Cloud Dedicated">Everpure<\/option>/);
   assert.match(page, /if \(S\.extSvc === "openzfs"\) \{ S\.extSvc = "fsxn"; S\.extProto = "nfs3"; \}/);
+  // no text shown on the page names FSx for OpenZFS: only code comments and the loader's migration do (the Storage hint did until 1 Dec)
+  const shown = page.split("\n").filter(l => /OpenZFS/.test(l) && !/\/\/ FSx for OpenZFS left out/.test(l));
+  assert.deepStrictEqual(shown, [], "OpenZFS named in page text");
+  assert.match(page, /principal datastore must be NFS v3 on FSx for NetApp ONTAP to deploy with the VCF Installer/);
 });
 
 test("EVS: EVS environment 1, 2 on the card and topology, VPC 1, 2 in the network diagram, report and Excel; colours by role", () => {

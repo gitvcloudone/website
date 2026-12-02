@@ -2363,7 +2363,7 @@ function refreshForm() {
       ? "Each cluster's external storage is set in the VCF fleet design card, in its domain (share of its workload storage, and its own service and protocol if it differs). "
       : S.extOn ? `${S.extPct}% of workload storage (VMs and templates) goes to ${EXT_SVC[sv].name} (${EXT_PROTO[cur]}) on every cluster. ` : "")
       + (anyOn || cl ? "vSAN stays the principal storage on hosts with local NVMe and holds the management appliances and the rest; " : `Principal storage is vSAN ${arch.toUpperCase()} on the hosts' local drives (minus memory-tier drives on tiered clusters); `)
-      + "diskless r7i clusters keep all their storage, management included, on external storage. EVS supports FSx for NetApp ONTAP (NFS v3, NFS v4.1, iSCSI, NVMe/TCP) and Everpure Cloud Dedicated (iSCSI). A diskless management domain's principal datastore must be NFS v3 (FSx for NetApp ONTAP or FSx for OpenZFS) to deploy with the VCF Installer.";
+      + "diskless r7i clusters keep all their storage, management included, on external storage. EVS supports FSx for NetApp ONTAP (NFS v3, NFS v4.1, iSCSI, NVMe/TCP) and Everpure Cloud Dedicated (iSCSI). A diskless management domain's principal datastore must be NFS v3 on FSx for NetApp ONTAP to deploy with the VCF Installer.";
   }
   const pf = (n) => policy(arch, st, n).label;
   const pE = (n) => policy("esa", false, n).label, pO = (n) => policy("osa", false, n).label;
