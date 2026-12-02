@@ -2,14 +2,18 @@
 // Design from hardware: every cluster's host count is set, so the engine works out the management load each cluster carries (VCF fleet
 // sizing models, vCenter and NSX per workload domain), what's left after HA, memory and vSAN policy, how many average VMs fit and what
 // limits them, licensing, and every check. The VCF math is the tested engine in engine/src (cluster.ts, fleet.ts), unchanged.
-import { DEFAULTS, VCENTER, PROFILES, POL } from "../../engine/src/knowledge.ts";
+import { DEFAULTS, VCENTER, PROFILES, VSAN_POL as POL, STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
+import designer from "../../engine/knowledge/designer.json" with { type: "json" };
 import { size, groupDemand, zeroLoad, addLoad } from "../../engine/src/fleet.ts";
 import { sizeCluster, isVsan, maxFor } from "../../engine/src/cluster.ts";
 /** hosts RAID-6 4+2 needs (vSAN ESA) */
 export const POLICY_MIN_R6 = POL.esa.r6[2];
 import type { Settings, Topology, Domain, Cluster, SizedCluster, Load, Warning, MgmtDefault, HostType } from "../../engine/src/types.ts";
 import type { Design, PolicyAssign, FleetD, DomainD, ClusterD } from "./design.ts";
-import { POLICY_DEFAULTS, VSAN_NET, fleetName, instName, domName, clName, hostTypeOf, diskless } from "./design.ts";
+import { POLICY_DEFAULTS, VSAN_NET, fleetName, instName, domName, clName, hostTypeOf, diskless, storageOf, arrayName } from "./design.ts";
+import { osaCapacity } from "../../engine/src/cluster.ts";
+
+const FD = designer.tables.faultDomains.data;
 
 export interface PolicyAt { pol: PolicyAssign; from: "cluster" | "domain" | "fleet" | "global" }
 /** The policy a cluster sizes with: its own, its domain's, its fleet's, else the global one. */
@@ -43,7 +47,11 @@ export const vcSizeFor = (hosts: number, vms: number) => Object.entries(VCENTER)
 export interface ClusterOut {
   id: string; name: string; fleet: number; inst: number; domId: string; domain: string; kind: "mgmt" | "wld"; mgmtCl: boolean;
   hosts: number; need: number; floor: number; short: boolean; hostType: string; hostTypeId: string; storage: string; vsan: boolean;
+  /** "esa", "osa" or the array id; stretched across two sites; vSAN fault domains (0: none) */
+  principal: string; stretched: boolean; fd: number; arch: "esa" | "osa" | "";
   protection: string; protBelow?: string; policy: PolicyAt;
+  /** a supplemental datastore: its array and the TiB of VM storage it holds */
+  supp?: { array: string; pct: number; tib: number };
   cores: number; licCores: number; ramGiB: number; rawTiB: number; usableTiB: number; extTiB: number;
   mgmt: { vcpu: number; ram: number; stor: number; items: { name: string; vcpu: number; ram: number; disk: number }[] };
   vms: number; by: { cpu: number; ram: number; stor: number }; limiter: "CPU" | "RAM" | "Storage" | "Management" | "Not enough hosts";
@@ -53,6 +61,9 @@ export interface Result {
   fleets: { id: string; name: string; profile: string; hosts: number; vms: number; instances: number; domains: number }[];
   hosts: number; cores: number; vmsWld: number; vmsMgmt: number; limiter: string;
   lic: { physCores: number; licCores: number; rawVsan: number; entitled: number; addOnTiB: number };
+  /** each external storage system: TiB its principal clusters and supplemental datastores put on it, and the usable TiB that needs */
+  arrays: { id: string; name: string; protocol: string; principalTiB: number; suppTiB: number; needTiB: number; usableTiB: number; clusters: string[] }[];
+  witnesses: { cluster: string; size: string }[];
   avgVm: Design["avgVm"];
 }
 
@@ -68,11 +79,43 @@ function fit(c: SizedCluster, fixed: Load, one: Load, s: Settings, mg: MgmtDefau
   return lo;
 }
 
+const ARCH = { esa: "vSAN ESA", osa: "vSAN OSA" } as Record<string, string>;
+function storLabel(d: Design, c: Cluster) {
+  if (isVsan(c)) return `${ARCH[c.storage]}${c.topo === "stretched" ? ", stretched" : c.fd ? `, ${c.fd} fault domains` : ""}`;
+  const a = d.arrays.find(x => x.id === c.array);
+  return a ? `${arrayName(a)} (${STORAGE_PROTOCOLS[a.protocol].label})` : "External storage (none chosen)";
+}
+/** Principal storage checks for one cluster: drives for vSAN, a storage system for hosts without drives, how VCF builds non-greenfield
+ *  protocols (KB 416270), fault domains (vSAN fault domain guidance). */
+function storageChecks(d: Design, c: SizedCluster, nm: string, T: number, cl: ClusterD, w: Warning[]) {
+  const hw = c.hw;
+  if (isVsan(c)) {
+    if (diskless(hw)) w.push({ lvl: "crit", t: `${nm}: ${ARCH[c.storage]} needs local drives, and host type ${hw.name} has none. Pick external storage for this cluster or another host type.` });
+    else if (c.storage === "osa" && osaCapacity(hw.nvme) < 1) w.push({ lvl: "crit", t: `${nm}: vSAN OSA needs at least 2 drives per host (a cache and a capacity device); host type ${hw.name} has ${hw.nvme}.` });
+    if (c.topo === "stretched" && T % 2) w.push({ lvl: "crit", t: `${nm}: ${T} hosts can't split evenly over two sites. A stretched cluster has the same number of hosts in each.` });
+    const fd = c.fd || 0;
+    if (fd) {
+      const k = c.policy === "auto" ? (fd >= 6 ? "r6" : "r5") : c.policy, min = k === "r5" ? (c.storage === "osa" ? FD.min.r5osa : FD.min.r5esa) : FD.min[k as "r1"] || 3;
+      if (fd < min) w.push({ lvl: "crit", t: `${nm}: ${fd} fault domains can't hold ${POL[c.storage][k][1]}, which needs ${min}.` });
+      else if (fd < min + FD.recommendedExtra) w.push({ lvl: "warn", t: `${nm}: ${fd} fault domains is the minimum for ${POL[c.storage][k][1]}. Use ${min + FD.recommendedExtra}, so vSAN can reprotect data after a fault domain fails.` });
+      if (T % fd) w.push({ lvl: "warn", t: `${nm}: ${T} hosts don't split evenly over ${fd} fault domains. Keep the same number of hosts in each.` });
+      else if (T / fd < FD.hostsPerDomain) w.push({ lvl: "info", t: `${nm}: ${T / fd} host${T / fd === 1 ? "" : "s"} per fault domain. Broadcom suggests ${FD.hostsPerDomain} or more in each.` });
+      if (c.storage === "esa" && c.policy === "auto") w.push({ lvl: "info", t: `${nm}: vSAN ESA's Auto policy isn't supported with fault domains; this design sizes it as ${POL.esa[k][1]} (set the policy to match).` });
+      if (fd > T) w.push({ lvl: "crit", t: `${nm}: ${fd} fault domains need at least ${fd} hosts.` });
+    }
+  } else {
+    const a = d.arrays.find(x => x.id === c.array);
+    if (!a) w.push({ lvl: "crit", t: `${nm}: host type ${hw.name} has no local drives, so the cluster needs external principal storage. Add a storage system in the Storage card.` });
+    else if (!STORAGE_PROTOCOLS[a.protocol].vcfCreates) w.push({ lvl: "info", t: `${nm}: ${STORAGE_PROTOCOLS[a.protocol].label} as principal storage isn't built by VCF directly: build the cluster in vSphere first, then converge it with the VCF Installer (management domain) or import it in VCF Operations (workload domain). Broadcom KB 416270.` });
+  }
+  if (cl.supp && cl.storage === cl.supp.array) w.push({ lvl: "info", t: `${nm}: the supplemental datastore is on the same storage system as its principal storage.` });
+}
+
 /** prev: the previous pass's Auto profiles (by fleet id) and VMs that fit (by domain id) */
 export interface Prev { profiles: Record<string, string>; vms: Record<string, number> }
 export function evaluate(d: Design, prev?: Prev): Result {
   const warnings: Warning[] = [], clusters: ClusterOut[] = [], fleets: Result["fleets"] = [];
-  const lic = { physCores: 0, licCores: 0, rawVsan: 0, entitled: 0, addOnTiB: 0 };
+  const lic = { physCores: 0, licCores: 0, rawVsan: 0, entitled: 0, addOnTiB: 0 }, witnesses: Result["witnesses"] = [];
   const types: HostType[] = d.hostTypes;
   const one = (s: Settings) => groupDemand({ values: { vms: 1, vcpu: d.avgVm.vcpu, vramGiB: d.avgVm.ram, usedTiB: d.avgVm.stor / 1024, allocTiB: d.avgVm.stor / 1024, templTiB: 0 } }, s);
   d.fleets.forEach((f, fi) => {
@@ -88,13 +131,16 @@ export function evaluate(d: Design, prev?: Prev): Result {
         return { id: dom.id, name: `${fname} · ${domName(f, ii, dom)}`, kind: dom.kind, vcSize: vcSizeFor(hosts, vms),
           nsx: dom.kind === "wld" && !(small && wlds.indexOf(dom) > 0) ? "dedicated" : "shared", nsxSize: hosts > 128 ? "large" : "medium", nsxNodes: 3, edges: [],
           clusters: dom.clusters.map((cl, ci) => {
-            const at = policyAt(d, f, dom, cl), v = vals(at.pol), h = hostTypeOf(d, cl);
+            const at = policyAt(d, f, dom, cl), v = vals(at.pol), h = hostTypeOf(d, cl), pr = storageOf(d, cl);
+            const arr = d.arrays.find(a => a.id === pr), vs = pr === "esa" || pr === "osa", st = vs && !!cl.stretched, fd = vs && !st && (cl.fd || 0) >= 3 ? cl.fd! : 0;
             let prot = PROT[String(v.protection)] || "auto", below: string | undefined;
-            // an assigned RAID-6 never forces 6 hosts: a smaller cluster uses the Auto policy and says so
-            if (prot === "r6" && cl.hosts < POLICY_MIN_R6) { prot = "auto"; below = "RAID-6 4+2 (FTT=2)"; }
+            // a policy asking for more hosts (or fault domains) than the cluster has never forces more: the cluster uses Auto and says so
+            const need = vs && prot !== "auto" ? (POL[pr][prot] || [0, "", 0])[2] : 0;
+            if (vs && !st && need > (fd || cl.hosts)) { below = POL[pr][prot][1]; prot = "auto"; }
             meta.set(cl.id, { cl, dom, at, below, ii, ci });
-            const c: Cluster = { ...({} as Cluster), id: cl.id, name: clName(f, fi, ii, dom, ci), hostType: h.id, storage: diskless(h) ? "nfs" : "esa", topo: "standard",
-              nPlus: Math.max(0, Math.round(n(v.haSpare, 1))), policy: prot, local: "auto", comp: Math.max(1, n(v.compression, 1.25)), dedupe: 1,
+            const c: Cluster = { ...({} as Cluster), id: cl.id, name: clName(f, fi, ii, dom, ci), hostType: h.id,
+              storage: vs ? pr : arr ? STORAGE_PROTOCOLS[arr.protocol].kind : "nfs", ...(arr ? { array: arr.id } : {}), topo: st ? "stretched" : "standard", ...(fd ? { fd } : {}),
+              nPlus: Math.max(0, Math.round(n(v.haSpare, 1))), policy: prot, local: cl.local || "auto", comp: Math.max(1, n(v.compression, 1.25)), dedupe: 1,
               opsRes: n(v.vsanSlack, 10), rebuild: true, maxHosts: 96, fixedHosts: cl.hosts, auto: false, vdefend: false,
               tierOn: !!cl.tier, tierDrives: 1, tierPct: 100, supOn: false, supSize: "small" };
             return c;
@@ -108,7 +154,10 @@ export function evaluate(d: Design, prev?: Prev): Result {
     let fh = 0, fv = 0;
     for (const c of r.clusters) {
       const m = meta.get(c.c.id)!, at = m.at, sc = at.from === "global" ? sG : settingsFor(d, f, at.pol, prof);
-      const T = c.total, oneL = one(sc), mg = c.mgmtDefault;
+      const T = c.total, one0 = one(sc), mg = c.mgmtDefault, vs = isVsan(c.c);
+      // a supplemental datastore takes its share of each VM's storage off vSAN
+      const sp = m.cl.supp && d.arrays.some(a => a.id === m.cl.supp!.array) ? m.cl.supp : null, share = sp ? sp.pct / 100 : 0;
+      const oneL = { ...one0, stor: one0.stor * (vs ? 1 - share : 1) };
       const by = {
         cpu: fit(c.c, c.load, { ...zeroLoad(), wvcpu: oneL.wvcpu, coresFixed: oneL.coresFixed }, sc, mg, T),
         ram: fit(c.c, c.load, { ...zeroLoad(), wram: oneL.wram, ramFixed: oneL.ramFixed }, sc, mg, T),
@@ -122,13 +171,16 @@ export function evaluate(d: Design, prev?: Prev): Result {
       clusters.push({
         id: c.c.id, name: c.c.name, fleet: fi, inst: m.ii, domId: m.dom.id, domain: domName(f, m.ii, m.dom), kind: m.dom.kind, mgmtCl: !!mg,
         hosts: T, need: c.need, floor: c.floor, short: c.short, hostType: hw.name, hostTypeId: hw.id,
-        storage: isVsan(c.c) ? "vSAN ESA" : "External storage", vsan: isVsan(c.c), protection: c.pol ? c.pol.label : "External storage",
+        storage: storLabel(d, c.c), vsan: vs, principal: vs ? c.c.storage : c.c.array || "", stretched: c.c.topo === "stretched", fd: c.c.fd || 0, arch: vs ? c.c.storage as "esa" : "",
+        protection: c.pol ? c.pol.label.replace(/ \(auto\)$/, "") + (c.c.policy === "auto" && !c.c.fd ? " (Auto)" : "") : "Array protection",
+        ...(sp ? { supp: { array: sp.array, pct: sp.pct, tib: vms * one0.stor * share } } : {}),
         ...(m.below ? { protBelow: m.below } : {}), policy: at,
-        cores: T * c.h.cores, licCores: T * c.h.licCores, ramGiB: T * c.h.ramUsable, rawTiB: c.rawTiB, usableTiB: c.usable, extTiB: c.extTiB,
+        cores: T * c.h.cores, licCores: T * c.h.licCores, ramGiB: T * c.h.ramUsable, rawTiB: c.rawTiB, usableTiB: c.usable, extTiB: vs ? 0 : c.load.stor + vms * one0.stor,
         mgmt: { vcpu: items.reduce((a, i) => a + i.vcpu, 0), ram: items.reduce((a, i) => a + i.ram, 0), stor: c.load.stor, items },
         vms, by, limiter,
       });
-      if (m.below) warnings.push({ lvl: "warn", t: `${c.d.name} / ${c.c.name}: Below policy. ${at.pol.name} asks for RAID-6 4+2, which needs ${POLICY_MIN_R6} or more hosts; with ${T} it uses ${c.pol ? c.pol.label : "RAID-5"}.` });
+      if (m.below) warnings.push({ lvl: "warn", t: `${c.d.name} / ${c.c.name}: Below policy. ${at.pol.name} asks for ${m.below}, which needs more ${c.c.fd ? "fault domains" : "hosts"} than the cluster's ${c.c.fd || T}; it uses ${c.pol ? c.pol.label.replace(/ \(auto\)$/, "") : "Auto"}.` });
+      storageChecks(d, c.c, `${c.d.name} / ${c.c.name}`, T, m.cl, warnings);
       fh += T; if (m.dom.kind === "wld") fv += vms;
     }
     lic.physCores += r.lic.physCores; lic.licCores += r.lic.licCores; lic.rawVsan += r.lic.rawVsan;
@@ -142,13 +194,21 @@ export function evaluate(d: Design, prev?: Prev): Result {
     if (h.nics * h.nicGbps < VSAN_NET.esaMinGbps) warnings.push({ lvl: "crit", t: `Host type ${h.name}: vSAN ESA needs at least ${VSAN_NET.esaMinGbps} Gbps of network links per host.` });
     else if (h.nicGbps < VSAN_NET.esaRecommendedGbps) warnings.push({ lvl: "warn", t: `Host type ${h.name}: ${h.nics} × ${h.nicGbps} GbE meets vSAN ESA's minimum, but Broadcom highly recommends ${VSAN_NET.esaRecommendedGbps} GbE or faster for vSAN ESA.` });
   }
-  for (const c of clusters) if (!c.vsan) warnings.push({ lvl: "info", t: `${c.name}: host type ${c.hostType} has no local drives, so the cluster's principal storage is external storage (set it in the Storage card when it's added).` });
+  // a stretched vSAN cluster's witness appliance at a third site: Medium up to 500 VMs, else Large (VCF 9.1 witness sizes)
+  for (const c of clusters) if (c.stretched) witnesses.push({ cluster: c.name, size: c.vms > 500 ? "large" : "medium" });
+  // external storage systems: what lands on each, against what it presents (data reduction counted)
+  const arrays: Result["arrays"] = d.arrays.map(a => {
+    const pc = clusters.filter(c => c.principal === a.id), sc = clusters.filter(c => c.supp && c.supp.array === a.id);
+    const principalTiB = pc.reduce((q, c) => q + c.extTiB, 0), suppTiB = sc.reduce((q, c) => q + c.supp!.tib, 0), needTiB = (principalTiB + suppTiB) / Math.max(1, a.reduction);
+    if (a.usableTiB > 0 && needTiB > a.usableTiB + 1e-9) warnings.push({ lvl: "warn", t: `${arrayName(a)}: the clusters on it need ${Math.ceil(needTiB)} TiB usable (after ${a.reduction}:1 data reduction), more than its ${a.usableTiB} TiB.` });
+    return { id: a.id, name: arrayName(a), protocol: STORAGE_PROTOCOLS[a.protocol].label, principalTiB, suppTiB, needTiB, usableTiB: a.usableTiB, clusters: [...new Set([...pc, ...sc].map(c => c.name))] };
+  });
   const order = { crit: 0, warn: 1, info: 2 };
   warnings.sort((a, b) => order[a.lvl] - order[b.lvl]);
   const lim: Record<string, number> = {}; for (const c of clusters) if (c.kind === "wld") lim[c.limiter] = (lim[c.limiter] || 0) + c.hosts;
   const res: Result = { clusters, warnings, fleets, hosts: clusters.reduce((a, c) => a + c.hosts, 0), cores: lic.physCores,
     vmsWld: clusters.filter(c => c.kind === "wld").reduce((a, c) => a + c.vms, 0), vmsMgmt: clusters.filter(c => c.kind === "mgmt").reduce((a, c) => a + c.vms, 0),
-    limiter: Object.entries(lim).sort((a, b) => b[1] - a[1])[0]?.[0] || "–", lic, avgVm: { ...d.avgVm } };
+    limiter: Object.entries(lim).sort((a, b) => b[1] - a[1])[0]?.[0] || "–", lic, arrays, witnesses, avgVm: { ...d.avgVm } };
   return res;
 }
 

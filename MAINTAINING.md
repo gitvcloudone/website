@@ -66,7 +66,7 @@ VCF engine (`engine/src`) and knowledge files with the guided app and adds its o
 
 | To change | Edit |
 |---|---|
-| Host templates, Ethernet choices, vSAN network minimums | `engine/knowledge/designer.json` |
+| Host templates, Ethernet choices, vSAN network minimums, vSAN OSA policies, fault-domain rules | `engine/knowledge/designer.json` |
 | What a design holds, names of fleets, domains and clusters | `vcf9/src/design.ts` (bump `FORMAT_VERSION` and add a step in `load()` in `ops.ts` when the shape changes) |
 | What can change in a design, and its rules | `vcf9/src/ops.ts` (every change is an operation: cards, files and the AI assistant later all use them) |
 | Capacity, management load, licensing, checks | `vcf9/src/engine.ts` (VCF math stays in `engine/src`) |

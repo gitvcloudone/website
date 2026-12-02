@@ -18,7 +18,7 @@ every change, and merge only when David says so.
 | 3 | Sizing policies (shared engine) | EVS, VMC, VCF | Part 1 done 1 Dec: built-ins, library, import/export, global policy. Part 2 (EVS) done 1 Dec: policies per fleet, domain and cluster. Next: per-cluster vSAN override, VMC (SDDC, cluster) |
 | 4 | Deployment workbook (IP plan, DNS, routing) | EVS | Planned |
 | 5 | Disaster recovery | EVS | Later; step 2 must leave room for it |
-| 6 | VCF Design Studio (VCF 9.1) from the EVS components | VCF | Part 1 built 2 Dec on branch vcf9-design-studio (page, cards, design file, operations, Hardware, Sizing policy, Fleet design); parts 2 and 3 next |
+| 6 | VCF Design Studio (VCF 9.1) from the EVS components | VCF | Parts 1 and 2 built 2 Dec on branch vcf9-design-studio (page, cards, design file, operations, Hardware, Sizing policy, Fleet design; Storage, Licensing); part 3 next |
 
 Each step: its own pull request, tests (saved sizings keep their numbers), a browser check at desktop and phone width,
 Excel, Word and PDF export checks, change logs and docs updated, screenshots to David before merging.
@@ -319,6 +319,14 @@ Part 1 (2 Dec): `vcf9/src` (TypeScript, built into `vcf9-design-studio/app/`) on
 Project, Hardware (S, M, L, M without local storage; editable; copy; default), Sizing policy (global policy and its values, the
 average VM), VCF fleet design (fleets, instances, management and workload domains, clusters; names by level; policy per fleet,
 domain and cluster). Panels: results, clusters with management appliances, checks. Undo, autosave in the browser, design files.
+
+Part 2 (2 Dec): Storage card (external storage systems by name and protocol, usable TiB and data reduction, with a capacity check);
+per cluster in Fleet design: principal storage (vSAN ESA, vSAN OSA or a system), stretched across two sites (witness listed) or vSAN
+fault domains, and a supplemental datastore with its share of VM storage and the TiB it holds. vSAN OSA and fault domains were added to
+the shared engine (`engine/src/cluster.ts`) without changing any existing result (golden tests); OSA policies and fault-domain rules
+are in `engine/knowledge/designer.json` with sources. Licensing panel: VCF cores (16 per CPU minimum), vSAN included (1 TiB per core)
+and to add, by fleet and host type (KB 313548). Raw vSAN TiB counts capacity devices; OSA cache devices aren't counted (the KB doesn't
+say), and the panel points to Broadcom's License Counting tool.
 
 ## Proposed, not yet decided
 

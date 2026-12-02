@@ -37,7 +37,7 @@ export interface ClusterDefaults {
 /** A supplemental datastore on a cluster: an external array presented besides its principal storage (no effect on sizing). */
 export interface Datastore { array: string; purpose: string; tib: number }
 /** `array`: the external array that is the principal storage when `storage` isn't vSAN. `datastores`: supplemental datastores. */
-export interface Cluster extends ClusterDefaults { id: string; name: string; clone?: boolean; array?: string; datastores?: Datastore[] }
+export interface Cluster extends ClusterDefaults { id: string; name: string; clone?: boolean; array?: string; datastores?: Datastore[]; /** vSAN fault domains (3 or more) */ fd?: number }
 /** A cluster with its host type resolved, as the engine sizes it. */
 export interface SizedCluster extends Cluster { hw: HostType }
 

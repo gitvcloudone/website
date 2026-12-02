@@ -5,6 +5,7 @@
 // hold clusters, and each cluster is a host count on one host type.
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
                                                           
+                                                                     
 
 export const FORMAT = "vcf9-design-studio";
 export const FORMAT_VERSION = 1;
@@ -15,7 +16,15 @@ export const FORMAT_VERSION = 1;
 /** A host type: the engine's host fields plus its data NICs. template: the template it started from (S, M, L, MX). */
                                                                                                 
 
-                                                                                                                        
+/** An external storage system (array): named by the user ("External storage" when not), on one protocol. usableTiB 0: not entered. */
+                                                                                                                     
+/** storage: the cluster's principal storage, "esa", "osa" or an array id (unset: vSAN ESA, or the first array on hosts without drives);
+ *  stretched: vSAN across two sites with a witness, local: each site's protection; fd: vSAN fault domains (3 or more, or 0);
+ *  supp: a supplemental datastore on an array carrying pct % of the VMs' storage. */
+                           
+                                                                                             
+                                                                                                                                          
+ 
                                                                                                                                 
                                                                                               
                                                                                                                                                                 
@@ -28,6 +37,8 @@ export const FORMAT_VERSION = 1;
                                                            
                                                      
                                               
+                                                                                                   
+                   
                                                       
                     
                    
@@ -53,7 +64,7 @@ export function newDesign()         {
     format: FORMAT, formatVersion: FORMAT_VERSION, nextId: 1,
     project: { customer: "", notes: "", version: "9.1" },
     policy: generalPolicy(), avgVm: { vcpu: 4, ram: 16, stor: 100 },
-    hostTypes: Object.keys(TEMPLATES).map(k => fromTemplate(k, k)), defaultHost: "M", mgmtRatio: 2,
+    hostTypes: Object.keys(TEMPLATES).map(k => fromTemplate(k, k)), defaultHost: "M", mgmtRatio: 2, arrays: [],
     fleets: [],
   };
   const f = newFleet(d);
@@ -103,3 +114,10 @@ export const clName = (f        , fi        , ii        , dom         , ci      
 
 export const hostTypeOf = (d        , cl          ) => d.hostTypes.find(h => h.id === cl.hostType) || d.hostTypes.find(h => h.id === d.defaultHost) || d.hostTypes[0];
 export const diskless = (h                        ) => !(h.nvme > 0);
+/** A cluster's principal storage: "esa", "osa" or an array id. Unset: vSAN ESA, or on hosts without drives the first array ("" when
+ *  there's none yet: the checks ask for one). */
+export function storageOf(d        , cl          )         {
+  if (cl.storage && (cl.storage === "esa" || cl.storage === "osa" || d.arrays.some(a => a.id === cl.storage))) return cl.storage;
+  return diskless(hostTypeOf(d, cl)) ? (d.arrays[0] ? d.arrays[0].id : "") : "esa";
+}
+export const arrayName = (a                      ) => (a.name || "").trim() || "External storage";

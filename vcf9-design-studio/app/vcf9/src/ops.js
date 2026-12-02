@@ -7,11 +7,14 @@
 //   { op: "add", kind: "domain", to: "<instance id>", hosts }    a workload domain with one cluster
 //   { op: "add", kind: "cluster", to: "<domain id>", hosts, hostType }
 //   { op: "add", kind: "hostType", template: "S" | "M" | "L" | "MX", from: "<host type id>" (a copy) }
-//   { op: "remove", id }                                         a fleet, instance, workload domain, cluster or unused host type
+//   { op: "add", kind: "array", name, protocol }                 an external storage system
+//   { op: "remove", id }                                         a fleet, instance, workload domain, cluster, unused host type or array
 //   { op: "update", id, values }                                 fields of the project, avgVm, policy, settings or anything by id
 import { fixHw } from "../../engine/src/hardware.js";
+import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
+                                                                     
                                                                    
-import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf } from "./design.js";
+import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName } from "./design.js";
 
                 
                                 
@@ -19,6 +22,7 @@ import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPL
                                                              
                                                                                  
                                                                      
+                                                                  
                                 
                                                                   
 
@@ -61,6 +65,10 @@ function one(d        , o    , added          )                {
       const id = uid(d, "h"), h            = src ? { ...src, id, name: `${src.name} copy`.slice(0, 60) } : fromTemplate(o.template , id);
       d.hostTypes.push(h); added.push(id); return null;
     }
+    if (o.kind === "array") {
+      const pr = (o.protocol || "nfs3")                   ; if (!STORAGE_PROTOCOLS[pr]) return `Unknown storage protocol ${o.protocol}.`;
+      const id = uid(d, "a"); d.arrays.push({ id, name: str(o.name, 60), protocol: pr, usableTiB: 0, reduction: 1 }); added.push(id); return null;
+    }
     const w = find(d, o.to);
     if (o.kind === "instance") { if (!w || w.inst) return `No fleet ${o.to}.`; const i = newInstance(d); w.fleet.instances.push(i); added.push(i.id); return null; }
     if (o.kind === "domain") {
@@ -75,6 +83,11 @@ function one(d        , o    , added          )                {
     return "Unknown kind.";
   }
   if (o.op === "remove") {
+    const ai = d.arrays.findIndex(x => x.id === o.id);
+    if (ai >= 0) {
+      if (walk(d).some(x => x.cl.storage === o.id || (x.cl.supp && x.cl.supp.array === o.id) || storageOf(d, x.cl) === o.id)) return `${arrayName(d.arrays[ai])} is used by a cluster.`;
+      d.arrays.splice(ai, 1); return null;
+    }
     const h = d.hostTypes.findIndex(x => x.id === o.id);
     if (h >= 0) {
       if (d.hostTypes.length === 1) return "A design needs at least one host type.";
@@ -113,6 +126,14 @@ function one(d        , o    , added          )                {
     if ("mgmtRatio" in v) { const x = num(v.mgmtRatio, 1, 8); if (x !== null) d.mgmtRatio = x; }
     return null;
   }
+  const ar = d.arrays.find(x => x.id === o.id);
+  if (ar) {
+    if ("name" in v) ar.name = str(v.name, 60);
+    if ("protocol" in v) { if (!STORAGE_PROTOCOLS[v.protocol                   ]) return `Unknown storage protocol ${v.protocol}.`; ar.protocol = v.protocol                   ; }
+    if ("usableTiB" in v) { const x = num(v.usableTiB, 0, 1e6); if (x !== null) ar.usableTiB = x; }
+    if ("reduction" in v) { const x = num(v.reduction, 1, 10); if (x !== null) ar.reduction = x; }
+    return null;
+  }
   const h = d.hostTypes.find(x => x.id === o.id);
   if (h) {
     const nx                          = { ...h };
@@ -130,6 +151,21 @@ function one(d        , o    , added          )                {
     if ("hosts" in v) { const x = int(v.hosts, 1, HOSTS_MAX); if (x === null) return "hosts: not a number."; w.cl.hosts = x; }
     if ("hostType" in v) { if (v.hostType && !d.hostTypes.some(x => x.id === v.hostType)) return `No host type ${v.hostType}.`; if (v.hostType) w.cl.hostType = String(v.hostType); else delete w.cl.hostType; }
     if ("tier" in v) { if (v.tier) w.cl.tier = true; else delete w.cl.tier; }
+    if ("storage" in v) {
+      const s = String(v.storage ?? "");
+      if (s && s !== "esa" && s !== "osa" && !d.arrays.some(a => a.id === s)) return `No storage ${s}.`;
+      if (s) w.cl.storage = s; else delete w.cl.storage;
+      if (s && s !== "esa" && s !== "osa") { delete w.cl.stretched; delete w.cl.local; delete w.cl.fd; }
+    }
+    if ("stretched" in v) { if (v.stretched) { w.cl.stretched = true; delete w.cl.fd; } else { delete w.cl.stretched; delete w.cl.local; } }
+    if ("local" in v) { if (!["auto", "none", "r1", "r5", "r6"].includes(String(v.local))) return "local: auto, none, r1, r5 or r6."; if (v.local === "auto") delete w.cl.local; else w.cl.local = v.local        ; }
+    if ("fd" in v) { const x = int(v.fd, 0, 64); if (x === null) return "fd: not a number."; if (x === 1 || x === 2) return "Fault domains: at least 3 (vSAN needs 3 for FTT=1), or 0 for none."; if (x) { w.cl.fd = x; delete w.cl.stretched; } else delete w.cl.fd; }
+    if ("supp" in v) {
+      const sp = v.supp                                           ;
+      if (!sp) delete w.cl.supp;
+      else { const a = sp.array || (w.cl.supp && w.cl.supp.array) || (d.arrays[0] && d.arrays[0].id); if (!a || !d.arrays.some(x => x.id === a)) return "Add an external storage system first.";
+        const p = int(sp.pct ?? (w.cl.supp ? w.cl.supp.pct : 100), 1, 100); w.cl.supp = { array: a, pct: p || 100 }; }
+    }
     const p = pol("policy"); if (p !== undefined) { if (p) w.cl.policy = p; else delete w.cl.policy; }
     return null;
   }
@@ -163,6 +199,7 @@ export function load(raw         , fresh              )                         
     policy: checkPolicy(n.policy, d.policy.values) || d.policy };
   if (!Array.isArray(out.hostTypes) || !out.hostTypes.length) out.hostTypes = d.hostTypes;
   if (!Array.isArray(out.fleets) || !out.fleets.length) out.fleets = d.fleets;
+  if (!Array.isArray(out.arrays)) out.arrays = [];
   out.nextId = Math.max(Number(n.nextId) || 1, d.nextId);
   return { design: out, note: "" };
 }

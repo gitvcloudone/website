@@ -5,7 +5,8 @@ import { project } from "./project.ts";
 import { policy } from "./policy.ts";
 import { hardware } from "./hardware.ts";
 import { fleetCard } from "./fleet.ts";
-import { summary, clusterTable, checksPanel } from "../panels.ts";
+import { storage } from "./storage.ts";
+import { summary, clusterTable, licensing, checksPanel } from "../panels.ts";
 
-export const CARDS: Card[] = [project, hardware, policy, fleetCard];
-export const PANELS: Panel[] = [summary, clusterTable, checksPanel];
+export const CARDS: Card[] = [project, hardware, storage, policy, fleetCard];
+export const PANELS: Panel[] = [summary, clusterTable, licensing, checksPanel];

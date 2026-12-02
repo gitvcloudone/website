@@ -13,6 +13,7 @@ import storage from "../knowledge/storage.json" with { type: "json" };
 import nsx from "../knowledge/nsx.json" with { type: "json" };
 import ipplan from "../knowledge/ipplan.json" with { type: "json" };
 import rules from "../knowledge/rules.json" with { type: "json" };
+import designer from "../knowledge/designer.json" with { type: "json" };
                                                                                    
 
                                                             
@@ -58,8 +59,12 @@ export const ADDON = {
 };
 
 // vSAN policy: [capacity factor, label, minimum hosts]
-export const POL                                                           = map(vsan.tables.policies.data                                                                                               ,
-  a => map(a, p => [p.capacityFactor, p.label, p.minHosts]                            ));
+                                                                                                          
+const polOf = (t        ) => map(t, a => map(a, p => [p.capacityFactor, p.label, p.minHosts]                            ));
+/** vSAN ESA policies (the VCF Sizing page's table) */
+export const POL                                                           = polOf(vsan.tables.policies.data          );
+/** vSAN ESA and OSA policies (VCF Design Studio for VCF 9.1 also designs OSA clusters) */
+export const VSAN_POL                                                           = { ...POL, ...polOf({ osa: designer.tables.vsanOsaPolicies.data }          ) };
 
 export const DEFAULTS           = defaults.tables.settings.data            ;
 export const CLUSTER_DEFAULTS                  = defaults.tables.cluster.data                   ;

@@ -4,8 +4,9 @@
 // decide how the fleet is deployed. Sizing policies can be set per fleet, domain and cluster (the lowest level wins).
                                            
 import { frame, textIn, numIn, selectIn, checkIn, button, esc, nf, policySelect, tip } from "../ui.js";
-import { fleetName, instName, domName, domDefault, clName, hostTypeOf } from "../design.js";
-                                                               
+import { fleetName, instName, domName, domDefault, clName, hostTypeOf, storageOf, diskless, arrayName } from "../design.js";
+import { STORAGE_PROTOCOLS } from "../../../engine/src/knowledge.js";
+                                                                         
 import { policyAt } from "../engine.js";
 
 const PROFILES                     = [["Auto", "Auto"], ["Simple", "Simple"], ["HA Small", "HA Small"], ["HA Medium", "HA Medium"], ["HA Large", "HA Large"]];
@@ -22,9 +23,32 @@ function clusters(v      , f        , fi        , inst           , ii        , d
         <label class="cc"><span>Hosts</span>${numIn("", cl.id, "hosts", cl.hosts, { min: 1, max: 96, step: 1, t: "int", cls: "sth", aria: `${nm} hosts` })}</label>
         <label class="cc"><span>Host type</span>${selectIn("", cl.id, "hostType", cl.hostType || "", [["", `Default (${d.hostTypes.find(x => x.id === d.defaultHost)?.name || h.name})`], ...d.hostTypes.map(x => [x.id, x.name]                    )], { aria: `${nm} host type`, cls: cl.hostType ? "ovr" : "" })}</label>
         <label class="cc"><span>Sizing policy</span>${policySelect(v, cl.id, cl.policy, `${inh.pol.name}, ${FROM[inh.from]}`, `${nm} sizing policy`)}</label>
+        ${storageCells(v, cl, nm, diskless(h))}
         ${dom.clusters.length > 1 ? `<span class="cc" style="align-self:end">${button("Remove", { "data-remove": cl.id, "aria-label": `Remove ${nm}` }, "link")}</span>` : ""}
       </div></div>`;
   }).join("");
+}
+
+const LOCAL                     = [["auto", "Auto"], ["none", "None"], ["r1", "RAID-1 (FTT=1)"], ["r5", "RAID-5 (FTT=1)"], ["r6", "RAID-6 (FTT=2)"]];
+/** a cluster's storage: principal storage, then for vSAN stretched or fault domains, then a supplemental datastore */
+function storageCells(v      , cl          , nm        , noDrives         ) {
+  const d = v.d, pr = storageOf(d, cl), vs = pr === "esa" || pr === "osa", o = v.r.clusters.find(x => x.id === cl.id);
+  const opts                     = [...(pr ? [] : [["", "Choose (no local drives)"]                    ]),
+    ["esa", `vSAN ESA${noDrives ? " (needs local drives)" : ""}`], ["osa", `vSAN OSA${noDrives ? " (needs local drives)" : ""}`],
+    ...d.arrays.map(a => [a.id, `${arrayName(a)} · ${STORAGE_PROTOCOLS[a.protocol].label}`]                    )];
+  const cc = (lab        , html        ) => `<label class="cc"><span>${lab}</span>${html}</label>`;
+  let out = cc("Principal storage", selectIn("", cl.id, "storage", pr, opts, { aria: `${nm} principal storage`, cls: cl.storage ? "ovr" : "" }));
+  if (vs) {
+    out += `<span class="cc"><span>&nbsp;</span>${checkIn("Stretched (two sites)", cl.id, "stretched", !!cl.stretched, { title: "vSAN stretched cluster: half the hosts in each site and a witness appliance at a third" })}</span>`;
+    out += cl.stretched ? cc("Each site's protection", selectIn("", cl.id, "local", cl.local || "auto", LOCAL, { aria: `${nm} protection in each site` }))
+      : cc(`Fault domains${tip("vSAN fault domains, for example one per rack: 0 for none, else 3 or more. The policy follows the number of fault domains, and one fault domain's capacity is kept free for rebuilds.")}`, numIn("", cl.id, "fd", cl.fd || 0, { min: 0, max: 64, step: 1, t: "int", cls: "sth", aria: `${nm} fault domains` }));
+  }
+  if (d.arrays.length) {
+    out += `<span class="cc"><span>&nbsp;</span>${checkIn("Supplemental datastore", cl.id, "supp", !!cl.supp, { title: "Put a share of this cluster's VM storage on an external storage system" })}</span>`;
+    if (cl.supp) out += cc("On", selectIn("", cl.id, "supp.array", cl.supp.array, d.arrays.map(a => [a.id, arrayName(a)]), { aria: `${nm} supplemental datastore system` }))
+      + cc("Share of VM storage", `<span class="row excell" style="gap:4px;align-items:center">${numIn("", cl.id, "supp.pct", cl.supp.pct, { min: 1, max: 100, step: 5, t: "int", cls: "sth", aria: `${nm} share on the supplemental datastore (%)` })}<span class="hint" title="${o && o.supp ? nf(o.supp.tib * 1024) + " GiB" : ""}">% → ${o && o.supp ? nf(o.supp.tib, 1) : "0"} TiB</span></span>`);
+  }
+  return out;
 }
 
 function domain(v      , f        , fi        , inst           , ii        , dom         ) {

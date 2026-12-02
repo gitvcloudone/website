@@ -69,6 +69,7 @@ function opFor(el                                                            )  
   const id = el.dataset.id, key = el.dataset.key; if (!id || !key) return null;
   const v = valueOf(el); if (v === undefined) return null;
   if (el.dataset.t === "nic") { const [n, g] = String(v).split("x").map(Number); return { op: "update", id, values: { nics: n, nicGbps: g } }; }
+  if (el.dataset.t === "bool" && key === "supp") return { op: "update", id, values: { supp: v ? {} : null } };
   if (el.dataset.t === "policy" && id === "policy") return v ? { op: "update", id, values: { policy: v } } : null;
   // "set.cpuRatio" -> { set: { cpuRatio: v } }
   const values                          = {}; let o = values; const parts = key.split(".");

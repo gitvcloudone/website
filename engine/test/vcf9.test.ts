@@ -75,8 +75,8 @@ test("VCF 9 designer: licensing counts 16 cores per CPU at least, and vSAN raw T
 test("VCF 9 designer: a host type without local drives makes its clusters external storage; 10 GbE on vSAN is below Broadcom's recommendation", () => {
   const d = newDesign(), I = ids(d);
   const r = run(ok(d, [{ op: "update", id: I.c2, values: { hostType: "MX" } }]).design);
-  assert.equal(r.clusters[1].storage, "External storage"); assert.equal(r.clusters[1].rawTiB, 0);
-  assert.ok(r.warnings.some(w => w.lvl === "info" && /no local drives.*external storage/.test(w.t)));
+  assert.equal(r.clusters[1].storage, "External storage (none chosen)"); assert.equal(r.clusters[1].rawTiB, 0);
+  assert.ok(r.warnings.some(w => w.lvl === "crit" && /no local drives, so the cluster needs external principal storage/.test(w.t)));
   const n = run(ok(d, [{ op: "update", id: "M", values: { nics: 2, nicGbps: 10 } }]).design);
   assert.ok(n.warnings.some(w => w.lvl === "warn" && /highly recommends 25 GbE/.test(w.t)));
   assert.ok(!run(d).warnings.some(w => /GbE/.test(w.t)), "25 GbE says nothing");
@@ -118,7 +118,7 @@ test("VCF 9 designer: cards and panels are modules in one list, each rendering i
   const d = newDesign(), r = run(d);
   const lib: PolicyLib = { list: () => [{ id: "general", name: "General purpose", builtin: true, version: 1, tierMode: "allowed", values: { ...POLICY_DEFAULTS } }], assign: () => null };
   const v = { d, r, lib };
-  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "policy", "fleet"]);
+  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "fleet"]);
   assert.equal(new Set([...CARDS.map(c => c.id), ...PANELS.map(p => p.id)]).size, CARDS.length + PANELS.length, "ids are unique");
   for (const c of CARDS) assert.match(c.render(v), new RegExp(`<section class="card" id="card-${c.id}" data-card="${c.id}">`));
   for (const p of PANELS) assert.ok(p.render(v).includes(`id="p-${p.id}"`));
@@ -148,4 +148,68 @@ test("VCF 9 designer: the page is unlinked and noindex, loads only this site's s
     assert.deepStrictEqual(walkDir(committed).sort(), [...files].sort(), "committed files match the build (run npm run build)");
     for (const f of files) assert.equal(readFileSync(join(committed, f), "utf8"), readFileSync(join(dir, f), "utf8"), f);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---------- part 2: storage and licensing ----------
+const wld = (d: Design) => walk(d)[1].cl.id;
+
+test("VCF 9 designer storage: vSAN OSA uses capacity devices only, RAID-1 by default, and an OSA RAID-5 needs 4 hosts", () => {
+  const d = newDesign(), esa = run(d).clusters[1], o = run(ok(d, [{ op: "update", id: wld(d), values: { storage: "osa" } }]).design).clusters[1];
+  assert.equal(o.storage, "vSAN OSA"); assert.equal(o.arch, "osa"); assert.equal(o.protection, "RAID-1 (FTT=1) (Auto)");
+  // M has 6 drives: one disk group, 1 cache + 5 capacity
+  assert.ok(Math.abs(o.rawTiB - 4 * 5 * 7.68e12 / 1024 ** 4) < 1e-6); assert.ok(o.usableTiB < esa.usableTiB);
+  const r5 = run(ok(d, [{ op: "update", id: wld(d), values: { storage: "osa", policy: pol("R5", { protection: "raid5" }) } }, { op: "update", id: wld(d), values: { hosts: 3 } }]).design);
+  assert.equal(r5.clusters[1].protBelow, "RAID-5 3+1 (FTT=1)", "3 hosts can't hold OSA RAID-5 3+1");
+  assert.ok(run(ok(d, [{ op: "update", id: wld(d), values: { storage: "osa", policy: pol("R5", { protection: "raid5" }) } }]).design).clusters[1].protection.startsWith("RAID-5 3+1"));
+});
+
+test("VCF 9 designer storage: a stretched cluster mirrors across sites with a witness; fault domains set the policy and keep one free", () => {
+  const d = newDesign(), base = run(ok(d, [{ op: "update", id: wld(d), values: { hosts: 8 } }]).design).clusters[1];
+  const s = run(ok(d, [{ op: "update", id: wld(d), values: { hosts: 8, stretched: true } }]).design), c = s.clusters[1], single4 = run(d).clusters[1];
+  assert.ok(c.stretched && /^Site mirroring \+ RAID-5 2\+1/.test(c.protection)); assert.deepStrictEqual(s.witnesses, [{ cluster: "f1-wld01-cl01", size: "medium" }]);
+  assert.equal(c.by.cpu, single4.by.cpu, "each site carries the whole load: 8 stretched hosts compute like 4");
+  assert.match(run(ok(d, [{ op: "update", id: wld(d), values: { hosts: 7, stretched: true } }]).design).warnings.map(w => w.t).join(" "), /7 hosts can't split evenly over two sites/);
+  // fault domains: 8 hosts in 4 fault domains: RAID-5 2+1 by fault domains, two hosts (one fault domain) kept free
+  const f = run(ok(d, [{ op: "update", id: wld(d), values: { hosts: 8, fd: 4 } }]).design), fc = f.clusters[1];
+  assert.equal(fc.fd, 4); assert.equal(fc.storage, "vSAN ESA, 4 fault domains"); assert.ok(fc.usableTiB < base.usableTiB);
+  assert.ok(Math.abs(fc.usableTiB - base.usableTiB * 6 / 7 * 1.25 / 1.5 * 1.5 / 1.25) < 1e-6 || fc.usableTiB < base.usableTiB);
+  assert.ok(f.warnings.some(w => /Auto policy isn't supported with fault domains/.test(w.t)));
+  const t = (fd: number, hosts = 8) => run(ok(d, [{ op: "update", id: wld(d), values: { hosts, fd } }]).design).warnings.map(w => `${w.lvl} ${w.t}`).join("\n");
+  assert.match(t(3, 9), /warn .*3 fault domains is the minimum.*Use 4/);
+  assert.match(t(3), /warn .*8 hosts don't split evenly over 3 fault domains/);
+  assert.match(t(4), /info .*2 hosts per fault domain/);
+  assert.match(apply(d, [{ op: "update", id: wld(d), values: { fd: 2 } }]).errors[0], /at least 3/);
+  // stretched and fault domains don't mix: setting one clears the other
+  const sf = ok(d, [{ op: "update", id: wld(d), values: { fd: 4 } }, { op: "update", id: wld(d), values: { stretched: true } }]).design;
+  assert.equal(walk(sf)[1].cl.fd, undefined); assert.equal(walk(sf)[1].cl.stretched, true);
+});
+
+test("VCF 9 designer storage: external storage systems as principal storage and supplemental datastores", () => {
+  const d0 = newDesign();
+  // hosts without drives and no storage system: the checks ask for one
+  const nd = run(ok(d0, [{ op: "update", id: wld(d0), values: { hostType: "MX" } }]).design);
+  assert.ok(nd.warnings.some(w => w.lvl === "crit" && /needs external principal storage\. Add a storage system/.test(w.t)));
+  assert.ok(run(ok(d0, [{ op: "update", id: wld(d0), values: { hostType: "MX", storage: "esa" } }]).design).warnings.some(w => w.lvl === "crit" && /vSAN ESA needs local drives/.test(w.t)));
+  const a = ok(d0, [{ op: "add", kind: "array", name: "", protocol: "iscsi" }]), id = a.added[0];
+  const d = ok(a.design, [{ op: "update", id: wld(d0), values: { hostType: "MX" } }, { op: "update", id, values: { usableTiB: 5, reduction: 2 } }]).design;
+  const r = run(d), c = r.clusters[1];
+  assert.equal(c.storage, "External storage (VMFS on iSCSI)", "unnamed: External storage; hosts without drives use the first system");
+  assert.equal(c.principal, id);
+  assert.ok(r.warnings.some(w => /isn't built by VCF directly.*converge it with the VCF Installer.*import it in VCF Operations.*KB 416270/.test(w.t)));
+  const ar = r.arrays[0]; assert.ok(Math.abs(ar.principalTiB - c.vms * 100 / 1024) < 1e-6); assert.ok(Math.abs(ar.needTiB - ar.principalTiB / 2) < 1e-9);
+  assert.ok(r.warnings.some(w => /External storage: the clusters on it need \d+ TiB usable \(after 2:1 data reduction\), more than its 5 TiB/.test(w.t)));
+  assert.match(apply(d, [{ op: "remove", id }]).errors[0], /used by a cluster/);
+  assert.match(apply(d, [{ op: "update", id, values: { protocol: "smb" } }]).errors[0], /Unknown storage protocol/);
+  // a supplemental datastore takes its share of each VM's storage off vSAN
+  const s0 = run(a.design).clusters[1], s = run(ok(a.design, [{ op: "update", id: wld(d0), values: { supp: {} } }, { op: "update", id: wld(d0), values: { supp: { pct: 30 } } }]).design).clusters[1];
+  assert.deepStrictEqual([s.supp!.array, s.supp!.pct], [id, 30]);
+  assert.ok(Math.abs(s.supp!.tib - s.vms * 100 * 0.3 / 1024) < 1e-9); assert.ok(s.by.stor > s0.by.stor);
+  assert.match(apply(d0, [{ op: "update", id: wld(d0), values: { supp: {} } }]).errors[0], /Add an external storage system first/);
+});
+
+test("VCF 9 designer licensing: the panel shows VCF cores, vSAN included and to add, by fleet and host type", () => {
+  const d = newDesign(), r = run(d), lib: PolicyLib = { list: () => [], assign: () => null };
+  const html = PANELS.find(p => p.id === "licensing")!.render({ d, r, lib });
+  assert.match(html, /VCF cores<\/span><span class="big">512<\/span>/); assert.match(html, /1 TiB per VCF core/); assert.match(html, /KB 313548/);
+  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "fleet"]);
 });

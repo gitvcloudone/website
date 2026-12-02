@@ -4,6 +4,7 @@
 // hold clusters, and each cluster is a host count on one host type.
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
 import type { HostType } from "../../engine/src/types.ts";
+import type { StorageProtocol } from "../../engine/src/knowledge.ts";
 
 export const FORMAT = "vcf9-design-studio";
 export const FORMAT_VERSION = 1;
@@ -14,7 +15,15 @@ export interface PolicyAssign { id: string; name: string; ver: number; tier: "of
 /** A host type: the engine's host fields plus its data NICs. template: the template it started from (S, M, L, MX). */
 export interface HostTypeD extends HostType { template?: string; nics: number; nicGbps: number }
 
-export interface ClusterD { id: string; hosts: number; hostType?: string; policy?: PolicyAssign | null; tier?: boolean }
+/** An external storage system (array): named by the user ("External storage" when not), on one protocol. usableTiB 0: not entered. */
+export interface ArrayD { id: string; name: string; protocol: StorageProtocol; usableTiB: number; reduction: number }
+/** storage: the cluster's principal storage, "esa", "osa" or an array id (unset: vSAN ESA, or the first array on hosts without drives);
+ *  stretched: vSAN across two sites with a witness, local: each site's protection; fd: vSAN fault domains (3 or more, or 0);
+ *  supp: a supplemental datastore on an array carrying pct % of the VMs' storage. */
+export interface ClusterD {
+  id: string; hosts: number; hostType?: string; policy?: PolicyAssign | null; tier?: boolean;
+  storage?: string; stretched?: boolean; local?: "auto" | "none" | "r1" | "r5" | "r6"; fd?: number; supp?: { array: string; pct: number };
+}
 export interface DomainD { id: string; kind: "mgmt" | "wld"; name?: string; policy?: PolicyAssign | null; clusters: ClusterD[] }
 export interface InstanceD { id: string; name?: string; profile?: string; domains: DomainD[] }
 export interface FleetD { id: string; name?: string; profile: string; logs: boolean; automation: boolean; policy?: PolicyAssign | null; instances: InstanceD[] }
@@ -27,6 +36,8 @@ export interface Design {
   /** the average VM the capacity figures are counted in */
   avgVm: { vcpu: number; ram: number; stor: number };
   hostTypes: HostTypeD[]; defaultHost: string;
+  /** external storage systems clusters can use, as principal storage or supplemental datastores */
+  arrays: ArrayD[];
   /** management appliances' vCPU per physical core */
   mgmtRatio: number;
   fleets: FleetD[];
@@ -52,7 +63,7 @@ export function newDesign(): Design {
     format: FORMAT, formatVersion: FORMAT_VERSION, nextId: 1,
     project: { customer: "", notes: "", version: "9.1" },
     policy: generalPolicy(), avgVm: { vcpu: 4, ram: 16, stor: 100 },
-    hostTypes: Object.keys(TEMPLATES).map(k => fromTemplate(k, k)), defaultHost: "M", mgmtRatio: 2,
+    hostTypes: Object.keys(TEMPLATES).map(k => fromTemplate(k, k)), defaultHost: "M", mgmtRatio: 2, arrays: [],
     fleets: [],
   };
   const f = newFleet(d);
@@ -102,3 +113,10 @@ export const clName = (f: FleetD, fi: number, ii: number, dom: DomainD, ci: numb
 
 export const hostTypeOf = (d: Design, cl: ClusterD) => d.hostTypes.find(h => h.id === cl.hostType) || d.hostTypes.find(h => h.id === d.defaultHost) || d.hostTypes[0];
 export const diskless = (h: Pick<HostType, "nvme">) => !(h.nvme > 0);
+/** A cluster's principal storage: "esa", "osa" or an array id. Unset: vSAN ESA, or on hosts without drives the first array ("" when
+ *  there's none yet: the checks ask for one). */
+export function storageOf(d: Design, cl: ClusterD): string {
+  if (cl.storage && (cl.storage === "esa" || cl.storage === "osa" || d.arrays.some(a => a.id === cl.storage))) return cl.storage;
+  return diskless(hostTypeOf(d, cl)) ? (d.arrays[0] ? d.arrays[0].id : "") : "esa";
+}
+export const arrayName = (a: Pick<ArrayD, "name">) => (a.name || "").trim() || "External storage";

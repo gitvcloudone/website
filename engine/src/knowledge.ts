@@ -12,6 +12,7 @@ import storage from "../knowledge/storage.json" with { type: "json" };
 import nsx from "../knowledge/nsx.json" with { type: "json" };
 import ipplan from "../knowledge/ipplan.json" with { type: "json" };
 import rules from "../knowledge/rules.json" with { type: "json" };
+import designer from "../knowledge/designer.json" with { type: "json" };
 import type { Spec, Vendor, Profile, Settings, ClusterDefaults } from "./types.ts";
 
 interface S3 { vcpu: number; ramGB: number; diskGB: number }
@@ -57,8 +58,12 @@ export const ADDON = {
 };
 
 // vSAN policy: [capacity factor, label, minimum hosts]
-export const POL: Record<string, Record<string, [number, string, number]>> = map(vsan.tables.policies.data as Record<string, Record<string, { capacityFactor: number; label: string; minHosts: number }>>,
-  a => map(a, p => [p.capacityFactor, p.label, p.minHosts] as [number, string, number]));
+type PolSrc = Record<string, Record<string, { capacityFactor: number; label: string; minHosts: number }>>;
+const polOf = (t: PolSrc) => map(t, a => map(a, p => [p.capacityFactor, p.label, p.minHosts] as [number, string, number]));
+/** vSAN ESA policies (the VCF Sizing page's table) */
+export const POL: Record<string, Record<string, [number, string, number]>> = polOf(vsan.tables.policies.data as PolSrc);
+/** vSAN ESA and OSA policies (VCF Design Studio for VCF 9.1 also designs OSA clusters) */
+export const VSAN_POL: Record<string, Record<string, [number, string, number]>> = { ...POL, ...polOf({ osa: designer.tables.vsanOsaPolicies.data } as PolSrc) };
 
 export const DEFAULTS: Settings = defaults.tables.settings.data as Settings;
 export const CLUSTER_DEFAULTS: ClusterDefaults = defaults.tables.cluster.data as ClusterDefaults;

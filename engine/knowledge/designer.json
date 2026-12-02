@@ -6,23 +6,136 @@
       "verified": "2026-12-02",
       "notes": "M without local storage has boot devices only: its clusters need external principal storage.",
       "data": {
-        "S": { "name": "S", "vendor": "intel", "sockets": 2, "cores": 16, "ramGB": 512, "ht": true, "nvme": 4, "nvmeTB": 3.84, "nics": 2, "nicGbps": 25 },
-        "M": { "name": "M", "vendor": "intel", "sockets": 2, "cores": 32, "ramGB": 1024, "ht": true, "nvme": 6, "nvmeTB": 7.68, "nics": 2, "nicGbps": 25 },
-        "L": { "name": "L", "vendor": "intel", "sockets": 2, "cores": 48, "ramGB": 2048, "ht": true, "nvme": 8, "nvmeTB": 7.68, "nics": 2, "nicGbps": 100 },
-        "MX": { "name": "M, no local storage", "vendor": "intel", "sockets": 2, "cores": 32, "ramGB": 1024, "ht": true, "nvme": 0, "nvmeTB": 7.68, "nics": 4, "nicGbps": 25 }
+        "S": {
+          "name": "S",
+          "vendor": "intel",
+          "sockets": 2,
+          "cores": 16,
+          "ramGB": 512,
+          "ht": true,
+          "nvme": 4,
+          "nvmeTB": 3.84,
+          "nics": 2,
+          "nicGbps": 25
+        },
+        "M": {
+          "name": "M",
+          "vendor": "intel",
+          "sockets": 2,
+          "cores": 32,
+          "ramGB": 1024,
+          "ht": true,
+          "nvme": 6,
+          "nvmeTB": 7.68,
+          "nics": 2,
+          "nicGbps": 25
+        },
+        "L": {
+          "name": "L",
+          "vendor": "intel",
+          "sockets": 2,
+          "cores": 48,
+          "ramGB": 2048,
+          "ht": true,
+          "nvme": 8,
+          "nvmeTB": 7.68,
+          "nics": 2,
+          "nicGbps": 100
+        },
+        "MX": {
+          "name": "M, no local storage",
+          "vendor": "intel",
+          "sockets": 2,
+          "cores": 32,
+          "ramGB": 1024,
+          "ht": true,
+          "nvme": 0,
+          "nvmeTB": 7.68,
+          "nics": 4,
+          "nicGbps": 25
+        }
       }
     },
     "ethernet": {
       "source": "vCloudOne VCF Design Studio choices (agreed 2 Dec 2026): data NICs per host and their speed",
       "verified": "2026-12-02",
-      "data": [[2, 10], [2, 25], [4, 25], [2, 100], [4, 100]]
+      "data": [
+        [
+          2,
+          10
+        ],
+        [
+          2,
+          25
+        ],
+        [
+          4,
+          25
+        ],
+        [
+          2,
+          100
+        ],
+        [
+          4,
+          100
+        ]
+      ]
     },
     "vsanNetwork": {
       "source": "Broadcom KB 317674: vSAN Health Service, physical NIC link speed meets requirements; VCF blog: Driving down storage costs with lower hardware requirements for vSAN (14 Nov 2025)",
       "url": "https://knowledge.broadcom.com/external/article/317674/vsan-health-service-hardware-compatibil.html",
       "verified": "2026-12-02",
       "notes": "vSAN ESA: at least 10 Gbps aggregated from vSAN 8.0 U3 (25 Gbps before); Broadcom highly recommends 25 Gbps or more for new environments.",
-      "data": { "esaMinGbps": 10, "esaRecommendedGbps": 25 }
+      "data": {
+        "esaMinGbps": 10,
+        "esaRecommendedGbps": 25
+      }
+    },
+    "vsanOsaPolicies": {
+      "source": "Broadcom: The use of erasure coding in vSAN (vSAN OSA: RAID-5 3+1 needs 4 hosts at 1.33x, RAID-6 4+2 needs 6 at 1.5x; RAID-1 FTT=1 3 hosts at 2x, FTT=2 5 hosts at 3x)",
+      "url": "https://blogs.vmware.com/cloud-foundation/2018/06/07/the-use-of-erasure-coding-in-vsan/",
+      "verified": "2026-12-02",
+      "notes": "Auto on OSA is its default storage policy, RAID-1 (FTT=1). OSA disk groups: one cache device and up to seven capacity devices; only capacity devices hold data.",
+      "data": {
+        "r1": {
+          "capacityFactor": 2,
+          "label": "RAID-1 (FTT=1)",
+          "minHosts": 3
+        },
+        "r5": {
+          "capacityFactor": 1.3333,
+          "label": "RAID-5 3+1 (FTT=1)",
+          "minHosts": 4
+        },
+        "r6": {
+          "capacityFactor": 1.5,
+          "label": "RAID-6 4+2 (FTT=2)",
+          "minHosts": 6
+        },
+        "r1f2": {
+          "capacityFactor": 3,
+          "label": "RAID-1 (FTT=2)",
+          "minHosts": 5
+        }
+      }
+    },
+    "faultDomains": {
+      "source": "Broadcom: Using fault domains in vSAN ESA (VCF blog, 8 Jun 2023); vSAN Planning and Deployment: Designing and sizing vSAN fault domains",
+      "url": "https://blogs.vmware.com/cloud-foundation/2023/06/08/using-fault-domains-in-vsan-esa/",
+      "verified": "2026-12-02",
+      "notes": "Fault domains needed by policy (minimum, recommended one more so vSAN can reprotect after a failure). ESA RAID-5 4+1 needs 6 fault domains; with fewer, ESA uses 2+1. ESA's Auto policy isn't supported with fault domains. Keep one fault domain's capacity free; equal hosts per fault domain, ideally 3 or more.",
+      "data": {
+        "min": {
+          "r1": 3,
+          "r5esa": 3,
+          "r5osa": 4,
+          "r6": 6,
+          "r1f2": 5
+        },
+        "recommendedExtra": 1,
+        "hostsPerDomain": 3
+      }
     }
   }
 }

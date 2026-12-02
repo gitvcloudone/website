@@ -38,3 +38,30 @@ export const checksPanel: Panel = {
   render: ({ r }) => `<section class="card" id="p-checks"><header><h3>Checks</h3><span class="hint">VCF 9.1 limits and Broadcom guidance</span></header>
     <ul class="warns">${r.warnings.map(w => `<li class="${w.lvl}">${esc(w.t)}</li>`).join("") || "<li>No issues found.</li>"}</ul></section>`,
 };
+
+// Licensing: VCF per-core subscription. Every CPU counts at least 16 cores (Broadcom KB 313548); each licensed VCF core includes 1 TiB
+// of vSAN raw capacity, and raw TiB past that is licensed as vSAN capacity.
+export const licensing: Panel = {
+  id: "licensing",
+  render: ({ d, r }) => {
+    const L = r.lic, rows = r.fleets.map((f, fi) => {
+      const cs = r.clusters.filter(c => c.fleet === fi), lic = cs.reduce((a, c) => a + c.licCores, 0), raw = cs.reduce((a, c) => a + (c.vsan ? c.rawTiB : 0), 0);
+      return `<tr><td>${esc(f.name)}</td><td class="n">${nf(f.hosts)}</td><td class="n">${nf(cs.reduce((a, c) => a + c.cores, 0))}</td><td class="n">${nf(lic)}</td><td class="n">${nf(raw, 1)}</td></tr>`;
+    }).join("");
+    const used = new Set(r.clusters.map(c => c.hostTypeId));
+    const types = d.hostTypes.filter(h => used.has(h.id)).map(h => {
+      const per = h.sockets * Math.max(16, h.cores);
+      return `<tr><td>${esc(h.name)}</td><td>${h.sockets} × ${h.cores} cores</td><td class="n">${nf(per)}${h.cores < 16 ? ` <span class="pill warn" title="Each CPU counts 16 cores at least">16 per CPU</span>` : ""}</td><td class="n">${nf(r.clusters.filter(c => c.hostTypeId === h.id).reduce((a, c) => a + c.hosts, 0))}</td></tr>`;
+    }).join("");
+    return `<section class="card" id="p-licensing"><header><h3>Licensing</h3><span class="hint">VCF per-core subscription</span></header>
+      <div class="headline">
+        <div class="tile"><span class="k">VCF cores</span><span class="big">${nf(L.licCores)}</span><span class="d">${L.licCores > L.physCores ? `${nf(L.physCores)} physical, raised to 16 per CPU` : "16 cores per CPU minimum"}</span></div>
+        <div class="tile"><span class="k">vSAN included</span><span class="big">${nf(L.entitled)} TiB</span><span class="d">1 TiB per VCF core</span></div>
+        <div class="tile${L.addOnTiB ? " warntile" : ""}"><span class="k">vSAN to add</span><span class="big">${nf(L.addOnTiB)} TiB</span><span class="d">raw ${nf(L.rawVsan, 1)} TiB past what's included</span></div>
+      </div>
+      <div class="tablewrap"><table><thead><tr><th>Fleet</th><th class="n">Hosts</th><th class="n">Physical cores</th><th class="n">VCF cores</th><th class="n">vSAN raw TiB</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="tablewrap"><table><thead><tr><th>Host type</th><th>CPUs</th><th class="n">VCF cores per host</th><th class="n">Hosts</th></tr></thead><tbody>${types}</tbody></table></div>
+      <p class="hint" style="margin:0">Raw vSAN TiB is every vSAN capacity drive in every vSAN host (vSAN OSA cache devices aren't counted here). Broadcom's License Counting tool gives the figure to order. Source: Broadcom KB 313548.</p>
+    </section>`;
+  },
+};
