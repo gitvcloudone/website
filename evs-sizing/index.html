@@ -2450,6 +2450,7 @@ document.addEventListener("change", e => {
   const lo = k === "maxCluster" ? minClusterOf(S) : 2, v = Math.round(parseFloat(el.value));
   if (!isFinite(v) || v < lo || v > SDDC_MAX_CLUSTER) { S[k] = Math.min(SDDC_MAX_CLUSTER, Math.max(lo, isFinite(v) ? v : SDDC_MAX_CLUSTER)); el.value = S[k];
     hbMsg = `${k === "maxCluster" ? "Max hosts per cluster" : "Max hosts per environment"} is ${S[k]}: ${k === "maxCluster" ? `a vSAN cluster needs at least ${lo} hosts` : "an EVS environment holds 2 to 32 hosts"}.`; }
+  else S[k] = v;   // the committed value, however it arrived (typed, pasted, the arrows or set by a script)
   relayoutHosts(k); refreshForm(); recalc();
 });
 // Sizing policies (assets/policies.js): built-in and custom policies on the Sizing policy card. Applying one sets every value; the design

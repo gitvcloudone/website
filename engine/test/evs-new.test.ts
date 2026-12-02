@@ -463,6 +463,7 @@ test("EVS host-based: an environment holds at most 32 hosts; layouts follow Max 
   // both directions: every environment re-split at a new cluster limit, every fleet re-laid out at a new environment limit
   assert.match(page, /if \(k === "hostsPerInstance" \|\| sums\.some\(t => t > max\)\) \{ setFleetHosts\(/);
   assert.match(page, /if \(k === "maxCluster" \|\| l\.some\(v => \+v > cap\)/);
+  assert.match(page, /else S\[k\] = v;   \/\/ the committed value, however it arrived/, "a committed value is used even without a keystroke before it");
   assert.match(page, /const minClusterOf = \(s\) => \(hostById\(s\.hostType\) \|\| \{\}\)\.diskless \? 2 : 3;/, "Max hosts per cluster never below vSAN's minimum");
   assert.match(page, /id="maxCluster" data-k="maxCluster" step="1" min="3"/);
   assert.doesNotMatch(page, /single-AZ cluster in a stretched environment/, "no stretched wording on EVS");
