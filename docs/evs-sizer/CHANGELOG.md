@@ -6,6 +6,15 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 2 Dec 2026: regions inherit from the project, then the fleet
+
+**Added**
+- Each fleet has a Region (Inherit from project by default). A region set on the project applies to every fleet, domain and cluster;
+  a fleet's region applies to every domain in it; a domain can still pick its own. The domain's choice says what it inherits ("Inherit
+  from fleet: Europe (Frankfurt)"). Clusters are in their domain's VPC, so always in its region. Only differences are stored, and a
+  domain that had picked what its fleet now has goes back to inheriting.
+
+**Results**: unchanged for saved designs (they have no fleet regions).
 ## 2 Dec 2026: external storage choices on diskless hosts (r7i)
 
 **Fixed**

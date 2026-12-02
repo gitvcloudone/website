@@ -968,8 +968,11 @@ function workloadTotals(groups) {
 // Advanced: each environment's region (s.sddcRegion { "<environment>": code }, default the project's) and each cluster's host type
 // (s.hostSel { "<environment>": { "<cluster>": hostId } }, default the Host type card's, or i4i.metal in a region that doesn't offer i7i).
 const regionInfoOf = (code) => (typeof EVS_REGIONS !== "undefined" && code ? EVS_REGIONS.find(x => x.code === code) : null) || null;
-const sddcRegionOf = (s, k) => ((s.sddcRegion || {})[String(k)]) || s.region || "";
-const otherRegion = (s, k) => !!((s.sddcRegion || {})[String(k)] && s.sddcRegion[String(k)] !== (s.region || ""));
+// Regions inherit (Dec 2026): the project's, a fleet's (s.fleetRegion { "<fleet>": code }) for its domains, a domain's own
+// (s.sddcRegion). A cluster is in its domain's VPC, so it's always in its domain's region.
+const fleetRegionOf = (s, f) => ((s.fleetRegion || {})[String(f)]) || s.region || "";
+const sddcRegionOf = (s, k) => ((s.sddcRegion || {})[String(k)]) || fleetRegionOf(s, fleetOf(s, +k)) || "";
+const otherRegion = (s, k) => { const v = sddcRegionOf(s, k); return !!(v && v !== (s.region || "")); };
 function defaultHostAt(s, k, h) {
   if (!otherRegion(s, k) || h.id !== "i7i.metal-24xl") return h;
   const ri = regionInfoOf(sddcRegionOf(s, k));
@@ -979,10 +982,10 @@ function hostAt(s, k, c, h) { const id = ((s.hostSel || {})[String(k)] || {})[St
 // Advanced off (s.adv === false): the top-level choices only (every environment single AZ); per-environment and per-cluster settings are kept but not used
 function advOf(s) {
   s = { ...s, stOn: false, azSel: {}, stSel: {}, stHosts: {} };   // EVS: every environment is in one Availability Zone
-  if (s.adv === false) return { ...s, stOn: false, azSel: {}, stSel: {}, stHosts: {}, sgHosts: {}, hostSel: {}, sddcRegion: {}, envRole: {}, envEdges: {}, extCl: {} };
+  if (s.adv === false) return { ...s, stOn: false, azSel: {}, stSel: {}, stHosts: {}, sgHosts: {}, hostSel: {}, sddcRegion: {}, fleetRegion: {}, envRole: {}, envEdges: {}, extCl: {} };
   // an environment in a region without stretched clusters is single AZ
   const az = { ...(s.azSel || {}) }; let ch = false;
-  for (const k of Object.keys(s.sddcRegion || {})) { const ri = otherRegion(s, k) && regionInfoOf(sddcRegionOf(s, k)); if (s.stOn && ri && ri.noStretch && az[k] !== "single") { az[k] = "single"; ch = true; } }
+  for (let k = 1; k <= 64; k++) { const ri = otherRegion(s, k) && regionInfoOf(sddcRegionOf(s, k)); if (s.stOn && ri && ri.noStretch && az[k] !== "single") { az[k] = "single"; ch = true; } }
   return ch ? { ...s, azSel: az } : s;
 }
 function azDefaultOf(s, k) { return s.azDefault === "all" || +k === 1 ? "stretched" : "single"; }
@@ -2208,7 +2211,7 @@ if (typeof module !== "undefined") module.exports = { parseRVTools, buildGroups,
 <script>
 "use strict";
 const DIM = .7;   // opacity of greyed-out fields: still readable (3:1) in both themes
-const S = { ...DEFAULTS, envRole: {}, envEdges: {}, extCl: {}, vlanMtu: {}, hbLayout: [[]], tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, sgHosts: {}, hostSel: {}, sddcRegion: {}, adv: true, customer: "", region: "", notes: "" };   // host-based starts with no clusters
+const S = { ...DEFAULTS, envRole: {}, envEdges: {}, extCl: {}, vlanMtu: {}, hbLayout: [[]], tierSel: {}, azSel: {}, stSel: {}, stHosts: {}, sgHosts: {}, hostSel: {}, sddcRegion: {}, fleetRegion: {}, adv: true, customer: "", region: "", notes: "" };   // host-based starts with no clusters
 // Policy presets. The defaults (DEFAULTS) are VCF and industry best practice; CLASSIC is this sizer's own method before Dec 2026.
 // VDI desktops: the VDI starting point from the VMware Cloud on AWS sizer (full vCPU at 4.8:1, no memory overcommit, no host
 // reserved for HA, no per-VM overhead). The other policy values stay at their defaults.
@@ -2543,7 +2546,7 @@ $("resetpol").addEventListener("click", () => {
 });
 $("resetfleet").addEventListener("click", () => {
   for (const k of ["envRoleDefault", "envRole", "envName", "fleetName", "wldNsx", "edgePairs", "edgeSize", "edgeGbps", "edgeSvc", "envEdges", "fedOn", "fedScope", "fedGm", "fedStandby",
-    "sgHosts", "sddcCount", "hostsPerInstance", "mgmtCluster", "mgmtHosts", "wlClusters", "maxCluster", "maxClusters", "hostSel", "sddcRegion", "fleetSplit", "fleetProfile", "fleetLog", "fleetAuto"]) S[k] = JSON.parse(JSON.stringify(DEFAULTS[k] === undefined ? {} : DEFAULTS[k]));
+    "sgHosts", "sddcCount", "hostsPerInstance", "mgmtCluster", "mgmtHosts", "wlClusters", "maxCluster", "maxClusters", "hostSel", "sddcRegion", "fleetRegion", "fleetSplit", "fleetProfile", "fleetLog", "fleetAuto"]) S[k] = JSON.parse(JSON.stringify(DEFAULTS[k] === undefined ? {} : DEFAULTS[k]));
   refreshForm(); recalc();
 });
 
@@ -2552,7 +2555,7 @@ $("resetfleet").addEventListener("click", () => {
 const PLACE_TIP = "<b>Auto</b>: shares Cluster-1 and the workload clusters, spread over the environments. <b>Own clusters</b>: this group gets clusters of its own. <b>A domain</b> (Fleet 1 · WLD-01): runs only in that EVS environment (sharing its Cluster-1 when nothing else is there). <b>A domain · own clusters</b>: its own clusters in that environment, so they can have their own sizing policy. The list follows the current sizing; if a chosen environment drops out after a change, the group is placed automatically and the choice comes back when the environment does.";
 const DR_TIP = "Protect this group with VMware Live Recovery to another environment. <b>Storage only</b> adds its replicas to the target. <b>Full failover</b> also reserves its CPU and RAM there. Pin the group to a different environment with Place in, so the source and replica aren't in the same environment.";
 function maxSddc() { return last ? last.maxPin : 1; }
-function sddcLabel(k) { const n = last ? last.n : 0, rg = S.adv && (S.sddcRegion || {})[String(k)]; return `${EN(k)}${rg ? ` · ${(regionInfoOf(rg) || { name: rg }).name}` : ""}${k > n ? " (new)" : ""}`; }
+function sddcLabel(k) { const n = last ? last.n : 0, rg = S.adv && otherRegion(S, k) && sddcRegionOf(S, k); return `${EN(k)}${rg ? ` · ${(regionInfoOf(rg) || { name: rg }).name}` : ""}${k > n ? " (new)" : ""}`; }
 // a Place in / Protect to value in words: "Fleet 1 · WLD-01", "Fleet 1 · WLD-01 · own clusters"
 function placeName(v) { const m = /^(sddc|own):(\d+)$/.exec(v || ""); return m ? `${EN(+m[2])}${m[1] === "own" ? " · own clusters" : ""}` : v === "own" ? "Own clusters" : v === "auto" ? "Auto" : v || ""; }
 function placeOptions(v, noAuto) {
@@ -3130,10 +3133,11 @@ function setAz(k, v) {
 }
 // Advanced: every environment (region, type) and cluster (host type, stretched, hosts). Each setting shows the top-level choice it inherits
 // until it's changed here; changed ones are highlighted (class ovr). Only changes are stored (azSel, sddcRegion, hostSel, stSel, stHosts).
-function regionOpts(v) {
-  const list = typeof EVS_REGIONS !== "undefined" ? EVS_REGIONS : [], proj = list.find(x => x.code === S.region);
+// inh: the code this choice inherits (the project's for a fleet, the fleet's for a domain) and from where ("project" or "fleet")
+function regionOpts(v, inh = S.region, from = "project") {
+  const list = typeof EVS_REGIONS !== "undefined" ? EVS_REGIONS : [], ri = list.find(x => x.code === inh);
   const geos = [...new Set(list.map(x => x.geo))];
-  return `<option value="" ${!v ? "selected" : ""}>Project region${proj ? ` (${esc(proj.name)})` : ""}</option>` + geos.map(g => `<optgroup label="${esc(g)}">${list.filter(x => x.geo === g && x.code !== S.region).map(x => `<option value="${x.code}" ${v === x.code ? "selected" : ""}>${esc(x.name)}${x.optIn ? " (opt-in)" : ""}</option>`).join("")}</optgroup>`).join("");
+  return `<option value="" ${!v ? "selected" : ""}>Inherit from ${from}${ri ? ": " + esc(ri.name) : ""}</option>` + geos.map(g => `<optgroup label="${esc(g)}">${list.filter(x => x.geo === g && x.code !== inh).map(x => `<option value="${x.code}" ${v === x.code ? "selected" : ""}>${esc(x.name)}${x.optIn ? " (opt-in)" : ""}</option>`).join("")}</optgroup>`).join("");
 }
 // ---------- VCF fleet design card: fleets and their domains (Dec 2026) ----------
 // One card holds the whole design: fleet-wide settings above, then a block per fleet with a row per EVS environment (its domain): name,
@@ -3201,7 +3205,7 @@ function renderAzSel(r) {
     const dn = { wld: "workload domain", instance: "additional instance", fleet: "new fleet" }[S.envRoleDefault] || "workload domain";
     const head = `<div class="tsel envh"><div class="nm"><span class="row" style="gap:6px;align-items:baseline"><b>${esc(nm.fleetName)} ·</b><input type="text" class="ename${own ? " ovr" : ""}" data-ename="${k}" value="${esc(own)}" placeholder="${esc(nm.auto)}" maxlength="40" aria-label="${esc(nm.full)} name"><span class="tag">EVS environment ${k} · VPC ${k}</span></span><span>${info}${info ? " · " : ""}${pol}</span></div>
       <div class="dc">
-      <label class="cc"><span>Region</span><select data-reg="${k}" class="${reg ? "ovr" : ""}" aria-label="${esc(nm.full)} region">${regionOpts(reg)}</select></label>
+      <label class="cc"><span>Region</span><select data-reg="${k}" class="${reg ? "ovr" : ""}" aria-label="${esc(nm.full)} region">${regionOpts(reg, fleetRegionOf(S, nm.fleet), (S.fleetRegion || {})[String(nm.fleet)] ? "fleet" : "project")}</select></label>
       <label class="cc"><span>Sizing policy</span>${polSelect(`data-poldom="${k}"`, dpol, din, `${nm.full} sizing policy`)}</label>
       ${k > 1 ? `<label class="cc"><span>Role</span><select data-role="${k}" class="${roleV ? "ovr" : ""}" aria-label="${esc(nm.full)} role"><option value="" ${!roleV ? "selected" : ""}>Default (${dn})</option><option value="wld" ${roleV === "wld" ? "selected" : ""}>Workload domain</option><option value="instance" ${roleV === "instance" ? "selected" : ""}>Additional instance</option><option value="fleet" ${roleV === "fleet" ? "selected" : ""}>New fleet</option></select></label>` : ""}
       ${(() => { const o = (S.envEdges || {})[String(k)] || {};
@@ -3226,6 +3230,7 @@ function renderAzSel(r) {
         <label class="cc"><span>Split</span><select data-fsplit="${f}"><option value="fill" ${split === "fill" ? "selected" : ""}>Fill to ${max}</option><option value="even" ${split === "even" ? "selected" : ""}>Even</option></select></label>
         <span class="fhres">${tot ? `→ ${ks.length} EVS environment${ks.length === 1 ? "" : "s"} · ${sizes.map(v => nf(v)).join(" / ")}` : "Set the hosts to lay out the fleet"}</span></div>` : ""}
       <div class="row fleetctl" style="gap:12px;align-items:end"><label class="f">Fleet name<input type="text" data-fname="${f}" value="${esc(((S.fleetName || {})[String(f)]) || "")}" placeholder="Fleet ${f}" maxlength="40" style="width:14em"></label>
+      <label class="f">Region<select data-freg="${f}" class="${(S.fleetRegion || {})[String(f)] ? "ovr" : ""}" aria-label="${esc(fleetLabel(S, f))} region">${regionOpts((S.fleetRegion || {})[String(f)] || "")}</select></label>
       <label class="f">Sizing policy${polSelect(`data-polfleet="${f}"`, (S.policyFleet || {})[String(f)], polInherit(null, "fleet"), `${fleetLabel(S, f)} sizing policy`)}</label>
       ${(() => { const k1 = ks[0], pv = profAt(S, k1), own = ((S.fleetProfile || {})[String(f)]) || "", lg = logAt(S, k1), au = autoAt(S, k1);
         const fx = (r && r.sddcs) ? r.sddcs.filter((x, i) => fleetOf(S, i + 1) === f && x.mgmt && x.mgmt.profile && x.appliance !== "wld").map(x => x.mgmt.profile) : [];
@@ -3462,7 +3467,11 @@ $("azsel").addEventListener("change", e => {
     if (es) { if (es.value) o.size = es.value; else delete o.size; }
     if (Object.keys(o).length) t[k] = o; else delete t[k]; S.envEdges = t; recalc(); return; }
   const rg = e.target.closest("[data-reg]");
-  if (rg) { const t = { ...(S.sddcRegion || {}) }; if (rg.value && rg.value !== S.region) t[rg.dataset.reg] = rg.value; else delete t[rg.dataset.reg]; S.sddcRegion = t; recalc(); return; }
+  if (rg) { const k = rg.dataset.reg, t = { ...(S.sddcRegion || {}) }; if (rg.value && rg.value !== fleetRegionOf(S, fleetOf(S, +k))) t[k] = rg.value; else delete t[k]; S.sddcRegion = t; recalc(); return; }
+  const fr = e.target.closest("[data-freg]");
+  if (fr) { const f = fr.dataset.freg, t = { ...(S.fleetRegion || {}) }; if (fr.value && fr.value !== S.region) t[f] = fr.value; else delete t[f]; S.fleetRegion = t;
+    // a domain that had picked what its fleet now has inherits it
+    const d = { ...(S.sddcRegion || {}) }; for (const k of Object.keys(d)) if (fleetOf(S, +k) === +f && d[k] === fleetRegionOf(S, +f)) delete d[k]; S.sddcRegion = d; recalc(); return; }
   const p = e.target.closest("[data-stp]");
   if (p) { const [k, c] = p.dataset.stp.split(":").map(Number); setPick(k, c, p.checked); recalc(); return; }
   const h = e.target.closest("[data-sth]");
@@ -3473,7 +3482,7 @@ $("azsel").addEventListener("change", e => {
 });
 $("azsel").addEventListener("click", e => {
   { const b = e.target.closest("button"); if (b && fleetAction(b)) { refreshForm(); recalc(); return; } }
-  if (e.target.closest("[data-advreset]")) { const was = !!S.stOn; S.stOn = false; S.azSel = {}; S.stSel = {}; S.stHosts = {}; S.sgHosts = {}; S.hostSel = {}; S.sddcRegion = {}; S.envRole = {}; S.envEdges = {}; if (was) renderGroups(); recalc(); return; }
+  if (e.target.closest("[data-advreset]")) { const was = !!S.stOn; S.stOn = false; S.azSel = {}; S.stSel = {}; S.stHosts = {}; S.sgHosts = {}; S.hostSel = {}; S.sddcRegion = {}; S.fleetRegion = {}; S.envRole = {}; S.envEdges = {}; if (was) renderGroups(); recalc(); return; }
   const z = e.target.closest("[data-azclear]");
   if (z) { const k = z.dataset.azclear; for (const f of ["azSel", "sddcRegion", "hostSel", "stSel", "stHosts", "sgHosts", "policyEnv", "policyCl"]) { const t = { ...(S[f] || {}) }; delete t[k]; S[f] = t; } recalc(); return; }
   const x = e.target.closest("[data-stclr]");
@@ -4414,6 +4423,7 @@ function applySettings(o) {
   S.hostSel = Object.fromEntries(Object.entries(src.hostSel && typeof src.hostSel === "object" ? src.hostSel : {}).filter(([k, v]) => +k > 0 && v && typeof v === "object")
     .map(([k, v]) => [k, Object.fromEntries(Object.entries(v).filter(([c, id]) => +c > 0 && hostById(id)))]).filter(([, v]) => Object.keys(v).length));
   S.sddcRegion = Object.fromEntries(Object.entries(src.sddcRegion && typeof src.sddcRegion === "object" ? src.sddcRegion : {}).filter(([k, v]) => +k > 0 && typeof EVS_REGIONS !== "undefined" && EVS_REGIONS.some(x => x.code === v)));
+  S.fleetRegion = Object.fromEntries(Object.entries(src.fleetRegion && typeof src.fleetRegion === "object" ? src.fleetRegion : {}).filter(([k, v]) => +k > 0 && typeof EVS_REGIONS !== "undefined" && EVS_REGIONS.some(x => x.code === v)));
   // Advanced as saved; a save with per-environment picks opens with it on, so it sizes as it did
   // Advanced as saved: before Dec 2026 per-environment settings applied only with Advanced on (a save without the key is a new one). The toggle is gone (the fleet design card
   // always shows them), so a save with it off drops them and sizes as it did.
@@ -4469,7 +4479,7 @@ function startNew(b) {
   clearTimeout(armT); armed = null; b.textContent = "Start new sizing";
   try { localStorage.removeItem(SESSION_KEY); } catch (e) { /* ignore */ }
   for (const k of Object.keys(S)) delete S[k];
-  Object.assign(S, JSON.parse(JSON.stringify(DEFAULTS)), { customer: "", region: "", notes: "", hbLayout: [[]], sgHosts: {}, hostSel: {}, sddcRegion: {}, adv: true }); S.tierSel = {};
+  Object.assign(S, JSON.parse(JSON.stringify(DEFAULTS)), { customer: "", region: "", notes: "", hbLayout: [[]], sgHosts: {}, hostSel: {}, sddcRegion: {}, fleetRegion: {}, adv: true }); S.tierSel = {};
   groups = []; files = [];
   renderFiles(); renderHosts(); refreshForm(); renderGroups(); recalc();
   $("setmsg").textContent = $("startmsg").textContent = "Started a new sizing.";
