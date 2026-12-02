@@ -6,6 +6,20 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 2 Dec 2026: site placement, second pass
+
+**Added**
+- A site can add its **own workload domains to a fleet another site created** (Place in lists each fleet, for example "Fleet 2 ·
+  Own workload domains"). Auto compares the site's geography with that fleet's.
+
+**Changed**
+- A domain's and a fleet's settings (name, sizing policies, NSX Edges, host types, cluster hosts, external storage, memory
+  tiering) now follow the site they belong to, so they stay with it when domains are added or removed elsewhere.
+- Without a project region, Auto says it needs one to compare geographies (it keeps the fleet's management domain).
+- Latency between regions is left to the customer: warnings, tips and the report no longer quote figures.
+
+**Results**: unchanged unless a group is placed by site.
+
 ## 2 Dec 2026: site placement
 
 **Added**

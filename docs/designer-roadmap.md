@@ -16,7 +16,7 @@ every change, and merge only when David says so.
 | 1 | Average VM size default and blank boxes | EVS, VMC | Done 1 Dec |
 | 2 | VCF fleet design card (shared component) | EVS (VCF later) | Done 1 Dec (#67 names, #68 card, #69 Auto, Place in and slots) |
 | 3 | Sizing policies (shared engine) | EVS, VMC, VCF | Part 1 done 1 Dec: built-ins, library, import/export, global policy. Part 2 (EVS) done 1 Dec: policies per fleet, domain and cluster. Next: per-cluster vSAN override, VMC (SDDC, cluster) |
-| 3b | Site placement: each RVTools site in its own fleet, domains and region | EVS | Done 2 Dec (first pass: Fleet 1 and New fleet; per-domain settings still follow environment numbers) |
+| 3b | Site placement: each RVTools site in its own fleet, domains and region | EVS | Done 2 Dec (#82; second pass: any fleet as a target, settings kept by site) |
 | 4 | Deployment workbook (IP plan, DNS, routing) | EVS | Planned |
 | 5 | Disaster recovery | EVS | Later; step 2 must leave room for it |
 | 6 | VCF Design Studio (VCF 9.1) from the EVS components | VCF | Parts 1 to 3 built 2 Dec on branch vcf9-design-studio (page, cards, design file, operations, Hardware, Sizing policy, Fleet design; Storage, Licensing; Network, design document, workbook). IP and DNS plan built 2 Dec (sites, placement, planner), then aligned with the Planning and Preparation Workbook (VCF management network, MTUs, object names, filling the workbook). Identity and access, NSX, the full workbook fill and the VCF Installer spec built 2 Dec. Next: the AI-assist card |
@@ -293,10 +293,8 @@ Decisions:
 5. Domains are named after the site (for example `f1-wld-vcenter02-01`); names can still be changed on the fleet card.
 6. **DR** (step 5): each site gets a Purpose (Production now; "Recovery site for …" later). A recovery site needs its own
    instance or fleet, never management from the site it protects. Protect to will point at a site's domains.
-7. Sources to cite in the designer: Broadcom's VCF 9.0 multi-region blueprints (Blueprint 4: VCF Fleet with Multiple Sites
-   Across Multiple Regions; Blueprint 5). Confirmed so far: the VCF Operations collector needs 50 ms or less to vCenter and
-   NSX Manager and up to 300 ms to VCF Operations (VCF 9.0 fleet latency diagram), so a remote region managed from the
-   fleet site needs a collector there. Check the remaining limits before citing them.
+7. Latency between regions is out of scope (David, 2 Dec): the designer doesn't size or check it. Texts say the customer
+   checks it against VCF's requirements. Reference if asked: Broadcom's VCF 9.0 multi-region blueprints (Blueprint 4 and 5).
 8. VMC keeps "SDDC n (new)"; site placement is EVS only unless David asks.
 
 ## Step 5: disaster recovery (EVS, later)
