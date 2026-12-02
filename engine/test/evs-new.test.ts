@@ -422,8 +422,8 @@ test("EVS external storage: NetApp and Everpure only, short names on the page; a
 });
 
 test("EVS: EVS environment 1, 2 on the card and topology, VPC 1, 2 in the network diagram, report and Excel; colours by role", () => {
-  assert.match(page, /`\$\{nm\.name\} · EVS environment \$\{i \+ 1\}/);
-  assert.match(page, /<span class="tag">EVS environment \$\{k\}<\/span>/);
+  assert.match(page, /`\$\{nm\.name\} · EVS environment \$\{i \+ 1\} · VPC/);
+  assert.match(page, /<span class="tag">EVS environment \$\{k\} · VPC \$\{k\}<\/span>/);
   // colours mean roles in every fleet, never one colour per fleet
   assert.doesNotMatch(page, /fleetCol/); assert.equal((page.match(/const roleCol = \(x\) => \(x\.appliance === "wld" \|\| x\.role === "wld" \? C\.wld : C\.accent\);/g) || []).length, 2);
   assert.match(page, /`VPC \$\{i \+ 1\} · \$\{EN\(i \+ 1\)\}/);
@@ -447,4 +447,15 @@ test("EVS names and Edges (Dec 2026): f1- prefixes, Edge clusters -ec-a, Tier-0 
   const r = api.size(S({ profile: "HA Large" }), G);
   const lm = Array.from(r.sddcs[0].mgmt.items).find((q: any) => /^Log Management/.test(q.name)) as any;
   assert.match(lm.name, /workers already Large in HA Large: replicas only/); assert.equal(lm.vcpu, 0); assert.ok(lm.disk > 0, "the replicas' disk still counts");
+});
+
+test("EVS host-based: an environment holds at most 32 hosts; layouts follow Max hosts per cluster and the management choice", () => {
+  assert.match(page, /an EVS environment holds up to \$\{mx\} hosts, so its clusters were trimmed/);
+  assert.match(page, /envHosts\(k\) < max \? `<button type="button" class="ghost" data-hbadd=/, "+ Cluster only while there's room");
+  assert.match(page, /if \(\["maxCluster", "hostsPerInstance", "mgmtHosts", "mgmtCluster"\]\.includes\(k\)\) relayoutHosts\(k\);/);
+  assert.match(page, /`\$\{nm\.name\} · EVS environment \$\{i \+ 1\} · VPC \$\{i \+ 1\}/);
+  // the re-split rule: fewest clusters under the limit, spread evenly
+  const L = (t: number, o: any) => JSON.stringify(Array.from(api.fleetLayout(t, { ...api.DEFAULTS, ...o }, "fill"), (l: any) => Array.from(l)));
+  assert.equal(L(32, { maxCluster: 10, mgmtCluster: "shared" }), "[[8,8,8,8]]");
+  assert.equal(L(33, { maxCluster: 10, mgmtCluster: "shared", hostsPerInstance: 32 }), "[[8,8,8,8],[1]]");
 });
