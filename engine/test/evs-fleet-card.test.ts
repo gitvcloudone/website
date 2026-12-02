@@ -109,7 +109,7 @@ test("Fleet card: each cluster row is its name line, then labelled settings that
   assert.doesNotMatch(page, /grid-template-columns: minmax\(0, 1fr\) 150px 170px minmax\(150px, 260px\) 74px/);
   assert.match(page, /\.advr \.cs \{ display: flex; flex-wrap: wrap;/);
   assert.match(page, /<div class="advr" data-clrow="\$\{k\}:\$\{c\}"><div class="cn"><b>\$\{CN\(k, c\)\}<\/b>/);
-  assert.match(page, /cc\("Host type", hostSel\(c\)\)\}\$\{cc\("Sizing policy", polCell\(c, cl\)\)\}\$\{exC \? cc\("External storage", extCell\(c\)\) : ""\}/);
+  assert.match(page, /cc\("Host type", hostSel\(c\)\)\}\$\{cc\("Sizing policy", polCell\(c, cl\)\)\}\$\{exC \? `<span class="cc">\$\{extCell\(c\)\}<\/span>` : ""\}/);
 });
 
 test("Fleet card: domain settings are labelled above their controls; host-based fleets lead with their hosts", () => {
@@ -171,7 +171,13 @@ test("Regions inherit: project, then fleet, then domain; clusters are in their d
 test("External storage on diskless hosts (r7i): the cluster rows show 100%, the service and the protocol; None can't apply", () => {
   // 2 Dec (David): with Chosen clusters, a diskless cluster showed only "all (diskless)", hiding its service and protocol
   assert.doesNotMatch(page, /<span class="hint">all \(diskless\)<\/span>/);
-  assert.match(page, /const share = dl \? `<input type="text" class="sth" value="100%" disabled/);
+  // no share box on a diskless cluster (2 Dec, David): its tick is on and locked, and it shows the amount (TiB, GiB on hover)
+  assert.match(page, /const on = dl \|\| extClOn\(o\), tib = cl \? \+cl\.extTiB \|\| 0 : 0;/);
+  assert.match(page, /<span class="hint" title="\$\{nf\(tib \* 1024\)\} GiB">\$\{dl \? "" : "% → "\}\$\{nf\(tib, 1\)\} TiB<\/span>/);
+  assert.match(page, /const share = dl \? amt/);
+  assert.match(page, /data-exon="\$\{k\}:\$\{c\}" \$\{on \? "checked" : ""\} \$\{dl \? "disabled" : ""\}> External storage\$\{dl \? " \(no local disks\)" : ""\}/);
+  assert.doesNotMatch(page, /value="100%" disabled/);
+  assert.match(page, /\$\("extGlobal"\)\.style\.display = mode === "all" && anyDisks \? "" : "none";/, "no share slider when every cluster is diskless");
   assert.match(page, /const mgmtNfs = dl && c === 1 && roleOf\(S, k\) !== "wld";/);
   // a diskless management Cluster-1 keeps every protocol (another than NFS v3 means the Converge workflow, which the checks say); the
   // row says NFS v3 is what the VCF Installer deploys
@@ -179,4 +185,17 @@ test("External storage on diskless hosts (r7i): the cluster rows show 100%, the 
   // the Storage card: None disabled with a diskless host type, Service and Protocol stay in use, a line says why
   assert.match(page, /nOpt\.disabled = disk0;/); assert.match(page, /const mode = extModeOf\(S\), none = mode === "none" && !disk0;/);
   assert.match(page, /<p class="hint" id="extDl" hidden/);
+});
+
+test("External storage per cluster is ticked on each cluster, off by default; saved shares still count", () => {
+  const G = [{ id: 1, name: "Apps", include: true, source: "manual", opts: { place: "auto" }, values: { vms: 800, vcpu: 3200, vramGiB: 12800, usedTiB: 300, allocTiB: 300, templTiB: 0 } }];
+  const at = (o: any) => evs.size(S({ extScope: "cluster", extOn: true, extPct: 60, extCl: { 1: { 2: o } } }), G);
+  const legacy = at({ pct: 50 }), ticked = at({ on: true, pct: 50 }), off = at({ on: false, pct: 50 }), none = evs.size(S({ extScope: "cluster", extOn: true, extPct: 60 }), G);
+  assert.ok(legacy.fsxTiB > 0, "a saved share with no tick counts as ticked");
+  assert.equal(ticked.fsxTiB, legacy.fsxTiB); assert.equal(ticked.hosts, legacy.hosts);
+  assert.equal(off.fsxTiB, 0, "unticked keeps its share but uses none of it"); assert.equal(off.hosts, none.hosts);
+  assert.equal(none.fsxTiB, 0, "Chosen clusters turns nothing on by itself");
+  // unticked clusters show only the tick; a first tick starts at 100%
+  assert.match(page, /if \(!on\) return `<span class="row excell" style="gap:4px">\$\{tick\}<\/span>`;/);
+  assert.match(page, /if \(xo\) \{ o\.on = xo\.checked; if \(xo\.checked && !\(\+o\.pct > 0\)\) o\.pct = 100;/);
 });
