@@ -1,0 +1,25 @@
+{
+  "about": "External storage systems a design can use: as a cluster's principal storage or as supplemental datastores. Sizing treats every external principal storage the same way (the capacity the array must present); vSAN ESA uses the hosts' own drives.",
+  "tables": {
+    "protocols": {
+      "source": "Broadcom KB 416270: Supporting all Principal Storage Options in VMware Cloud Foundation 9; VCF blog: VMware Cloud Foundation 9 now ready for all storage",
+      "url": "https://knowledge.broadcom.com/external/article/416270/supporting-all-principal-storage-options.html",
+      "verified": "2026-11-29",
+      "notes": "vcfCreates: VCF can create a domain or add a cluster on it as principal storage (greenfield). The others (iSCSI, NFS v4.1, NVMe over Fabrics) are supported as principal storage only by building the cluster in vSphere and converging (management domain) or importing (workload domain) it. Any of them can be a supplemental datastore. ip: the hosts need a storage VMkernel network. kind: how the sizing engine treats it as principal storage.",
+      "data": {
+        "nfs3":    { "label": "NFS v3",                  "kind": "nfs", "ip": true,  "vcfCreates": true },
+        "fc":      { "label": "VMFS on Fibre Channel",   "kind": "fc",  "ip": false, "vcfCreates": true },
+        "nfs41":   { "label": "NFS v4.1",                "kind": "nfs", "ip": true,  "vcfCreates": false },
+        "iscsi":   { "label": "VMFS on iSCSI",           "kind": "fc",  "ip": true,  "vcfCreates": false },
+        "nvmetcp": { "label": "NVMe over TCP",           "kind": "fc",  "ip": true,  "vcfCreates": false },
+        "nvmefc":  { "label": "NVMe over Fibre Channel", "kind": "fc",  "ip": false, "vcfCreates": false }
+      }
+    },
+    "defaults": {
+      "source": "vCloudOne VCF Design Studio defaults: a starting point, changed per array",
+      "verified": "2026-11-29",
+      "notes": "Data reduction 1.0 means none assumed; usable capacity 0 means not entered (no capacity check). Arrays made for existing NFS or FC clusters use NFS v3 and VMFS on Fibre Channel, the protocols those clusters already had.",
+      "data": { "reduction": 1, "usableTiB": 0, "fromKind": { "nfs": "nfs3", "fc": "fc" } }
+    }
+  }
+}

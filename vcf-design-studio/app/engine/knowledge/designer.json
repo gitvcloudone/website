@@ -1,0 +1,28 @@
+{
+  "about": "VCF Design Studio (VCF 9.1, design from hardware): host templates, Ethernet choices and the network minimums the designer checks.",
+  "tables": {
+    "hostTemplates": {
+      "source": "vCloudOne VCF Design Studio starting points (agreed 2 Dec 2026): typical 2-socket servers, each value from the hardware catalogue; edit them to match the real bill of materials",
+      "verified": "2026-12-02",
+      "notes": "M without local storage has boot devices only: its clusters need external principal storage.",
+      "data": {
+        "S": { "name": "S", "vendor": "intel", "sockets": 2, "cores": 16, "ramGB": 512, "ht": true, "nvme": 4, "nvmeTB": 3.84, "nics": 2, "nicGbps": 25 },
+        "M": { "name": "M", "vendor": "intel", "sockets": 2, "cores": 32, "ramGB": 1024, "ht": true, "nvme": 6, "nvmeTB": 7.68, "nics": 2, "nicGbps": 25 },
+        "L": { "name": "L", "vendor": "intel", "sockets": 2, "cores": 48, "ramGB": 2048, "ht": true, "nvme": 8, "nvmeTB": 7.68, "nics": 2, "nicGbps": 100 },
+        "MX": { "name": "M, no local storage", "vendor": "intel", "sockets": 2, "cores": 32, "ramGB": 1024, "ht": true, "nvme": 0, "nvmeTB": 7.68, "nics": 4, "nicGbps": 25 }
+      }
+    },
+    "ethernet": {
+      "source": "vCloudOne VCF Design Studio choices (agreed 2 Dec 2026): data NICs per host and their speed",
+      "verified": "2026-12-02",
+      "data": [[2, 10], [2, 25], [4, 25], [2, 100], [4, 100]]
+    },
+    "vsanNetwork": {
+      "source": "Broadcom KB 317674: vSAN Health Service, physical NIC link speed meets requirements; VCF blog: Driving down storage costs with lower hardware requirements for vSAN (14 Nov 2025)",
+      "url": "https://knowledge.broadcom.com/external/article/317674/vsan-health-service-hardware-compatibil.html",
+      "verified": "2026-12-02",
+      "notes": "vSAN ESA: at least 10 Gbps aggregated from vSAN 8.0 U3 (25 Gbps before); Broadcom highly recommends 25 Gbps or more for new environments.",
+      "data": { "esaMinGbps": 10, "esaRecommendedGbps": 25 }
+    }
+  }
+}

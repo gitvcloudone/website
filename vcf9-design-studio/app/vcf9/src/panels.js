@@ -1,0 +1,41 @@
+// Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
+// Results panels on the right: what the design holds, cluster by cluster, and every check. Each panel reads the result only.
+                                     
+import { esc, nf } from "./ui.js";
+
+export const summary        = {
+  id: "summary",
+  render: ({ r }) => {
+    const a = r.avgVm, wld = r.clusters.filter(c => c.kind === "wld"), crit = r.warnings.filter(w => w.lvl === "crit").length;
+    return `<section class="card" id="p-summary"><header><h2>Results</h2><span class="hint">VCF 9.1 · design from hardware</span></header>
+    <div class="headline">
+      <div class="tile main"><span class="k">VMs that fit</span><span class="big">${nf(r.vmsWld)}</span><span class="d">in workload domains, each ${a.vcpu} vCPU, ${nf(a.ram)} GiB RAM, ${nf(a.stor)} GiB disk${r.vmsMgmt ? `<br>+ ${nf(r.vmsMgmt)} of room in management domains` : ""}</span></div>
+      <div class="tile"><span class="k">Limited by</span><span class="big" style="font-size:22px">${esc(r.limiter)}</span><span class="d">across workload clusters</span></div>
+      <div class="tile"><span class="k">Hosts</span><span class="big">${nf(r.hosts)}</span><span class="d">${r.fleets.length} fleet${r.fleets.length === 1 ? "" : "s"} · ${nf(r.clusters.length)} clusters · ${nf(wld.length)} for workloads</span></div>
+      <div class="tile"><span class="k">Physical cores</span><span class="big">${nf(r.cores)}</span><span class="d">${nf(r.lic.licCores)} VCF licensed cores (16 per CPU minimum)</span></div>
+      <div class="tile${r.lic.addOnTiB ? " warntile" : ""}"><span class="k">vSAN raw</span><span class="big">${nf(r.lic.rawVsan)} TiB</span><span class="d">${nf(r.lic.entitled)} TiB included (1 TiB per VCF core)${r.lic.addOnTiB ? ` · ${nf(r.lic.addOnTiB)} TiB more to license` : ""}</span></div>
+      <div class="tile${crit ? " warntile" : ""}"><span class="k">Checks</span><span class="big">${crit ? nf(crit) : "OK"}</span><span class="d">${crit ? `must fix · ` : ""}${r.warnings.filter(w => w.lvl === "warn").length} to review</span></div>
+    </div></section>`;
+  },
+};
+
+export const clusterTable        = {
+  id: "clusters",
+  render: ({ r }) => `<section class="card" id="p-clusters"><header><h3>Clusters</h3><span class="hint">usable figures are after HA spares, memory reserve and vSAN policy</span></header>
+    <div class="tablewrap"><table><thead><tr><th>Cluster</th><th class="n">Hosts</th><th>Host type</th><th>Storage</th><th class="n">Management vCPU</th><th class="n">vSAN usable TiB</th><th class="n">VMs</th><th>Limited by</th></tr></thead><tbody>
+    ${r.fleets.map(f => `<tr class="tot"><td colspan="8"><b>${esc(f.name)}</b> · ${nf(f.hosts)} hosts · ${esc(f.profile)}</td></tr>`
+      + r.clusters.filter(c => r.fleets[c.fleet].id === f.id).map(c => `<tr data-row="${esc(c.id)}"><td><b>${esc(c.name)}</b><br><span class="hint">${esc(c.domain)}</span></td>
+        <td class="n">${nf(c.hosts)}${c.short ? `<br><span class="pill crit" title="This cluster needs ${c.need} hosts">needs ${nf(c.need)}</span>` : ""}</td><td>${esc(c.hostType)}</td>
+        <td>${esc(c.storage)}<br><span class="hint">${esc(c.protection)}${c.protBelow ? " (below policy)" : ""}</span></td>
+        <td class="n">${nf(c.mgmt.vcpu)}</td><td class="n">${c.vsan ? nf(c.usableTiB, 1) : "–"}</td><td class="n">${nf(c.vms)}</td>
+        <td>${esc(c.limiter)}<br><span class="hint">CPU ${nf(c.by.cpu)} · RAM ${nf(c.by.ram)}${c.vsan ? ` · storage ${nf(c.by.stor)}` : ""}</span></td></tr>`).join("")).join("")}
+    </tbody></table></div>
+    <details><summary class="hint">Management appliances by cluster</summary>${r.clusters.filter(c => c.mgmt.items.length).map(c => `<h3 class="sub">${esc(c.name)}</h3><div class="tablewrap"><table><thead><tr><th>Appliance</th><th class="n">vCPU</th><th class="n">RAM GB</th><th class="n">Disk GB</th></tr></thead><tbody>${c.mgmt.items.map(i => `<tr><td>${esc(i.name)}</td><td class="n">${nf(i.vcpu)}</td><td class="n">${nf(i.ram)}</td><td class="n">${nf(i.disk)}</td></tr>`).join("")}</tbody></table></div>`).join("")}</details>
+  </section>`,
+};
+
+export const checksPanel        = {
+  id: "checks",
+  render: ({ r }) => `<section class="card" id="p-checks"><header><h3>Checks</h3><span class="hint">VCF 9.1 limits and Broadcom guidance</span></header>
+    <ul class="warns">${r.warnings.map(w => `<li class="${w.lvl}">${esc(w.t)}</li>`).join("") || "<li>No issues found.</li>"}</ul></section>`,
+};

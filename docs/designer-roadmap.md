@@ -18,7 +18,7 @@ every change, and merge only when David says so.
 | 3 | Sizing policies (shared engine) | EVS, VMC, VCF | Part 1 done 1 Dec: built-ins, library, import/export, global policy. Part 2 (EVS) done 1 Dec: policies per fleet, domain and cluster. Next: per-cluster vSAN override, VMC (SDDC, cluster) |
 | 4 | Deployment workbook (IP plan, DNS, routing) | EVS | Planned |
 | 5 | Disaster recovery | EVS | Later; step 2 must leave room for it |
-| 6 | VCF Design Studio (VCF 9.1) from the EVS components | VCF | Planned 2 Dec, branch vcf9-design-studio |
+| 6 | VCF Design Studio (VCF 9.1) from the EVS components | VCF | Part 1 built 2 Dec on branch vcf9-design-studio (page, cards, design file, operations, Hardware, Sizing policy, Fleet design); parts 2 and 3 next |
 
 Each step: its own pull request, tests (saved sizings keep their numbers), a browser check at desktop and phone width,
 Excel, Word and PDF export checks, change logs and docs updated, screenshots to David before merging.
@@ -308,6 +308,17 @@ Pull requests, each with tests, light and dark and phone checks, and screenshots
 1. Page, card list, design file, Hardware and Fleet design with capacity and limits.
 2. Storage (all options, stretched, fault domains) and Licensing.
 3. Network diagram (leaf/spine), report and exports.
+
+Decided 2 Dec, later: the network card's topology is a choice: single rack, leaf/spine with Layer 3 at the leaf (default for more than
+one rack), leaf/spine with Layer 2 to the spine, or three-tier; dedicated NSX Edge racks and stretched across two sites are add-ons that
+change the drawing. vSAN ESA networking: Broadcom's minimum is 10 Gbps aggregated (vSAN 8.0 U3 and later) and it highly recommends 25
+GbE or faster (KB 317674), so 10 GbE is a warning, not blocked. Every change to a design is an operation (`vcf9/src/ops.ts`), so the
+AI-assist card David plans in front of the designer builds a design the same way a user does; the engine decides every number.
+
+Part 1 (2 Dec): `vcf9/src` (TypeScript, built into `vcf9-design-studio/app/`) on the tested VCF engine in `engine/src`. Cards:
+Project, Hardware (S, M, L, M without local storage; editable; copy; default), Sizing policy (global policy and its values, the
+average VM), VCF fleet design (fleets, instances, management and workload domains, clusters; names by level; policy per fleet,
+domain and cluster). Panels: results, clusters with management appliances, checks. Undo, autosave in the browser, design files.
 
 ## Proposed, not yet decided
 

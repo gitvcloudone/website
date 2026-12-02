@@ -1,0 +1,16 @@
+/* VCF Design Studio's own styles, on top of designer.css (the EVS designer's components) and the site theme. */
+h1 .by { font: 500 13px var(--body); color: var(--muted); text-transform: none; letter-spacing: 0; margin-left: 6px; }
+#status { max-width: 520px; }
+#status.bad { color: var(--crit); font-weight: 600; }
+.hwhosts { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+.hwcard { cursor: default; display: grid; gap: 8px; }
+.hwcard .hwgrid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px 10px; }
+.hwcard .hwgrid > label.f { font-size: 12px; }
+.instb { display: grid; gap: 10px; padding-top: 4px; }
+.instb + .instb { border-top: 1px dashed var(--line); padding-top: 12px; }
+.envb { display: grid; gap: 8px; }
+.envb > .grid { grid-template-columns: minmax(0, 320px); }
+.fhosts .cc.big > b.big { font-size: 26px; line-height: 1.1; }
+.polvals summary { cursor: pointer; }
+#results .tablewrap table td { vertical-align: top; }
+@media (max-width: 620px) { .hwcard .hwgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

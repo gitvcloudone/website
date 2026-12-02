@@ -1,0 +1,168 @@
+// Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
+// Every change to a design is an operation: add, remove or update something named by its id. The cards send these; an import or the
+// AI assistant (later, as a card in front of the designer) sends the same ones, so whatever builds a design goes through the same checks
+// and the engine recalculates every number. apply() never changes the design it's given.
+//   { op: "add", kind: "fleet" }                                 a new fleet with its first instance and management domain
+//   { op: "add", kind: "instance", to: "<fleet id>" }            an additional VCF instance (its own management domain)
+//   { op: "add", kind: "domain", to: "<instance id>", hosts }    a workload domain with one cluster
+//   { op: "add", kind: "cluster", to: "<domain id>", hosts, hostType }
+//   { op: "add", kind: "hostType", template: "S" | "M" | "L" | "MX", from: "<host type id>" (a copy) }
+//   { op: "remove", id }                                         a fleet, instance, workload domain, cluster or unused host type
+//   { op: "update", id, values }                                 fields of the project, avgVm, policy, settings or anything by id
+import { fixHw } from "../../engine/src/hardware.js";
+                                                                   
+import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf } from "./design.js";
+
+                
+                                
+                                               
+                                                             
+                                                                                 
+                                                                     
+                                
+                                                                  
+
+                                                                              
+
+/** hosts in one cluster: a whole number from 1 to 96 (the vSphere cluster maximum); the checks say when it's below a minimum */
+export const HOSTS_MAX = 96;
+const int = (v         , lo        , hi        ) => { const n = Math.round(Number(v)); return isFinite(n) ? Math.min(hi, Math.max(lo, n)) : null; };
+const num = (v         , lo        , hi        ) => { const n = Number(v); return v !== "" && v !== null && isFinite(n) ? Math.min(hi, Math.max(lo, n)) : null; };
+const str = (v         , n = 80) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+/** allowed range of each policy value */
+export const POLICY_LIMITS                                   = { cpuRatio: [0.5, 32], cpuUtil: [1, 100], htWeight: [0, 100], cpuHeadroom: [0, 90], ramRatio: [1, 4], memUtil: [1, 100],
+  memReserve: [0, 50], memFill: [10, 100], vmOverhead: [0, 50], growth: [0, 500], haSpare: [0, 4], vsanSlack: [0, 60], compression: [1, 4] };
+const PROFILES_OK = ["Auto", "Simple", "HA Small", "HA Medium", "HA Large"];
+
+/** a policy assignment, checked: full values for every key (missing ones from the given defaults), or null to inherit */
+export function checkPolicy(p         , base                         )                      {
+  if (!p || typeof p !== "object") return null;
+  const q = p                         , v = (q.values && typeof q.values === "object" ? q.values : {})                           ;
+  const values                         = {};
+  for (const k of POLICY_KEYS) { const x = k in v ? v[k] : base[k]; values[k] = typeof x === "number" || typeof x === "string" || typeof x === "boolean" ? x : base[k]          ; }
+  return { id: str(q.id, 60) || "custom", name: str(q.name, 60) || "Custom", ver: Number(q.ver) || 1, tier: q.tier === "off" || q.tier === "on" ? q.tier : "allowed", values };
+}
+
+export function apply(design        , ops      )          {
+  const d         = JSON.parse(JSON.stringify(design)), errors           = [], added           = [];
+  for (const o of ops) {
+    const e = one(d, o, added); if (e) errors.push(e);
+  }
+  return { design: d, errors, added };
+}
+
+function one(d        , o    , added          )                {
+  if (o.op === "add") {
+    if (o.kind === "fleet") { const f = newFleet(d); d.fleets.push(f); added.push(f.id); return null; }
+    if (o.kind === "hostType") {
+      const src = o.from ? d.hostTypes.find(h => h.id === o.from) : null;
+      if (o.from && !src) return `No host type ${o.from} to copy.`;
+      if (!src && !(o.template && TEMPLATES[o.template])) return `Unknown host template ${o.template}.`;
+      const id = uid(d, "h"), h            = src ? { ...src, id, name: `${src.name} copy`.slice(0, 60) } : fromTemplate(o.template , id);
+      d.hostTypes.push(h); added.push(id); return null;
+    }
+    const w = find(d, o.to);
+    if (o.kind === "instance") { if (!w || w.inst) return `No fleet ${o.to}.`; const i = newInstance(d); w.fleet.instances.push(i); added.push(i.id); return null; }
+    if (o.kind === "domain") {
+      if (!w || !w.inst || w.dom) return `No instance ${o.to}.`;
+      const x = newDomain(d, "wld", int(o.hosts, 1, HOSTS_MAX) || 4); w.inst.domains.push(x); added.push(x.id); return null;
+    }
+    if (o.kind === "cluster") {
+      if (!w || !w.dom || w.cl) return `No domain ${o.to}.`;
+      if (o.hostType && !d.hostTypes.some(h => h.id === o.hostType)) return `No host type ${o.hostType}.`;
+      const c = newCluster(d, int(o.hosts, 1, HOSTS_MAX) || 4, o.hostType); w.dom.clusters.push(c); added.push(c.id); return null;
+    }
+    return "Unknown kind.";
+  }
+  if (o.op === "remove") {
+    const h = d.hostTypes.findIndex(x => x.id === o.id);
+    if (h >= 0) {
+      if (d.hostTypes.length === 1) return "A design needs at least one host type.";
+      // clusters on the default host type count too
+      if (walk(d).some(x => hostTypeOf(d, x.cl).id === o.id)) return `Host type ${d.hostTypes[h].name} is used by a cluster.`;
+      d.hostTypes.splice(h, 1); if (d.defaultHost === o.id) d.defaultHost = d.hostTypes[0].id; return null;
+    }
+    const w = find(d, o.id); if (!w) return `Nothing with id ${o.id}.`;
+    if (w.cl) { if (w.dom .clusters.length === 1) return "A domain needs at least one cluster: remove the domain instead."; w.dom .clusters.splice(w.ci , 1); return null; }
+    if (w.dom) { if (w.dom.kind === "mgmt") return "The management domain is its instance's: remove the instance instead."; w.inst .domains.splice(w.di , 1); return null; }
+    if (w.inst) { if (w.ii === 0) return "The first instance holds the fleet's management: remove the fleet instead."; w.fleet.instances.splice(w.ii , 1); return null; }
+    if (d.fleets.length === 1) return "A design needs at least one fleet."; d.fleets.splice(w.fi, 1); return null;
+  }
+  // update
+  const v = o.values || {}, base = d.policy ? d.policy.values : {};
+  const pol = (k        ) => k in v ? (v[k] === null ? null : checkPolicy(v[k], base)) : undefined;
+  if (o.id === "project") { if ("customer" in v) d.project.customer = str(v.customer); if ("notes" in v) d.project.notes = String(v.notes ?? "").slice(0, 4000); return null; }
+  if (o.id === "avgVm") {
+    for (const [k, lo, hi] of [["vcpu", 1, 768], ["ram", 0.5, 24576], ["stor", 0, 1e6]]         ) if (k in v) { const x = num(v[k], lo, hi); if (x === null) return `avgVm.${k}: not a number.`; d.avgVm[k] = x; }
+    return null;
+  }
+  if (o.id === "policy") {
+    // set: change single values of the global policy (it keeps its name, and the card says it's edited)
+    if (v.set && typeof v.set === "object") {
+      for (const [k, x] of Object.entries(v.set                           )) {
+        if (!POLICY_KEYS.includes(k)) return `policy.${k}: not a policy value.`;
+        if (k === "protection") { if (!["auto", "raid1", "raid5", "raid6"].includes(String(x))) return "policy.protection: auto, raid1, raid5 or raid6."; d.policy.values[k] = String(x); continue; }
+        const lim = POLICY_LIMITS[k] || [0, 1e6], y = num(x, lim[0], lim[1]); if (y === null) return `policy.${k}: not a number.`; d.policy.values[k] = y;
+      }
+      return null;
+    }
+    const p = checkPolicy(v.policy ?? v, d.policy.values); if (!p) return "policy: not a policy."; d.policy = p; return null;
+  }
+  if (o.id === "settings") {
+    if ("defaultHost" in v) { if (!d.hostTypes.some(h => h.id === v.defaultHost)) return `No host type ${v.defaultHost}.`; d.defaultHost = String(v.defaultHost); }
+    if ("mgmtRatio" in v) { const x = num(v.mgmtRatio, 1, 8); if (x !== null) d.mgmtRatio = x; }
+    return null;
+  }
+  const h = d.hostTypes.find(x => x.id === o.id);
+  if (h) {
+    const nx                          = { ...h };
+    for (const k of ["name", "vendor", "sockets", "cores", "ramGB", "ht", "nvme", "nvmeTB"]) if (k in v) nx[k] = k === "name" ? str(v.name, 60) : k === "vendor" ? v.vendor : k === "ht" ? !!v.ht : Number(v[k]);
+    const fx = fixHw(nx), out            = { ...fx, id: h.id, nics: h.nics, nicGbps: h.nicGbps, ...(h.template ? { template: h.template } : {}) };
+    if ("nics" in v || "nicGbps" in v) {
+      const n = Number(v.nics ?? h.nics), g = Number(v.nicGbps ?? h.nicGbps);
+      if (!ETHERNET.some(([a, b]) => a === n && b === g)) return `${n} × ${g} GbE isn't one of the Ethernet choices.`;
+      out.nics = n; out.nicGbps = g;
+    }
+    Object.assign(h, out); return null;
+  }
+  const w = find(d, o.id); if (!w) return `Nothing with id ${o.id}.`;
+  if (w.cl) {
+    if ("hosts" in v) { const x = int(v.hosts, 1, HOSTS_MAX); if (x === null) return "hosts: not a number."; w.cl.hosts = x; }
+    if ("hostType" in v) { if (v.hostType && !d.hostTypes.some(x => x.id === v.hostType)) return `No host type ${v.hostType}.`; if (v.hostType) w.cl.hostType = String(v.hostType); else delete w.cl.hostType; }
+    if ("tier" in v) { if (v.tier) w.cl.tier = true; else delete w.cl.tier; }
+    const p = pol("policy"); if (p !== undefined) { if (p) w.cl.policy = p; else delete w.cl.policy; }
+    return null;
+  }
+  if (w.dom) {
+    if ("name" in v) { const s = str(v.name, 40); if (s) w.dom.name = s; else delete w.dom.name; }
+    const p = pol("policy"); if (p !== undefined) { if (p) w.dom.policy = p; else delete w.dom.policy; }
+    return null;
+  }
+  if (w.inst) {
+    if ("name" in v) { const s = str(v.name, 40); if (s) w.inst.name = s; else delete w.inst.name; }
+    if ("profile" in v) { if (v.profile && !PROFILES_OK.includes(String(v.profile))) return `Unknown profile ${v.profile}.`; if (v.profile && v.profile !== "Auto") w.inst.profile = String(v.profile); else delete w.inst.profile; }
+    return null;
+  }
+  if ("name" in v) { const s = str(v.name, 40); if (s) w.fleet.name = s; else delete w.fleet.name; }
+  if ("profile" in v) { if (!PROFILES_OK.includes(String(v.profile))) return `Unknown profile ${v.profile}.`; w.fleet.profile = String(v.profile); }
+  if ("logs" in v) w.fleet.logs = !!v.logs;
+  if ("automation" in v) w.fleet.automation = !!v.automation;
+  const p = pol("policy"); if (p !== undefined) { if (p) w.fleet.policy = p; else delete w.fleet.policy; }
+  return null;
+}
+
+/** A saved design or file: checked and brought to this version. Unknown or broken input gives a new design and says why. */
+export function load(raw         , fresh              )                                   {
+  const x = raw                          ;
+  if (!x || typeof x !== "object" || x.format !== "vcf9-design-studio") return { design: fresh(), note: "Not a VCF Design Studio design file." };
+  if (!(Number(x.formatVersion) >= 1)) return { design: fresh(), note: "This design file has no version." };
+  if (Number(x.formatVersion) > 1) return { design: fresh(), note: "This design file is from a newer version of VCF Design Studio." };
+  const d = fresh(), n = JSON.parse(JSON.stringify(x))          ;
+  // shape checks: anything missing comes from a new design
+  const out         = { ...d, ...n, project: { ...d.project, ...(n.project || {}) }, avgVm: { ...d.avgVm, ...(n.avgVm || {}) },
+    policy: checkPolicy(n.policy, d.policy.values) || d.policy };
+  if (!Array.isArray(out.hostTypes) || !out.hostTypes.length) out.hostTypes = d.hostTypes;
+  if (!Array.isArray(out.fleets) || !out.fleets.length) out.fleets = d.fleets;
+  out.nextId = Math.max(Number(n.nextId) || 1, d.nextId);
+  return { design: out, note: "" };
+}
