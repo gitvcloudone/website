@@ -146,6 +146,12 @@ function designBlocks(design, S) {
     fig("topology", "Topology: each fleet, its management domains and workload domains (one EVS environment each), their clusters and NSX Edge pairs."),
     table(["Fleet", "Domain", "VPC", "Region", "Role", "Profile", "vCenter", "NSX Manager", "Hosts", "Clusters", "NSX Edges"], D.map(d => [d.fleetName || `Fleet ${d.fleet}`, d.name, d.vpc || `VPC ${d.k}`, d.region || "–",
       d.role === "wld" ? `workload domain of ${en(d.owner)}` : d.role === "first" ? "fleet and instance management" : "additional instance", d.profile || "–", d.vc || "–", d.nsx || "–", nf(d.hosts), nf(d.clusters), d.edges]), [8, 9]),
+    // site placement: each site's domains, region and who manages them
+    ...((design.sites || []).length ? [
+      p(`Design decision: workload placed by site. ${design.sites.map(x => `${x.label} runs ${x.place === "site:mgmt" ? "in the fleet's management domain" : x.place === "site:fleet" ? "as a fleet of its own" : x.mgmt === "instance" ? "in a separate VCF instance of the fleet, with its own management domain" : "in workload domains managed from the fleet's management domain"}${x.region ? ` (${x.region})` : ""}${x.mgmtAuto ? ", chosen automatically by geography" : ""}.`).join(" ")}`),
+      ...design.sites.filter(x => x.place === "site:own" && x.mgmt === "same" && x.far).map(x => p(`Risk: ${x.label} is in another geography but managed from the fleet's management domain. Its vCenter, NSX Manager and operations depend on the cross-region link, and VCF Operations needs a collector within 50 ms of them. Mitigation: a separate instance in ${x.region || "its region"}, or a collector there and a resilient link.`)),
+      table(["Site", "Workload groups", "Placement", "Region", "Managed by", "Domains"], design.sites.map(x => [x.label, x.groups.join(", "), x.place === "site:mgmt" ? "Management domain" : x.place === "site:fleet" ? "New fleet" : "Own workload domains", x.region || "–",
+        x.place === "site:mgmt" ? "Fleet management" : x.place === "site:fleet" ? "Its own fleet" : (x.mgmt === "instance" ? "Separate instance" : "Fleet's management domain") + (x.mgmtAuto ? " (Auto)" : ""), x.domains.join(", ")]))] : []),
     // sizing policies by fleet, domain and cluster: each domain's, and every assigned policy's values and where it applies
     ...(D.some(d => d.policy) ? [table(["Domain", "Sizing policy"], D.map(d => [d.name, d.policy || "–"]))] : []),
     ...((design.policies || []).length ? [
