@@ -16,6 +16,7 @@ every change, and merge only when David says so.
 | 1 | Average VM size default and blank boxes | EVS, VMC | Done 1 Dec |
 | 2 | VCF fleet design card (shared component) | EVS (VCF later) | Done 1 Dec (#67 names, #68 card, #69 Auto, Place in and slots) |
 | 3 | Sizing policies (shared engine) | EVS, VMC, VCF | Part 1 done 1 Dec: built-ins, library, import/export, global policy. Part 2 (EVS) done 1 Dec: policies per fleet, domain and cluster. Next: per-cluster vSAN override, VMC (SDDC, cluster) |
+| 3b | Site placement: each RVTools site in its own fleet, domains and region | EVS | In progress 2 Dec |
 | 4 | Deployment workbook (IP plan, DNS, routing) | EVS | Planned |
 | 5 | Disaster recovery | EVS | Later; step 2 must leave room for it |
 | 6 | VCF Design Studio on the shared pieces | VCF | After steps 2 and 3 |
@@ -265,6 +266,38 @@ everything, so the workbook is for EVS.
   prefix; ASNs; NTP and DNS servers. Until set, values are marked as examples.
 - Before building, check AWS's EVS guide for exactly which DNS records and inputs AWS requires before creating an
   environment, and match the Broadcom Planning and Preparation Workbook where it applies.
+
+## Step 3b: site placement (agreed 2 Dec)
+
+Five RVTools files are often five sites, each with its own vCenter. Auto spreads every group over workload domains; site
+placement lets one site run in the fleet management domain and give each other site workload domains of its own, in its
+own region, spilling past the 32-host limit into more domains of that site.
+
+Decisions:
+1. **Place in** (each workload group) gains: *Fleet n · Management domain* (the fleet's first EVS environment; anything over
+   the limit spills into more domains of this site in the same region), *Fleet n · Own workload domains* (as many domains as
+   the site needs, up to 32 hosts each, shared with no other group) and *New fleet* (the site gets a fleet of its own: a
+   management domain in its region, then its own domains). Auto stays the default. The existing "EVS environment n" choices
+   stay for fine control.
+2. Each site picks its **region** (default: the project's).
+3. **Management** of a site's own domains is the customer's choice:
+   - *Same instance*: WLDs whose vCenter and NSX Manager run in the fleet's management domain.
+   - *Separate instance in this fleet*: its own management domain (4 hosts) in its region, joined to the fleet.
+   - *Own fleet*: the same as New fleet.
+   Auto default by geography: same geography as the fleet management site (Americas, Europe, Asia Pacific, Middle East and
+   Africa; a data file, since AWS publishes no official inter-region latency) is same instance, another geography is separate
+   instance. Same instance across geographies gets a warning and becomes a decision with a risk in the report.
+4. Placement is stored by **fleet and domain**, not by environment number, so adding fleets or domains doesn't move a site.
+   The engine lays the sites out (management site and same-instance sites after the fleet's first environment, then
+   Auto workload, then separate instances, then new fleets) and adds domains until no site spills into another's.
+5. Domains are named after the site (for example `f1-wld-vcenter02-01`); names can still be changed on the fleet card.
+6. **DR** (step 5): each site gets a Purpose (Production now; "Recovery site for …" later). A recovery site needs its own
+   instance or fleet, never management from the site it protects. Protect to will point at a site's domains.
+7. Sources to cite in the designer: Broadcom's VCF 9.0 multi-region blueprints (Blueprint 4: VCF Fleet with Multiple Sites
+   Across Multiple Regions; Blueprint 5). Confirmed so far: the VCF Operations collector needs 50 ms or less to vCenter and
+   NSX Manager and up to 300 ms to VCF Operations (VCF 9.0 fleet latency diagram), so a remote region managed from the
+   fleet site needs a collector there. Check the remaining limits before citing them.
+8. VMC keeps "SDDC n (new)"; site placement is EVS only unless David asks.
 
 ## Step 5: disaster recovery (EVS, later)
 
