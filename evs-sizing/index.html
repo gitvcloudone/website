@@ -68,15 +68,19 @@ input[type=number], input[type=text], select, textarea {
   font: 14px var(--mono); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; width: 100%; }
 input[type=text], textarea { font-family: var(--body); }
 .advl { display: grid; gap: 0; }
-.advh, .advr { display: grid; grid-template-columns: minmax(0, 1fr) 170px 190px 74px; gap: 4px 10px; align-items: center; padding: 5px 0; }
+.advr { display: grid; gap: 6px; padding: 8px 0; }
+.advr .cn { font-size: 13px; line-height: 1.45; }
+.advr .cs { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: end; }
+.advr .cc { display: grid; gap: 2px; font-size: 11.5px; color: var(--muted); min-width: 0; }
+.advr .cc > select { width: 190px; max-width: 100%; }
+.advr .cc .excell { display: flex; gap: 4px; }
 .advh { color: var(--muted); font-size: 11.5px; font-weight: 500; border-bottom: 1px solid var(--line); }
 .advr { border-bottom: 1px solid var(--line); font-size: 13px; }
 .advr select { width: 100%; font-family: var(--body); }
 .advr input[type=number] { width: 70px; }
-.advx .advh, .advx .advr { grid-template-columns: minmax(0, 1fr) 150px 170px minmax(150px, 260px) 74px; }
 select.polsel { max-width: 100%; min-width: 0; }
 .grid > label.toggle.gridtoggle { align-self: end; min-height: 38px; display: flex; align-items: center; }
-.advr label.tiercl { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; color: var(--muted); margin-top: 3px; }
+.advr label.tiercl { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; color: var(--muted); min-height: 34px; }
 .fleetctl label.toggle { align-self: end; min-height: 38px; display: flex; align-items: center; }
 .advr select[data-exsvc], .advr select[data-exproto] { width: auto; flex: 1 1 0; min-width: 0; }
 .excell { flex-wrap: nowrap; min-width: 0; }
@@ -94,7 +98,7 @@ select.polsel { max-width: 100%; min-width: 0; }
 input.ename { font: inherit; font-weight: 600; width: 13em; max-width: 100%; padding: 2px 6px; }
 .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; white-space: nowrap; }
 #azsel select.ovr, #azsel input.ovr { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-soft); }
-@media (max-width: 620px) { .advh { display: none; } .advr, .advx .advr { grid-template-columns: 1fr 1fr; } .advr > span:first-child { grid-column: 1 / -1; } .advr > .excell { grid-column: 1 / -1; flex-wrap: wrap; } }
+@media (max-width: 620px) { .advh { display: none; } .advr .cc { flex: 1 1 100%; } .advr .cc > select { width: 100%; } .advr > .excell { grid-column: 1 / -1; flex-wrap: wrap; } }
 .hostcard .perf { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .hostcard .perf input { width: 70px; padding: 2px 6px; height: 28px; }
 input:focus-visible, select:focus-visible, button:focus-visible, textarea:focus-visible, .hostcard:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -3298,9 +3302,12 @@ function advClusters(r, k, x, budget, dh) {
     if (!cl) return "<span></span>";
     return `<span class="hint">${cl.policy ? esc(polLabel(cl.policy)) : cl.share > 1e-9 && !cl.pin ? `${esc(polGlobalName())}, global (placed automatically)` : `${esc(polGlobalName())}, global`}</span>`;
   };
-  return `<div class="strun advl${exC ? " advx" : ""}"><div class="advh"><span>Cluster</span><span>Host type</span><span>Sizing policy</span>${exC ? "<span>External storage</span>" : ""}<span>Hosts</span></div>` + nums.map(c => {
+  // each cluster: its name and summary on one line, then its settings, each labelled, wrapping to the card's width (Dec 2026: the
+  // five-column grid squeezed the cluster name to nothing once external storage per cluster added a column)
+  const cc = (lab, html) => html && html !== "<span></span>" ? `<label class="cc"><span>${lab}</span>${html}</label>` : "";
+  return `<div class="strun advl">` + nums.map(c => {
     const cl = x.clusters[c - 1];
-    if (!cl) return `<div class="advr"><span><b>${CN(k, c)}</b><br><span class="hint" style="color:var(--warn)">not in the current plan</span></span>${hostSel(c)}${polCell(c, null)}${exC ? "<span></span>" : ""}<button type="button" class="link" data-stclr="${k}:${c}">Clear</button></div>`;
+    if (!cl) return `<div class="advr"><div class="cn"><b>${CN(k, c)}</b> · <span class="hint" style="color:var(--warn)">not in the current plan</span> <button type="button" class="link" data-stclr="${k}:${c}">Clear</button></div><div class="cs">${cc("Host type", hostSel(c))}${cc("Sizing policy", polCell(c, null))}</div></div>`;
     const c1 = c === 1, on = c1 && x.stretched || cl.stretched, pick = sel.includes(c);
     const what = hb ? `${nf(cl.vms)} VMs` : c1 ? (x.appliance === "wld" ? "workloads + NSX Edges" : cl.role === "mgmt" ? "management" : "management + workloads") : esc(cl.groups.join(", ") || "workload");
     const sz = `${nf(cl.total)} hosts${cl.stretched ? ` (${nf(cl.total / 2)} | ${nf(cl.total / 2)})` : ""}${cl.setHosts ? (cl.total > cl.setHosts ? `, set ${cl.setHosts}, needs ${cl.total}` : ", set") : ""} · ${cl.atMin ? "minimum" : (cl.limiter === "RAM" ? "memory" : cl.limiter === "VMs" ? "VMs per host" : (cl.limiter || "").toLowerCase())}`;
@@ -3309,7 +3316,8 @@ function advClusters(r, k, x, budget, dh) {
     const tierBox = !S.tierOn ? "" : th && th.diskless ? `<br><span class="hint">no local NVMe: no memory tiering</span>`
       : `<br><label class="tiercl"${tm !== "allowed" ? ` title="${tm === "off" ? "Off" : "On"} in the ${esc(cl.policy ? cl.policy.name : S.policyName || "current")} policy"` : ""}><input type="checkbox" data-tiercl="${k}:${c}" ${(tm === "on" || (tm !== "off" && tv.includes(c))) ? "checked" : ""} ${tm !== "allowed" ? "disabled" : ""}> NVMe memory tiering${tm === "off" ? " (off in its policy)" : tm === "on" ? " (on in its policy)" : ""}</label>`;
     const below = cl.protBelow ? `<br><span class="pill warn" title="The policy asks for ${esc(cl.protBelow)}, which needs ${cl.protNeeds} or more hosts">Below policy: ${esc(cl.prot)}</span>` : "";
-    return `<div class="advr"><span><b>${CN(k, c)}</b> · ${sz}<br><span class="hint">${what}</span>${below}${tierBox}</span>${hostSel(c)}${polCell(c, cl)}${extCell(c)}${hb ? `<span class="hint">${nf(cl.set)} (layout)</span>` : sgField(c)}</div>`;
+    return `<div class="advr"><div class="cn"><b>${CN(k, c)}</b> · ${sz} · <span class="hint">${what}</span>${below.replace("<br>", " ")}</div>
+      <div class="cs">${cc("Host type", hostSel(c))}${cc("Sizing policy", polCell(c, cl))}${exC ? cc("External storage", extCell(c)) : ""}${hb ? "" : cc("Hosts", sgField(c))}${tierBox ? `<span class="cc">${tierBox.replace("<br>", "")}</span>` : ""}</div></div>`;
   }).join("") + `</div>`;
 }
 // Stretched clusters, picked per environment from the clusters this sizing builds. Cluster-1 is always stretched in a stretched environment.
