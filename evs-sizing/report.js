@@ -146,6 +146,11 @@ function designBlocks(design, S) {
     fig("topology", "Topology: each fleet, its management domains and workload domains (one EVS environment each), their clusters and NSX Edge pairs."),
     table(["Fleet", "Domain", "VPC", "Region", "Role", "Profile", "vCenter", "NSX Manager", "Hosts", "Clusters", "NSX Edges"], D.map(d => [d.fleetName || `Fleet ${d.fleet}`, d.name, d.vpc || `VPC ${d.k}`, d.region || "–",
       d.role === "wld" ? `workload domain of ${en(d.owner)}` : d.role === "first" ? "fleet and instance management" : "additional instance", d.profile || "–", d.vc || "–", d.nsx || "–", nf(d.hosts), nf(d.clusters), d.edges]), [8, 9]),
+    // sizing policies by fleet, domain and cluster: each domain's, and every assigned policy's values and where it applies
+    ...(D.some(d => d.policy) ? [table(["Domain", "Sizing policy"], D.map(d => [d.name, d.policy || "–"]))] : []),
+    ...((design.policies || []).length ? [
+      p(`Design decision: sizing policies by fleet, domain and cluster. The lowest level wins (cluster, then domain, then fleet). ${design.hostMode ? "Each cluster is sized with its policy." : "A domain's or fleet's policy sizes the workload placed in that domain (Place in) and its Cluster-1; workload placed automatically keeps the global policy, so a cluster never mixes policies."} Everything else uses the global ${design.globalPolicy || ""} policy.`),
+      table(["Sizing policy", "Applied to", "CPU", "Memory", "HA", "vSAN ESA", "Memory tiering", "Growth"], design.policies.map(q => [q.name, q.where, q.cpu, q.mem, q.ha, q.vsan, q.tier, q.growth]))] : []),
     ...(nW ? [p("Design decision: workload domains in their own EVS environments. Their hosts reach the owning instance's vCenter and NSX Manager across VPCs through the Transit Gateway (VPC peering isn't supported). Amazon EVS documentation doesn't describe this layout, so confirm it with AWS and Broadcom.")] : []),
     ...(design.fed ? design.fed.sets.map(q => p(q.active ? `Design decision: NSX Federation of the ${q.label} (${q.locations.map(l => l.name).join(", ")}), with the Global Manager active in ${en(q.active)} and standby ${q.standby > 0 ? `in ${en(q.standby)}` : "in another site"}, for multi-site networking and disaster recovery at the NSX layer (EVS can't stretch the VLAN underlay between environments). Broadcom federates only domains of the same type: management domains with management domains, workload domains with workload domains.${q.shared ? " Workload domains that share an NSX Manager are one location." : ""}` : `NSX Federation of the ${q.label}: this design has no workload domain to federate.`)) : []),
     p(`NSX: workload domain NSX Managers are ${S.wldNsx === "shared" ? "shared per instance" : "dedicated per workload domain"}. Every NSX Edge pair is active/standby on its own Tier-0, up to 10 pairs per environment (two VPC Route Server endpoints with 20 BGP sessions each). Workloads run on NSX overlay networks only; there is no distributed, Edge-less connectivity on EVS.`),
@@ -172,7 +177,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
   NM = (design && design.names) || []; const DB = designBlocks(design, S);
   const h = r.host, inc = groups.filter(g => g.include), w = r.workload;
   const lim = LIMIT[r.limiter] || r.limiter;
-  const role = (c, i) => (c.role === "mgmt" ? "Cluster-1 (management only)" : c.role === "shared" ? "Cluster-1 (management + workloads)" : `Cluster-${i + 1}`) + (c.hostId ? ` · ${c.hostId}` : "") + (c.dr ? " · DR replica" : "") + (c.stretched ? " · stretched" : r.stAny ? " · single AZ" : "") + (c.setHosts ? " · set hosts" : "");
+  const role = (c, i) => (c.role === "mgmt" ? "Cluster-1 (management only)" : c.role === "shared" ? "Cluster-1 (management + workloads)" : `Cluster-${i + 1}`) + (c.hostId ? ` · ${c.hostId}` : "") + (c.dr ? " · DR replica" : "") + (c.stretched ? " · stretched" : r.stAny ? " · single AZ" : "") + (c.setHosts ? " · set hosts" : "") + (c.policy ? ` · ${c.policy.name} policy` : "");
   const storPct = S.storPct !== undefined && isFinite(+S.storPct) ? Math.min(100, Math.max(0, +S.storPct)) : (S.storageBasis === "allocated" ? 100 : 0);
   const stor = (x) => x.usedTiB + (x.allocTiB - x.usedTiB) * storPct / 100;
   const stList = r.sddcs.map((x, i) => x.stretched ? `${en(i + 1)} ${x.clusters.map((c, ci) => c.stretched ? `${cn(i + 1, ci + 1)}${ci === 0 ? (c.role === "mgmt" ? " (management)" : " (management + workloads)") : ""}${c.setHosts ? ` (set ${c.setHosts} hosts)` : ""}` : "").filter(Boolean).join(", ")}` : "").filter(Boolean).join("; ");
@@ -210,7 +215,7 @@ export function vmcReport({ S, groups, r, ranked, scope = {}, files = [], source
   })());
 
   const sddcRows = r.sddcs.flatMap((x, i) => x.clusters.map((c, ci) => [ci === 0 ? `${en(i + 1)}${regOf(x, S) ? ` (${regionName(regOf(x, S))})` : ""}` : "", role(c, ci), c.stretched ? `${nf(c.total)} (${nf(c.total / 2)} per AZ)` : nf(c.total), nf(c.total * c.hostCores), nf(c.total * c.effRamGiB),
-    nf(c.vsanUsable, 1), c.atMin ? `minimum (${c.floor})` : (LIMIT[c.limiter] || c.limiter), c.prot]));
+    nf(c.vsanUsable, 1), c.atMin ? `minimum (${c.floor})` : (LIMIT[c.limiter] || c.limiter), c.prot + (c.protBelow ? ` (below policy: ${c.protBelow})` : "")]));
   const sddcBlocks = [
     p(`${r.n === 1 ? "One environment" : `${nf(r.n)} environments`}${r.n > 1 && r.splitWhy ? ` (split by ${r.splitWhy === "hosts" ? "the hosts-per-environment limit" : r.splitWhy})` : ""}. ${r.sddcs.map((x, i) => `${en(i + 1)}: ${sddcType(x)}`).join("; ")}.`),
     ...topoFigs(r, topo, S),
@@ -299,9 +304,9 @@ export function hostReport({ S, r, sources = [], today, tool = "Amazon EVS Advan
     ["VCF deployment profile", S.profile], ["VCF licensed cores", nf(r.licCores || 0)], ["External storage", S.extScope === "cluster" ? "set per cluster" : S.extOn ? `${S.extPct}% of VM storage` : "off"], ["VCF fleet design", `environments 2+: ${{ wld: "workload domains", instance: "additional instances", fleet: "new fleets" }[S.envRoleDefault] || "workload domains"}; NSX ${S.wldNsx}`], ["NSX Edges", `${S.edgePairs} pair${+S.edgePairs === 1 ? "" : "s"} per environment, ${S.edgeSize}`], ["NSX Federation", S.fedOn ? `${{ mgmt: "management domains", wld: "workload domains", both: "management domains and workload domains (two federations)" }[S.fedScope] || "management domains"}, Global Manager ${S.fedGm === "large" ? "Large" : "Medium"}` : "off"]];
   const rows2 = []; for (let i = 0; i < kv.length; i += 2) rows2.push([...kv[i], ...(kv[i + 1] || ["", ""])]);
   const rows = r.sddcs.flatMap((x, i) => x.clusters.map((c, ci) => [ci === 0 ? `${en(i + 1)}${regOf(x, S) ? ` (${regionName(regOf(x, S))})` : ""}` : "",
-    (ci === 0 ? (c.role === "mgmt" ? "Cluster-1 (management only)" : "Cluster-1 (management + workloads)") : `Cluster-${ci + 1}`) + (c.hostId ? ` · ${c.hostId}` : "") + (c.stretched ? " · stretched" : r.stAny ? " · single AZ" : ""),
-    c.stretched ? `${nf(c.total)} (${nf(c.total / 2)} per AZ)` : nf(c.total), nf(c.vms), pct(c.total ? c.d.cores / (c.total * c.hostCores * ((1 + (S.htWeight || 0) / 100) * (1 - (S.cpuHeadroom || 0) / 100))) : null),
-    pct(c.total ? c.d.ram / (c.total * c.effRamGiB) : null), pct(c.vsanUsable ? c.d.vsan / c.vsanUsable : null), c.role === "mgmt" ? "–" : LIM[Object.entries(c.by).sort((p1, q) => p1[1] - q[1])[0][0]], c.prot]));
+    (ci === 0 ? (c.role === "mgmt" ? "Cluster-1 (management only)" : "Cluster-1 (management + workloads)") : `Cluster-${ci + 1}`) + (c.hostId ? ` · ${c.hostId}` : "") + (c.stretched ? " · stretched" : r.stAny ? " · single AZ" : "") + (c.policy ? ` · ${c.policy.name} policy` : ""),
+    c.stretched ? `${nf(c.total)} (${nf(c.total / 2)} per AZ)` : nf(c.total), nf(c.vms), pct(c.total ? c.d.cores / (c.total * c.hostCores * (c.eff || ((1 + (S.htWeight || 0) / 100) * (1 - (S.cpuHeadroom || 0) / 100)))) : null),
+    pct(c.total ? c.d.ram / (c.total * c.effRamGiB) : null), pct(c.vsanUsable ? c.d.vsan / c.vsanUsable : null), c.role === "mgmt" ? "–" : LIM[Object.entries(c.by).sort((p1, q) => p1[1] - q[1])[0][0]], c.prot + (c.protBelow ? ` (below policy: ${c.protBelow})` : "")]));
   return {
     tool, title: "Amazon EVS host-based sizing report", customer: S.customer || "Customer", site: region || S.region || "", version: "Amazon EVS", date: today, status: "Draft for review",
     cover: [["AWS region", region || S.region || "–"], ["Service", "Amazon Elastic VMware Service (EVS)"], ["Date", today], ["Status", "Draft for review"]],

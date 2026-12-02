@@ -6,6 +6,25 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: sizing policies by fleet, domain and cluster
+
+**Added**
+- A Sizing policy select on each fleet, each domain and each cluster in the VCF fleet design card, "Inherit" by default. The lowest
+  level wins: cluster, then domain, then fleet, then the global policy on the Sizing policy card. Any built-in or your own policy can be
+  chosen; the design stores the policy's full values, so it sizes the same in any browser and later edits to the library don't move it.
+- Workload-based sizing: a domain's or fleet's policy sizes the workload placed in that domain (Place in, own clusters, Protect to
+  replicas) and the domain's Cluster-1, management included. Workload placed automatically keeps the global policy, and a cluster never
+  mixes policies: Cluster-1 shares only with workload on the same values. Cluster policies go on Cluster-1 and on a group's own
+  clusters (kept with the group, since the planner numbers clusters).
+- Host-based sizing: every cluster has its own select; each cluster is sized with its cluster's, domain's or fleet's policy.
+- An assigned policy's RAID-6 doesn't force 6 hosts: a smaller cluster uses RAID-5 2+1 and shows "Below policy" on the card, in the
+  checks, the report and Excel. A policy with memory tiering off turns tiering off on its clusters (with a note); an N+0 policy warns.
+- The report and Excel name each domain's policy (and clusters on their own), list every assigned policy with its values and where
+  it applies, and add a Sizing policy column to the cluster tables.
+
+**Results**: unchanged unless a policy is assigned (every locked case is identical). Assigning General purpose, the global values,
+moves nothing.
+
 ## 1 Dec 2026: 32 hosts per EVS environment, automatic re-layout, VPC in the headers
 
 **Changed**

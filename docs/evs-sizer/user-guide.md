@@ -18,6 +18,12 @@ Files are read in the browser. Nothing is uploaded. The sizing is saved in the b
 The defaults follow VCF and industry best practice. The line under the card names the policy in use: *VCF best-practice policy*,
 *VDI sizing policy*, *This sizer's method before Dec 2026* (an old saved sizing) or *Custom sizing policy*.
 
+**Policies per fleet, domain and cluster.** The card's policy is the global one. In the VCF fleet design card, each fleet, domain and
+cluster has a Sizing policy select ("Inherit" by default); the lowest level wins (cluster, domain, fleet, global). In workload-based
+sizing a domain's policy sizes the workload placed in it and its Cluster-1; workload placed automatically keeps the global policy.
+Cluster policies go on Cluster-1 and on a group's own clusters. In host-based sizing every cluster has one. If a policy asks for
+RAID-6 on fewer than 6 hosts, the cluster uses RAID-5 and is marked "Below policy" rather than given more hosts.
+
 | Field | Default | What it does |
 |---|---|---|
 | CPU ratio | 4 | Allocated vCPU per physical core, hyper-threads not counted. Use 1 to 2 for critical databases. |

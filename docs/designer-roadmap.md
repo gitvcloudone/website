@@ -15,7 +15,7 @@ every change, and merge only when David says so.
 | 0 | Plan written down, download file names, small items | EVS, VMC | Done 1 Dec (#62) |
 | 1 | Average VM size default and blank boxes | EVS, VMC | Done 1 Dec |
 | 2 | VCF fleet design card (shared component) | EVS (VCF later) | Done 1 Dec (#67 names, #68 card, #69 Auto, Place in and slots) |
-| 3 | Sizing policies (shared engine) | EVS, VMC, VCF | Part 1 done 1 Dec: built-ins, library, import/export, global policy. Next: policies per fleet, domain and cluster, vSAN override |
+| 3 | Sizing policies (shared engine) | EVS, VMC, VCF | Part 1 done 1 Dec: built-ins, library, import/export, global policy. Part 2 (EVS) done 1 Dec: policies per fleet, domain and cluster. Next: per-cluster vSAN override, VMC (SDDC, cluster) |
 | 4 | Deployment workbook (IP plan, DNS, routing) | EVS | Planned |
 | 5 | Disaster recovery | EVS | Later; step 2 must leave room for it |
 | 6 | VCF Design Studio on the shared pieces | VCF | After steps 2 and 3 |
@@ -225,6 +225,16 @@ need the planner to carry a policy per pool.
    vSAN override (options limited by host count; "Below policy" badge and a report risk), tiering greyed per cluster.
 6. Tests: goldens unchanged with no assignment; a Database production domain sizes its pinned group at 1:1; mixed policies never
    share a cluster; renumbering keeps assignments.
+
+**Part 2 status (1 Dec, evening, EVS):** built as above, with David's decisions: a domain's (or fleet's) policy sizes the workload placed
+in the domain and its Cluster-1, management included; auto-spread workload keeps the global; replicas use the target domain's policy;
+host-based sizing sizes every cluster with its own (cluster, domain, fleet, global). Cluster policies: host-based by cluster number;
+workload-based on Cluster-1 and on a group's own clusters (`policyCl[N]["g:<group>"]`), since the planner numbers the rest. An assigned
+policy's RAID-6 never forces 6 hosts: below 6 the cluster uses RAID-5 2+1 and is flagged "Below policy" (the global RAID-6 choice keeps
+its 6-host minimum so saved sizings don't move). Each assignment stores the policy's full values. Clusters compare policies by values,
+so General purpose on a domain changes nothing. Still to do: the per-cluster vSAN override, version notices on assignments, and VMC.
+Known limit: renaming a group drops its own-clusters assignment, and fleet numbers (like fleet names) aren't renumbered when a fleet
+is removed.
 
 **Where it lives:** the shared engine (so EVS, VMC and VCF Design Studio use one implementation), with per-designer
 built-in lists in knowledge files.
