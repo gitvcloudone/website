@@ -126,3 +126,12 @@ test("Fleet card: domain settings are labelled above their controls; host-based 
   assert.match(page, /→ \$\{ks\.length\} EVS environment/);
   assert.doesNotMatch(page, /Hosts in fleet \$\{f\}/);
 });
+
+test("Fleet card: fleet, domain and cluster names are told apart by size and colour (domains by role), in both themes", () => {
+  assert.match(page, /\.fleetb > summary > b \{ font-size: 17px; color: var\(--accent\); \}/);
+  assert.match(page, /\.envb\.dmgmt input\.ename \{ font-size: 15px; font-weight: 700; color: var\(--accent\); \}/);
+  assert.match(page, /\.envb\.dwld input\.ename \{ font-size: 15px; font-weight: 700; color: var\(--wld\); \}/);
+  assert.match(page, /\.advr \.cn > b \{ font-family: var\(--mono/);
+  assert.match(page, /--wld: #0f8b8d;/); assert.match(page, /\[data-theme="dark"\] \{[^}]*--wld: #3cc4c6;/, "teal in light and dark");
+  assert.match(page, /<div class="envb \$\{roleOf\(S, k\) === "wld" \? "dwld" : "dmgmt"\}">/);
+});

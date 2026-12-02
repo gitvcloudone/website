@@ -18,6 +18,9 @@ How to add an entry: under the date, one line per change in plain language, grou
   Sizing policy, Role, Edge pairs, Edge size) is now labelled above its control, and number boxes and selects share one height in the
   domain and cluster rows.
 
+- Names by level in the fleet card: a fleet's name is larger, in the accent colour; a domain's name is bold in its role's colour
+  (management blue, workload teal, as in the diagrams) with a stripe down its block; cluster names are smaller, in monospace.
+
 **Results**: unchanged.
 
 ## 1 Dec 2026: cluster rows in the fleet card fit the card

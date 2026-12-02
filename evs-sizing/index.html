@@ -33,6 +33,7 @@
   --accent: #0073bb; --accent-soft: #e8f4fd; --orange: #ff9900; --orange-dk: #e68900; --orange-soft: #fff4e0;
   --nav-bg: #161f2c; --primary: #0f1923; --white: #ffffff;
   --good: #1f7a45; --warn: #b45309; --crit: #b42318;
+  --wld: #0f8b8d;   /* workload domains (teal), as in the diagrams */
   --good-soft: #e7f6ec; --warn-soft: #fff4e0; --crit-soft: #fde8e6;
   --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
   --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
@@ -104,6 +105,17 @@ select.polsel { max-width: 100%; min-width: 0; }
 .fleetb > summary { cursor: pointer; padding: 4px 0; font-size: 15px; }
 .fleetb .fleetctl { margin: 4px 0 6px; }
 .envb { border-top: 1px solid var(--line); padding: 6px 0; }
+/* names by level (Dec 2026): fleet largest in the accent colour; domains by role (management blue, workload teal) with a stripe
+   down their block; clusters smaller, in the monospace used for names elsewhere */
+.fleetb > summary > b { font-size: 17px; color: var(--accent); }
+.envb.dmgmt, .envb.dwld { border-left: 3px solid var(--accent); padding-left: 10px; margin-top: 10px; }
+.envb.dwld { border-left-color: var(--wld); }
+.envb .envh .nm b { font-size: 12px; font-weight: 500; color: var(--muted); }
+.envb.dmgmt input.ename { font-size: 15px; font-weight: 700; color: var(--accent); }
+.envb.dwld input.ename { font-size: 15px; font-weight: 700; color: var(--wld); }
+.envb.dmgmt input.ename::placeholder { color: var(--accent); opacity: 1; }
+.envb.dwld input.ename::placeholder { color: var(--wld); opacity: 1; }
+.advr .cn > b { font-family: var(--mono, ui-monospace, Menlo, monospace); font-size: 13px; font-weight: 600; color: var(--ink); }
 .envb .tsel.envh { border-top: 0; grid-template-columns: minmax(0, 1fr); }
 .envb .tsel.envh .nm > span:last-child { display: block; margin-top: 2px; }
 .envb .cl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 6px; }
@@ -338,7 +350,7 @@ dialog::backdrop { background: rgb(0 0 0 / .35); }
 [data-theme="dark"] #form .tdd, [data-theme="dark"] #form .seg button[aria-pressed="false"] { color: var(--ink); }
 [data-theme="dark"] #form .seg button[aria-pressed="true"] .hint { color: rgb(10 16 23 / .75); }
 [data-theme="dark"] { --seg-mg: #ff9900; --seg-pol: #8a94a3; --tier: #a78bfa; }
-[data-theme="dark"] { --seg-ov: #aab3c0; --seg-ac: #2dd4bf; }
+[data-theme="dark"] { --seg-ov: #aab3c0; --seg-ac: #2dd4bf; --wld: #3cc4c6; }
 [data-theme="dark"] .pill:not(.good):not(.warn):not(.crit) { color: #8cc8f5; }
 .avg3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 22px;margin:2px 0 8px}@media (max-width:700px){.avg3{grid-template-columns:1fr}}
 .avgc{display:flex;flex-direction:column;gap:4px;min-width:0}.avgc .k{font-size:13px;color:var(--muted)}
@@ -3163,7 +3175,7 @@ function renderAzSel(r) {
     // host-based: this environment's clusters and their hosts
     const lay = hb ? `<div class="cl">${(L[k - 1] || []).map((v, j) => `<label>${CN(k, j + 1)}<span class="row" style="gap:4px"><input type="number" min="1" max="${SDDC_MAX_CLUSTER}" step="1" value="${v}" data-hb="${k - 1}:${j}" aria-label="${CN(k, j + 1)} hosts">${(L[k - 1] || []).length > 1 || n === 1 ? `<button type="button" class="link" data-hbrm="${k - 1}:${j}" aria-label="Remove ${CN(k, j + 1)}">×</button>` : ""}</span></label>`).join("")}
       ${(L[k - 1] || []).length < S.maxClusters && envHosts(k) < max ? `<button type="button" class="ghost" data-hbadd="${k - 1}">+ Cluster</button>` : `<span class="hint">${envHosts(k) >= max ? `${nf(max)} of ${nf(max)} hosts` : ""}</span>`}</div>` : "";
-    return `<div class="envb">${head}${lay}${x ? advClusters(r, k, x, budget, dh) : ""}</div>`;
+    return `<div class="envb ${roleOf(S, k) === "wld" ? "dwld" : "dmgmt"}">${head}${lay}${x ? advClusters(r, k, x, budget, dh) : ""}</div>`;
   };
   const fleets = fleetEnvs(n);
   const block = (ks, fi) => {
