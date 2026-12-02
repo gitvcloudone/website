@@ -609,7 +609,7 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
       <label class="f">Cluster-1<select id="mgmtCluster" data-k="mgmtCluster"><option value="auto">Auto</option><option value="dedicated">Management only</option><option value="shared">Management + workloads</option></select></label>
       <label class="f" id="mgmtHostsWrap">Management cluster hosts<input type="number" id="mgmtHosts" data-k="mgmtHosts" step="1" min="0" max="32" placeholder="Auto"></label>
       <label class="f wl-only" id="wlClustersWrap">Clusters per environment (incl. Cluster-1)<select id="wlClusters" data-k="wlClusters" data-num="1"></select></label>
-      <label class="f">Max hosts per cluster<input type="number" id="maxCluster" data-k="maxCluster" step="1" min="2" max="32"></label>
+      <label class="f">Max hosts per cluster<input type="number" id="maxCluster" data-k="maxCluster" step="1" min="3" max="32"></label>
       <label class="f">Environments 2 and up<select id="envRoleDefault" data-k="envRoleDefault"><option value="wld">Workload domain of the instance before</option><option value="instance">Additional instance (same fleet)</option><option value="fleet">New fleet</option></select></label>
       <label class="f">Workload domain NSX Manager<select id="wldNsx" data-k="wldNsx"><option value="auto">Auto</option><option value="dedicated">Dedicated per workload domain</option><option value="shared">Shared per instance</option></select></label>
       <label class="f">NSX Edge pairs per environment<input type="number" id="edgePairs" data-k="edgePairs" step="1" min="0" max="10"></label>
@@ -1047,7 +1047,10 @@ const CN = (k, c) => `${nameAt(k).pre}-cl${String(c).padStart(2, "0")}`;   // "w
 // hosts split into environments of up to max (fill: max, max, ..., the rest; even: as equal as possible), and each environment's clusters
 const evenSplit = (t, m) => Array.from({ length: m }, (_, i) => Math.floor(t / m) + (i < t % m ? 1 : 0));
 function envClusters(h, mgmt, s) {
-  const cap = Math.max(2, Math.min(SDDC_MAX_CLUSTER, Math.round(+s.maxCluster) || SDDC_MAX_CLUSTER)), chunk = (n) => evenSplit(n, Math.max(1, Math.ceil(n / cap)));
+  // the fewest clusters within Max hosts per cluster; if that leaves one below vSAN's minimum (3, or 2 on diskless hosts), fewer
+  // clusters instead, one host over the limit (28 at 3: 3 × 8 and 4 × 1, not two 2-host clusters)
+  const cap = Math.max(2, Math.min(SDDC_MAX_CLUSTER, Math.round(+s.maxCluster) || SDDC_MAX_CLUSTER)), lo = (hostById(s.hostType) || {}).diskless ? 2 : 3;
+  const chunk = (n) => { let k = Math.max(1, Math.ceil(n / cap)); if (Math.floor(n / k) < lo && Math.floor(n / lo) >= 1) k = Math.floor(n / lo); return evenSplit(n, k); };
   if (mgmt && (s.mgmtCluster === "dedicated" || (s.mgmtCluster !== "shared" && h > MGMT_AUTO_MAX))) { const mg = Math.max(2, Math.round(+s.mgmtHosts) || 4); return h > mg ? [mg, ...chunk(h - mg)] : [h]; }
   return chunk(h);
 }
@@ -2435,8 +2438,19 @@ document.addEventListener("input", e => {
   else S[k] = el.value;
   if (k === "extScope" && S.extScope === "cluster") S.adv = true;   // per-cluster storage is set in the Advanced list
   if (k === "extSvc") S.extProto = EXT_SVC[S.extSvc].protos[0];
-  if (["maxCluster", "hostsPerInstance", "mgmtHosts", "mgmtCluster"].includes(k)) relayoutHosts(k);
+  // layout limits re-lay out once the value is committed (change), not on every keystroke: typing 32 passes through 3, which used to
+  // split every cluster into threes and leave them there
+  if (["mgmtHosts", "mgmtCluster"].includes(k)) relayoutHosts(k);
   refreshForm(); if (k === "adv") renderGroups(); recalc();
+});
+// the smallest Max hosts per cluster: vSAN's minimum (3), or 2 when the host type is diskless (external principal storage)
+const minClusterOf = (s) => (hostById(s.hostType) || {}).diskless ? 2 : 3;
+document.addEventListener("change", e => {
+  const el = e.target, k = el.dataset && el.dataset.k; if (k !== "maxCluster" && k !== "hostsPerInstance") return;
+  const lo = k === "maxCluster" ? minClusterOf(S) : 2, v = Math.round(parseFloat(el.value));
+  if (!isFinite(v) || v < lo || v > SDDC_MAX_CLUSTER) { S[k] = Math.min(SDDC_MAX_CLUSTER, Math.max(lo, isFinite(v) ? v : SDDC_MAX_CLUSTER)); el.value = S[k];
+    hbMsg = `${k === "maxCluster" ? "Max hosts per cluster" : "Max hosts per environment"} is ${S[k]}: ${k === "maxCluster" ? `a vSAN cluster needs at least ${lo} hosts` : "an EVS environment holds 2 to 32 hosts"}.`; }
+  relayoutHosts(k); refreshForm(); recalc();
 });
 // Sizing policies (assets/policies.js): built-in and custom policies on the Sizing policy card. Applying one sets every value; the design
 // records which (policyId, policyName, policyVer) and the memory tiering rule it carries (policyTier: off greys the tiering card out).
@@ -3047,7 +3061,7 @@ function hostNotes(r) {
   for (const w of networkWarnings(r)) notes.push(w.t);
   if (r.host.future) notes.push(`${r.host.id} isn't offered on EVS yet: figures use the EC2 specification, so treat them as an estimate.`);
   if (r.vmsToday !== null) notes.push(`Growth over the term (${nf(S.growth)}%) is applied to each VM: ${nf(r.vmsToday)} fit today; ${nf(r.vms)} leaves room for that growth.`);
-  for (const q of r.issues) notes.push(`${CN(q.sddc, q.cl)}: ${q.set} host${q.set === 1 ? "" : "s"} ${q.set < q.floor ? `is below the minimum of ${q.floor}${q.cl === 1 ? " for Cluster-1" : q.stretched ? "" : " for a single-AZ cluster in a stretched environment"}` : q.set > S.maxCluster ? `is above the ${S.maxCluster}-host limit` : "isn't an even number, which a stretched cluster needs"}.`);
+  for (const q of r.issues) notes.push(`${CN(q.sddc, q.cl)}: ${q.set} host${q.set === 1 ? "" : "s"} ${q.set < q.floor ? `is below the minimum of ${q.floor}${q.cl === 1 ? " for Cluster-1" : q.floor >= 3 ? " for a vSAN cluster" : ""}` : q.set > S.maxCluster ? `is above the ${S.maxCluster}-host limit` : "isn't an even number, which a stretched cluster needs"}.`);
   for (const t of r.tooBig) notes.push(`The average VM won't fit one host: ${t}.`);
   for (const w of r.adv || []) notes.push(w.t);
   if (S.haSpare > 0) notes.push(`HA admission control: each cluster keeps ${S.haSpare} host${S.haSpare > 1 ? "s" : ""}' capacity free${r.stAny ? " (per AZ when stretched)" : ""}, so the VMs that fit leave room for a host failure.`);
@@ -3139,9 +3153,9 @@ function relayoutHosts(k) {
   const fleets = fleetEnvs(hbLayout().length);
   for (let fi = fleets.length - 1; fi >= 0; fi--) {
     const L = hbLayout(), ks = fleetEnvs(L.length)[fi], sums = ks.map(e => (L[e - 1] || []).reduce((a, v) => a + (+v || 0), 0));
-    if (sums.some(t => t > max)) { setFleetHosts(fi + 1, sums.reduce((a, v) => a + v, 0), fleetSplitOf(fi + 1)); continue; }
+    if (k === "hostsPerInstance" || sums.some(t => t > max)) { setFleetHosts(fi + 1, sums.reduce((a, v) => a + v, 0), fleetSplitOf(fi + 1)); continue; }
     ks.forEach((e, j) => { const l = L[e - 1] || [], mgmt = j === 0;
-      if (l.some(v => +v > cap) || (mgmt && (k === "mgmtHosts" || k === "mgmtCluster"))) L[e - 1] = envClusters(sums[j], mgmt, S); });
+      if (k === "maxCluster" || l.some(v => +v > cap) || (mgmt && (k === "mgmtHosts" || k === "mgmtCluster"))) L[e - 1] = envClusters(sums[j], mgmt, S); });
     setLayout(L);
   }
   if (JSON.stringify(hbLayout()) !== L0) hbMsg = `Clusters re-laid out for the new ${({ maxCluster: "Max hosts per cluster", hostsPerInstance: "Max hosts per environment", mgmtHosts: "Management cluster hosts", mgmtCluster: "Cluster-1 choice" })[k]}: ${hbLayout().map(l => l.join(" + ")).join(" · ")}.`;

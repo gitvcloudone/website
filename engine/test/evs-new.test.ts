@@ -457,10 +457,21 @@ test("EVS names and Edges (Dec 2026): f1- prefixes, Edge clusters -ec-a, Tier-0 
 test("EVS host-based: an environment holds at most 32 hosts; layouts follow Max hosts per cluster and the management choice", () => {
   assert.match(page, /an EVS environment holds up to \$\{mx\} hosts, so its clusters were trimmed/);
   assert.match(page, /envHosts\(k\) < max \? `<button type="button" class="ghost" data-hbadd=/, "+ Cluster only while there's room");
-  assert.match(page, /if \(\["maxCluster", "hostsPerInstance", "mgmtHosts", "mgmtCluster"\]\.includes\(k\)\) relayoutHosts\(k\);/);
+  // management choices re-lay out as they change; the two limits once committed (change), so typing 32 doesn't pass through 3 (1 Dec)
+  assert.match(page, /if \(\["mgmtHosts", "mgmtCluster"\]\.includes\(k\)\) relayoutHosts\(k\);/);
+  assert.match(page, /const el = e\.target, k = el\.dataset && el\.dataset\.k; if \(k !== "maxCluster" && k !== "hostsPerInstance"\) return;/);
+  // both directions: every environment re-split at a new cluster limit, every fleet re-laid out at a new environment limit
+  assert.match(page, /if \(k === "hostsPerInstance" \|\| sums\.some\(t => t > max\)\) \{ setFleetHosts\(/);
+  assert.match(page, /if \(k === "maxCluster" \|\| l\.some\(v => \+v > cap\)/);
+  assert.match(page, /const minClusterOf = \(s\) => \(hostById\(s\.hostType\) \|\| \{\}\)\.diskless \? 2 : 3;/, "Max hosts per cluster never below vSAN's minimum");
+  assert.match(page, /id="maxCluster" data-k="maxCluster" step="1" min="3"/);
+  assert.doesNotMatch(page, /single-AZ cluster in a stretched environment/, "no stretched wording on EVS");
   assert.match(page, /`\$\{nm\.name\} · EVS environment \$\{i \+ 1\} · VPC \$\{i \+ 1\}/);
   // the re-split rule: fewest clusters under the limit, spread evenly
   const L = (t: number, o: any) => JSON.stringify(Array.from(api.fleetLayout(t, { ...api.DEFAULTS, ...o }, "fill"), (l: any) => Array.from(l)));
   assert.equal(L(32, { maxCluster: 10, mgmtCluster: "shared" }), "[[8,8,8,8]]");
   assert.equal(L(33, { maxCluster: 10, mgmtCluster: "shared", hostsPerInstance: 32 }), "[[8,8,8,8],[1]]");
+  // never a cluster below vSAN's minimum: 28 hosts at 3 per cluster is eight 3s and one 4, not two 2-host clusters
+  assert.equal(L(28, { maxCluster: 3, mgmtCluster: "shared" }), "[[4,3,3,3,3,3,3,3,3]]");
+  assert.equal(L(32, { maxCluster: 32, mgmtCluster: "shared" }), "[[32]]", "back at 32: one cluster again");
 });

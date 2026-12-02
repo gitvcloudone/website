@@ -6,6 +6,19 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: Max hosts per cluster and per environment re-lay out both ways
+
+**Fixed**
+- Host-based sizing: lowering Max hosts per cluster split clusters, but raising it never merged them back; typing a value also
+  re-laid out on every keystroke, so typing 32 passed through 3 and left every cluster at 3 hosts. Now the layout follows the value
+  once it's committed (Enter, Tab or the arrows), in both directions: every environment is re-split into the fewest clusters at the
+  new limit, and a new Max hosts per environment re-lays out each fleet (fill or even), so raising it merges domains back.
+- Max hosts per cluster can't go below vSAN's minimum (3 hosts; 2 on diskless hosts): a lower value is raised with a note. A domain
+  that doesn't divide evenly gets one cluster a host over the limit rather than clusters below the minimum (28 at 3: eight 3s, one 4).
+- The minimum-hosts check no longer says "single-AZ cluster in a stretched environment" (EVS has no stretched clusters).
+
+**Results**: unchanged for saved sizings. Max hosts per cluster below 3 (never useful on vSAN) is now 3.
+
 ## 1 Dec 2026: fleet hosts lead each fleet; domain settings aligned
 
 **Changed**
