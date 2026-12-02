@@ -252,9 +252,9 @@ a.topic:hover { text-decoration: underline; }
 .eyebrow .sep { color: rgba(255,255,255,.35); }
 .sn-logo span { display: inline; }
 .post code, .prose code { overflow-wrap: anywhere; word-break: break-word; }
-.prose pre.code { position: relative; margin: 18px 0 22px; padding: 14px 16px; background: var(--soft); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; line-height: 1.55; }
-.prose pre.code code { display: block; background: none; padding: 0; font-size: 13.5px; white-space: pre; overflow-wrap: normal; word-break: normal; }
-.prose pre.code .lang { position: absolute; top: 6px; right: 10px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+pre.code { position: relative; margin: 18px 0 22px; padding: 14px 16px; background: var(--soft); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; line-height: 1.55; }
+pre.code code { display: block; background: none; padding: 0; font-size: 13.5px; white-space: pre; overflow-wrap: normal; word-break: normal; }
+pre.code .lang { position: absolute; top: 6px; right: 10px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .post code { font-size: .88em; background: var(--soft); padding: 2px 6px; border-radius: 5px; }
 .post p, .post li, .prose p, .prose li { overflow-wrap: break-word; }
 
