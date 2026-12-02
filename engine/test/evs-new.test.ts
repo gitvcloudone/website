@@ -191,7 +191,7 @@ test("EVS fleet design: host-based sizing uses the same roles and Edges", () => 
 test("EVS fleet design: the diagram tells fleet managers, instances and workload domains apart, and the disclaimer is everywhere", () => {
   assert.match(page, /txt\(FX \+ 12, fTop \+ 21, fleetLabel\(S, f\)/);
   assert.match(page, /name = `WLD-\$\{z\}`; pre = `\$\{fp\}wld\$\{z\}`;/);
-  assert.match(page, /edge-\$\{q\.edge \+ 1\}/);
+  assert.match(page, /`\$\{nm\.pre\}-ec-\$\{String\.fromCharCode\(97 \+ q\.edge\)\}`/);
   const report = readFileSync(new URL("../../evs-sizing/report.js", import.meta.url), "utf8");
   assert.match(report, /export const DISCLAIMER = "Amazon EVS Advanced Designer is an independent tool by vCloudOne\. It is not an official AWS or Broadcom tool/);
   assert.match(report, /cover: "Created with the Amazon EVS Advanced Designer on vCloudOne\.com \(vcloudone\.com\/evs-sizing\)\. " \+ DISCLAIMER/);
@@ -352,9 +352,9 @@ test("Average VM: 4 vCPU, 8 GiB, 60 GiB (VMC: 200 GiB, as Broadcom) by default, 
 
 test("EVS names, not numbers (Dec 2026): Fleet 1 · Management, Fleet 1 · WLD-01, f2- clusters, renamed domains", () => {
   const N = (o: any, n: number) => Array.from(api.domainNamesOf({ ...api.DEFAULTS, ...o }, n), (q: any) => `${q.full}|${q.pre}`).join(" ; ");
-  assert.equal(N({}, 3), "Fleet 1 · Management|mgmt ; Fleet 1 · WLD-01|wld01 ; Fleet 1 · WLD-02|wld02");
-  assert.equal(N({ envRole: { 2: "instance", 3: "fleet", 4: "wld" } }, 4), "Fleet 1 · Management|mgmt ; Fleet 1 · Instance 2 management|mgmt2 ; Fleet 2 · Management|f2-mgmt ; Fleet 2 · WLD-01|f2-wld01");
-  assert.equal(N({ envName: { 2: "  Prod   WLD " } }, 2), "Fleet 1 · Management|mgmt ; Fleet 1 · Prod WLD|wld01", "a renamed domain keeps its cluster prefix");
+  assert.equal(N({}, 3), "Fleet 1 · Management|f1-mgmt ; Fleet 1 · WLD-01|f1-wld01 ; Fleet 1 · WLD-02|f1-wld02");
+  assert.equal(N({ envRole: { 2: "instance", 3: "fleet", 4: "wld" } }, 4), "Fleet 1 · Management|f1-mgmt ; Fleet 1 · Instance 2 management|f1-mgmt2 ; Fleet 2 · Management|f2-mgmt ; Fleet 2 · WLD-01|f2-wld01");
+  assert.equal(N({ envName: { 2: "  Prod   WLD " } }, 2), "Fleet 1 · Management|f1-mgmt ; Fleet 1 · Prod WLD|f1-wld01", "a renamed domain keeps its cluster prefix");
   // messages name environments; no "environment 3" left in the page's or report's text
   const r = api.size(S({ edgePairs: 0 }), [{ ...G[0], values: { vms: 3000, vcpu: 12000, vramGiB: 48000, usedTiB: 300, allocTiB: 300, templTiB: 0 } }]);
   assert.ok(r.warnings.some((w: any) => /^Fleet 1 · WLD-01 has no NSX Edge pair/.test(w.t)));
@@ -437,4 +437,14 @@ test("EVS fleets can be named; unnamed ones stay Fleet 1, Fleet 2", () => {
   assert.equal(N({ envRole: { 3: "fleet" } }, 3), "Fleet 1 · Management ; Fleet 1 · WLD-01 ; Fleet 2 · Management");
   assert.equal(N({ envRole: { 3: "fleet" }, fleetName: { 1: " Production ", 2: "" } }, 3), "Production · Management ; Production · WLD-01 ; Fleet 2 · Management");
   assert.match(page, /data-fname="\$\{f\}"/); assert.match(page, /txt\(FX \+ 12, fTop \+ 21, fleetLabel\(S, f\)/);
+});
+
+test("EVS names and Edges (Dec 2026): f1- prefixes, Edge clusters -ec-a, Tier-0 A; Edge size Auto or a size; management load summary", () => {
+  assert.match(page, /const f = fleetOf\(s, k\), fp = `f\$\{f\}-`;/);
+  assert.match(page, /`Tier-0 \$\{String\.fromCharCode\(65 \+ k\)\}`/);
+  assert.doesNotMatch(page, /North-south Gbps|id="edgeSvc"/);
+  assert.match(page, /function mgmtSummary\(r\)/); assert.match(page, /mgmtDetails\(r\) \+ disclaimerCard\(\)/);
+  const r = api.size(S({ profile: "HA Large" }), G);
+  const lm = Array.from(r.sddcs[0].mgmt.items).find((q: any) => /^Log Management/.test(q.name)) as any;
+  assert.match(lm.name, /workers already Large in HA Large: replicas only/); assert.equal(lm.vcpu, 0); assert.ok(lm.disk > 0, "the replicas' disk still counts");
 });
