@@ -6,7 +6,7 @@
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
                                                          
                                                     
-import { walk, siteAt, site2At, hostSites, domName, fleetName, instName } from "./design.js";
+import { walk, siteAt, site2At, hostSites, domName, fleetName, instName, fleetColor } from "./design.js";
                                           
 
 export const PHYS = designer.tables.physicalNetwork.data;
@@ -14,13 +14,19 @@ export const PHYS = designer.tables.physicalNetwork.data;
 /** a cluster's hosts in one rack; edge: it runs NSX Edges */
                                                                                                                             
 /** group: the fleet and instance the rack belongs to ("" when the design has one of each); edge: a dedicated NSX Edge rack */
-                                                                                                               
-                                                                 
+                                                                                                              
+                                                                                                                      
+                                 
+/** a site's racks and its own fabric: with Auto, one rack is its top-of-rack pair, more racks get leaf/spine; a topology picked in the
+ *  Network card applies to every site */
+                                                                                                                     
                             
                                                                                                      
                                                                                                             
                                                             
                                                 
+                                                                                              
+                       
                                                                         
                                               
                       
@@ -37,68 +43,99 @@ export function layout(d        , r        )            {
   const used = new Set([...at.values()].flatMap(x => [x.s1, x.s2]).filter(Boolean));
   const defs = [...hostSites(d).filter(x => used.has(x.id)), ...(used.has("_2") ? [{ id: "_2", name: "Second site (not defined)" }] : [])];
   const multi = defs.length > 1, letter = (i        ) => String.fromCharCode(65 + i);
-  const sites         = defs.map(x => ({ id: x.id, name: multi ? x.name : "", racks: [] }));
+  const sites         = defs.map(x => ({ id: x.id, name: multi ? x.name : "", racks: [], topology: "single", label: "" }));
   const siteOf = (id        ) => sites.find(x => x.id === id) || sites[0];
   const two = cs.some(c => c.stretched);
   const nicOf = (id        ) => { const h = d.hostTypes.find(x => x.id === id); return h ? { nics: h.nics, gbps: h.nicGbps } : { nics: 2, gbps: 25 }; };
   const pre = (s      ) => multi ? `${letter(sites.indexOf(s))}-` : "";
-  // the fleet and instance each cluster belongs to, for grouping racks (no label when the design has one fleet with one instance)
+  // the fleet and instance each cluster belongs to, for grouping racks (no label when the design has one fleet with one instance), and
+  // whether it's at another site than its instance's management domain (a remote workload domain: "managed from Site A")
   const one = d.fleets.length === 1 && d.fleets[0].instances.length === 1;
-  const groupOf = new Map(walk(d).map(w => [w.cl.id, one ? "" : `${fleetName(w.fleet, w.fi)}${w.fleet.instances.length > 1 ? ` · ${instName(w.inst, w.ii)}` : ""}`]));
-  const edgeOf = new Map(walk(d).map(w => [w.cl.id, !!w.cl.edge]));
-  const newRack = (s      , group        , edge = false) => { const k       = { name: `${pre(s)}Rack ${s.racks.length + 1}`, segs: [], edge, hosts: 0, group }; s.racks.push(k); return k; };
-  // the rack a cluster can continue in: the site's last ordinary rack, if it's this group's and has room
-  const open = (s      , group        ) => { const k = s.racks.filter(x => !x.edge).pop(); return k && !k.own && k.group === group && k.hosts < per ? k : null; };
-  // fill: hosts of one cluster into a site; it joins the open rack only when it fits there whole, else starts a rack (spanning only when bigger than one)
-  const fill = (s      , group        , seg                    , n        , fresh = false) => {
-    let left = n, k = fresh ? null : open(s, group);
-    if (k && per - k.hosts < n) k = null;
-    while (left > 0) { if (!k || k.hosts >= per) k = newRack(s, group); const m = Math.min(left, per - k.hosts); k.segs.push({ ...seg, hosts: m }); k.hosts += m; left -= m; k = k.hosts < per ? k : null; }
-  };
-  const edges            = [];
+  const W = new Map(walk(d).map(w => [w.cl.id, w]));
+  const baseOf = (id        ) => { const w = W.get(id) ; return one ? "" : `${fleetName(w.fleet, w.fi)}${w.fleet.instances.length > 1 ? ` · ${instName(w.inst, w.ii)}` : ""}`; };
+  const mgmtSite = (id        ) => { const w = W.get(id) ; return siteAt(d, w.fleet, w.inst, w.inst.domains[0], w.inst.domains[0].clusters[0]); };
+  const sname = (id        ) => d.sites.find(x => x.id === id)?.name || "";
+  const groupAt = (id        , site        , stretchedPart         ) => { const b = baseOf(id), m = mgmtSite(id);
+    return !stretchedPart && site !== m ? `${b ? b + " · " : ""}managed from ${sname(m)}` : b; };
+  const newRack = (s      , group        , fi        , edge = false) => { const k       = { name: `${pre(s)}Rack ${s.racks.length + 1}`, segs: [], edge, hosts: 0, group, fi }; s.racks.push(k); return k; };
+  const w            = [], src = "VCF 9.1 physical network design";
+  // what to place: one part per site (two for a stretched cluster), one per fault domain; each with its rack pick
+                                                                                                                                                                 
+  const parts         = [], edges         = [];
   for (const c of cs) {
-    const nic = nicOf(c.hostTypeId), edge = !!edgeOf.get(c.id), base = { cluster: c.name, kind: c.kind        , ...(edge ? { edge: true } : {}), ...nic }, p = at.get(c.id) , S1 = siteOf(p.s1), g = groupOf.get(c.id) || "";
-    if (edge && N.edgeRacks) { edges.push(c); continue; }
-    if (c.stretched) { fill(S1, g, base, Math.ceil(c.hosts / 2)); fill(siteOf(p.s2), g, base, Math.floor(c.hosts / 2)); continue; }
-    // a fault domain is a rack (or more) of its own
-    if (c.fd >= 3) { const each = Math.floor(c.hosts / c.fd); for (let i = 0; i < c.fd; i++) { const n0 = S1.racks.length; fill(S1, g, { ...base, fd: i + 1 }, each + (i < c.hosts % c.fd ? 1 : 0), true); S1.racks.slice(n0).forEach(k => { k.own = true; }); } continue; }
-    fill(S1, g, base, c.hosts);
+    const x = W.get(c.id) , cl = x.cl, edge = !!cl.edge, seg = { cluster: c.name, kind: c.kind        , ...(edge ? { edge: true } : {}), ...nicOf(c.hostTypeId) }, p = at.get(c.id) ;
+    const mk = (site        , hosts        , pin                            , sp = false, extra                = {})       => ({ c, site: siteOf(site), hosts, group: groupAt(c.id, site, sp), fi: x.fi, seg, ...(pin !== undefined ? { pin } : {}), ...extra });
+    if (edge && N.edgeRacks && cl.rack === undefined) { edges.push(mk(p.s1, c.hosts, undefined)); continue; }
+    if (c.stretched) { parts.push(mk(p.s1, Math.ceil(c.hosts / 2), cl.rack, true), mk(p.s2, Math.floor(c.hosts / 2), cl.rack2, true)); continue; }
+    if (c.fd >= 3) { const each = Math.floor(c.hosts / c.fd); for (let i = 0; i < c.fd; i++) parts.push(mk(p.s1, each + (i < c.hosts % c.fd ? 1 : 0), undefined, false, { seg: { ...seg, fd: i + 1 }, fresh: true })); continue; }
+    parts.push(mk(p.s1, c.hosts, cl.rack));
   }
-  // dedicated NSX Edge racks, after the others
-  const edgeRack = (st      , g        ) => { const k = newRack(st, g, true); k.name = `${pre(st)}Edge rack ${st.racks.filter(x => x.edge).length}`; return k; };
-  for (const c of edges) {
-    const S1 = siteOf(at.get(c.id) .s1), g = groupOf.get(c.id) || "";
-    let left = c.hosts, k = edgeRack(S1, g);
-    while (left > 0) { if (k.hosts >= per) k = edgeRack(S1, g); const m = Math.min(left, per - k.hosts); k.segs.push({ cluster: c.name, hosts: m, kind: c.kind        , edge: true, ...nicOf(c.hostTypeId) }); k.hosts += m; left -= m; }
+  // put a part's hosts in a rack and on into the next ones (creating racks as needed); returns how many went into the first
+  const ordinary = (s      ) => s.racks.filter(k => !k.edge);
+  const take = (k      , x      ) => { if (!k.segs.length) { k.group = x.group; k.fi = x.fi; } else if (k.group !== x.group && !(k.shared || []).includes(x.group)) k.shared = [...(k.shared || []), x.group]; };
+  const placeFrom = (x      , idx        ) => {
+    let left = x.hosts, i = idx, first = 0;
+    while (left > 0) {
+      while (ordinary(x.site).length <= i) newRack(x.site, "", -1);
+      const k = ordinary(x.site)[i], m = Math.min(left, per - k.hosts);
+      if (m > 0) { take(k, x); k.segs.push({ ...x.seg, hosts: m }); k.hosts += m; left -= m; if (i === idx) first = m; }
+      i++;
+    }
+    return first;
+  };
+  // 1. clusters given a rack number go there first
+  for (const x of parts) if (typeof x.pin === "number") {
+    const first = placeFrom(x, x.pin - 1);
+    if (first < x.hosts) w.push({ lvl: "info", t: `${x.c.name}: ${x.hosts} hosts don't fit ${pre(x.site)}Rack ${x.pin} (room for ${first}); the rest go in the next rack${x.hosts - first > per ? "s" : ""}.` });
   }
+  // 2. the rest, in the design's order: a rack of its own when chosen (and for each fault domain), else the first rack of its group (or
+  //    an empty one) where it fits whole, else new racks; a cluster bigger than a rack spans the fewest racks it can
+  for (const x of parts) if (typeof x.pin !== "number") {
+    const own = x.pin === "own" || x.fresh;
+    let k = own || x.hosts > per ? undefined : ordinary(x.site).find(r => !r.own && (r.segs.length ? r.group === x.group && !r.shared : true) && per - r.hosts >= x.hosts);
+    if (k) { take(k, x); k.segs.push({ ...x.seg, hosts: x.hosts }); k.hosts += x.hosts; continue; }
+    const n0 = ordinary(x.site).length; placeFrom(x, n0);
+    if (own) ordinary(x.site).slice(n0).forEach(r => { r.own = true; });
+  }
+  // 3. dedicated NSX Edge racks, after the others
+  const edgeRack = (st      , g        , fi        ) => { const k = newRack(st, g, fi, true); k.name = `${pre(st)}Edge rack ${st.racks.filter(x => x.edge).length}`; return k; };
+  for (const x of edges) {
+    let left = x.hosts, k = edgeRack(x.site, x.group, x.fi);
+    while (left > 0) { if (k.hosts >= per) k = edgeRack(x.site, x.group, x.fi); const m = Math.min(left, per - k.hosts); k.segs.push({ ...x.seg, hosts: m }); k.hosts += m; left -= m; }
+  }
+  for (const s of sites) for (const k of s.racks) {
+    if (!k.segs.length) w.push({ lvl: "info", t: `${k.name} is empty: a cluster was given a later rack number.` });
+    if (k.shared) w.push({ lvl: "info", t: `${k.name} holds ${[k.group, ...k.shared].map(g => g || "the design's one instance").join(" and ")}, as chosen in Fleet design.` });
+  }
+  const edgeOf = new Map(walk(d).map(x => [x.cl.id, !!x.cl.edge]));
   const racks = sites.reduce((a, s) => a + s.racks.length, 0);
-  const auto = N.topology === "auto", topology = (auto ? (racks <= 1 ? "single" : "l3") : N.topology)                         ;
-  const T = (PHYS.topologies                                                                      )[topology];
+  const auto = N.topology === "auto", TT = PHYS.topologies                                                                      ;
+  for (const s of sites) { s.topology = (auto ? (s.racks.length <= 1 ? "single" : "l3") : N.topology)                    ; s.label = TT[s.topology].label; }
+  const topology = (auto ? (sites.some(s => s.topology === "l3") ? "l3" : "single") : N.topology)                         , T = TT[topology];
   const spans = cs.map(c => ({ cluster: c.name, racks: sites.flatMap(s => s.racks.filter(k => k.segs.some(g => g.cluster === c.name)).map(k => k.name)) }));
   // racks one cluster spans within a site (a stretched cluster's two sites are by design)
   const within = (name        ) => Math.max(0, ...sites.map(s => s.racks.filter(k => k.segs.some(g => g.cluster === name)).length));
   // ToR ports: hosts in a rack × NICs per host ÷ two ToR switches (each host connects to both)
   const busiest = new Map                ();
   for (const s of sites) for (const k of s.racks) { const m = new Map                (); for (const g of k.segs) m.set(g.gbps, (m.get(g.gbps) || 0) + g.hosts * Math.ceil(g.nics / 2)); for (const [g, p] of m) busiest.set(g, Math.max(busiest.get(g) || 0, p)); }
-  const w            = [], src = "VCF 9.1 physical network design";
-  if (topology === "single" && racks > 1) w.push({ lvl: "crit", t: `Single rack: ${r.hosts} hosts don't fit one rack of ${per}. Raise the hosts per rack, or pick a leaf/spine or three-tier topology.` });
+  for (const s of sites) if (s.topology === "single" && s.racks.length > 1) w.push({ lvl: "crit", t: `Single rack${s.name ? ` at ${s.name}` : ""}: ${s.racks.reduce((a, k) => a + k.hosts, 0)} hosts don't fit one rack of ${per}. Raise the hosts per rack, or pick a leaf/spine or three-tier topology.` });
   if (topology === "l3") for (const x of spans) if (within(x.cluster) > 1) w.push({ lvl: "info", t: `${x.cluster} spans ${x.racks.length} racks (${x.racks.join(", ")}): with Layer 3 at the leaf, each rack needs its own VLANs and routable subnets for the cluster's networks, and the spine links carry its vSAN and vMotion traffic (${src}).` });
   if ((topology === "l2" || topology === "threetier") && racks > 1) w.push({ lvl: "info", t: `${T.label}: the same VLANs reach every rack, so each network's broadcast domain spans racks. Keep the uplinks sized for vSAN and vMotion between racks (${src}).` });
   if (N.edgeRacks && !edges.length) w.push({ lvl: "warn", t: "Dedicated NSX Edge racks are on, but no cluster runs NSX Edges. Tick \"Runs NSX Edges\" on the Edge cluster in VCF fleet design." });
   if (edges.length || cs.some(c => edgeOf.get(c.id))) w.push({ lvl: "info", t: `NSX Edge cluster hosts must be within ${PHYS.latencyMs.edgeCluster} ms of each other, and Edge TEP switch ports need an MTU of at least ${PHYS.mtu.hostTep} (${src}).` });
   if (two) w.push({ lvl: "info", t: `Two sites: hosts of one cluster within ${PHYS.latencyMs.cluster} ms round trip, the witness within ${PHYS.latencyMs.witness} ms (MTU ${PHYS.mtu.witness} is enough for witness traffic). Stretched VLANs need a highly available gateway (VRRP or similar) and the same MTU end to end (${src}).` });
-  if (used.has("_2")) w.push({ lvl: "crit", t: "A stretched cluster needs a second site: add one in the Network card." });
+  if (used.has("_2")) w.push({ lvl: "crit", t: "A stretched cluster needs a second site: add one in the Sites card." });
   // a workload domain (or a cluster) at another site than its instance's management domain: VCF 9.1 latency limits
   for (const f of d.fleets) f.instances.forEach((inst, ii) => {
     const m = siteAt(d, f, inst, inst.domains[0]);
     for (const dm of inst.domains) {
       const ss = new Set(dm.clusters.map(c => at.get(c.id) .s1));
-      if (dm.kind === "wld" && [...ss].some(x => x !== m)) w.push({ lvl: "info", t: `${fleetName(f, d.fleets.indexOf(f))} · ${domName(f, ii, dm)} is at another site than its management domain: keep them within ${PHYS.latencyMs.workloadDomain} ms round trip (its vCenter and NSX Manager run in the management domain) (${src}).` });
+      if (dm.kind === "wld" && [...ss].some(x => x !== m)) w.push({ lvl: "info", t: `${fleetName(f, d.fleets.indexOf(f))} · ${domName(f, ii, dm)} is at another site than its management domain: keep them within ${PHYS.latencyMs.workloadDomain} ms round trip (its vCenter and NSX Manager run in the management domain at ${sname(m)}) (${src}). If ${sname(m)} is down, its workloads keep running but can't be managed; where that matters, put a VCF instance at ${[...ss].filter(x => x !== m).map(sname).join(" and ")} or stretch the management cluster.` });
       else if (ss.size > 1) w.push({ lvl: "info", t: `${domName(f, ii, dm)} has clusters at more than one site: keep them within ${PHYS.latencyMs.workloadDomain} ms round trip (${src}).` });
     }
   });
   w.push({ lvl: "info", t: `Switch ports: each host connects to two top-of-rack switches at its NIC speed, with independent uplinks (no LACP by default). Host and Edge TEP ports need an MTU of at least ${PHYS.mtu.hostTep}; ${PHYS.mtu.recommended} is recommended (${src}).` });
-  return { topology, auto, label: T.label, short: T.short, tradeoff: T.tradeoff, sites, witness: r.witnesses.map(x => x.cluster), spines: topology === "single" ? 0 : 2, racks, hostsPerRack: per, edgeRacks: N.edgeRacks, spans,
+  return { topology, auto, label: T.label, short: T.short, tradeoff: T.tradeoff, sites, witness: r.witnesses.map(x => x.cluster), spines: sites.filter(x => x.topology !== "single").length * 2, racks, hostsPerRack: per, edgeRacks: N.edgeRacks, spans, fleetNames: d.fleets.map((f, i) => fleetName(f, i)),
     torPorts: [...busiest].sort((a, b) => a[0] - b[0]).map(([gbps, ports]) => ({ gbps, ports })), warnings: w };
 }
 
@@ -120,33 +157,45 @@ export function svg(L           , C         , title = "Physical network", width 
     `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${o.rx ?? 6}" fill="${o.fill || C.panel}"${o.fo !== undefined ? ` fill-opacity="${o.fo}"` : ""} stroke="${o.stroke || C.line}" stroke-width="${o.sw || 1.2}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}/>`;
   const ln = (x1        , y1        , x2        , y2        , col = C.muted, dash = "", sw = 1.2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${sw}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
   const kcol = (k      ) => k === "mgmt" ? C.mgmt : C.wld;
-  const W = Math.max(420, width), PAD = 14, TRUNK = PAD + 8, X0 = TRUNK + 16, RW = 150, GAP = 12, SEGH = 30;
-  const per = Math.max(1, Math.floor((W - X0 - PAD + GAP) / (RW + GAP)));
-  const three = L.topology === "threetier", single = L.topology === "single", cx = (X0 + W - PAD) / 2;
+  const fleets = L.fleetNames.length > 1, fcol = (fi        ) => fi < 0 ? C.line : fleetColor(fi);
+  const W = Math.max(420, width), PAD = 14, multi = L.sites.length > 1, RW = 150, GAP = 12, SEGH = 30;
+  // multi-site: an inter-site line on the far left links each site's fabric to the data center network / WAN; each site is a box
+  const ISX = PAD + 2, SX = multi ? PAD + 14 : PAD - 6, TRUNK = SX + 14, X0 = TRUNK + 16, RIGHT = W - PAD;
+  const per = Math.max(1, Math.floor((RIGHT - (multi ? 8 : 0) - X0 + GAP) / (RW + GAP)));
+  const cx = (X0 + RIGHT) / 2;
   const out           = [];
   let y = 34;
-  out.push(rect(cx - 120, y, 240, 26, { fill: C.bg, rx: 13 }), t(cx, y + 17, "Data center network / WAN", { anchor: "middle", fill: C.muted, size: 10.5 }));
-  if (L.witness.length) out.push(rect(W - PAD - 132, y, 132, 26, { fill: C.bg, dash: "4 3" }), t(W - PAD - 66, y + 17, `Witness site (${L.witness.length})`, { anchor: "middle", size: 10, fill: C.muted }));
+  const wanY = y + 13;
+  out.push(rect(cx - 120, y, 240, 26, { fill: C.bg, rx: 13 }), t(cx, y + 17, multi ? "Data center network / WAN · inter-site links" : "Data center network / WAN", { anchor: "middle", fill: C.muted, size: 10.5 }));
+  if (L.witness.length) out.push(rect(RIGHT - 132, y, 132, 26, { fill: C.bg, dash: "4 3" }), t(RIGHT - 66, y + 17, `Witness site (${L.witness.length})`, { anchor: "middle", size: 10, fill: C.muted }));
+  if (multi) out.push(ln(ISX, wanY, cx - 120, wanY, C.net, "", 1.6));
   y += 26;
-  // the fabric above the racks: spines, or core and aggregation; the trunk on the left carries every rack's uplinks to it
-  let top = y;
-  const tier = (label        , prev          ) => { y += 22; const xs = [cx - 85, cx + 85]; xs.forEach((x, i) => { out.push(rect(x - 64, y, 128, 26, { stroke: C.net }), t(x, y + 17, `${label} ${i + 1}`, { anchor: "middle", w: 600, fill: C.net, size: 10.5 })); for (const p of prev) out.push(ln(x, y, p, top, C.muted)); }); top = y + 26; y += 26; return xs; };
-  let lastXs = [cx];
-  if (!single) { lastXs = tier(three ? "Core" : "Spine", [cx]); if (three) lastXs = tier("Aggregation", lastXs); }
-  else top = y;
-  const trunkTop = top; y += 22;
-  const busYs           = [];
-  const tiles                                                         = L.sites.map(s => ({ site: s.name, racks: s.racks.length > MAXR ? [...s.racks.slice(0, MAXR - 1), { more: s.racks.slice(MAXR - 1) }] : s.racks }));
-  for (const [si, s] of tiles.entries()) {
+  const stubs           = [];
+  for (const [si, S] of L.sites.entries()) {
+    const racksAll = S.racks.length > MAXR ? [...S.racks.slice(0, MAXR - 1), { more: S.racks.slice(MAXR - 1) }                    ] : S.racks                               ;
+    const gOf = (k                         ) => "more" in k ? k.more[0].group : k.group;
+    const fiOf = (k                         ) => "more" in k ? k.more[0].fi : k.fi;
     // rows: each fleet and instance's racks start a row of their own, under its name
-    const gOf = (k                          ) => "more" in k ? k.more[0].group : k.group;
-    const rows                                             = [];
-    for (const k of s.racks) { const g = gOf(k), last = rows[rows.length - 1]; if (last && gOf(last.racks[0]) === g && last.racks.length < per) last.racks.push(k); else rows.push({ racks: [k], label: !last || gOf(last.racks[0]) !== g ? g : "" }); }
-    const segMax = (row                ) => Math.max(1, ...row.map(k => "more" in k ? 2 : k.segs.length));
-    const siteH = (s.site ? 22 : 0) + rows.reduce((a, row) => a + (row.label ? 18 : 0) + 18 + 62 + segMax(row.racks) * (SEGH + 6) + 14, 0);
-    if (s.site) { out.push(rect(X0 - 6, y - 4, W - PAD - X0 + 6, siteH + 4, { fill: "none", dash: "5 4", rx: 10 }), t(X0 + 4, y + 13, s.site, { w: 600, fill: C.muted })); y += 22; }
+    const rows                                                          = [];
+    for (const k of racksAll) { const g = gOf(k), last = rows[rows.length - 1]; if (last && gOf(last.racks[0]) === g && last.racks.length < per) last.racks.push(k); else rows.push({ racks: [k], label: !last || gOf(last.racks[0]) !== g ? g : "" }); }
+    const segMax = (row                 ) => Math.max(1, ...row.map(k => "more" in k ? 2 : k.segs.length));
+    const top0 = y + (multi ? 10 : 0);
+    const fab = S.topology === "single" ? 0 : S.topology === "threetier" ? 96 : 48;
+    const bodyH = rows.reduce((a, row) => a + (row.label ? 18 : 0) + 18 + 62 + segMax(row.racks) * (SEGH + 6) + 14, 0);
+    const boxH = (multi ? 26 : 0) + fab + 22 + bodyH;
+    if (multi) out.push(rect(SX, top0 - 4, RIGHT - SX, boxH + 8, { fill: "none", dash: "5 4", rx: 10 }), t(SX + 10, top0 + 13, S.name, { w: 600, fill: C.ink }), t(RIGHT - 10, top0 + 13, S.label, { anchor: "end", size: 10, fill: C.muted }));
+    y = top0 + (multi ? 26 : 0);
+    // this site's fabric: spines, or core and aggregation; none for one rack (its ToR pair connects up directly)
+    const fy0 = y; let top = y, lastXs = [cx];
+    const tier = (label        , prev          ) => { y += 22; const xs = [cx - 85, cx + 85]; xs.forEach((x, i) => { out.push(rect(x - 64, y, 128, 26, { stroke: C.net }), t(x, y + 17, `${label} ${i + 1}`, { anchor: "middle", w: 600, fill: C.net, size: 10.5 })); for (const p of prev) out.push(ln(x, y, p, top, C.muted)); }); top = y + 26; y += 26; return xs; };
+    if (S.topology !== "single") { lastXs = tier(S.topology === "threetier" ? "Core" : "Spine", multi ? [] : [cx]); if (S.topology === "threetier") lastXs = tier("Aggregation", lastXs); }
+    const trunkTop = top;
+    // several sites: a stub from the inter-site line to this site's fabric (or, for one rack, its trunk)
+    if (multi) { const sy = S.topology === "single" ? fy0 + 12 : fy0 + 22 + 13; stubs.push(sy); out.push(ln(ISX, sy, S.topology === "single" ? TRUNK : cx - 149, sy, C.net, "", 1.6)); }
+    y += 22;
+    const busYs           = [];
     for (const { racks: row, label } of rows) {
-      if (label) { out.push(t(X0, y + 11, label, { w: 600, size: 10.5, fill: C.muted })); y += 18; }
+      if (label) { const fc = fleets ? fcol(fiOf(row[0])) : ""; if (fc) out.push(rect(X0, y + 2, 4, 12, { fill: fc, stroke: fc, rx: 1 })); out.push(t(X0 + (fc ? 10 : 0), y + 12, label, { w: 600, size: 10.5, fill: C.muted })); y += 18; }
       const busY = y + 8; busYs.push(busY);
       const xs = row.map((_, i) => X0 + i * (RW + GAP));
       out.push(ln(TRUNK, busY, xs[xs.length - 1] + RW / 2, busY, C.net, "", 1.6));
@@ -160,8 +209,12 @@ export function svg(L           , C         , title = "Physical network", width 
           return;
         }
         out.push(rect(x, ry, RW, h, { fill: C.bg, stroke: k.edge ? C.edge : C.line }), t(x + 8, ry + 16, k.name, { w: 600, fill: k.edge ? C.edge : C.ink, size: 10.5 }), t(x + RW - 8, ry + 16, `${k.hosts} host${k.hosts === 1 ? "" : "s"}`, { anchor: "end", fill: C.muted, size: 10 }));
+        // the fleet's colour along the rack's top edge (two colours for a rack shared by choice)
+        if (fleets && k.fi >= 0) out.push(`<rect x="${x + 1}" y="${ry + 1}" width="${RW - 2}" height="4" rx="2" fill="${fcol(k.fi)}"/>`);
+        if (k.shared) out.push(t(x + RW - 8, ry + h - 6, "shared", { anchor: "end", size: 8.5, fill: C.muted }));
         const ty = ry + 24;
         out.push(rect(x + 8, ty, 62, 20, { stroke: C.net, rx: 4 }), t(x + 39, ty + 14, "ToR A", { anchor: "middle", size: 9.5, fill: C.net }), rect(x + RW - 70, ty, 62, 20, { stroke: C.net, rx: 4 }), t(x + RW - 39, ty + 14, "ToR B", { anchor: "middle", size: 9.5, fill: C.net }));
+        if (!k.segs.length) out.push(t(x + RW / 2, ty + 46, "empty", { anchor: "middle", size: 10, fill: C.muted }));
         k.segs.forEach((g, j) => {
           const gy = ty + 32 + j * (SEGH + 6), c = kcol(g.kind);
           out.push(ln(x + 39, ty + 20, x + 39, gy, c), ln(x + RW - 39, ty + 20, x + RW - 39, gy, c));
@@ -172,18 +225,21 @@ export function svg(L           , C         , title = "Physical network", width 
       });
       y = ry + h + 14;
     }
-    if (si < tiles.length - 1) y += 10;
+    // this site's trunk: from its fabric (or its top, for one rack) down the left to every row's bus
+    out.push(ln(TRUNK, trunkTop + 12, TRUNK, Math.max(...busYs), C.net, "", 1.6));
+    if (S.topology !== "single") out.push(ln(TRUNK, trunkTop + 12, Math.max(...lastXs), trunkTop + 12, C.net, "", 1.6), ...lastXs.map(x => ln(x, trunkTop, x, trunkTop + 12, C.net, "", 1.6)));
+    else if (!multi) out.push(ln(TRUNK, trunkTop + 12, TRUNK, wanY, C.net, "", 1.6), ln(TRUNK, wanY, cx - 120, wanY, C.net, "", 1.6));
+    y = top0 + boxH + (multi ? 16 : 0);
   }
-  // the trunk: from the fabric (or the network, for one rack) down the left side to every row's bus
-  out.push(ln(TRUNK, trunkTop + 12, TRUNK, Math.max(...busYs), C.net, "", 1.6), ln(TRUNK, trunkTop + 12, Math.max(...lastXs), trunkTop + 12, C.net, "", 1.6), ...lastXs.map(x => ln(x, trunkTop, x, trunkTop + 12, C.net, "", 1.6)));
-  if (L.sites.length > 1) out.push(t(TRUNK + 4, busYs[busYs.length - 1] - 4, "inter-site", { size: 9, fill: C.net }));
-  // legend and the fabric's rule
+  if (multi) out.push(ln(ISX, wanY, ISX, Math.max(...stubs), C.net, "", 1.6));
+  // legend: roles, then each fleet's colour; the fabric's rule
   y += 6;
-  const leg                     = [["Management domain", C.mgmt], ["Workload domain", C.wld], ["NSX Edge cluster", C.edge], ["Switches and uplinks", C.net]];
-  let lx = PAD; for (const [n, c] of leg) { if (lx + 150 > W) { lx = PAD; y += 18; } out.push(rect(lx, y, 12, 12, { fill: c, fo: 0.25, stroke: c, rx: 2 }), t(lx + 18, y + 10, n, { size: 10, fill: C.muted })); lx += 150; }
+  const leg                              = [["Management domain", C.mgmt, false], ["Workload domain", C.wld, false], ["NSX Edge cluster", C.edge, false], ["Switches and uplinks", C.net, false],
+    ...(fleets ? L.fleetNames.map((n, i) => [n, fleetColor(i), true]                             ) : [])];
+  let lx = PAD; for (const [n, c, solid] of leg) { if (lx + 150 > W) { lx = PAD; y += 18; } out.push(solid ? `<rect x="${lx}" y="${y + 4}" width="12" height="4" rx="2" fill="${c}"/>` : rect(lx, y, 12, 12, { fill: c, fo: 0.25, stroke: c, rx: 2 }), t(lx + 18, y + 10, n, { size: 10, fill: C.muted })); lx += 150; }
   y += 30;
-  const rule = L.topology === "l3" ? "Layer 3 at each rack's ToR pair, eBGP to the spine; VLANs and subnets unique per rack." : L.topology === "l2" ? "The same VLANs in every rack (Layer 2 to the spine, or a BGP-EVPN fabric)." : three ? "Access switches per rack; VLANs reach every rack through aggregation; routing at aggregation or core." : "One rack: every host on the same pair of switches.";
-  out.push(t(PAD, y, rule, { size: 10, fill: C.muted }));
-  const H = y + 14;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(`${title}: ${L.label}, ${L.racks} racks`)}" style="max-width:100%;height:auto;display:block"><rect width="${W}" height="${H}" fill="${C.panel}"/>${t(PAD, 22, title, { size: 14, w: 600 })}${t(W - PAD, 22, L.label, { size: 11, fill: C.muted, anchor: "end" })}${out.join("")}</svg>`;
+  const rules = [...new Set(L.sites.map(s => s.topology))].map(tp => tp === "l3" ? "Leaf/spine: Layer 3 at each rack's ToR pair, eBGP to the spine; VLANs and subnets unique per rack." : tp === "l2" ? "The same VLANs in every rack (Layer 2 to the spine, or a BGP-EVPN fabric)." : tp === "threetier" ? "Access switches per rack; VLANs reach every rack through aggregation; routing at aggregation or core." : "One rack: every host on the same pair of switches.");
+  for (const rule of rules) { out.push(t(PAD, y, rule, { size: 10, fill: C.muted })); y += 14; }
+  const H = y;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(`${title}: ${L.label}, ${L.racks} racks`)}" style="max-width:100%;height:auto;display:block"><rect width="${W}" height="${H}" fill="${C.panel}"/>${t(PAD, 22, title, { size: 14, w: 600 })}${t(W - PAD, 22, multi ? `${L.sites.length} sites` : L.label, { size: 11, fill: C.muted, anchor: "end" })}${out.join("")}</svg>`;
 }

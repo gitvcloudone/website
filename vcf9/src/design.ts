@@ -23,6 +23,9 @@ export interface ArrayD { id: string; name: string; protocol: StorageProtocol; u
 export interface ClusterD {
   id: string; hosts: number; hostType?: string; policy?: PolicyAssign | null; tier?: boolean;
   storage?: string; stretched?: boolean; local?: "auto" | "none" | "r1" | "r5" | "r6"; fd?: number; supp?: { array: string; pct: number };
+  /** the rack its hosts go in at its site (rack2: at a stretched cluster's second site): a rack number, "own" (a rack of its own), or
+   *  missing (Auto: placed by the rules in network.ts) */
+  rack?: number | "own"; rack2?: number | "own";
   /** an Edge cluster's choices (the NSX card): Edge nodes, size, Tier-0 mode; missing ones follow vcf9/src/nsx.ts */
   edgeCfg?: { nodes?: number; size?: "medium" | "large" | "xlarge"; t0?: "aa" | "as" };
   /** runs NSX Edge nodes (an Edge cluster): with dedicated Edge racks, it gets racks of its own */
@@ -75,8 +78,9 @@ export const newNetwork = (): NetworkD => ({ topology: "auto", hostsPerRack: 16,
 
 /** A site (data center or location): where fleets, instances, domains and clusters are, with the address block and VLAN range their
  *  networks come from. code: a short DNS code, used only when the naming pattern has {location}. witness: a third site for vSAN
- *  witness appliances only. */
-export interface SiteD { id: string; name: string; block: string; vlanStart: number; vlanEnd: number; code: string; witness?: boolean }
+ *  witness appliances only. dns, ntp: the site's own servers (else the design's, in the IP and DNS plan); torAsn: the first
+ *  top-of-rack ASN at this site (else the design's, plus 100 for each site after the first). */
+export interface SiteD { id: string; name: string; block: string; vlanStart: number; vlanEnd: number; code: string; witness?: boolean; dns?: string; ntp?: string; torAsn?: number }
 export const newSite = (id: string, n: number): SiteD => ({ id, name: `Site ${n}`, block: "", vlanStart: n * 1000, vlanEnd: n * 1000 + 999, code: "" });
 
 /** The IP, VLAN and DNS plan. skip: left for later (outputs list every row, blank). mode "auto": the planner fills what isn't
@@ -191,5 +195,19 @@ export function siteAt(d: Design, f: FleetD, inst?: InstanceD, dom?: DomainD, cl
 export function site2At(d: Design, first: string, cl: ClusterD): string {
   if (siteOk(d, cl.site2) && cl.site2 !== first) return cl.site2!;
   return hostSites(d).find(s => s.id !== first)?.id || "";
+}
+/** Fleet colours (the drawing's rack stripes, the Fleet design card's swatches): distinct from the role colours (management blue,
+ *  workload teal, Edge orange, switches purple); a seventh fleet reuses the first. */
+export const FLEET_COLORS = ["#d6336c", "#2f9e44", "#8c6d46", "#e03131", "#74b816", "#868e96"];
+export const fleetColor = (fi: number) => FLEET_COLORS[fi % FLEET_COLORS.length];
+/** A site's DNS and NTP servers: its own, else the IP and DNS plan's. */
+export function siteServers(d: Design, siteId: string): { dns: string; ntp: string } {
+  const S = d.sites.find(x => x.id === siteId), P = { ...newPlan(), ...d.plan };
+  return { dns: S?.dns || P.dns, ntp: S?.ntp || P.ntp };
+}
+/** A site's first top-of-rack ASN: its own, else the plan's first ToR ASN plus 100 for each host site before it. */
+export function siteTorAsn(d: Design, siteId: string): number {
+  const S = d.sites.find(x => x.id === siteId), P = { ...newPlan(), ...d.plan }, i = hostSites(d).findIndex(x => x.id === siteId);
+  return S?.torAsn ?? P.asn.tor + 100 * Math.max(0, i);
 }
 export const siteName = (d: Design, id: string) => d.sites.find(s => s.id === id)?.name || "Second site (not defined)";

@@ -4,7 +4,9 @@
 // decide how the fleet is deployed. Sizing policies can be set per fleet, domain and cluster (the lowest level wins).
                                            
 import { frame, textIn, numIn, selectIn, checkIn, button, esc, nf, policySelect, tip } from "../ui.js";
-import { fleetName, instName, domName, domDefault, clName, hostTypeOf, storageOf, diskless, arrayName, hostSites, siteAt, site2At } from "../design.js";
+import { fleetName, instName, domName, domDefault, clName, hostTypeOf, storageOf, diskless, arrayName, hostSites, siteAt, site2At, siteName, fleetColor } from "../design.js";
+import { layout } from "../network.js";
+                                               
 import { STORAGE_PROTOCOLS } from "../../../engine/src/knowledge.js";
                                                                          
 import { policyAt } from "../engine.js";
@@ -16,6 +18,17 @@ function siteSel(v      , id        , key                  , cur                
   const S = hostSites(v.d); if (S.length < 2) return "";
   const name = (x        ) => S.find(s => s.id === x)?.name || "";
   return `<label class="cc"><span>${key === "site2" ? "Second site" : "Site"}</span>${selectIn("", id, key, cur || "", [["", key === "site2" ? `Auto (${name(inherits) || "none"})` : `Inherit (${name(inherits)})`], ...S.map(s => [s.id, s.name]                    )], { aria, cls: cur ? "ovr" : "" })}</label>`;
+}
+
+/** the racks at each site, from the current placement (cached per result), for the Rack pickers */
+const racksCache = new WeakMap                   ();
+const lay = (v      ) => { let L = racksCache.get(v.r); if (!L) { L = layout(v.d, v.r); racksCache.set(v.r, L); } return L; };
+/** a Rack picker: Auto, a rack of its own, or a rack at the cluster's site (the racks placed now, and the next number) */
+function rackSel(v      , cl          , key                  , site        , aria        ) {
+  const S = lay(v).sites.find(x => x.id === site), n = S ? S.racks.filter(k => !k.edge).length : 0, cur = cl[key];
+  const max = Math.max(n + 1, typeof cur === "number" ? cur : 0), pre = S && S.name ? `${S.name}: ` : "";
+  const opts                     = [["", "Auto"], ["own", "A rack of its own"], ...Array.from({ length: max }, (_, i) => [String(i + 1), `${pre}Rack ${i + 1}${i >= n ? " (new)" : ""}`]                    )];
+  return `<label class="cc"><span>${key === "rack2" ? "Second site rack" : "Rack"}${key === "rack" ? tip("Auto places the cluster by the rules: in the design's order, each instance on racks of its own, a cluster in one rack whenever it fits. Pick a rack to place it there yourself; picked clusters go first.") : ""}</span>${selectIn("", cl.id, key, cur === undefined ? "" : String(cur), opts, { aria, cls: cur !== undefined ? "ovr" : "" })}</label>`;
 }
 
 function clusters(v      , f        , fi        , inst           , ii        , dom         ) {
@@ -31,6 +44,8 @@ function clusters(v      , f        , fi        , inst           , ii        , d
         <label class="cc"><span>Sizing policy</span>${policySelect(v, cl.id, cl.policy, `${inh.pol.name}, ${FROM[inh.from]}`, `${nm} sizing policy`)}</label>
         ${siteSel(v, cl.id, "site", cl.site, siteAt(v.d, f, inst, dom), `${nm} site`)}
         ${cl.stretched ? siteSel(v, cl.id, "site2", cl.site2, site2At(v.d, siteAt(v.d, f, inst, dom, cl), { ...cl, site2: undefined }), `${nm} second site`) : ""}
+        ${(cl.fd || 0) >= 3 && !cl.stretched ? "" : rackSel(v, cl, "rack", siteAt(d, f, inst, dom, cl), `${nm} rack`)}
+        ${cl.stretched ? rackSel(v, cl, "rack2", site2At(d, siteAt(d, f, inst, dom, cl), cl), `${nm} second site rack`) : ""}
         ${storageCells(v, cl, nm, diskless(h))}
         <span class="cc"><span>&nbsp;</span>${checkIn("Runs NSX Edges", cl.id, "edge", !!cl.edge, { title: "This cluster runs NSX Edge nodes (an Edge cluster); with dedicated Edge racks it gets racks of its own" })}</span>
         ${dom.clusters.length > 1 ? `<span class="cc" style="align-self:end">${button("Remove", { "data-remove": cl.id, "aria-label": `Remove ${nm}` }, "link")}</span>` : ""}
@@ -67,7 +82,9 @@ function domain(v      , f        , fi        , inst           , ii        , dom
     <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="hint">${esc(fleetName(f, fi))} ·</span>${textIn("", dom.id, "name", dom.name || "", { placeholder: domDefault(f, ii, dom), max: 40, cls: "ename", aria: "Domain name" })}
       <span class="tag">${mg ? "Management domain" : "Workload domain"}</span>${mg ? "" : `<span style="margin-left:auto">${button("Remove", { "data-remove": dom.id }, "link")}</span>`}</div>
     <div class="hint">${nf(hosts)} hosts · ${dom.clusters.length} cluster${dom.clusters.length === 1 ? "" : "s"} · ${nf(vms)} VMs${mg ? " of room after management" : ""}${mg && ii === 0 ? " · runs the fleet's management appliances" : mg ? " · runs this instance's management appliances" : ""}</div>
-    <div class="grid"><label class="f">Sizing policy${policySelect(v, dom.id, dom.policy, `${inh.pol.name}, ${FROM[inh.from]}`, `${domName(f, ii, dom)} sizing policy`)}</label>${siteSel(v, dom.id, "site", dom.site, siteAt(v.d, f, inst), `${domName(f, ii, dom)} site`).replace('class="cc"', 'class="f"')}</div>
+    <div class="grid"><label class="f">Sizing policy${policySelect(v, dom.id, dom.policy, `${inh.pol.name}, ${FROM[inh.from]}`, `${domName(f, ii, dom)} sizing policy`)}</label>${siteSel(v, dom.id, "site", dom.site, siteAt(v.d, f, inst), `${domName(f, ii, dom)} site`).replace('class="cc"', 'class="f"')}
+      ${(() => { const m = siteAt(d, f, inst, inst.domains[0], inst.domains[0].clusters[0]), here = siteAt(d, f, inst, dom, dom.clusters[0]);
+        return !mg && hostSites(d).length > 1 && here !== m ? `<span class="tag remote" style="align-self:end" title="Its vCenter and NSX Manager run in ${esc(domName(f, ii, inst.domains[0]))} at ${esc(siteName(d, m))}">remote site · managed from ${esc(siteName(d, m))}</span>` : ""; })()}</div>
     <div class="strun advl">${clusters(v, f, fi, inst, ii, dom)}</div>
     <div>${button("+ Cluster", { "data-add": "cluster", "data-to": dom.id })}</div>
   </div>`;
@@ -82,7 +99,8 @@ function fleet(v      , f        , fi        ) {
     ${inst.domains.map(dom => domain(v, f, fi, inst, ii, dom)).join("")}
     <div class="row" style="gap:10px;align-items:center">${button("+ Workload domain", { "data-add": "domain", "data-to": inst.id })}<span class="hint">its vCenter and NSX Manager run in ${esc(domName(f, ii, inst.domains[0]))}</span></div>
   </div>`).join("");
-  return `<details class="fleetb" open data-fleet="${esc(f.id)}"><summary><b>${esc(nm)}</b> · ${nf(r ? r.hosts : 0)} hosts · ${f.instances.length} instance${f.instances.length === 1 ? "" : "s"} · ${r ? r.domains : 0} domains</summary>
+  const sw = v.d.fleets.length > 1 ? `<span class="fsw" style="background:${fleetColor(fi)}" title="${esc(nm)}'s colour in the network drawing"></span>` : "";
+  return `<details class="fleetb" open data-fleet="${esc(f.id)}"><summary>${sw}<b>${esc(nm)}</b> · ${nf(r ? r.hosts : 0)} hosts · ${f.instances.length} instance${f.instances.length === 1 ? "" : "s"} · ${r ? r.domains : 0} domains</summary>
     <div class="fhosts"><div class="cc big"><span>Hosts in ${esc(nm)}</span><b class="big">${nf(r ? r.hosts : 0)}</b></div><div class="fhres">${nf(r ? r.vms : 0)} average VMs fit in workload domains · deployment profile ${esc(r ? r.profile : f.profile)}</div></div>
     <div class="fleetctl grid">
       ${textIn("Fleet name", f.id, "name", f.name || "", { placeholder: `Fleet ${fi + 1}`, max: 40 })}

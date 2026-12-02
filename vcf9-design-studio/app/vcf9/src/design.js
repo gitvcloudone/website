@@ -24,6 +24,9 @@ export const FORMAT_VERSION = 1;
                            
                                                                                              
                                                                                                                                           
+                                                                                                                                      
+                                                          
+                                                
                                                                                                                      
                                                                                        
                                                                                                    
@@ -76,8 +79,9 @@ export const newNetwork = ()           => ({ topology: "auto", hostsPerRack: 16,
 
 /** A site (data center or location): where fleets, instances, domains and clusters are, with the address block and VLAN range their
  *  networks come from. code: a short DNS code, used only when the naming pattern has {location}. witness: a third site for vSAN
- *  witness appliances only. */
-                                                                                                                                       
+ *  witness appliances only. dns, ntp: the site's own servers (else the design's, in the IP and DNS plan); torAsn: the first
+ *  top-of-rack ASN at this site (else the design's, plus 100 for each site after the first). */
+                                                                                                                                                                                    
 export const newSite = (id        , n        )        => ({ id, name: `Site ${n}`, block: "", vlanStart: n * 1000, vlanEnd: n * 1000 + 999, code: "" });
 
 /** The IP, VLAN and DNS plan. skip: left for later (outputs list every row, blank). mode "auto": the planner fills what isn't
@@ -192,5 +196,19 @@ export function siteAt(d        , f        , inst            , dom          , cl
 export function site2At(d        , first        , cl          )         {
   if (siteOk(d, cl.site2) && cl.site2 !== first) return cl.site2 ;
   return hostSites(d).find(s => s.id !== first)?.id || "";
+}
+/** Fleet colours (the drawing's rack stripes, the Fleet design card's swatches): distinct from the role colours (management blue,
+ *  workload teal, Edge orange, switches purple); a seventh fleet reuses the first. */
+export const FLEET_COLORS = ["#d6336c", "#2f9e44", "#8c6d46", "#e03131", "#74b816", "#868e96"];
+export const fleetColor = (fi        ) => FLEET_COLORS[fi % FLEET_COLORS.length];
+/** A site's DNS and NTP servers: its own, else the IP and DNS plan's. */
+export function siteServers(d        , siteId        )                               {
+  const S = d.sites.find(x => x.id === siteId), P = { ...newPlan(), ...d.plan };
+  return { dns: S?.dns || P.dns, ntp: S?.ntp || P.ntp };
+}
+/** A site's first top-of-rack ASN: its own, else the plan's first ToR ASN plus 100 for each host site before it. */
+export function siteTorAsn(d        , siteId        )         {
+  const S = d.sites.find(x => x.id === siteId), P = { ...newPlan(), ...d.plan }, i = hostSites(d).findIndex(x => x.id === siteId);
+  return S?.torAsn ?? P.asn.tor + 100 * Math.max(0, i);
 }
 export const siteName = (d        , id        ) => d.sites.find(s => s.id === id)?.name || "Second site (not defined)";

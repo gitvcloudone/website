@@ -10,7 +10,8 @@ import { network } from "./network.ts";
 import { ipplan } from "./ipplan.ts";
 import { identity } from "./identity.ts";
 import { nsx } from "./nsx.ts";
+import { sites } from "./sites.ts";
 import { summary, clusterTable, licensing, checksPanel, networkPanel, outputPanel, planPanel } from "../panels.ts";
 
-export const CARDS: Card[] = [project, hardware, storage, policy, fleetCard, identity, network, nsx, ipplan];
+export const CARDS: Card[] = [project, hardware, storage, policy, sites, fleetCard, identity, network, nsx, ipplan];
 export const PANELS: Panel[] = [summary, outputPanel, networkPanel, planPanel, clusterTable, licensing, checksPanel];

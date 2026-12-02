@@ -167,6 +167,12 @@ function one(d        , o    , added          )                {
     if (site.vlanEnd < site.vlanStart) return "The VLAN range ends before it starts.";
     if ("code" in v) site.code = String(v.code ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 12);
     if ("witness" in v) site.witness = !!v.witness || undefined;
+    for (const k of ["dns", "ntp"]         ) if (k in v) {
+      const list = String(v[k] ?? "").split(/[\s,;]+/).filter(Boolean);
+      const bad = list.filter(x => ipNum(x) === null && (k === "dns" || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(x))); if (bad.length) return `${bad.join(", ")}: not an IP address${k === "ntp" ? " or host name" : ""}.`;
+      if (list.length) site[k] = list.join(", "); else delete site[k];
+    }
+    if ("torAsn" in v) { if (v.torAsn === "" || v.torAsn === null || v.torAsn === undefined) delete site.torAsn; else { const x = asnOk(v.torAsn); if (x === null) return "ToR ASN: an AS number from 1 to 4294967294."; site.torAsn = x; } }
     if (hostSites(d).length === 0) return "A design needs at least one site for hosts.";
     return null;
   }
@@ -208,6 +214,12 @@ function one(d        , o    , added          )                {
     if ("hostType" in v) { if (v.hostType && !d.hostTypes.some(x => x.id === v.hostType)) return `No host type ${v.hostType}.`; if (v.hostType) w.cl.hostType = String(v.hostType); else delete w.cl.hostType; }
     if ("tier" in v) { if (v.tier) w.cl.tier = true; else delete w.cl.tier; }
     if ("edge" in v) { if (v.edge) w.cl.edge = true; else delete w.cl.edge; }
+    for (const k of ["rack", "rack2"]         ) if (k in v) {
+      const x = v[k];
+      if (x === "" || x === null || x === undefined || x === "auto") delete w.cl[k];
+      else if (x === "own") w.cl[k] = "own";
+      else { const n = Number(x); if (!Number.isInteger(n) || n < 1 || n > 64) return "Rack: Auto, a rack of its own, or a rack number from 1 to 64."; w.cl[k] = n; }
+    }
     if (v.edgeCfg && typeof v.edgeCfg === "object") {
       const x = v.edgeCfg                           , c = { ...(w.cl.edgeCfg || {}) };
       if ("nodes" in x) { if (x.nodes === "" || x.nodes === null) delete c.nodes; else { const n = int(x.nodes, 2, 8); if (n === null || Number(x.nodes) < 2 || Number(x.nodes) > 8) return "Edge nodes: 2 to 8 (an active/active Tier-0 scales to 8)."; c.nodes = n; } }

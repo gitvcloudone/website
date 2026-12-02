@@ -11,7 +11,7 @@ import { IPPLAN, PROFILES } from "../../engine/src/knowledge.js";
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
                                                          
                                                                                           
-import { walk, siteAt, site2At, domName, fleetName, instName, newPlan, storageOf, wldNo, domToken } from "./design.js";
+import { walk, siteAt, site2At, domName, fleetName, instName, newPlan, storageOf, wldNo, domToken, siteServers, siteTorAsn } from "./design.js";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
                                           
 import { nsxDedicated } from "./engine.js";
@@ -156,7 +156,7 @@ export function plan(d        , r        , L           )          {
   if (witnessCount) {
     add({ key: "witness", kind: "witness", name: NET_LABEL.witness, scope: "vSAN witness appliances", site: ws ? ws.id : "_w", rack: "", stretched: false, chunk: "witness", need: witnessCount });
     for (const w of r.witnesses) recs.push({ owner: r.clusters.find(c => c.name === w.cluster)?.id || "", comp: "witness", label: `vSAN witness for ${w.cluster}`, ips: 1, fqdn: 1, net: "witness", env: "", loc: ws ? ws.code : "", dom: "" });
-    if (!ws) missing.push("a witness site (add one in the Network card) for the vSAN witness appliances");
+    if (!ws) missing.push("a witness site (add one in the Sites card) for the vSAN witness appliances");
   }
 
   // ---------- subnets, VLANs, gateways ----------
@@ -165,7 +165,11 @@ export function plan(d        , r        , L           )          {
   for (const n of nets) { const e = P.nets[n.key] || P.kept[n.key]; if (e?.cidr) { const c = parseCidr(e.cidr); if (c) taken.push(c); } }
   if (!skipped) {
     // prerequisites
-    if (!P.dns) missing.push("DNS servers"); if (!P.ntp) missing.push("NTP servers"); if (!P.domain) missing.push("the DNS domain");
+    // DNS and NTP: each site in use needs its own servers or the plan's
+    const usedHost = [...new Set(nets.map(n => n.site))].map(id => siteById.get(id)).filter((x)                             => !!x);
+    for (const k of ["dns", "ntp"]         ) { const lack = usedHost.filter(S => !siteServers(d, S.id)[k]), what = k === "dns" ? "DNS servers" : "NTP servers";
+      if (lack.length) missing.push(lack.length === usedHost.length ? what : `${what} for ${lack.map(S => S.name).join(", ")}`); }
+    if (!P.domain) missing.push("the DNS domain");
     const usedSites = [...new Set(nets.map(n => n.site))];
     for (const sid of usedSites) { const S = siteById.get(sid); if (S && !S.block && auto && nets.some(n => n.site === sid && !(P.nets[n.key]?.cidr || P.kept[n.key]?.cidr))) missing.push(`an address block for ${S.name}`); }
     for (const sid of usedSites) {
@@ -266,14 +270,16 @@ export function plan(d        , r        , L           )          {
   }
   // BGP for each Edge cluster: its Tier-0, an ASN for NSX and one for the top-of-rack pair (per rack with Layer 3 at the leaf)
   const bgp           = [], OBJ = objectNames(d);
-  const rackNo = new Map(L.sites.flatMap(s => s.racks).map((k, i) => [k.name, i]));
+  // each site's ToR ASNs count up from its own first ASN, per rack with Layer 3 at the leaf
+  const rackAt = new Map(L.sites.flatMap(s => s.racks.map((k, i) => [k.name, { site: s, i }]         )));
   let ei = 0;
   for (const w of walk(d)) if (w.cl.edge) {
     const o = rOf.get(w.cl.id); if (!o) continue;
     const u1 = netByKey.get(`${w.cl.id}:up1`), u2 = netByKey.get(`${w.cl.id}:up2`), c1 = u1?.cidr ? parseCidr(u1.cidr) : null, c2 = u2?.cidr ? parseCidr(u2.cidr) : null;
     const rk = L.sites.flatMap(s => s.racks).find(k => k.segs.some(g => g.cluster === o.name)), ov = P.bgp[w.cl.id] || {};
     const edges           = []; for (let i = 0; i < edgeOf(w.fleet, w.cl).nodes; i++) edges.push(c1 && c2 && !skipped ? `${ipText(c1.net + 2 + i)}, ${ipText(c2.net + 2 + i)}` : "");
-    bgp.push({ cluster: o.name, clusterId: w.cl.id, t0: OBJ.byCluster.get(w.cl.id)?.t0 || `t0-${o.name}`, asn: ov.asn ?? P.asn.nsx + ei, peerAsn: ov.peerAsn ?? (P.asn.perRack && l3 && rk ? P.asn.tor + (rackNo.get(rk.name) || 0) : P.asn.tor),
+    bgp.push({ cluster: o.name, clusterId: w.cl.id, t0: OBJ.byCluster.get(w.cl.id)?.t0 || `t0-${o.name}`, asn: ov.asn ?? P.asn.nsx + ei, peerAsn: ov.peerAsn ?? (() => { const ra = rk ? rackAt.get(rk.name) : undefined, base = siteTorAsn(d, ra?.site.id || siteAt(d, w.fleet, w.inst, w.dom, w.cl));
+        return P.asn.perRack && ra && ra.site.topology === "l3" ? base + ra.i : base; })(),
       // as the Planning and Preparation Workbook lays an uplink out: .1 the VLAN's gateway, .2 and up the Edge nodes, .10 the ToR peer
       torA: c1 && !skipped ? ipText(c1.net + TOR_PEER) : "", torB: c2 && !skipped ? ipText(c2.net + TOR_PEER) : "", edges, vlans: [u1?.vlan, u2?.vlan].filter(Boolean).join(", ") });
     ei++;
