@@ -6,6 +6,19 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: 32 hosts per EVS environment, automatic re-layout, VPC in the headers
+
+**Changed**
+- Host-based sizing keeps every EVS environment within Max hosts per environment (32 by default) across all its clusters: + Cluster
+  shows only while there's room, and a cluster typed past it takes what's left (with a note). Before, one environment could be given
+  more than 32 hosts.
+- The layout follows the limits: lowering Max hosts per cluster re-splits a cluster into the fewest that fit, spread evenly (32 at
+  10: 8 / 8 / 8 / 8); lowering Max hosts per environment re-splits the fleet; changing Management cluster hosts or Cluster-1 lays the
+  first environment out again. A note lists what moved.
+- Environment headers on the card and topology say "EVS environment n · VPC n".
+
+**Results**: unchanged for layouts within the limits.
+
 ## 1 Dec 2026: names with fleet prefixes, Edge clusters, Tier-0 letters, Edge size
 
 **Changed**
