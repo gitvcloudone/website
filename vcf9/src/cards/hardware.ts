@@ -13,7 +13,7 @@ export const hardware: Card = {
     for (const w of walk(d)) { const h = hostTypeOf(d, w.cl); used.set(h.id, (used.get(h.id) || 0) + 1); }
     const tiles = d.hostTypes.map(h => {
       const f = VENDORS[h.vendor], n = used.get(h.id) || 0, def = h.id === d.defaultHost;
-      return `<div class="hostcard hwcard${def ? " on" : ""}" data-host="${esc(h.id)}">
+      return `<div class="hostcard hwcard" data-host="${esc(h.id)}">
         <div class="row" style="gap:8px;align-items:center;justify-content:space-between"><b>${esc(h.name)}</b>
           <label class="toggle" title="Clusters use the default host type unless they pick another"><input type="radio" name="defhost" data-id="settings" data-key="defaultHost" data-t="str" value="${esc(h.id)}"${def ? " checked" : ""}> ${def ? "Default" : "Make default"}</label></div>
         <small>${esc(hwText(h))} · ${h.nics} × ${h.nicGbps} GbE${diskless(h) ? " · needs external storage" : ""}</small>

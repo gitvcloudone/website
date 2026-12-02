@@ -449,6 +449,15 @@ its collector, the management services (VSP: platform, instance and fleet names,
 mode), License Server, VCF Automation and the management components' network. No passwords: the ESX root passwords are added before
 use and the installer generates the appliance passwords it can. The installer's spec validation has the last word.
 
+### Step 6, part 10: racks follow the design (built 2 Dec, from David's review)
+
+`vcf9/src/network.ts`: clusters are placed in the design's order (fleet, instance, domain, cluster), each VCF instance starts on racks
+of its own (fleets and instances never share a rack), and a cluster stays in one rack whenever it fits one; only a cluster bigger
+than a rack spans racks, over the fewest it can. An Edge cluster shares racks unless dedicated Edge racks are chosen, and keeps its
+domain's colour with an Edge tag. The drawing names each fleet and instance above its racks. The Hardware card no longer highlights
+the default host type (the Default label marks it). Sizing is unchanged; rack placement, and with it per-rack subnets and the rack
+part of ESX names, can change in multi-rack designs.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

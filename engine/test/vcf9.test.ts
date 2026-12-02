@@ -237,7 +237,7 @@ test("VCF 9 designer network: racks from the clusters, Auto topology, fault-doma
   assert.deepStrictEqual(L.sites[0].racks.map(k => [k.name, k.hosts]), [["A-Rack 1", 4], ["A-Rack 2", 6], ["A-Rack 3", 6], ["A-Rack 4", 6], ["A-Rack 5", 6], ["A-Rack 6", 8], ["A-Edge rack 1", 4]]);
   assert.deepStrictEqual(L.sites[1].racks.map(k => [k.name, k.hosts, k.segs[0].cluster]), [["B-Rack 1", 8, "f1-wld01-cl02"]]);
   assert.ok(L.sites[0].racks.slice(1, 5).every((k, i) => k.segs.length === 1 && k.segs[0].fd === i + 1), "each fault domain has its own rack");
-  assert.ok(L.sites[0].racks[6].edge && L.sites[0].racks[6].segs[0].kind === "edge");
+  assert.ok(L.sites[0].racks[6].edge && L.sites[0].racks[6].segs[0].edge === true && L.sites[0].racks[6].segs[0].kind === "wld");
   const ws = L.warnings.map(x => x.t).join("\n");
   assert.match(ws, /f1-wld01-cl01 spans 4 racks.*own VLANs and routable subnets/); assert.doesNotMatch(ws, /f1-wld01-cl02 spans/, "a stretched cluster across two sites isn't a multi-rack warning");
   assert.match(ws, /Two sites: .*within 5 ms.*witness within 150 ms/); assert.match(ws, /Edge TEP switch ports need an MTU of at least 1700/);
@@ -245,7 +245,8 @@ test("VCF 9 designer network: racks from the clusters, Auto topology, fault-doma
   // hosts per rack and the single-rack check
   const one = ok(b, [{ op: "update", id: "network", values: { topology: "single" } }]).design;
   assert.ok(layout(one, run(one)).warnings.some(x => x.lvl === "crit" && /don't fit one rack of 16/.test(x.t)));
-  const per = ok(d, [{ op: "update", id: "network", values: { hostsPerRack: 3 } }]).design; assert.equal(layout(per, run(per)).racks, 3);
+  // three hosts per rack: each 4-host cluster spans the fewest racks it can (3 + 1), so 4 racks, not 3 with a cluster across three
+  const per = ok(d, [{ op: "update", id: "network", values: { hostsPerRack: 3 } }]).design; assert.deepStrictEqual(layout(per, run(per)).sites[0].racks.map(k => k.hosts), [3, 1, 3, 1]);
   assert.match(apply(d, [{ op: "update", id: "network", values: { topology: "mesh" } }]).errors[0], /topology/);
   const e = ok(d, [{ op: "update", id: "network", values: { edgeRacks: true } }]).design;
   assert.ok(layout(e, run(e)).warnings.some(x => x.lvl === "warn" && /no cluster runs NSX Edges/.test(x.t)));
@@ -273,6 +274,28 @@ test("VCF 9 designer output: the design document (Word, PDF) and the workbook fr
   assert.equal(sheets[1].rows.length, 2); const x = workbook(sheets); assert.ok(x[0] === 0x50 && x[1] === 0x4b);
   assert.deepStrictEqual(PANELS.map(p => p.id), ["summary", "output", "network", "ipplan", "clusters", "licensing", "checks"]);
   assert.ok(CARDS.some(c => c.id === "network"));
+});
+
+test("VCF 9 designer network: racks follow the design (fleet, instance, domain), instances never share a rack, a cluster stays in one rack when it fits", () => {
+  // David's design (2 Dec): fleet 1 with two instances (an Edge cluster in the first management domain), fleet 2 with one
+  let d = newDesign(); const w0 = walk(d);
+  d = ok(d, [{ op: "update", id: w0[0].cl.id, values: { edge: true } }, { op: "update", id: w0[1].cl.id, values: { hosts: 12 } }, { op: "add", kind: "domain", to: w0[0].inst.id, hosts: 16 }]).design;
+  const d2 = walk(d)[2].dom.id; d = ok(d, [{ op: "add", kind: "cluster", to: d2, hosts: 16 }, { op: "add", kind: "cluster", to: d2, hosts: 16 }, { op: "add", kind: "instance", to: w0[0].fleet.id }, { op: "add", kind: "fleet" }]).design;
+  d = ok(d, [{ op: "add", kind: "domain", to: d.fleets[0].instances[1].id, hosts: 4 }, { op: "add", kind: "domain", to: d.fleets[1].instances[0].id, hosts: 4 }]).design;
+  const L = layout(d, run(d)), R = L.sites[0].racks;
+  assert.deepStrictEqual(R.map(k => [k.group, k.segs.map(g => `${g.cluster} ${g.hosts}`)]), [
+    ["Fleet 1 · Instance 1", ["f1-mgmt-cl01 4", "f1-wld01-cl01 12"]], ["Fleet 1 · Instance 1", ["f1-wld02-cl01 16"]], ["Fleet 1 · Instance 1", ["f1-wld02-cl02 16"]], ["Fleet 1 · Instance 1", ["f1-wld02-cl03 16"]],
+    ["Fleet 1 · Instance 2", ["f1-i2-mgmt-cl01 4", "f1-wld03-cl01 4"]], ["Fleet 2", ["f2-mgmt-cl01 4", "f2-wld01-cl01 4"]]]);
+  assert.ok(!L.spans.some(x => x.racks.length > 1), "no cluster split across racks");
+  assert.ok(R[0].segs[0].edge && R[0].segs[0].kind === "mgmt" && !R[0].edge, "an Edge cluster keeps its domain's colour and shares racks unless Edge racks are chosen");
+  // the drawing names each fleet and instance; one fleet with one instance has no names
+  const pic = netSvg(L, PRINT); assert.match(pic, />Fleet 1 · Instance 2</); assert.match(pic, />Fleet 2</); assert.match(pic, />Edge</);
+  assert.ok(layout(newDesign(), run(newDesign())).sites[0].racks.every(k => k.group === ""));
+  // a cluster that doesn't fit the open rack starts its own; one bigger than a rack spans the fewest racks
+  const big = ok(newDesign(), [{ op: "update", id: walk(newDesign())[1].cl.id, values: { hosts: 20 } }]).design;
+  assert.deepStrictEqual(layout(big, run(big)).sites[0].racks.map(k => k.segs.map(g => g.hosts)), [[4], [16], [4]]);
+  // the hardware card: no highlight on the default host type, the Default label marks it
+  const nd = newDesign(), hw = CARDS.find(c => c.id === "hardware")!.render({ d: nd, r: run(nd), lib: { list: () => [], assign: () => null } }); assert.doesNotMatch(hw, /hostcard hwcard on/); assert.match(hw, /> Default<\/label>/);
 });
 
 // ---------- IP, VLAN and DNS plan ----------
