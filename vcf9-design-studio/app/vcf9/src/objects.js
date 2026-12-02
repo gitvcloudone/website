@@ -1,0 +1,85 @@
+// Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
+// Object names: the names VCF gives the vSphere and NSX objects it builds (domain, datacenter, cluster, datastores, distributed switches
+// and their port groups, Edge clusters and Tier-0 gateways, vSAN witness appliances), from the object prefix (plan.objPattern) and the
+// domain token, laid out as the Broadcom VCF 9.1.1 Planning and Preparation Workbook does: sfo-m01, sfo-m01-dc01, sfo-m01-cl01,
+// sfo-m01-cl01-ds-vsan01, sfo-m01-cl01-vds01-pg-esx-mgmt, sfo-m01-ec01, sfo-m01-ec01-t0-gw01. Pure functions.
+// Switches: one distributed switch with two NICs per host; with four, storage traffic (vSAN or IP storage) moves to a second one, as the
+// workbook's two-switch layout does.
+                                                                                
+import { siteAt, site2At, domName, newPlan, storageOf, hostTypeOf, domToken, siteName } from "./design.js";
+import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
+import { connOf } from "./nsx.js";
+
+                                                                                                        
+                                                                                                                                                                            
+                                                                                
+
+/** A DNS label from the naming pattern: tokens filled in, the separator between adjacent tokens, lower case, DNS-safe. */
+export function nameFrom(pattern        , sep        , vals                        )         {
+  const parts = pattern.split(/(\{[a-z]+\})/).filter(x => x !== "");
+  let out = "", lastTok = false, lastVal = "";
+  for (const p of parts) {
+    const m = /^\{([a-z]+)\}$/.exec(p);
+    if (m) { const v = vals[m[1]] ?? ""; if (v && lastTok && lastVal && sep) out += sep; out += v; lastTok = true; if (v) lastVal = v; }
+    else { out += p; lastTok = false; lastVal = ""; }
+  }
+  return out.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+}
+
+const n2 = (n        ) => String(n).padStart(2, "0");
+/** The datastore kind in a name: vsan, nfs or vmfs (VMFS on FC or iSCSI, NVMe namespaces too). */
+const dsKind = (d        , id        ) => {
+  if (id === "esa" || id === "osa") return "vsan";
+  const a = d.arrays.find(x => x.id === id);
+  return a && STORAGE_PROTOCOLS[a.protocol]?.kind === "nfs" ? "nfs" : "vmfs";
+};
+
+/** Every object name, per domain, in the order VCF builds them. */
+export function objectNames(d        )          {
+  const P = { ...newPlan(), ...d.plan }, rows           = [], byCluster = new Map                     ();
+  const code = (id        ) => d.sites.find(s => s.id === id)?.code || "";
+  d.fleets.forEach(f => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => domainObjects(d, P, f, inst, ii, dm, code, rows, byCluster))));
+  return { rows, byCluster };
+}
+
+function domainObjects(d        , P                            , f        , inst           , ii        , dm         , code                        ,
+  rows          , byCluster                          ) {
+  const site = siteAt(d, f, inst, dm, dm.clusters[0]), tok = domToken(f, ii, dm);
+  const pre = nameFrom(P.objPattern || "{location}{domain}", "-", { customer: P.customer, env: dm.env || "", location: code(site), domain: tok }) || tok;
+  const dn = domName(f, ii, dm), add = (kind        , name        , note = "", clusterId         ) => rows.push({ domain: dn, kind, name, note, ...(clusterId ? { clusterId } : {}) });
+  add(dm.kind === "mgmt" ? "Management domain" : "Workload domain", pre, `${siteName(d, site)}`);
+  add("Datacenter", `${pre}-dc01`);
+  if (connOf(f, dm).conn) { add("VPC external IP block", `${pre}-vpc01-ext-ip-block`, "IP block name"); add("Private transit gateway IP block", `${pre}-vpc01-priv-ip-block`, "IP block name"); }
+  let ec = 0;
+  dm.clusters.forEach((cl          , ci) => {
+    const c = `${pre}-cl${n2(ci + 1)}`, id = cl.id, pr = storageOf(d, cl), k = pr ? dsKind(d, pr) : "";
+    add("Cluster", c, cl.stretched ? `stretched: ${siteName(d, siteAt(d, f, inst, dm, cl))} and ${siteName(d, site2At(d, siteAt(d, f, inst, dm, cl), cl))}` : "", id);
+    // principal datastore, then a supplemental one (counted per kind within the cluster)
+    const per = new Map                (), ds = (kind        ) => { const n = (per.get(kind) || 0) + 1; per.set(kind, n); return `${c}-ds-${kind}${n2(n)}`; };
+    const principal = k ? ds(k) : "";
+    if (principal) add("Datastore (principal)", principal, k === "vsan" ? (pr === "osa" ? "vSAN OSA" : "vSAN ESA") : STORAGE_PROTOCOLS[d.arrays.find(a => a.id === pr) .protocol].label, id);
+    const supp = cl.supp ? d.arrays.find(a => a.id === cl.supp .array) : undefined;
+    if (supp) add("Datastore (supplemental)", ds(dsKind(d, supp.id)), STORAGE_PROTOCOLS[supp.protocol].label, id);
+    // switches and port groups: management, vMotion and overlay on the first; storage on the second with four NICs
+    const ipStor = [pr, supp?.id].some(x => { const a = d.arrays.find(y => y.id === x); return !!a && STORAGE_PROTOCOLS[a.protocol].ip; });
+    const vsan = k === "vsan", nfs = [pr, supp?.id].some(x => !!x && dsKind(d, x) === "nfs");
+    const two = (hostTypeOf(d, cl)?.nics || 2) >= 4 && (vsan || ipStor), v1 = `${c}-vds01`, v2 = two ? `${c}-vds02` : v1;
+    add("Distributed switch", v1, two ? "management, vMotion, host overlay" : "all traffic", id);
+    if (two) add("Distributed switch", v2, "storage", id);
+    const pgs                         = {}, pg = (sw        , x        , note = "") => { pgs[x] = `${sw}-pg-${x}`; add("Port group", pgs[x], note, id); };
+    pg(v1, "esx-mgmt");
+    if (dm.kind === "mgmt" && ci === 0) { pg(v1, "vm-mgmt", "VCF appliances"); if (P.vcfNet === "separate") pg(v1, "vcf-mgmt", "VCF Operations and management services"); }
+    pg(v1, "vmotion");
+    if (vsan) pg(v2, "vsan");
+    if (nfs) pg(v2, "nfs");
+    else if (ipStor) pg(v2, "ip-storage");
+    let ecName                    , t0                    ;
+    if (cl.edge) {
+      ec++; ecName = `${pre}-ec${n2(ec)}`; t0 = `${ecName}-t0-gw01`;
+      pg(v1, "uplink01", "Edge uplink to ToR A"); pg(v1, "uplink02", "Edge uplink to ToR B");
+      add("Edge cluster", ecName, "", id); add("Tier-0 gateway", t0, "", id);
+    }
+    if (cl.stretched && vsan) add("vSAN witness appliance", `${c}-vsw01`, "at the witness site", id);
+    byCluster.set(id, { cluster: c, datacenter: `${pre}-dc01`, domain: pre, datastore: principal, vds: two ? [v1, v2] : [v1], pg: pgs, ...(ecName ? { ec: ecName, t0 } : {}) });
+  });
+}

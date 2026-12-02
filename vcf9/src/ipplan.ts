@@ -1,0 +1,317 @@
+// The IP, VLAN and DNS plan: every network the design needs, its subnet, VLAN and gateway, every address and DNS name, and BGP for
+// each Edge cluster. Pure functions. What the user typed (plan.nets) and kept (plan.kept) stays; in "Plan it for me" mode the rest
+// is carved from each site's block: each domain gets one aligned chunk of its site's block, its subnets inside, sized for twice today's
+// addresses (VCF can't change an infrastructure subnet's mask later) and no smaller than a /29. VLAN IDs count up from the site's
+// range in a fixed order per cluster. A skipped plan lists every row with blank values.
+// Sources: engine/knowledge/designer.json ipRecords, mtu and namingPresets (Broadcom VCF 9.1.1 Planning and Preparation Workbook);
+// engine/knowledge/ipplan.json (reserved ranges, sizing); VCF 9.1 stretched cluster model (ESX management, vMotion, vSAN and host TEP
+// unique per site; VM management shared across sites).
+import { IPPLAN, PROFILES } from "../../engine/src/knowledge.ts";
+import designer from "../../engine/knowledge/designer.json" with { type: "json" };
+import type { Warning } from "../../engine/src/types.ts";
+import type { Design, FleetD, InstanceD, DomainD, ClusterD, NetEntry } from "./design.ts";
+import { walk, siteAt, site2At, domName, fleetName, instName, newPlan, storageOf, wldNo, domToken } from "./design.ts";
+import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
+import type { Result } from "./engine.ts";
+import { nsxDedicated } from "./engine.ts";
+import type { NetLayout } from "./network.ts";
+import { nameFrom, objectNames } from "./objects.ts";
+import { edgeOf, connOf } from "./nsx.ts";
+import type { ObjRow } from "./objects.ts";
+import { parseCidr, ipNum, ipText, sizeOf, overlaps, cidrText, prefixFor } from "./ipv4.ts";
+
+export type NetKind = "vmmgmt" | "vcfmgmt" | "esx" | "vmotion" | "vsan" | "tep" | "ipstor" | "etep" | "up1" | "up2" | "witness" | "dtgw";
+export const NET_LABEL: Record<NetKind, string> = { vmmgmt: "VM management", vcfmgmt: "VCF management", esx: "ESX management", vmotion: "vMotion", vsan: "vSAN", tep: "Host TEP", ipstor: "IP storage",
+  etep: "Edge TEP", up1: "Edge uplink 1 (ToR A)", up2: "Edge uplink 2 (ToR B)", witness: "Witness management", dtgw: "Transit gateway external" };
+/** VLAN ID offsets within a cluster's block of ten */
+const VOFF: Record<NetKind, number> = { vmmgmt: 0, vcfmgmt: 0, esx: 0, vmotion: 1, vsan: 2, tep: 3, ipstor: 4, etep: 5, up1: 6, up2: 7, witness: 0, dtgw: 0 };
+/** addresses kept at the start of a subnet: .1 gateway (VRRP address), .2 and .3 the top-of-rack pair */
+const RESERVED = 3;
+/** NSX Edge nodes per Edge cluster (an active/standby or active/active pair) */
+/** an Edge uplink's top-of-rack BGP peer address (the workbook's sample: .10) */
+const TOR_PEER = 10;
+/** short names for DNS, by component */
+export const NAME_DEFAULTS: Record<string, string> = { vcenter: "vcenter", nsxNode: "nsx", nsxVip: "nsxvip", sddc: "sddc", cloudProxy: "cproxy", ops: "ops", license: "lic",
+  fleetSvc: "fleet", instSvc: "vcfsvc", runtime: "runtime", idb: "idb", auto: "auto", autoRuntime: "autort", edge: "edge", esx: "esx", witness: "witness" };
+const IPR = designer.tables.ipRecords.data as { records: { key: string; label: string; per: string; net: "vm" | "vcf"; when?: string; ips: [number, number]; nodes?: boolean }[];
+  ranges: { key: string; label: string; per: string; net: "vm" | "vcf"; when?: string; size: number; min: number }[] };
+export const MTU = designer.tables.mtu.data as Record<string, number>;
+export const NAMING_PRESETS = designer.tables.namingPresets.data as Record<string, { pattern: string; sep: string; digits: number; fleetCode: string; objPattern: string; names: Record<string, string> }>;
+
+export interface PlanNet {
+  key: string; kind: NetKind; name: string; scope: string; site: string; siteName: string; rack: string; stretched: boolean; chunk: string;
+  need: number; prefix: number; cidr: string; vlan: number | null; gw: string; mtu: number; src: "typed" | "kept" | "planned" | "";
+}
+/** One address row; `pool` marks a range VCF hands out itself (vMotion, vSAN, TEPs, the management services range): no DNS record. */
+export interface PlanAddr { net: string; fqdn: string; ip: string; component: string; pool?: true;
+  /** what it is (a component key from ipRecords, "esx" or "pool") and whose: an instance, domain or cluster id; node: its place among several */
+  comp?: string; owner?: string; node?: number }
+export interface BgpRow { cluster: string; clusterId: string; t0: string; asn: number; peerAsn: number; torA: string; torB: string; edges: string[]; vlans: string }
+export interface PlanOut { skipped: boolean; nets: PlanNet[]; addrs: PlanAddr[]; bgp: BgpRow[]; objects: ObjRow[]; warnings: Warning[]; missing: string[]; planned: Record<string, NetEntry> }
+
+/** an address to name and number: dom and rack are the {domain} and {rack} tokens; group and node give appliances of one cluster the
+ *  same number and a letter each (nsx01a, nsx01b); range: an address range of that size instead of one address */
+interface Rec { owner: string; comp: string; label: string; ips: number; fqdn: number; net: string; env: string; loc: string; dom: string; rack?: string; group?: string; node?: number; nodes?: number; range?: number }
+
+export { nameFrom };
+
+export function plan(d: Design, r: Result, L: NetLayout): PlanOut {
+  const P = { ...newPlan(), ...d.plan }, skipped = P.skip, auto = !skipped && P.mode === "auto";
+  const names = { ...NAME_DEFAULTS, ...P.names }, warnings: Warning[] = [], missing: string[] = [];
+  const nets: PlanNet[] = [], recs: Rec[] = [];
+  const siteById = new Map(d.sites.map(s => [s.id, s]));
+  const sName = (id: string) => siteById.get(id)?.name || "Second site (not defined)";
+  const code = (id: string) => siteById.get(id)?.code || "";
+  const rOf = new Map(r.clusters.map(c => [c.id, c]));
+  const l3 = L.topology === "l3";
+  const growth = IPPLAN.growth, minP = IPPLAN.minPrefix;
+  const sizeP = (need: number) => Math.min(minP, prefixFor(Math.ceil(need * growth) + RESERVED + 2));
+  const add = (n: Omit<PlanNet, "cidr" | "vlan" | "gw" | "mtu" | "src" | "prefix" | "siteName"> & { prefix?: number }) =>
+    nets.push({ ...n, prefix: n.prefix ?? sizeP(n.need), siteName: sName(n.site), cidr: "", vlan: null, gw: "", mtu: MTU[n.kind] || 1500, src: "" });
+  // the racks each cluster's hosts are in, by site (from the network layout), for Layer 3 per-rack networks
+  const racksOf = (clName: string, siteId: string) => {
+    const S = L.sites.find(s => s.id === siteId); if (!S) return [] as { rack: string; hosts: number }[];
+    return S.racks.filter(k => k.segs.some(g => g.cluster === clName)).map(k => ({ rack: k.name, hosts: k.segs.filter(g => g.cluster === clName).reduce((a, g) => a + g.hosts, 0) }));
+  };
+  const profOf = (f: FleetD, fi: number, inst: InstanceD) => {
+    const fp = (r.fleets[fi]?.profile || "HA Small").replace(/^Auto \((.*)\)$/, "$1");
+    return PROFILES[inst.profile || ""] ? inst.profile! : PROFILES[fp] ? fp : "HA Small";
+  };
+  let witnessCount = 0;
+  d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => {
+    const mg = inst.domains[0], mgCl = mg.clusters[0], mgSite = siteAt(d, f, inst, mg, mgCl), prof = PROFILES[profOf(f, fi, inst)], ha = prof.ha ? 1 : 0;
+    const envOf = (dm: DomainD) => dm.env || "", vmKey = `${inst.id}:vmmgmt`, vcfSep = P.vcfNet === "separate", vcfKey = vcfSep ? `${inst.id}:vcfmgmt` : vmKey;
+    const tag = `${d.fleets.length > 1 ? fleetName(f, fi) + " · " : ""}${f.instances.length > 1 ? instName(inst, ii) + " · " : ""}`;
+    const domTok = (dm: DomainD) => domToken(f, ii, dm), locOf = (dm: DomainD) => code(siteAt(d, f, inst, dm, dm.clusters[0]));   // a domain's names carry its own site's code
+    // the components with an FQDN and an address (Planning and Preparation Workbook): VM management or VCF management; the first
+    // instance also holds the fleet's components, named with the fleet code for {location}
+    const netOf = (k: "vm" | "vcf") => k === "vcf" ? vcfKey : vmKey;
+    const when = (w?: string) => !w || (w === "automation" ? f.automation : false);
+    const push = (x: Omit<Rec, "env" | "loc" | "owner"> & { env?: string; loc?: string; owner?: string }) => recs.push({ env: envOf(mg), loc: code(mgSite), owner: inst.id, ...x });
+    let vmIps = 0, vcfIps = 0;
+    const count = (net: string, n: number) => { if (net === vmKey) vmIps += n; else vcfIps += n; };
+    for (const rule of IPR.records) {
+      if (!when(rule.when)) continue;
+      if (rule.key === "idb" && d.identity?.mode === "embedded") continue;   // an embedded broker lives in the management vCenter
+      const ips = rule.ips[ha], net = netOf(rule.net), fleetWide = rule.per === "fleet";
+      if (fleetWide && ii > 0) continue;
+      if (rule.per === "domain") for (const dm of inst.domains) { push({ owner: dm.id, comp: rule.key, label: `${rule.label} for ${domName(f, ii, dm)}`, ips, fqdn: 1, net, env: envOf(dm), loc: locOf(dm), dom: domTok(dm) }); count(net, ips); }
+      else if (rule.per === "nsx" || rule.per === "nsxNode") for (const dm of inst.domains) {
+        if (!(dm.kind === "mgmt" || nsxDedicated(inst, dm))) continue;
+        const k = dm.kind === "mgmt" ? prof.nsx[0] : 3, g = `nsx:${dm.id}`;
+        if (rule.per === "nsx") { push({ owner: dm.id, comp: rule.key, label: `${rule.label} for ${domName(f, ii, dm)}`, ips, fqdn: 1, net, env: envOf(dm), loc: locOf(dm), dom: domTok(dm), group: g }); count(net, ips); }
+        else for (let i = 0; i < k; i++) { push({ owner: dm.id, comp: rule.key, label: `${rule.label} ${String.fromCharCode(65 + i)} for ${domName(f, ii, dm)}`, ips: 1, fqdn: 1, net, env: envOf(dm), loc: locOf(dm), dom: domTok(dm), group: g, node: i, nodes: k }); count(net, 1); }
+      }
+      else if (rule.nodes) for (let i = 0; i < ips; i++) { push({ comp: rule.key, label: `${rule.label} ${["primary", "replica", "data"][i] || i + 1}`, ips: 1, fqdn: 1, net, dom: "", loc: fleetWide ? P.fleetCode : code(mgSite), group: `${rule.key}:${f.id}`, node: i, nodes: ips }); count(net, 1); }
+      else { push({ comp: rule.key, label: rule.label, ips, fqdn: 1, net, dom: "", loc: fleetWide ? P.fleetCode : code(mgSite) }); count(net, ips); }
+    }
+    for (const rg of IPR.ranges) {
+      if (!when(rg.when) || (rg.per === "fleet" && ii > 0)) continue;
+      const net = netOf(rg.net); push({ comp: rg.key, label: `${rg.label} (${rg.size} addresses, at least ${rg.min})`, ips: rg.size, fqdn: 0, net, dom: "", range: rg.size }); count(net, rg.size);
+    }
+    // Edge nodes' management addresses are on the VM management network
+    for (const dm of inst.domains) for (const c of dm.clusters.filter(x => x.edge)) for (let i = 0; i < edgeOf(f, c).nodes; i++) { push({ owner: c.id, comp: "edge", node: i, label: `NSX Edge node ${i + 1} (${rOf.get(c.id)?.name || ""})`, ips: 1, fqdn: 1, net: vmKey, env: envOf(dm), loc: code(siteAt(d, f, inst, dm, c)), dom: domTok(dm) }); count(vmKey, 1); }
+    add({ key: vmKey, kind: "vmmgmt", name: NET_LABEL.vmmgmt, scope: `${tag}${domName(f, ii, mg)}`, site: mgSite, rack: "", stretched: !!mgCl?.stretched, chunk: `${mg.id}@${mgSite}`, need: vmIps });
+    if (vcfSep) add({ key: vcfKey, kind: "vcfmgmt", name: NET_LABEL.vcfmgmt, scope: `${tag}${domName(f, ii, mg)}`, site: mgSite, rack: "", stretched: !!mgCl?.stretched, chunk: `${mg.id}@${mgSite}`, need: vcfIps });
+    // each cluster's host networks: one set per site (a stretched cluster's are unique per site), per rack with Layer 3 at the leaf
+    inst.domains.forEach(dm => dm.clusters.forEach((cl, ci) => {
+      const o = rOf.get(cl.id); if (!o) return;
+      const s1 = siteAt(d, f, inst, dm, cl), sites = o.stretched ? [s1, site2At(d, s1, cl) || "_2"] : [s1];
+      const pr = storageOf(d, cl), arr = d.arrays.find(a => a.id === pr), suppArr = cl.supp ? d.arrays.find(a => a.id === cl.supp!.array) : undefined;
+      const ipStor = (arr && STORAGE_PROTOCOLS[arr.protocol].ip) || (suppArr && STORAGE_PROTOCOLS[suppArr.protocol].ip);
+      sites.forEach((sid, si) => {
+        const hostsHere = o.stretched ? (si === 0 ? Math.ceil(o.hosts / 2) : Math.floor(o.hosts / 2)) : o.hosts;
+        const parts = l3 ? racksOf(o.name, sid) : [{ rack: "", hosts: hostsHere }];
+        for (const part of (parts.length ? parts : [{ rack: "", hosts: hostsHere }])) {
+          const base = { scope: `${tag}${domName(f, ii, dm)} · ${o.name}`, site: sid, rack: part.rack, stretched: false, chunk: `${dm.id}@${sid}` }, rk = part.rack ? `:${part.rack}` : "";
+          const n = part.hosts;
+          add({ ...base, key: `${cl.id}:esx:${sid}${rk}`, kind: "esx", name: NET_LABEL.esx, need: n });
+          add({ ...base, key: `${cl.id}:vmotion:${sid}${rk}`, kind: "vmotion", name: NET_LABEL.vmotion, need: n });
+          if (o.vsan) add({ ...base, key: `${cl.id}:vsan:${sid}${rk}`, kind: "vsan", name: NET_LABEL.vsan, need: n });
+          add({ ...base, key: `${cl.id}:tep:${sid}${rk}`, kind: "tep", name: NET_LABEL.tep, need: n * 2 });
+          if (ipStor) add({ ...base, key: `${cl.id}:ipstor:${sid}${rk}`, kind: "ipstor", name: NET_LABEL.ipstor, need: n });
+        }
+      });
+      // an Edge cluster's Edge TEP and two uplinks, shared across sites when the cluster is stretched (so Edges can run in either)
+      if (cl.edge) {
+        const base = { scope: `${tag}${domName(f, ii, dm)} · ${o.name}`, site: s1, rack: "", stretched: o.stretched, chunk: `${dm.id}@${s1}` };
+        const en = edgeOf(f, cl).nodes;   // two TEPs per Edge node; uplinks: the Edges from .2, the ToR at .10 (a /28 holds 8 Edges)
+        add({ ...base, key: `${cl.id}:etep`, kind: "etep", name: NET_LABEL.etep, need: en * 2 });
+        add({ ...base, key: `${cl.id}:up1`, kind: "up1", name: NET_LABEL.up1, need: en + 1, prefix: 28 });
+        add({ ...base, key: `${cl.id}:up2`, kind: "up2", name: NET_LABEL.up2, need: en + 1, prefix: 28 });
+      }
+      if (o.stretched) witnessCount++;
+      void ci;
+    }));
+    // distributed connectivity: the transit gateway's external VLAN, routable; the VPC external IP block comes from it (VCF 9.1
+    // Distributed VLAN Connectivity Model, REQD-CFG-004). A /24, as the Planning and Preparation Workbook lays it out.
+    for (const dm of inst.domains) if (connOf(f, dm).conn === "distributed") {
+      const sd = siteAt(d, f, inst, dm, dm.clusters[0]);
+      add({ key: `${dm.id}:dtgw`, kind: "dtgw", name: NET_LABEL.dtgw, scope: `${tag}${domName(f, ii, dm)}`, site: sd, rack: "", stretched: false, chunk: `${dm.id}@${sd}`, need: 1, prefix: 24 });
+    }
+  }));
+  // vSAN witness appliances at a witness site (both sites' management networks route to it)
+  const ws = d.sites.find(s => s.witness);
+  if (witnessCount) {
+    add({ key: "witness", kind: "witness", name: NET_LABEL.witness, scope: "vSAN witness appliances", site: ws ? ws.id : "_w", rack: "", stretched: false, chunk: "witness", need: witnessCount });
+    for (const w of r.witnesses) recs.push({ owner: r.clusters.find(c => c.name === w.cluster)?.id || "", comp: "witness", label: `vSAN witness for ${w.cluster}`, ips: 1, fqdn: 1, net: "witness", env: "", loc: ws ? ws.code : "", dom: "" });
+    if (!ws) missing.push("a witness site (add one in the Network card) for the vSAN witness appliances");
+  }
+
+  // ---------- subnets, VLANs, gateways ----------
+  const planned: Record<string, NetEntry> = {};
+  const taken = [...IPPLAN.reserved.map(x => parseCidr(x.cidr)!)];
+  for (const n of nets) { const e = P.nets[n.key] || P.kept[n.key]; if (e?.cidr) { const c = parseCidr(e.cidr); if (c) taken.push(c); } }
+  if (!skipped) {
+    // prerequisites
+    if (!P.dns) missing.push("DNS servers"); if (!P.ntp) missing.push("NTP servers"); if (!P.domain) missing.push("the DNS domain");
+    const usedSites = [...new Set(nets.map(n => n.site))];
+    for (const sid of usedSites) { const S = siteById.get(sid); if (S && !S.block && auto && nets.some(n => n.site === sid && !(P.nets[n.key]?.cidr || P.kept[n.key]?.cidr))) missing.push(`an address block for ${S.name}`); }
+    for (const sid of usedSites) {
+      const S = siteById.get(sid), block = S && S.block ? parseCidr(S.block) : null;
+      const todo = nets.filter(n => n.site === sid && !(P.nets[n.key]?.cidr || P.kept[n.key]?.cidr));
+      if (!auto || !block || !todo.length) continue;
+      const chunks = [...new Set(todo.map(n => n.chunk))];
+      for (const ch of chunks) {
+        const list = todo.filter(n => n.chunk === ch).sort((a, b) => a.prefix - b.prefix);
+        const total = list.reduce((a, n) => a + sizeOf(n.prefix), 0), cp = prefixFor(total);
+        let at = -1;
+        for (let a = block.net; a + sizeOf(cp) <= block.net + sizeOf(block.prefix); a += sizeOf(cp)) if (!taken.some(t => overlaps(t, { net: a, prefix: cp }))) { at = a; break; }
+        if (at < 0) { warnings.push({ lvl: "crit", t: `${S!.name}: ${S!.block} has no room left for ${list[0].scope.split(" · ").slice(0, -1).join(" · ") || list[0].scope} (a /${cp} is needed). Use a larger block, or enter those subnets yourself.` }); continue; }
+        taken.push({ net: at, prefix: cp, hostBits: false });
+        let cur = at;
+        for (const n of list) { planned[n.key] = { cidr: cidrText({ net: cur, prefix: n.prefix }), gw: ipText(cur + 1) }; cur += sizeOf(n.prefix); }
+      }
+    }
+    // VLAN IDs: per site, counting up from its range: one for each instance's VM management, then a block of ten per cluster (per rack
+    // too when racks get their own IDs); the order inside a block is fixed (ESX management, vMotion, vSAN, host TEP, IP storage, Edge)
+    for (const S of d.sites) {
+      const here = nets.filter(n => n.site === S.id); if (!here.length || !auto) continue;
+      const used = new Set(here.map(n => P.nets[n.key]?.vlan ?? P.kept[n.key]?.vlan).filter((x): x is number => !!x));
+      let next = S.vlanStart, out = false;
+      const take = (want: number) => { let v = want; while (used.has(v)) v++; if (v > S.vlanEnd) { out = true; return null; } used.add(v); return v; };
+      const blockOf = new Map<string, number>();
+      const bkOf = (n: PlanNet) => { const cl = n.key.split(":")[0]; return P.vlanPerRack === "unique" ? `${cl}:${n.site}:${n.rack}` : `${cl}:${n.site}`; };
+      // VLANs already fixed (typed or kept) anchor their cluster's block, so a network planned later lands in the same block
+      for (const n of here) { const v = P.nets[n.key]?.vlan ?? P.kept[n.key]?.vlan; if (!v) continue;
+        if (n.kind === "vmmgmt" || n.kind === "vcfmgmt" || n.kind === "witness" || n.kind === "dtgw") { next = Math.max(next, v + 1); continue; }
+        const bk = bkOf(n); if (!blockOf.has(bk)) blockOf.set(bk, v - VOFF[n.kind]); next = Math.max(next, blockOf.get(bk)! + 10); }
+      for (const n of here) {
+        if (P.nets[n.key]?.vlan || P.kept[n.key]?.vlan) continue;
+        if (n.kind === "vmmgmt" || n.kind === "vcfmgmt" || n.kind === "witness" || n.kind === "dtgw") { const v = take(next); if (v) { (planned[n.key] = planned[n.key] || {}).vlan = v; next = v + 1; } continue; }
+        const cl = n.key.split(":")[0], bk = bkOf(n);
+        if (!blockOf.has(bk)) { const b = Math.ceil(next / 10) * 10; blockOf.set(bk, b); next = b + 10; }
+        const want = blockOf.get(bk)! + VOFF[n.kind];
+        if (P.vlanPerRack === "same" && n.rack && [...here].some(m => m !== n && m.key.split(":")[0] === cl && m.kind === n.kind && m.site === n.site && planned[m.key]?.vlan === want)) { (planned[n.key] = planned[n.key] || {}).vlan = want; continue; }
+        const v = take(want); if (v) (planned[n.key] = planned[n.key] || {}).vlan = v;
+      }
+      if (out) warnings.push({ lvl: "warn", t: `${S.name}: the VLAN range ${S.vlanStart} to ${S.vlanEnd} ran out; some networks have no VLAN. Widen the range.` });
+    }
+    for (const n of nets) {
+      const t = P.nets[n.key] || {}, k = P.kept[n.key] || {}, p = planned[n.key] || {};
+      n.cidr = t.cidr || k.cidr || p.cidr || ""; n.vlan = t.vlan ?? k.vlan ?? p.vlan ?? null; n.gw = t.gw || k.gw || p.gw || (n.cidr && auto ? ipText(parseCidr(n.cidr)!.net + 1) : "");
+      n.mtu = t.mtu ?? k.mtu ?? n.mtu;
+      n.src = t.cidr || t.vlan || t.gw || t.mtu ? "typed" : k.cidr ? "kept" : p.cidr || p.vlan ? "planned" : "";
+    }
+  }
+
+  // ---------- addresses and names ----------
+  const addrs: PlanAddr[] = [], netByKey = new Map(nets.map(n => [n.key, n]));
+  // numbers count per short name, environment, location, domain and rack, so names repeat nothing; appliances of one cluster (an
+  // NSX Manager's VIP and nodes, VCF Operations' nodes) share one number, and each node adds a letter when there's more than one
+  const counters = new Map<string, number>(), groupNo = new Map<string, number>();
+  const nameOf = (x: Pick<Rec, "comp" | "env" | "loc" | "dom" | "rack" | "group" | "node" | "nodes">) => {
+    // only the tokens the pattern uses keep numbers apart; without {node}, every node gets a number of its own
+    const short = names[x.comp] || x.comp, has = (t: string) => P.pattern.includes(`{${t}}`), useNode = has("node");
+    const ck = [short, has("env") ? x.env : "", has("location") ? x.loc : "", has("domain") ? x.dom : "", has("rack") ? x.rack || "" : ""].join("|");
+    const grp = useNode && x.group ? x.group : "";
+    let n = grp ? groupNo.get(`${grp}|${short}`) : undefined;
+    if (n === undefined) { const g = grp && [...groupNo.entries()].find(([k]) => k.startsWith(grp + "|")); n = g ? g[1] : (counters.get(ck) || 0) + 1; if (!g) counters.set(ck, n); if (grp) groupNo.set(`${grp}|${short}`, n); }
+    const node = useNode && x.node !== undefined && (x.nodes || 0) > 1 ? String.fromCharCode(97 + x.node) : "";
+    const label = nameFrom(P.pattern, P.sep, { customer: P.customer, env: x.env, component: short, location: x.loc, domain: x.dom, rack: x.rack || "", n: String(n).padStart(P.digits, "0"), node });
+    return { label, fqdn: P.domain ? `${label}.${P.domain}` : label };
+  };
+  const nextIp = new Map<string, number>();
+  const ipFrom = (key: string, first = RESERVED + 1) => {
+    const n = netByKey.get(key); if (skipped || !n || !n.cidr) return "";
+    const c = parseCidr(n.cidr)!, i = nextIp.get(key) ?? first; nextIp.set(key, i + 1);
+    return i < sizeOf(c.prefix) - 1 ? ipText(c.net + i) : "";
+  };
+  for (const x of recs) {
+    if (x.range) { const a = ipFrom(x.net); for (let i = 1; i < x.range; i++) ipFrom(x.net); const n = netByKey.get(x.net), c = n?.cidr ? parseCidr(n.cidr) : null;
+      addrs.push({ net: x.net, component: x.label, fqdn: "", ip: a && c ? `${a} to ${ipText(ipNum(a)! + x.range - 1)}` : "", pool: true, comp: x.comp, owner: x.owner }); continue; }
+    for (let i = 0; i < Math.max(x.fqdn, x.ips); i++) {
+      const nm = i < x.fqdn ? nameOf(x) : { fqdn: "", label: "" };
+      addrs.push({ net: x.net, component: x.label, fqdn: skipped ? "" : nm.fqdn, ip: i < x.ips ? ipFrom(x.net) : "", comp: x.comp, owner: x.owner, ...(x.node !== undefined ? { node: x.node } : {}) });
+    }
+  }
+  // ESX hosts: a name and a management address each, on their cluster's (site's, rack's) ESX management network
+  d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => dm.clusters.forEach(cl => {
+    const o = rOf.get(cl.id); if (!o) return;
+    for (const n of nets.filter(z => z.kind === "esx" && z.key.startsWith(`${cl.id}:`))) {
+      const hosts = n.rack ? (racksOf(o.name, n.site).find(z => z.rack === n.rack)?.hosts || 0) : o.stretched ? (n.site === siteAt(d, f, inst, dm, cl) ? Math.ceil(o.hosts / 2) : Math.floor(o.hosts / 2)) : o.hosts;
+      const rkTok = (rk: string) => { const m = /(\d+)$/.exec(rk); return m ? `r${m[1].padStart(2, "0")}` : ""; };
+      const dTok = domToken(f, ii, dm);
+      const spread = racksOf(o.name, n.site), rkOf = (h: number) => {   // one network across racks: host h sits in the rack its count reaches
+        if (n.rack) return n.rack; let k = h; for (const z of spread) { if (k < z.hosts) return z.rack; k -= z.hosts; } return spread[0]?.rack ?? ""; };
+      for (let h = 0; h < hosts; h++) { const nm = nameOf({ comp: "esx", env: dm.env || "", loc: code(n.site), dom: dTok, rack: rkTok(rkOf(h)) }); addrs.push({ net: n.key, component: `ESX host (${o.name})`, fqdn: skipped ? "" : nm.fqdn, ip: ipFrom(n.key), comp: "esx", owner: cl.id, node: h }); }
+    }
+    void fi; void ii;
+  }))));
+  // address pools VCF fills itself: vMotion, vSAN, host and Edge TEPs, IP storage
+  for (const n of nets.filter(z => ["vmotion", "vsan", "tep", "ipstor", "etep"].includes(z.kind))) {
+    const c = n.cidr ? parseCidr(n.cidr) : null, first = c ? c.net + RESERVED + 1 : 0;
+    addrs.push({ net: n.key, component: `${n.name} pool (${n.scope})`, fqdn: "", ip: c && !skipped ? `${ipText(first)} to ${ipText(Math.min(first + n.need - 1, c.net + sizeOf(c.prefix) - 2))}` : "", pool: true, comp: "pool" });
+  }
+  // BGP for each Edge cluster: its Tier-0, an ASN for NSX and one for the top-of-rack pair (per rack with Layer 3 at the leaf)
+  const bgp: BgpRow[] = [], OBJ = objectNames(d);
+  const rackNo = new Map(L.sites.flatMap(s => s.racks).map((k, i) => [k.name, i]));
+  let ei = 0;
+  for (const w of walk(d)) if (w.cl.edge) {
+    const o = rOf.get(w.cl.id); if (!o) continue;
+    const u1 = netByKey.get(`${w.cl.id}:up1`), u2 = netByKey.get(`${w.cl.id}:up2`), c1 = u1?.cidr ? parseCidr(u1.cidr) : null, c2 = u2?.cidr ? parseCidr(u2.cidr) : null;
+    const rk = L.sites.flatMap(s => s.racks).find(k => k.segs.some(g => g.cluster === o.name)), ov = P.bgp[w.cl.id] || {};
+    const edges: string[] = []; for (let i = 0; i < edgeOf(w.fleet, w.cl).nodes; i++) edges.push(c1 && c2 && !skipped ? `${ipText(c1.net + 2 + i)}, ${ipText(c2.net + 2 + i)}` : "");
+    bgp.push({ cluster: o.name, clusterId: w.cl.id, t0: OBJ.byCluster.get(w.cl.id)?.t0 || `t0-${o.name}`, asn: ov.asn ?? P.asn.nsx + ei, peerAsn: ov.peerAsn ?? (P.asn.perRack && l3 && rk ? P.asn.tor + (rackNo.get(rk.name) || 0) : P.asn.tor),
+      // as the Planning and Preparation Workbook lays an uplink out: .1 the VLAN's gateway, .2 and up the Edge nodes, .10 the ToR peer
+      torA: c1 && !skipped ? ipText(c1.net + TOR_PEER) : "", torB: c2 && !skipped ? ipText(c2.net + TOR_PEER) : "", edges, vlans: [u1?.vlan, u2?.vlan].filter(Boolean).join(", ") });
+    ei++;
+  }
+
+  // ---------- checks ----------
+  if (!skipped) {
+    const label = (n: PlanNet) => `${n.name} (${n.scope}${n.rack ? `, ${n.rack}` : ""}${n.site !== nets[0]?.site || d.sites.length > 1 ? `, ${n.siteName}` : ""})`;
+    const ok = nets.filter(n => n.cidr).map(n => ({ n, s: parseCidr(n.cidr)! }));
+    for (const { n, s } of ok) {
+      const usable = sizeOf(s.prefix) - 2 - RESERVED;
+      if (usable < n.need) warnings.push({ lvl: "crit", t: `${label(n)}: ${n.cidr} is too small: ${n.need} addresses needed, ${Math.max(0, usable)} usable after the gateway and the switch pair.` });
+      else if (n.src === "typed" && usable < n.need * growth) warnings.push({ lvl: "warn", t: `${label(n)}: ${n.cidr} has little room to grow (${n.need} of ${usable}). VCF can't change an infrastructure subnet's mask later.` });
+      const g = n.gw ? ipNum(n.gw) : null;
+      if (n.gw && (g === null || g <= s.net || g >= s.net + sizeOf(s.prefix) - 1)) warnings.push({ lvl: "crit", t: `${label(n)}: gateway ${n.gw} isn't a usable address in ${n.cidr}.` });
+      for (const res of IPPLAN.reserved) if (overlaps(s, parseCidr(res.cidr)!)) warnings.push({ lvl: "crit", t: `${label(n)}: ${n.cidr} overlaps ${res.cidr}, reserved for ${res.use}.` });
+    }
+    for (let i = 0; i < ok.length; i++) for (let j = i + 1; j < ok.length; j++) if (overlaps(ok[i].s, ok[j].s))
+      warnings.push({ lvl: "crit", t: `${ok[i].n.cidr} (${label(ok[i].n)}) overlaps ${ok[j].n.cidr} (${label(ok[j].n)}).` });
+    // one subnet per VLAN at a site (the same ID in every rack is fine with Layer 3 at the leaf: each rack's VLANs are its own)
+    for (const S of d.sites) {
+      const by = new Map<number, PlanNet[]>();
+      for (const n of nets) if (n.site === S.id && n.vlan) by.set(n.vlan, [...(by.get(n.vlan) || []), n]);
+      for (const [v, xs] of by) { const racks = new Set(xs.map(x => x.rack)); if (xs.length > 1 && !(l3 && racks.size === xs.length && new Set(xs.map(x => x.kind)).size === 1)) warnings.push({ lvl: "crit", t: `${S.name}: VLAN ${v} is used by ${xs.map(label).join(" and ")}.` }); }
+    }
+    // names: unique, DNS-safe lengths, no .local (VCF's containerized services don't support it)
+    const seen = new Map<string, number>();
+    for (const a of addrs) if (a.fqdn) seen.set(a.fqdn, (seen.get(a.fqdn) || 0) + 1);
+    const dup = [...seen].filter(([, k]) => k > 1).map(([n]) => n);
+    if (dup.length) warnings.push({ lvl: "crit", t: `Duplicate DNS names: ${dup.slice(0, 5).join(", ")}${dup.length > 5 ? ` and ${dup.length - 5} more` : ""}. Add {n} or {env} to the naming pattern.` });
+    const long = addrs.find(a => a.fqdn && (a.fqdn.split(".")[0].length > 63 || a.fqdn.length > 253));
+    if (long) warnings.push({ lvl: "crit", t: `${long.fqdn}: a DNS label can be 63 characters at most (253 for the whole name). Shorten the naming pattern.` });
+    for (const n of nets) if ((n.kind === "tep" || n.kind === "etep") && n.mtu < MTU.tepMin) warnings.push({ lvl: "crit", t: `${label(n)}: MTU ${n.mtu} is below the ${MTU.tepMin} TEP networks need (Geneve overlay; VCF 9.1 physical network design).` });
+    if (/\.local$/.test(P.domain)) warnings.push({ lvl: "crit", t: `${P.domain}: VCF's containerized services don't support .local domains.` });
+    if (missing.length) warnings.push({ lvl: "warn", t: `Before deployment, add ${missing.join(", ")}.` });
+    const keys = new Set(nets.map(n => n.key)), stale = [...Object.keys(P.kept), ...Object.keys(P.nets)].filter(k => !keys.has(k));
+    if (stale.length) warnings.push({ lvl: "warn", t: `${stale.length} kept values no longer match a network: the design's racks, sites or clusters changed. Check the new networks and keep the values again.` });
+  }
+  // what "Keep these values" fixes: every network's values as they stand (typed fields stay typed and win over kept ones)
+  const objects = OBJ.rows.map(x => skipped ? { ...x, name: "" } : x);
+  return { skipped, nets, addrs, bgp, objects, warnings, missing, planned: Object.fromEntries(nets.filter(n => n.cidr || n.vlan).map(n => [n.key, { ...(n.cidr ? { cidr: n.cidr } : {}), ...(n.vlan ? { vlan: n.vlan } : {}), ...(n.gw ? { gw: n.gw } : {}), mtu: n.mtu }])) };
+}

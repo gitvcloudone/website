@@ -1,14 +1,18 @@
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // One cluster: usable capacity per host, vSAN policy, minimum hosts, and the host count for a load.
-import { TIB, GIB, TB, TIER_MAX_GIB, PROFILES, POL, ADDON } from "./knowledge.js";
+import { TIB, GIB, TB, TIER_MAX_GIB, PROFILES, VSAN_POL as POL, ADDON } from "./knowledge.js";
                                                                                                                 
 
-export const isVsan = (c                          ) => c.storage === "esa";
+/** vSAN ESA, or vSAN OSA (VCF Design Studio for VCF 9.1; the guided app sizes ESA only) */
+export const isVsan = (c                          ) => c.storage === "esa" || c.storage === "osa";
 /** vSAN cluster 64 hosts; vSphere cluster 96 hosts */
 export const maxFor = (c                          ) => isVsan(c) ? 64 : 96;
 
 /** Memory-tier drives a cluster can take from its host type: ESA keeps at least one NVMe drive in vSAN; up to 2 (mirrored) */
-export function tierMax(c                          , hw                        ) { return Math.max(0, Math.min(2, c.storage === "esa" ? hw.nvme - 1 : hw.nvme)); }
+// OSA keeps at least one disk group (a cache and a capacity device)
+export function tierMax(c                          , hw                        ) { return Math.max(0, Math.min(2, c.storage === "esa" ? hw.nvme - 1 : c.storage === "osa" ? hw.nvme - 2 : hw.nvme)); }
+/** vSAN OSA: n devices make disk groups of one cache device and up to seven capacity devices; the capacity devices hold data */
+export const osaCapacity = (n        ) => n >= 2 ? n - Math.ceil(n / 8) : 0;
 
 export function hostCfg(c              , s          ) {
   const hw = c.hw;
@@ -16,7 +20,7 @@ export function hostCfg(c              , s          ) {
   const vs = isVsan(c);
   const tMax = tierMax(c, hw), tDrives = c.tierOn ? Math.min(Math.max(1, c.tierDrives || 1), tMax) : 0;
   const tiering = tDrives > 0 && c.tierPct > 0;
-  const vsanNvme = c.storage === "esa" ? hw.nvme - tDrives : 0;
+  const vsanNvme = c.storage === "esa" ? hw.nvme - tDrives : c.storage === "osa" ? osaCapacity(hw.nvme - tDrives) : 0;
   const rawTiB = vs ? vsanNvme * hw.nvmeTB * TB / TIB : 0;
   const devGiB = tiering ? hw.nvmeTB * TB / GIB : 0;    // two drives are mirrored: capacity of one
   const wantGiB = tiering ? hw.ramGB * c.tierPct / 100 : 0;
@@ -39,7 +43,8 @@ export function hostCfg(c              , s          ) {
 export function localPol(arch        , mode        , n        )         {
   if (mode === "none") return { f: 1, label: "no local protection", min: 1 };
   let k = mode;
-  if (mode === "auto") k = n >= 6 ? "r6" : n >= 3 ? "r5" : "none";
+  // OSA has no adaptive policy: Auto is its default storage policy, RAID-1 (FTT=1)
+  if (mode === "auto") k = arch === "osa" ? (n >= 3 ? "r1" : "none") : n >= 6 ? "r6" : n >= 3 ? "r5" : "none";
   if (k === "none") return { f: 1, label: "no local protection", min: 1 };
   const p = POL[arch][k]; let f = p[0], label = p[1];
   if (arch === "esa" && k === "r5" && n >= 6) { f = 1.25; label = "RAID-5 4+1 (FTT=1)"; }
@@ -91,9 +96,12 @@ export function sizeCluster(c              , L             , s          , isMgmt
   let n = Math.max(floor, compute);
   if (st && n % 2) n++;
   let pol                = vs ? policy(c, n) : null, ded = 1, storH = 0;
+  // vSAN fault domains (c.fd, 3 or more, not stretched): the policy follows the number of fault domains, and the rebuild reserve is
+  // one fault domain's hosts (vSAN planning: keep one fault domain's worth of free capacity)
+  const fd = !st && (c.fd || 0) >= 3 ? c.fd  : 0;
   const usableAt = (k        ) => {
-    const p = policy(c, k), d = dedupeAllowed(c, s, k) ? Math.max(1, c.dedupe) : 1;
-    const rr = c.rebuild ? (st ? 2 : 1) : 0;
+    const p = policy(c, fd || k), d = dedupeAllowed(c, s, k) ? Math.max(1, c.dedupe) : 1;
+    const rr = c.rebuild ? (fd ? Math.ceil(k / fd) : st ? 2 : 1) : 0;
     return { p, d, u: Math.max(0, h.rawTiB * (k - rr) * (1 - c.opsRes / 100) * Math.max(1, c.comp) * d / p.f) };
   };
   if (vs) {

@@ -280,10 +280,10 @@ export function checks(r: SizingResult, s: Settings, topo: Topology): void {
     else if (c.need > maxFor(c.c)) w.push({ lvl: "crit", t: `${nm}: ${c.need} hosts is above the ${isVsan(c.c) ? "vSAN" : "vSphere"} cluster maximum of ${maxFor(c.c)}.` });
     if (isVsan(c.c) && c.c.topo !== "stretched" && c.total - 1 < c.pol!.min) w.push({ lvl: "warn", t: `${nm}: ${c.pol!.label} needs ${c.pol!.min} hosts and the cluster has ${c.total}, so with a host in maintenance or failed, vSAN can't rebuild to full protection. Add a host for that.` });
     if (c.c.dedupe > 1 && isVsan(c.c) && !dedupeAllowed(c.c, s, c.total)) w.push({ lvl: "info", t: `${nm}: deduplication not applied: global dedupe needs vSAN ESA, VCF 9.1, 3–64 hosts and no stretched cluster.` });
-    const vmh = c.total ? c.load.vms / c.total : 0, vmMax = c.c.storage === "esa" ? 500 : 1024;
+    const vmh = c.total ? c.load.vms / c.total : 0, vmMax = c.c.storage === "esa" ? 500 : c.c.storage === "osa" ? 200 : 1024;
     if (vmh > vmMax) w.push({ lvl: "warn", t: `${nm}: ${nf(vmh)} VMs per host, above the ${vmMax} per host ${isVsan(c.c) ? "vSAN " + c.c.storage.toUpperCase() : "vSphere"} supports. Add hosts.` });
     if (c.h.tiering && c.load.activeGiB > 0.5 * c.total * c.h.dram) w.push({ lvl: "warn", t: `${nm}: active memory (${s.activePct}% of vRAM) is above half of DRAM, so memory tiering will slow VMs. Lower the tier ratio or add DRAM.` });
-    if (isVsan(c.c)) {
+    if (c.c.storage === "esa") {
       const hw = c.c.hw, minRam = Math.max(128, Math.ceil(128 + Math.max(0, c.h.vsanNvme - 12) * 32 / 3));
       const short = [hw.sockets * hw.cores < 16 && "at least 16 cores", hw.ramGB < minRam && `at least ${minRam} GB RAM for ${c.h.vsanNvme} vSAN drives`].filter(Boolean);
       if (short.length && !esaSeen.has(hw.id)) { esaSeen.add(hw.id); w.push({ lvl: "warn", t: `Host type ${hw.name}: vSAN ESA ReadyNodes need ${short.join(" and ")} (ESA ReadyNode hardware guidance).` }); }

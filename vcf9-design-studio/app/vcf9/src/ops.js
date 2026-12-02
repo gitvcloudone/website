@@ -1,0 +1,386 @@
+// Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
+// Every change to a design is an operation: add, remove or update something named by its id. The cards send these; an import or the
+// AI assistant (later, as a card in front of the designer) sends the same ones, so whatever builds a design goes through the same checks
+// and the engine recalculates every number. apply() never changes the design it's given.
+//   { op: "add", kind: "fleet" }                                 a new fleet with its first instance and management domain
+//   { op: "add", kind: "instance", to: "<fleet id>" }            an additional VCF instance (its own management domain)
+//   { op: "add", kind: "domain", to: "<instance id>", hosts }    a workload domain with one cluster
+//   { op: "add", kind: "cluster", to: "<domain id>", hosts, hostType }
+//   { op: "add", kind: "hostType", template: "S" | "M" | "L" | "MX", from: "<host type id>" (a copy) }
+//   { op: "add", kind: "array", name, protocol }                 an external storage system
+//   { op: "add", kind: "site", name, witness }                    a site (or a witness site for vSAN witnesses)
+//   { op: "add", kind: "role", group, scope, access }             a role in the identity role matrix (starter: true adds the usual three)
+//   { op: "remove", id }                                         a fleet, instance, workload domain, cluster, unused host type or array
+//   { op: "update", id, values }                                 fields of the project, avgVm, policy, settings or anything by id
+import { fixHw } from "../../engine/src/hardware.js";
+import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
+                                                                     
+                                                                   
+import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites } from "./design.js";
+import { parseCidr, ipNum } from "./ipv4.js";
+import { idOf, IDENTITY, STARTER_ROLES, scopes } from "./identity.js";
+
+                
+                                
+                                               
+                                                             
+                                                                                 
+                                                                     
+                                                                  
+                                                                 
+                                                                                                   
+                                
+                                                                  
+
+                                                                              
+
+/** hosts in one cluster: a whole number from 1 to 96 (the vSphere cluster maximum); the checks say when it's below a minimum */
+export const HOSTS_MAX = 96;
+const int = (v         , lo        , hi        ) => { const n = Math.round(Number(v)); return isFinite(n) ? Math.min(hi, Math.max(lo, n)) : null; };
+const num = (v         , lo        , hi        ) => { const n = Number(v); return v !== "" && v !== null && isFinite(n) ? Math.min(hi, Math.max(lo, n)) : null; };
+const str = (v         , n = 80) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+/** allowed range of each policy value */
+export const POLICY_LIMITS                                   = { cpuRatio: [0.5, 32], cpuUtil: [1, 100], htWeight: [0, 100], cpuHeadroom: [0, 90], ramRatio: [1, 4], memUtil: [1, 100],
+  memReserve: [0, 50], memFill: [10, 100], vmOverhead: [0, 50], growth: [0, 500], haSpare: [0, 4], vsanSlack: [0, 60], compression: [1, 4] };
+const PROFILES_OK = ["Auto", "Simple", "HA Small", "HA Medium", "HA Large"];
+
+/** a policy assignment, checked: full values for every key (missing ones from the given defaults), or null to inherit */
+export function checkPolicy(p         , base                         )                      {
+  if (!p || typeof p !== "object") return null;
+  const q = p                         , v = (q.values && typeof q.values === "object" ? q.values : {})                           ;
+  const values                         = {};
+  for (const k of POLICY_KEYS) { const x = k in v ? v[k] : base[k]; values[k] = typeof x === "number" || typeof x === "string" || typeof x === "boolean" ? x : base[k]          ; }
+  return { id: str(q.id, 60) || "custom", name: str(q.name, 60) || "Custom", ver: Number(q.ver) || 1, tier: q.tier === "off" || q.tier === "on" ? q.tier : "allowed", values };
+}
+
+export function apply(design        , ops      )          {
+  const d         = JSON.parse(JSON.stringify(design)), errors           = [], added           = [];
+  for (const o of ops) {
+    const e = one(d, o, added); if (e) errors.push(e);
+  }
+  return { design: d, errors, added };
+}
+
+function one(d        , o    , added          )                {
+  if (o.op === "add") {
+    if (o.kind === "fleet") { const f = newFleet(d); d.fleets.push(f); added.push(f.id); return null; }
+    if (o.kind === "hostType") {
+      const src = o.from ? d.hostTypes.find(h => h.id === o.from) : null;
+      if (o.from && !src) return `No host type ${o.from} to copy.`;
+      if (!src && !(o.template && TEMPLATES[o.template])) return `Unknown host template ${o.template}.`;
+      const id = uid(d, "h"), h            = src ? { ...src, id, name: `${src.name} copy`.slice(0, 60) } : fromTemplate(o.template , id);
+      d.hostTypes.push(h); added.push(id); return null;
+    }
+    if (o.kind === "site") {
+      const id = uid(d, "s"), x = newSite(id, d.sites.length + 1); if (o.name) x.name = str(o.name, 40); if (o.witness) { x.witness = true; x.name = o.name ? x.name : "Witness site"; }
+      d.sites.push(x); added.push(id); return null;
+    }
+    if (o.kind === "role") {
+      const I = d.identity = idOf(d);
+      if (o.starter) { for (const x of STARTER_ROLES) { const id = uid(d, "r"); I.roles.push({ id, ...x }); added.push(id); } return null; }
+      const scope = o.scope || "all", access = (o.access || "admin")           ;
+      if (!scopes(d).some(x => x[0] === scope)) return `No scope ${scope}.`;
+      if (!["admin", "operator", "readonly"].includes(access)) return "access: admin, operator or readonly.";
+      if (I.roles.length >= 50) return "Up to 50 roles.";
+      const id = uid(d, "r"); I.roles.push({ id, group: str(o.group, 120), scope, access }); added.push(id); return null;
+    }
+    if (o.kind === "array") {
+      const pr = (o.protocol || "nfs3")                   ; if (!STORAGE_PROTOCOLS[pr]) return `Unknown storage protocol ${o.protocol}.`;
+      const id = uid(d, "a"); d.arrays.push({ id, name: str(o.name, 60), protocol: pr, usableTiB: 0, reduction: 1 }); added.push(id); return null;
+    }
+    const w = find(d, o.to);
+    if (o.kind === "instance") { if (!w || w.inst) return `No fleet ${o.to}.`; const i = newInstance(d); w.fleet.instances.push(i); added.push(i.id); return null; }
+    if (o.kind === "domain") {
+      if (!w || !w.inst || w.dom) return `No instance ${o.to}.`;
+      const x = newDomain(d, "wld", int(o.hosts, 1, HOSTS_MAX) || 4); w.inst.domains.push(x); added.push(x.id); return null;
+    }
+    if (o.kind === "cluster") {
+      if (!w || !w.dom || w.cl) return `No domain ${o.to}.`;
+      if (o.hostType && !d.hostTypes.some(h => h.id === o.hostType)) return `No host type ${o.hostType}.`;
+      const c = newCluster(d, int(o.hosts, 1, HOSTS_MAX) || 4, o.hostType); w.dom.clusters.push(c); added.push(c.id); return null;
+    }
+    return "Unknown kind.";
+  }
+  if (o.op === "remove") {
+    const I = idOf(d), ri = I.roles.findIndex(x => x.id === o.id);
+    if (ri >= 0) { I.roles.splice(ri, 1); d.identity = I; return null; }
+    const si = d.sites.findIndex(x => x.id === o.id);
+    if (si >= 0) {
+      const S = d.sites[si], uses = d.fleets.some(f => f.site === o.id || f.instances.some(i => i.site === o.id || i.domains.some(m => m.site === o.id || m.clusters.some(c => c.site === o.id || c.site2 === o.id))));
+      if (uses) return `${S.name} is chosen for part of the design.`;
+      if (!S.witness && hostSites(d).length === 1) return "A design needs at least one site.";
+      d.sites.splice(si, 1); return null;
+    }
+    const ai = d.arrays.findIndex(x => x.id === o.id);
+    if (ai >= 0) {
+      if (walk(d).some(x => x.cl.storage === o.id || (x.cl.supp && x.cl.supp.array === o.id) || storageOf(d, x.cl) === o.id)) return `${arrayName(d.arrays[ai])} is used by a cluster.`;
+      d.arrays.splice(ai, 1); return null;
+    }
+    const h = d.hostTypes.findIndex(x => x.id === o.id);
+    if (h >= 0) {
+      if (d.hostTypes.length === 1) return "A design needs at least one host type.";
+      // clusters on the default host type count too
+      if (walk(d).some(x => hostTypeOf(d, x.cl).id === o.id)) return `Host type ${d.hostTypes[h].name} is used by a cluster.`;
+      d.hostTypes.splice(h, 1); if (d.defaultHost === o.id) d.defaultHost = d.hostTypes[0].id; return null;
+    }
+    const w = find(d, o.id); if (!w) return `Nothing with id ${o.id}.`;
+    if (w.cl) { if (w.dom .clusters.length === 1) return "A domain needs at least one cluster: remove the domain instead."; w.dom .clusters.splice(w.ci , 1); return null; }
+    if (w.dom) { if (w.dom.kind === "mgmt") return "The management domain is its instance's: remove the instance instead."; w.inst .domains.splice(w.di , 1); return null; }
+    if (w.inst) { if (w.ii === 0) return "The first instance holds the fleet's management: remove the fleet instead."; w.fleet.instances.splice(w.ii , 1); return null; }
+    if (d.fleets.length === 1) return "A design needs at least one fleet."; d.fleets.splice(w.fi, 1); return null;
+  }
+  // update
+  const v = o.values || {}, base = d.policy ? d.policy.values : {};
+  const pol = (k        ) => k in v ? (v[k] === null ? null : checkPolicy(v[k], base)) : undefined;
+  if (o.id === "project") { if ("customer" in v) d.project.customer = str(v.customer); if ("notes" in v) d.project.notes = String(v.notes ?? "").slice(0, 4000); return null; }
+  if (o.id === "avgVm") {
+    for (const [k, lo, hi] of [["vcpu", 1, 768], ["ram", 0.5, 24576], ["stor", 0, 1e6]]         ) if (k in v) { const x = num(v[k], lo, hi); if (x === null) return `avgVm.${k}: not a number.`; d.avgVm[k] = x; }
+    return null;
+  }
+  if (o.id === "policy") {
+    // set: change single values of the global policy (it keeps its name, and the card says it's edited)
+    if (v.set && typeof v.set === "object") {
+      for (const [k, x] of Object.entries(v.set                           )) {
+        if (!POLICY_KEYS.includes(k)) return `policy.${k}: not a policy value.`;
+        if (k === "protection") { if (!["auto", "raid1", "raid5", "raid6"].includes(String(x))) return "policy.protection: auto, raid1, raid5 or raid6."; d.policy.values[k] = String(x); continue; }
+        const lim = POLICY_LIMITS[k] || [0, 1e6], y = num(x, lim[0], lim[1]); if (y === null) return `policy.${k}: not a number.`; d.policy.values[k] = y;
+      }
+      return null;
+    }
+    const p = checkPolicy(v.policy ?? v, d.policy.values); if (!p) return "policy: not a policy."; d.policy = p; return null;
+  }
+  if (o.id === "plan") return planUpdate(d, v);
+  if (o.id === "identity") return identityUpdate(d, v);
+  const role = idOf(d).roles.find(x => x.id === o.id);
+  if (role) {
+    d.identity = idOf(d); const rr = d.identity.roles.find(x => x.id === o.id) ;
+    if ("group" in v) rr.group = str(v.group, 120);
+    if ("scope" in v) { if (!scopes(d).some(x => x[0] === v.scope)) return `No scope ${v.scope}.`; rr.scope = String(v.scope); }
+    if ("access" in v) { if (!["admin", "operator", "readonly"].includes(String(v.access))) return "access: admin, operator or readonly."; rr.access = v.access           ; }
+    return null;
+  }
+  const site = d.sites.find(x => x.id === o.id);
+  if (site) {
+    if ("name" in v) site.name = str(v.name, 40) || site.name;
+    if ("block" in v) { const t = str(v.block, 20); if (t) { const c = parseCidr(t); if (!c) return `"${t}" isn't an address block (a.b.c.d/nn).`; if (c.hostBits) return `${t} has host bits set.`; if (c.prefix > 26) return "An address block for a site should be a /26 or larger."; } site.block = t; }
+    for (const k of ["vlanStart", "vlanEnd"]         ) if (k in v) { const x = int(v[k], 1, 4094); if (x === null) return `${k}: a VLAN ID from 1 to 4094.`; site[k] = x; }
+    if (site.vlanEnd < site.vlanStart) return "The VLAN range ends before it starts.";
+    if ("code" in v) site.code = String(v.code ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 12);
+    if ("witness" in v) site.witness = !!v.witness || undefined;
+    if (hostSites(d).length === 0) return "A design needs at least one site for hosts.";
+    return null;
+  }
+  if (o.id === "network") {
+    const N = d.network;
+    if ("topology" in v) { if (!["auto", "single", "l3", "l2", "threetier"].includes(String(v.topology))) return "topology: auto, single, l3, l2 or threetier."; N.topology = v.topology          ; }
+    if ("hostsPerRack" in v) { const x = int(v.hostsPerRack, 2, 64); if (x === null) return "hostsPerRack: not a number."; N.hostsPerRack = x; }
+    if ("edgeRacks" in v) N.edgeRacks = !!v.edgeRacks;
+    return null;
+  }
+  if (o.id === "settings") {
+    if ("defaultHost" in v) { if (!d.hostTypes.some(h => h.id === v.defaultHost)) return `No host type ${v.defaultHost}.`; d.defaultHost = String(v.defaultHost); }
+    if ("mgmtRatio" in v) { const x = num(v.mgmtRatio, 1, 8); if (x !== null) d.mgmtRatio = x; }
+    return null;
+  }
+  const ar = d.arrays.find(x => x.id === o.id);
+  if (ar) {
+    if ("name" in v) ar.name = str(v.name, 60);
+    if ("protocol" in v) { if (!STORAGE_PROTOCOLS[v.protocol                   ]) return `Unknown storage protocol ${v.protocol}.`; ar.protocol = v.protocol                   ; }
+    if ("usableTiB" in v) { const x = num(v.usableTiB, 0, 1e6); if (x !== null) ar.usableTiB = x; }
+    if ("reduction" in v) { const x = num(v.reduction, 1, 10); if (x !== null) ar.reduction = x; }
+    return null;
+  }
+  const h = d.hostTypes.find(x => x.id === o.id);
+  if (h) {
+    const nx                          = { ...h };
+    for (const k of ["name", "vendor", "sockets", "cores", "ramGB", "ht", "nvme", "nvmeTB"]) if (k in v) nx[k] = k === "name" ? str(v.name, 60) : k === "vendor" ? v.vendor : k === "ht" ? !!v.ht : Number(v[k]);
+    const fx = fixHw(nx), out            = { ...fx, id: h.id, nics: h.nics, nicGbps: h.nicGbps, ...(h.template ? { template: h.template } : {}) };
+    if ("nics" in v || "nicGbps" in v) {
+      const n = Number(v.nics ?? h.nics), g = Number(v.nicGbps ?? h.nicGbps);
+      if (!ETHERNET.some(([a, b]) => a === n && b === g)) return `${n} × ${g} GbE isn't one of the Ethernet choices.`;
+      out.nics = n; out.nicGbps = g;
+    }
+    Object.assign(h, out); return null;
+  }
+  const w = find(d, o.id); if (!w) return `Nothing with id ${o.id}.`;
+  if (w.cl) {
+    if ("hosts" in v) { const x = int(v.hosts, 1, HOSTS_MAX); if (x === null) return "hosts: not a number."; w.cl.hosts = x; }
+    if ("hostType" in v) { if (v.hostType && !d.hostTypes.some(x => x.id === v.hostType)) return `No host type ${v.hostType}.`; if (v.hostType) w.cl.hostType = String(v.hostType); else delete w.cl.hostType; }
+    if ("tier" in v) { if (v.tier) w.cl.tier = true; else delete w.cl.tier; }
+    if ("edge" in v) { if (v.edge) w.cl.edge = true; else delete w.cl.edge; }
+    if (v.edgeCfg && typeof v.edgeCfg === "object") {
+      const x = v.edgeCfg                           , c = { ...(w.cl.edgeCfg || {}) };
+      if ("nodes" in x) { if (x.nodes === "" || x.nodes === null) delete c.nodes; else { const n = int(x.nodes, 2, 8); if (n === null || Number(x.nodes) < 2 || Number(x.nodes) > 8) return "Edge nodes: 2 to 8 (an active/active Tier-0 scales to 8)."; c.nodes = n; } }
+      if ("size" in x) { if (!x.size || x.size === "auto") delete c.size; else if (!["medium", "large", "xlarge"].includes(String(x.size))) return "Edge size: medium, large or xlarge."; else c.size = x.size           ; }
+      if ("t0" in x) { if (x.t0 !== "aa" && x.t0 !== "as") return "Tier-0: aa or as."; if (x.t0 === "aa") delete c.t0; else c.t0 = "as"; }
+      if (Object.keys(c).length) w.cl.edgeCfg = c; else delete w.cl.edgeCfg;
+    }
+    if ("site2" in v) { const e = place(d, w.cl, "site2", v.site2); if (e) return e; }
+    if ("site" in v) { const e = place(d, w.cl, "site", v.site); if (e) return e; }
+    if ("storage" in v) {
+      const s = String(v.storage ?? "");
+      if (s && s !== "esa" && s !== "osa" && !d.arrays.some(a => a.id === s)) return `No storage ${s}.`;
+      if (s) w.cl.storage = s; else delete w.cl.storage;
+      if (s && s !== "esa" && s !== "osa") { delete w.cl.stretched; delete w.cl.local; delete w.cl.fd; }
+    }
+    if ("stretched" in v) { if (v.stretched) { w.cl.stretched = true; delete w.cl.fd; } else { delete w.cl.stretched; delete w.cl.local; } }
+    if ("local" in v) { if (!["auto", "none", "r1", "r5", "r6"].includes(String(v.local))) return "local: auto, none, r1, r5 or r6."; if (v.local === "auto") delete w.cl.local; else w.cl.local = v.local        ; }
+    if ("fd" in v) { const x = int(v.fd, 0, 64); if (x === null) return "fd: not a number."; if (x === 1 || x === 2) return "Fault domains: at least 3 (vSAN needs 3 for FTT=1), or 0 for none."; if (x) { w.cl.fd = x; delete w.cl.stretched; } else delete w.cl.fd; }
+    if ("supp" in v) {
+      const sp = v.supp                                           ;
+      if (!sp) delete w.cl.supp;
+      else { const a = sp.array || (w.cl.supp && w.cl.supp.array) || (d.arrays[0] && d.arrays[0].id); if (!a || !d.arrays.some(x => x.id === a)) return "Add an external storage system first.";
+        const p = int(sp.pct ?? (w.cl.supp ? w.cl.supp.pct : 100), 1, 100); w.cl.supp = { array: a, pct: p || 100 }; }
+    }
+    const p = pol("policy"); if (p !== undefined) { if (p) w.cl.policy = p; else delete w.cl.policy; }
+    return null;
+  }
+  const sv = "site" in v ? place(d, (w.cl || w.dom || w.inst || w.fleet)                     , "site", v.site) : null; if (sv) return sv;
+  if (w.cl) return null;
+  if (w.dom) {
+    if ("env" in v) { const e = String(v.env ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 12); if (e) w.dom.env = e; else delete w.dom.env; }
+    if ("name" in v) { const s = str(v.name, 40); if (s) w.dom.name = s; else delete w.dom.name; }
+    if (v.nsxCfg && typeof v.nsxCfg === "object") {
+      const x = v.nsxCfg                           , c = { ...(w.dom.nsxCfg || {}) };
+      if ("conn" in x) { if (!x.conn || x.conn === "auto") delete c.conn; else if (x.conn !== "centralized" && x.conn !== "distributed") return "conn: centralized or distributed."; else c.conn = x.conn; }
+      if ("tgwHa" in x) { if (!x.tgwHa || x.tgwHa === "auto") delete c.tgwHa; else if (x.tgwHa !== "aa" && x.tgwHa !== "as") return "tgwHa: aa or as."; else c.tgwHa = x.tgwHa; }
+      for (const k of ["ext", "priv"]         ) if (k in x) {
+        const t = str(x[k], 20); if (!t) { delete c[k]; continue; }
+        const p = parseCidr(t); if (!p) return `"${t}" isn't an address block (a.b.c.d/nn).`; if (p.hostBits) return `${t} has host bits set.`; c[k] = t;
+      }
+      if (Object.keys(c).length) w.dom.nsxCfg = c; else delete w.dom.nsxCfg;
+    }
+    const p = pol("policy"); if (p !== undefined) { if (p) w.dom.policy = p; else delete w.dom.policy; }
+    return null;
+  }
+  if (w.inst) {
+    if ("name" in v) { const s = str(v.name, 40); if (s) w.inst.name = s; else delete w.inst.name; }
+    if ("profile" in v) { if (v.profile && !PROFILES_OK.includes(String(v.profile))) return `Unknown profile ${v.profile}.`; if (v.profile && v.profile !== "Auto") w.inst.profile = String(v.profile); else delete w.inst.profile; }
+    return null;
+  }
+  if ("name" in v) { const s = str(v.name, 40); if (s) w.fleet.name = s; else delete w.fleet.name; }
+  if ("profile" in v) { if (!PROFILES_OK.includes(String(v.profile))) return `Unknown profile ${v.profile}.`; w.fleet.profile = String(v.profile); }
+  if ("logs" in v) w.fleet.logs = !!v.logs;
+  if ("automation" in v) w.fleet.automation = !!v.automation;
+  const p = pol("policy"); if (p !== undefined) { if (p) w.fleet.policy = p; else delete w.fleet.policy; }
+  return null;
+}
+
+/** A saved design or file: checked and brought to this version. Unknown or broken input gives a new design and says why. */
+export function load(raw         , fresh              )                                   {
+  const x = raw                          ;
+  if (!x || typeof x !== "object" || x.format !== "vcf9-design-studio") return { design: fresh(), note: "Not a VCF Design Studio design file." };
+  if (!(Number(x.formatVersion) >= 1)) return { design: fresh(), note: "This design file has no version." };
+  if (Number(x.formatVersion) > 1) return { design: fresh(), note: "This design file is from a newer version of VCF Design Studio." };
+  const d = fresh(), n = JSON.parse(JSON.stringify(x))          ;
+  // shape checks: anything missing comes from a new design
+  const out         = { ...d, ...n, project: { ...d.project, ...(n.project || {}) }, avgVm: { ...d.avgVm, ...(n.avgVm || {}) },
+    policy: checkPolicy(n.policy, d.policy.values) || d.policy };
+  if (!Array.isArray(out.hostTypes) || !out.hostTypes.length) out.hostTypes = d.hostTypes;
+  if (!Array.isArray(out.fleets) || !out.fleets.length) out.fleets = d.fleets;
+  if (!Array.isArray(out.arrays)) out.arrays = [];
+  out.network = { ...newNetwork(), ...(n.network && typeof n.network === "object" ? n.network : {}) };
+  delete (out.network                                      ).twoSites;
+  if (!Array.isArray(out.sites) || !out.sites.some(x => !x.witness)) out.sites = d.sites;
+  out.plan = { ...newPlan(), ...(n.plan && typeof n.plan === "object" ? n.plan : {}) };
+  out.identity = idOf(out);
+  out.nextId = Math.max(Number(n.nextId) || 1, d.nextId);
+  return { design: out, note: "" };
+}
+
+/** a site choice: a host site's id, or "" to inherit */
+function place(d        , x                                   , k                  , v         )                {
+  const id = String(v ?? "");
+  if (!id) { delete x[k]; return null; }
+  if (!d.sites.some(s => s.id === id && !s.witness)) return `No site ${id} for hosts.`;
+  x[k] = id; return null;
+}
+
+/** Identity and access fields: mode, idp, provisioning, url, dir.{...}, breakGlass.{...}. Passwords are never taken. */
+function identityUpdate(d        , v                         )                {
+  const I = d.identity = idOf(d);
+  if ("mode" in v) { if (v.mode !== "instance" && v.mode !== "embedded") return "mode: instance or embedded."; I.mode = v.mode; }
+  if ("idp" in v) {
+    const k = String(v.idp ?? ""); if (k && !IDENTITY.providers[k]) return `Unknown identity provider ${k}.`;
+    const was = I.idp ? IDENTITY.providers[I.idp].kind : ""; I.idp = k;
+    if (!k || IDENTITY.providers[k].kind !== was) I.provisioning = k && IDENTITY.providers[k].kind === "directory" ? "directory" : "";
+  }
+  if ("provisioning" in v) {
+    const k = String(v.provisioning ?? ""), kind = I.idp ? IDENTITY.providers[I.idp].kind : "";
+    if (k && (!IDENTITY.provisioning[k] || IDENTITY.provisioning[k].for !== kind)) return `${k} isn't a provisioning method for this identity provider.`;
+    I.provisioning = k;
+  }
+  if ("url" in v) { const t = str(v.url, 300); if (t && !/^https:\/\/[^\s]+$/i.test(t)) return "The identity provider address starts with https://."; I.url = t; }
+  if (v.dir && typeof v.dir === "object") {
+    const x = v.dir                           , D = I.dir = { ...I.dir };
+    for (const k of ["name", "baseDn", "bindUser", "groupDn", "userDn"]         ) if (k in x) D[k] = str(x[k], 300);
+    for (const k of ["dc1", "dc2"]         ) if (k in x) { const t = str(x[k], 255).toLowerCase(); if (t && ipNum(t) === null && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(t)) return `${t}: not a host name or IP address.`; D[k] = t; }
+    if ("port" in x) { const n = int(x.port, 1, 65535); if (n === null) return "Port: 1 to 65535."; D.port = n; }
+    if ("ldaps" in x) { D.ldaps = !!x.ldaps; if ("port" in x === false) D.port = D.ldaps ? (D.port === 389 ? 636 : D.port) : (D.port === 636 ? 389 : D.port); }
+    if ("attr" in x) { if (x.attr !== "sAMAccountName" && x.attr !== "userPrincipalName") return "Search attribute: sAMAccountName or userPrincipalName."; D.attr = x.attr; }
+  }
+  if (v.breakGlass && typeof v.breakGlass === "object") {
+    const x = v.breakGlass                           , B = I.breakGlass = { ...I.breakGlass };
+    for (const k of ["holder", "vault"]         ) if (k in x) B[k] = str(x[k], 120);
+    if ("notes" in x) B.notes = str(x.notes, 1000);
+    if ("rotationDays" in x) { const n = int(x.rotationDays, 0, 3650); if (n === null) return "Rotation: 0 to 3650 days."; B.rotationDays = n; }
+  }
+  return null;
+}
+
+const asnOk = (n         ) => { const x = Math.round(Number(n)); return Number.isFinite(x) && x >= 1 && x <= 4294967294 ? x : null; };
+const NAME_KEYS = ["vcenter", "nsxNode", "nsxVip", "sddc", "cloudProxy", "ops", "license", "fleetSvc", "instSvc", "runtime", "idb", "auto", "autoRuntime", "edge", "esx", "witness"];
+/** The IP and DNS plan's fields. net: { key, cidr, vlan, gw } (empty removes); kept: every planned value, or null to release them. */
+function planUpdate(d        , v                         )                {
+  const P = d.plan = { ...newPlan(), ...d.plan };
+  if ("skip" in v) P.skip = !!v.skip;
+  if ("mode" in v) { if (v.mode !== "auto" && v.mode !== "manual") return "mode: auto or manual."; P.mode = v.mode; }
+  for (const k of ["dns", "ntp"]         ) if (k in v) {
+    const list = String(v[k] ?? "").split(/[\s,;]+/).filter(Boolean);
+    const bad = list.filter(x => ipNum(x) === null && !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(x)); if (bad.length) return `${bad.join(", ")}: not an IP address${k === "ntp" ? " or host name" : ""}.`;
+    if (k === "dns" && list.some(x => ipNum(x) === null)) return "DNS servers: IP addresses.";
+    P[k] = list.join(", ");
+  }
+  if ("domain" in v) { const t = String(v.domain ?? "").trim().toLowerCase().replace(/\.$/, ""); if (t && !/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(t)) return `"${t}" isn't a DNS domain.`; P.domain = t; }
+  if ("pattern" in v) { const t = String(v.pattern ?? "").trim().slice(0, 120); if (!t.includes("{component}")) return "The naming pattern needs {component}."; if (!t.includes("{n}")) return "The naming pattern needs {n}, so names stay unique."; P.pattern = t; }
+  if ("sep" in v) { if (!["", "-"].includes(String(v.sep))) return "Separator: none or a hyphen."; P.sep = String(v.sep); }
+  if ("digits" in v) { const x = int(v.digits, 1, 3); if (x !== null) P.digits = x; }
+  if ("vcfNet" in v) { if (v.vcfNet !== "separate" && v.vcfNet !== "vm") return "vcfNet: separate or vm."; P.vcfNet = v.vcfNet; }
+  if ("fleetCode" in v) P.fleetCode = String(v.fleetCode ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 12);
+  if ("ppwWld" in v) { const id = String(v.ppwWld ?? ""); if (id && !walk(d).some(x => x.dom.id === id && x.dom.kind === "wld")) return `No workload domain ${id}.`; if (id) P.ppwWld = id; else delete P.ppwWld; }
+  if ("objPattern" in v) { const t = String(v.objPattern ?? "").trim().slice(0, 80), bad = [...t.matchAll(/\{([a-z]+)\}/g)].map(m => m[1]).filter(k => !["customer", "env", "location", "domain"].includes(k));
+    if (bad.length) return `Object name prefix: {${bad[0]}} isn't one of {customer} {env} {location} {domain}.`; P.objPattern = t; }
+  if ("customer" in v) P.customer = String(v.customer ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 20);
+  // names: a whole set replaces them (a preset); a partial set changes those
+  if (v.names && typeof v.names === "object" && (v                              ).namesReplace) P.names = {};
+  if (v.names && typeof v.names === "object") for (const [k, x] of Object.entries(v.names                           )) {
+    if (!NAME_KEYS.includes(k)) return `names.${k}: not a component.`;
+    const t = String(x ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 20); P.names = { ...P.names }; if (t) P.names[k] = t; else delete P.names[k];
+  }
+  if ("vlanPerRack" in v) { if (v.vlanPerRack !== "same" && v.vlanPerRack !== "unique") return "vlanPerRack: same or unique."; P.vlanPerRack = v.vlanPerRack; }
+  if (v.asn && typeof v.asn === "object") { const a = v.asn                           ; P.asn = { ...P.asn };
+    for (const k of ["nsx", "tor"]         ) if (k in a) { const x = asnOk(a[k]); if (x === null) return `asn.${k}: an AS number from 1 to 4294967294.`; P.asn[k] = x; }
+    if ("perRack" in a) P.asn.perRack = !!a.perRack; }
+  if (v.bgp && typeof v.bgp === "object") {
+    const b = v.bgp                                                          , c = String(b.cluster || ""); if (!c) return "bgp: which Edge cluster?";
+    const cur = { ...(P.bgp[c] || {}) };
+    for (const k of ["asn", "peerAsn"]         ) if (k in b) { if (b[k] === "" || b[k] === null) delete cur[k]; else { const x = asnOk(b[k]); if (x === null) return `bgp.${k}: an AS number from 1 to 4294967294.`; cur[k] = x; } }
+    P.bgp = { ...P.bgp }; if (Object.keys(cur).length) P.bgp[c] = cur; else delete P.bgp[c];
+  }
+  if (v.net && typeof v.net === "object") {
+    const n = v.net                                                                  , key = String(n.key || ""); if (!key) return "net: which network?";
+    const cur = { ...(P.nets[key] || {}) };
+    if ("cidr" in n) { const t = String(n.cidr ?? "").trim(); if (!t) delete cur.cidr; else { const c = parseCidr(t); if (!c) return `"${t}" isn't a subnet (a.b.c.d/nn).`; if (c.hostBits) return `${t} has host bits set.`; cur.cidr = t; } }
+    if ("vlan" in n) { const t = String(n.vlan ?? "").trim(); if (!t) delete cur.vlan; else { const x = Number(t); if (!Number.isInteger(x) || x < 1 || x > 4094) return "A VLAN ID is a whole number from 1 to 4094."; cur.vlan = x; } }
+    if ("gw" in n) { const t = String(n.gw ?? "").trim(); if (!t) delete cur.gw; else { if (ipNum(t) === null) return `"${t}" isn't an IPv4 address.`; cur.gw = t; } }
+    if ("mtu" in n) { const t = String(n.mtu ?? "").trim(); if (!t) delete cur.mtu; else { const x = Number(t); if (!Number.isInteger(x) || x < 1280 || x > 9216) return "MTU: a whole number from 1280 to 9216."; cur.mtu = x; } }
+    P.nets = { ...P.nets }; if (Object.keys(cur).length) P.nets[key] = cur; else delete P.nets[key];
+  }
+  if ("kept" in v) {
+    if (v.kept === null) P.kept = {};
+    else if (typeof v.kept === "object") { const k                                                                = {};
+      for (const [key, x] of Object.entries(v.kept                                                                               )) { if (x.cidr && !parseCidr(x.cidr)) return `kept: ${x.cidr} isn't a subnet.`; k[key] = { ...(x.cidr ? { cidr: x.cidr } : {}), ...(x.vlan ? { vlan: x.vlan } : {}), ...(x.gw ? { gw: x.gw } : {}), ...(x.mtu ? { mtu: x.mtu } : {}) }; }
+      P.kept = k; }
+  }
+  return null;
+}

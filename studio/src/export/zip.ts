@@ -3,7 +3,7 @@
 const enc = new TextEncoder();
 
 let table: Uint32Array | null = null;
-function crc32(b: Uint8Array): number {
+export function crc32(b: Uint8Array): number {
   if (!table) { table = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; table[n] = c >>> 0; } }
   let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = table[(c ^ b[i]) & 255] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;

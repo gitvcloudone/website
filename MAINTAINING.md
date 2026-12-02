@@ -59,6 +59,31 @@ date with the source, so always run `npm run build` and commit its output with y
 | Change storage systems or datastores on screen | `studio/src/storage.ts` (arrays, principal storage, datastores, capacity), Hardware step in `studio/src/expert.ts` (`storageSystemsHtml`, `datastoresHtml`) | Tests |
 | Change the page layout or styles | `vcf-design-studio/index.html`, `vcf-design-studio/studio.css` | Look at it on desktop and phone width |
 
+## VCF Design Studio (VCF 9.1, design from hardware): `vcf9/src`, page `/vcf9-design-studio/`
+
+The newer designer, built from the Amazon EVS Advanced Designer's components (plan: `docs/designer-roadmap.md`, step 6). It shares the
+VCF engine (`engine/src`) and knowledge files with the guided app and adds its own:
+
+| To change | Edit |
+|---|---|
+| Host templates, Ethernet choices, vSAN network minimums, vSAN OSA policies, fault-domain rules | `engine/knowledge/designer.json` |
+| What a design holds, names of fleets, domains and clusters | `vcf9/src/design.ts` (bump `FORMAT_VERSION` and add a step in `load()` in `ops.ts` when the shape changes) |
+| What can change in a design, and its rules | `vcf9/src/ops.ts` (every change is an operation: cards, files and the AI assistant later all use them) |
+| Capacity, management load, licensing, checks | `vcf9/src/engine.ts` (VCF math stays in `engine/src`) |
+| Add, remove or reorder a card or results panel | `vcf9/src/cards/index.ts` (one entry each; a card is a file in `vcf9/src/cards/`) |
+| Sites, the IP / VLAN / DNS plan, naming and BGP | `vcf9/src/ipplan.ts` (component list and reserved ranges: `engine/knowledge/ipplan.json`); card `vcf9/src/cards/ipplan.ts` |
+| Components with a name and address, address ranges, default MTUs, the Broadcom naming preset | `engine/knowledge/designer.json` (`ipRecords`, `mtu`, `namingPresets`) |
+| Identity and access (broker mode, identity provider, directory, roles, break-glass, their checks) | `vcf9/src/identity.ts`, card `vcf9/src/cards/identity.ts`; modes and providers in `engine/knowledge/identity.json` |
+| NSX connectivity, Edge clusters (nodes, size, Tier-0), their checks | `vcf9/src/nsx.ts`, card `vcf9/src/cards/nsx.ts`; rules in `engine/knowledge/nsx.json`; Edge VM sizes in `management.json` |
+| The VCF Installer deployment spec (JSON) | `vcf9/src/installer.ts` (field names from Broadcom's VCF Installer API SddcSpec; check them against a new release) |
+| Object names (domain, datacenter, cluster, datastores, switches, port groups, Edge, Tier-0) | `vcf9/src/objects.ts` |
+| Which design values go into Broadcom's Planning and Preparation Workbook | `vcf9/src/ppw.ts` (`ppwFields`: one `put` per workbook cell name; zip handling in `studio/src/export/zipedit.ts`). Check a new release locally: `PPW_XLSX=path/to/workbook.xlsx npm test` |
+| Network topologies, MTU and latency rules | `engine/knowledge/designer.json` (`physicalNetwork`); racks, checks and the drawing in `vcf9/src/network.ts` |
+| The design document and workbook | `vcf9/src/report.ts` (one model; Word and PDF from `studio/src/export`, print page in `vcf9/src/print.ts`) |
+| Styles | `vcf9-design-studio/vcf9.css` (`designer.css` is the EVS designer's, copied) |
+
+After any change: `npm run build` (writes `vcf9-design-studio/app/`, committed), `npm test`, `npm run typecheck`.
+
 ## Golden tests
 
 `engine/golden/` holds locked outputs, recorded from the live VCF Sizing page's engine. The live page's

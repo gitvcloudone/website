@@ -18,7 +18,7 @@ every change, and merge only when David says so.
 | 3 | Sizing policies (shared engine) | EVS, VMC, VCF | Part 1 done 1 Dec: built-ins, library, import/export, global policy. Part 2 (EVS) done 1 Dec: policies per fleet, domain and cluster. Next: per-cluster vSAN override, VMC (SDDC, cluster) |
 | 4 | Deployment workbook (IP plan, DNS, routing) | EVS | Planned |
 | 5 | Disaster recovery | EVS | Later; step 2 must leave room for it |
-| 6 | VCF Design Studio on the shared pieces | VCF | After steps 2 and 3 |
+| 6 | VCF Design Studio (VCF 9.1) from the EVS components | VCF | Parts 1 to 3 built 2 Dec on branch vcf9-design-studio (page, cards, design file, operations, Hardware, Sizing policy, Fleet design; Storage, Licensing; Network, design document, workbook). IP and DNS plan built 2 Dec (sites, placement, planner), then aligned with the Planning and Preparation Workbook (VCF management network, MTUs, object names, filling the workbook). Identity and access, NSX, the full workbook fill and the VCF Installer spec built 2 Dec. Next: the AI-assist card |
 
 Each step: its own pull request, tests (saved sizings keep their numbers), a browser check at desktop and phone width,
 Excel, Word and PDF export checks, change logs and docs updated, screenshots to David before merging.
@@ -273,17 +273,150 @@ Two patterns: on-premises to EVS, and EVS to EVS in another region. To research 
 full failover, likely as DR policies); the cross-region network (Transit Gateway peering, Direct Connect); recovery groups
 in the report. Step 2 leaves room (roles, outside sites, "Protect to" by name), so DR adds on without rework.
 
-## Step 6: VCF Design Studio
+## Step 6: VCF Design Studio (VCF 9.1), plan agreed 2 Dec 2026
 
-Update VCF Design Studio (don't recreate it) to use the shared fleet card, policies and later the workbook, with a VCF
-(on-premises) platform profile:
+Changed on 2 Dec (David): instead of updating the guided app, build a new designer from the EVS Advanced Designer's components,
+without the EVS boundaries. The guided app (`/vcf-design-studio/`, `/vcf-design-studio-ai/`) and `/vcf-sizing/` stay as they are.
+Once this one is solid, David ports it to the AI edition.
 
-| | EVS profile | VCF profile |
-|---|---|---|
-| Limits | 32 hosts per environment, one AZ, 10 VLAN subnets | VCF and vSphere limits from the knowledge files |
-| Hardware | Fixed EVS host types | Defined by the user (CPU, cores, clock, RAM, drives, NICs, arrays): Design Studio's Hardware step |
-| Network | VPC, Route Server, Transit Gateway | VDS, VLANs, BGP to the customer's routers |
-| Storage | vSAN ESA, FSx for NetApp ONTAP, Everpure | vSAN ESA or OSA, any array, stretched clusters and fault domains |
+- **Where:** branch `vcf9-design-studio`, page `/vcf9-design-studio/`, unlinked and noindex. Named "VCF Design Studio" on the page.
+  (Not `/vcf-design-studio/`: the AI edition loads its app from there.)
+- **One design path, from hardware.** No workload input and no VMs-to-hosts sizing. The user picks host types, lays out fleets,
+  domains and clusters by host count, and the page shows what that design holds (cores, memory, storage after HA and the storage
+  policy, VMs at an average size), its limits, licensing and network.
+- **Boundaries:** Broadcom's VCF 9.1 design guidance and configuration maximums, kept in the knowledge files
+  (`engine/knowledge/*.json`), each value with its source and the date it was checked. No EVS limits (32 hosts, one AZ, fixed host
+  types, VPC).
+- **Hardware:** four templates, S, M, L and M without local storage, each editable, and users can add their own host types.
+  Ethernet per host type: 2 × 10, 2 × 25, 4 × 25, 2 × 100 or 4 × 100 GbE; vSAN ESA needs 25 GbE or faster.
+- **Storage, every option:** vSAN ESA, vSAN OSA, and external storage (called "External storage" or a name the user types) by
+  protocol: NFS v3, NFS v4.1, VMFS on FC, iSCSI, NVMe/TCP, NVMe/FC. Principal or supplemental; protocols VCF can't deploy
+  greenfield are marked as converge (management) or import (workload). Stretched clusters with a witness, and fault domains.
+  External storage per cluster is ticked on each cluster, as in EVS.
+- **Licensing:** VCF cores at 16 per CPU minimum; vSAN raw TiB against the included 1 TiB per VCF core, and any extra vSAN TiB
+  needed (Broadcom KB 313548).
+- **Network diagram:** leaf/spine, a pair of top-of-rack switches per rack, hosts by rack with their uplinks, on the page and in
+  the report.
+- **Cards are modules.** Each card (Project, Hardware, Fleet design, Storage, Licensing, Network, Report, later Identity & access,
+  NSX, IP plan) is one entry in a card list: its part of the design file, its form, its checks, its report section and its Excel
+  sheet. Adding or removing a card is adding or removing that entry. No placeholders on the page.
+- **Design file:** one versioned JSON (`formatVersion` from the start), each card owning its section.
+- **Reuse:** the EVS fleet card, sizing policies, storage card, memory tiering, report, Word, PDF and Excel come over as modules in
+  the new page. EVS itself isn't changed in this step, so its numbers can't move; pieces move to shared files once both settle.
+
+Pull requests, each with tests, light and dark and phone checks, and screenshots before merging:
+1. Page, card list, design file, Hardware and Fleet design with capacity and limits.
+2. Storage (all options, stretched, fault domains) and Licensing.
+3. Network diagram (leaf/spine), report and exports.
+
+Decided 2 Dec, later: the network card's topology is a choice: single rack, leaf/spine with Layer 3 at the leaf (default for more than
+one rack), leaf/spine with Layer 2 to the spine, or three-tier; dedicated NSX Edge racks and stretched across two sites are add-ons that
+change the drawing. vSAN ESA networking: Broadcom's minimum is 10 Gbps aggregated (vSAN 8.0 U3 and later) and it highly recommends 25
+GbE or faster (KB 317674), so 10 GbE is a warning, not blocked. Every change to a design is an operation (`vcf9/src/ops.ts`), so the
+AI-assist card David plans in front of the designer builds a design the same way a user does; the engine decides every number.
+
+Part 1 (2 Dec): `vcf9/src` (TypeScript, built into `vcf9-design-studio/app/`) on the tested VCF engine in `engine/src`. Cards:
+Project, Hardware (S, M, L, M without local storage; editable; copy; default), Sizing policy (global policy and its values, the
+average VM), VCF fleet design (fleets, instances, management and workload domains, clusters; names by level; policy per fleet,
+domain and cluster). Panels: results, clusters with management appliances, checks. Undo, autosave in the browser, design files.
+
+Part 2 (2 Dec): Storage card (external storage systems by name and protocol, usable TiB and data reduction, with a capacity check);
+per cluster in Fleet design: principal storage (vSAN ESA, vSAN OSA or a system), stretched across two sites (witness listed) or vSAN
+fault domains, and a supplemental datastore with its share of VM storage and the TiB it holds. vSAN OSA and fault domains were added to
+the shared engine (`engine/src/cluster.ts`) without changing any existing result (golden tests); OSA policies and fault-domain rules
+are in `engine/knowledge/designer.json` with sources. Licensing panel: VCF cores (16 per CPU minimum), vSAN included (1 TiB per core)
+and to add, by fleet and host type (KB 313548). Raw vSAN TiB counts capacity devices; OSA cache devices aren't counted (the KB doesn't
+say), and the panel points to Broadcom's License Counting tool.
+
+Part 3 (2 Dec): Network card (topology: Auto, single rack, leaf/spine with Layer 3 at the leaf, leaf/spine with VLANs across racks
+(Layer 2 or BGP-EVPN), three-tier; hosts per rack; sites; dedicated NSX Edge racks) and a "Runs NSX Edges" tick per cluster.
+`vcf9/src/network.ts` places hosts in racks (a fault domain gets racks of its own, a stretched cluster splits over two sites, Edge
+clusters go to Edge racks) and draws it: the page in theme colours at the panel's width, downloads and the report in print colours.
+Checks come from Broadcom's VCF 9.1 Physical Data Center Network Design (knowledge: `physicalNetwork` in designer.json). Correction
+to the plan: VCF 9.1 describes Layer 2 campus, Layer 3 leaf/spine and BGP-EVPN fabrics without naming one as recommended (the 5.2
+guide did). Design output: one content model (`vcf9/src/report.ts`) rendered as Word and PDF by the guided app's exporters
+(`studio/src/export`, now also built into this app), and an Excel workbook; SVG and PNG of the network.
+
+### Step 6, part 4: IP, VLAN and DNS plan (agreed and built 2 Dec)
+
+- **Sites** are defined in the Network card (name, address block, VLAN range; a DNS code only when the naming pattern has
+  {location}; witness sites for vSAN witnesses). Fleets, instances, domains and clusters pick a site, each using its parent's unless
+  set; a stretched cluster picks a second site. A workload domain can be at another site than its management domain (100 ms, VCF 9.1).
+- **Networks** (`vcf9/src/ipplan.ts`): VM management per instance (with its management domain, shared across sites when stretched);
+  per cluster and site (per rack with Layer 3 at the leaf): ESX management, vMotion, vSAN, host TEP, IP storage; per Edge cluster:
+  Edge TEP and two uplinks (/28, ToR A and B). Stretched clusters' host networks are unique per site (VCF 9.1 stretched cluster
+  model). Each domain gets one aligned chunk of its site's block; subnets sized for twice today's addresses, /29 at least.
+- **VLANs**: per site from its range, VM management first, then a block of ten per cluster in a fixed order; the same IDs in every
+  rack by default (unique per rack as an option); typed or kept VLANs anchor their cluster's block.
+- **Addresses**: .1 gateway, .2 and .3 the top-of-rack pair; appliances (the VCF 9.1 FQDN and IP list) and Edge node management on VM
+  management, one per ESX host, pools for vMotion, vSAN and TEPs. **Names** from a pattern with {customer} {env} {component}
+  {location} {n}, a separator, digits and editable short names; checks for duplicates, length and .local.
+- **BGP**: per Edge cluster a Tier-0, an NSX ASN and a top-of-rack ASN (per rack with Layer 3), peers on the uplinks, BFD; editable.
+- **Modes**: Plan it for me, or I'll enter it; typed values always stay; "Keep these values" fixes planned ones (a change of racks or
+  sites says when kept values no longer match). **Skip for now**: the design document marks the section To be defined and the
+  workbook keeps every row (Prerequisites, Networks and VLANs, IP assignments, DNS records with PTR, BGP) with blank values.
+
+### Step 6, part 5: aligned with Broadcom's Planning and Preparation Workbook 9.1.1 (built 2 Dec)
+
+Compared against the official workbook (David's copy; never committed, the repo is public). Changes:
+- **VCF management network** per instance, as the workbook lays out (its own network, or on VM management): VCF Operations, the
+  fleet and instance management services, Identity Broker, License Server, VCF services runtime and VCF Automation, with the
+  management services range (30, at least 12) and the VCF Automation range (5). Record list: `designer.json` `ipRecords`.
+- **MTU** per network (`designer.json` `mtu`: 1500 management, 9000 vMotion, vSAN, IP storage, TEPs and uplinks); a host or Edge
+  TEP below 1700 is a must-fix. Typed MTUs stay.
+- **Edge uplinks** as in the workbook: gateway .1, Edges .2 and .3, the top-of-rack peer .10; a blank BGP password column in the
+  outputs (passwords are never stored).
+- **Naming tokens** {domain} (m01, w01), {rack} (r01) and {node} (a, b, c), a fleet code for fleet-wide components, and a
+  "Use Broadcom's naming" preset (sfo-m01-vc01, sfo-m01-nsx01a, flt-ops01a, sfo-m01-r01-esx01). Names stay unique with any pattern.
+  A domain's names carry its own site's code.
+- **Object names** (`vcf9/src/objects.ts`, from an object prefix, default {customer}{location}{domain}): domain, datacenter, cluster,
+  datastores, distributed switches (a second one for storage with four NICs), port groups, Edge clusters, Tier-0 gateways, vSAN
+  witnesses. In the panel, the design document and an Excel sheet; Tier-0 names in BGP come from them.
+- **Fill my Planning and Preparation Workbook** (Design output, `vcf9/src/ppw.ts`): the user picks their copy; values go into the
+  cells the workbook's defined names (`input_*`, `*_chosen`) point at, so a new release with moved cells still works. Fills the
+  first instance's management domain and its Edge cluster, and the first workload domain and its Edge cluster (about 200 cells);
+  formula cells and passwords are left alone; Excel recalculates on open. Reads and rewrites the zip in the browser
+  (`studio/src/export/zipedit.ts`). A test runs against a local copy when `PPW_XLSX` names one.
+
+### Step 6, part 6: Identity and access (built 2 Dec)
+
+`vcf9/src/identity.ts`, card `vcf9/src/cards/identity.ts`, knowledge `engine/knowledge/identity.json` (VCF 9.1 TechDocs). The Identity
+Broker mode (instance by default, Broadcom's recommendation for production; embedded flagged as lab use and drops the broker's own
+address from the IP plan), the identity provider and how users and groups reach VCF, a directory's connection (domain controllers,
+LDAPS and port, search attribute, base, bind user, group and user DNs; never a password), the role matrix (group, scope: every
+fleet, a fleet, an instance or a domain; access) with a starter set, and break-glass accounts (who, where, rotation). Checks in the
+design's checks; a section in the design document; Identity and access and Roles sheets; the directory fills the workbook's Deploy
+Fleet Management Day-N authentication cells (the workbook covers AD and OpenLDAP only).
+
+### Step 6, part 7: NSX (built 2 Dec)
+
+`vcf9/src/nsx.ts`, card `vcf9/src/cards/nsx.ts`, knowledge `engine/knowledge/nsx.json` (VCF 9.1 workload connectivity design).
+Per domain: connectivity (centralized through an Edge cluster, the default where there is one; distributed without Edges; not planned
+until chosen otherwise), transit gateway mode (active/standby by default where VCF Automation runs), VPC external and private transit
+gateway blocks. Per Edge cluster: nodes (2 to 8), size (large by default where VCF Automation runs, RCMD-CFG-022; medium otherwise),
+Tier-0 (active/active, RCMD-CFG-001; active/standby stops at two nodes). **Changed results:** Edge VMs now count against their
+cluster's management load (two medium Edges: 8 vCPU, 16 GB), so an Edge cluster holds slightly fewer VMs than before. The IP plan
+sizes Edge addresses, TEP pools and uplinks per Edge cluster, and adds the transit gateway's external /24 for distributed domains.
+Outputs: a design document section, NSX sheets, object names for the IP blocks, and the workbook's connectivity, Edge and VPC cells.
+
+### Step 6, part 8: the workbook fill, finished (built 2 Dec)
+
+`vcf9/src/ppw.ts` now also fills a stretched cluster's second site (AZ2: networks in the workbook's network, mask and gateway layout,
+hosts, new network pool and TEP pool) and its vSAN witness (name, address, DNS and NTP, the witness site's network), for the
+management and the chosen workload domain; hosts in more racks with Layer 3 at the leaf go to the Additional Racks sheet (workload
+domains, racks 2 to 8). Design output has a choice of which workload domain the workload domain sheets hold (`plan.ppwWld`). The
+management domain's extra racks are reported, since the workbook's Additional Racks sheet covers workload domains only.
+
+### Step 6, part 9: VCF Installer spec (built 2 Dec)
+
+`vcf9/src/installer.ts`: Design output, "VCF Installer spec (JSON)". The first instance's management domain in the shape of the VCF
+Installer API 9.1.1 SddcSpec: sddcId and instance name, hosts (host names; the installer adds the DNS domain), vCenter, datacenter
+and cluster, the principal datastore, distributed switches with their networks and uplinks, network specs (management, VM
+management, the VCF management network as FLEET_MANAGEMENT, vMotion and vSAN with their ranges, NFS) with the workbook's port group
+names, NSX (managers, VIP, host TEP VLAN and pool, VPC connectivity when distributed), DNS and NTP, SDDC Manager, VCF Operations and
+its collector, the management services (VSP: platform, instance and fleet names, the address range), Identity Broker (instance
+mode), License Server, VCF Automation and the management components' network. No passwords: the ESX root passwords are added before
+use and the installer generates the appliance passwords it can. The installer's spec validation has the last word.
 
 ## Proposed, not yet decided
 

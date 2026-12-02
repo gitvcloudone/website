@@ -1,0 +1,105 @@
+// Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
+// Fleet design: fleets, VCF instances, domains and clusters, each cluster a host count on one host type. Names follow the level
+// (Fleet 1, Management, WLD-01, f1-wld01-cl01); fleets, instances and domains can be renamed. Each fleet's hosts are the headline: they
+// decide how the fleet is deployed. Sizing policies can be set per fleet, domain and cluster (the lowest level wins).
+                                           
+import { frame, textIn, numIn, selectIn, checkIn, button, esc, nf, policySelect, tip } from "../ui.js";
+import { fleetName, instName, domName, domDefault, clName, hostTypeOf, storageOf, diskless, arrayName, hostSites, siteAt, site2At } from "../design.js";
+import { STORAGE_PROTOCOLS } from "../../../engine/src/knowledge.js";
+                                                                         
+import { policyAt } from "../engine.js";
+
+const PROFILES                     = [["Auto", "Auto"], ["Simple", "Simple"], ["HA Small", "HA Small"], ["HA Medium", "HA Medium"], ["HA Large", "HA Large"]];
+const FROM = { cluster: "this cluster", domain: "domain", fleet: "fleet", global: "global" };
+/** a Site select (only when the design has more than one site): Inherit (the parent's site) or a site */
+function siteSel(v      , id        , key                  , cur                    , inherits        , aria        ) {
+  const S = hostSites(v.d); if (S.length < 2) return "";
+  const name = (x        ) => S.find(s => s.id === x)?.name || "";
+  return `<label class="cc"><span>${key === "site2" ? "Second site" : "Site"}</span>${selectIn("", id, key, cur || "", [["", key === "site2" ? `Auto (${name(inherits) || "none"})` : `Inherit (${name(inherits)})`], ...S.map(s => [s.id, s.name]                    )], { aria, cls: cur ? "ovr" : "" })}</label>`;
+}
+
+function clusters(v      , f        , fi        , inst           , ii        , dom         ) {
+  const d = v.d;
+  return dom.clusters.map((cl, ci) => {
+    const o = v.r.clusters.find(x => x.id === cl.id), h = hostTypeOf(d, cl), nm = clName(f, fi, ii, dom, ci);
+    const inh = policyAt(d, f, dom, null);
+    const sum = o ? `${nf(o.hosts)} hosts · ${o.limiter === "Not enough hosts" ? `<span style="color:var(--crit)">needs ${nf(o.need)}</span>` : o.limiter === "Management" ? "management" : esc(o.limiter.toLowerCase())} · ${nf(o.vms)} VMs${o.protBelow ? ` <span class="pill warn" title="The policy asks for ${esc(o.protBelow)}">Below policy</span>` : ""}` : "";
+    return `<div class="advr" data-clrow="${esc(cl.id)}"><div class="cn"><b>${esc(nm)}</b> · <span class="hint">${sum}</span></div>
+      <div class="cs">
+        <label class="cc"><span>Hosts</span>${numIn("", cl.id, "hosts", cl.hosts, { min: 1, max: 96, step: 1, t: "int", cls: "sth", aria: `${nm} hosts` })}</label>
+        <label class="cc"><span>Host type</span>${selectIn("", cl.id, "hostType", cl.hostType || "", [["", `Default (${d.hostTypes.find(x => x.id === d.defaultHost)?.name || h.name})`], ...d.hostTypes.map(x => [x.id, x.name]                    )], { aria: `${nm} host type`, cls: cl.hostType ? "ovr" : "" })}</label>
+        <label class="cc"><span>Sizing policy</span>${policySelect(v, cl.id, cl.policy, `${inh.pol.name}, ${FROM[inh.from]}`, `${nm} sizing policy`)}</label>
+        ${siteSel(v, cl.id, "site", cl.site, siteAt(v.d, f, inst, dom), `${nm} site`)}
+        ${cl.stretched ? siteSel(v, cl.id, "site2", cl.site2, site2At(v.d, siteAt(v.d, f, inst, dom, cl), { ...cl, site2: undefined }), `${nm} second site`) : ""}
+        ${storageCells(v, cl, nm, diskless(h))}
+        <span class="cc"><span>&nbsp;</span>${checkIn("Runs NSX Edges", cl.id, "edge", !!cl.edge, { title: "This cluster runs NSX Edge nodes (an Edge cluster); with dedicated Edge racks it gets racks of its own" })}</span>
+        ${dom.clusters.length > 1 ? `<span class="cc" style="align-self:end">${button("Remove", { "data-remove": cl.id, "aria-label": `Remove ${nm}` }, "link")}</span>` : ""}
+      </div></div>`;
+  }).join("");
+}
+
+const LOCAL                     = [["auto", "Auto"], ["none", "None"], ["r1", "RAID-1 (FTT=1)"], ["r5", "RAID-5 (FTT=1)"], ["r6", "RAID-6 (FTT=2)"]];
+/** a cluster's storage: principal storage, then for vSAN stretched or fault domains, then a supplemental datastore */
+function storageCells(v      , cl          , nm        , noDrives         ) {
+  const d = v.d, pr = storageOf(d, cl), vs = pr === "esa" || pr === "osa", o = v.r.clusters.find(x => x.id === cl.id);
+  const opts                     = [...(pr ? [] : [["", "Choose (no local drives)"]                    ]),
+    ["esa", `vSAN ESA${noDrives ? " (needs local drives)" : ""}`], ["osa", `vSAN OSA${noDrives ? " (needs local drives)" : ""}`],
+    ...d.arrays.map(a => [a.id, `${arrayName(a)} · ${STORAGE_PROTOCOLS[a.protocol].label}`]                    )];
+  const cc = (lab        , html        ) => `<label class="cc"><span>${lab}</span>${html}</label>`;
+  let out = cc("Principal storage", selectIn("", cl.id, "storage", pr, opts, { aria: `${nm} principal storage`, cls: cl.storage ? "ovr" : "" }));
+  if (vs) {
+    out += `<span class="cc"><span>&nbsp;</span>${checkIn("Stretched (two sites)", cl.id, "stretched", !!cl.stretched, { title: "vSAN stretched cluster: half the hosts in each site and a witness appliance at a third" })}</span>`;
+    out += cl.stretched ? cc("Each site's protection", selectIn("", cl.id, "local", cl.local || "auto", LOCAL, { aria: `${nm} protection in each site` }))
+      : cc(`Fault domains${tip("vSAN fault domains, for example one per rack: 0 for none, else 3 or more. The policy follows the number of fault domains, and one fault domain's capacity is kept free for rebuilds.")}`, numIn("", cl.id, "fd", cl.fd || 0, { min: 0, max: 64, step: 1, t: "int", cls: "sth", aria: `${nm} fault domains` }));
+  }
+  if (d.arrays.length) {
+    out += `<span class="cc"><span>&nbsp;</span>${checkIn("Supplemental datastore", cl.id, "supp", !!cl.supp, { title: "Put a share of this cluster's VM storage on an external storage system" })}</span>`;
+    if (cl.supp) out += cc("On", selectIn("", cl.id, "supp.array", cl.supp.array, d.arrays.map(a => [a.id, arrayName(a)]), { aria: `${nm} supplemental datastore system` }))
+      + cc("Share of VM storage", `<span class="row excell" style="gap:4px;align-items:center">${numIn("", cl.id, "supp.pct", cl.supp.pct, { min: 1, max: 100, step: 5, t: "int", cls: "sth", aria: `${nm} share on the supplemental datastore (%)` })}<span class="hint" title="${o && o.supp ? nf(o.supp.tib * 1024) + " GiB" : ""}">% → ${o && o.supp ? nf(o.supp.tib, 1) : "0"} TiB</span></span>`);
+  }
+  return out;
+}
+
+function domain(v      , f        , fi        , inst           , ii        , dom         ) {
+  const d = v.d, mg = dom.kind === "mgmt", rs = v.r.clusters.filter(c => c.domId === dom.id);
+  const hosts = rs.reduce((a, c) => a + c.hosts, 0), vms = rs.reduce((a, c) => a + c.vms, 0), inh = policyAt(d, f, { ...dom, policy: null }, null);
+  return `<div class="envb ${mg ? "dmgmt" : "dwld"}" data-dom="${esc(dom.id)}">
+    <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="hint">${esc(fleetName(f, fi))} ·</span>${textIn("", dom.id, "name", dom.name || "", { placeholder: domDefault(f, ii, dom), max: 40, cls: "ename", aria: "Domain name" })}
+      <span class="tag">${mg ? "Management domain" : "Workload domain"}</span>${mg ? "" : `<span style="margin-left:auto">${button("Remove", { "data-remove": dom.id }, "link")}</span>`}</div>
+    <div class="hint">${nf(hosts)} hosts · ${dom.clusters.length} cluster${dom.clusters.length === 1 ? "" : "s"} · ${nf(vms)} VMs${mg ? " of room after management" : ""}${mg && ii === 0 ? " · runs the fleet's management appliances" : mg ? " · runs this instance's management appliances" : ""}</div>
+    <div class="grid"><label class="f">Sizing policy${policySelect(v, dom.id, dom.policy, `${inh.pol.name}, ${FROM[inh.from]}`, `${domName(f, ii, dom)} sizing policy`)}</label>${siteSel(v, dom.id, "site", dom.site, siteAt(v.d, f, inst), `${domName(f, ii, dom)} site`).replace('class="cc"', 'class="f"')}</div>
+    <div class="strun advl">${clusters(v, f, fi, inst, ii, dom)}</div>
+    <div>${button("+ Cluster", { "data-add": "cluster", "data-to": dom.id })}</div>
+  </div>`;
+}
+
+function fleet(v      , f        , fi        ) {
+  const r = v.r.fleets.find(x => x.id === f.id), nm = fleetName(f, fi), inh = policyAt(v.d, { ...f, policy: null }, { id: "", kind: "wld", clusters: [] }, null);
+  const insts = f.instances.map((inst, ii) => `<div class="instb" data-inst="${esc(inst.id)}">
+    ${f.instances.length > 1 || ii > 0 ? `<div class="row" style="gap:8px;align-items:end;flex-wrap:wrap"><h3 class="sub">${esc(instName(inst, ii))}</h3>
+      ${siteSel(v, inst.id, "site", inst.site, siteAt(v.d, f), `${instName(inst, ii)} site`).replace('class="cc"', 'class="f"')}
+      ${ii > 0 ? `${selectIn("Deployment profile", inst.id, "profile", inst.profile || "Auto", [["Auto", `As the fleet (${r ? r.profile : f.profile})`], ...PROFILES.slice(1)], { tip: "An additional instance runs its own management appliances: its profile sets their size." })}<span style="margin-left:auto">${button("Remove instance", { "data-remove": inst.id }, "link")}</span>` : `<span class="hint">holds the fleet's management</span>`}</div>` : ""}
+    ${inst.domains.map(dom => domain(v, f, fi, inst, ii, dom)).join("")}
+    <div class="row" style="gap:10px;align-items:center">${button("+ Workload domain", { "data-add": "domain", "data-to": inst.id })}<span class="hint">its vCenter and NSX Manager run in ${esc(domName(f, ii, inst.domains[0]))}</span></div>
+  </div>`).join("");
+  return `<details class="fleetb" open data-fleet="${esc(f.id)}"><summary><b>${esc(nm)}</b> · ${nf(r ? r.hosts : 0)} hosts · ${f.instances.length} instance${f.instances.length === 1 ? "" : "s"} · ${r ? r.domains : 0} domains</summary>
+    <div class="fhosts"><div class="cc big"><span>Hosts in ${esc(nm)}</span><b class="big">${nf(r ? r.hosts : 0)}</b></div><div class="fhres">${nf(r ? r.vms : 0)} average VMs fit in workload domains · deployment profile ${esc(r ? r.profile : f.profile)}</div></div>
+    <div class="fleetctl grid">
+      ${textIn("Fleet name", f.id, "name", f.name || "", { placeholder: `Fleet ${fi + 1}`, max: 40 })}
+      ${selectIn("Deployment profile", f.id, "profile", f.profile, PROFILES.map(([a, b]) => [a, a === "Auto" && r ? `Auto (${r.profile.replace(/^Auto \((.*)\)$/, "$1")})` : b]), { tip: "Broadcom's VCF 9.1 fleet sizing models. Auto: HA Small up to 100 hosts and 1,000 VMs, HA Medium up to 128 hosts and 4,000 VMs, else HA Large." })}
+      <label class="f">Sizing policy${policySelect(v, f.id, f.policy, `${inh.pol.name}, global`, `${nm} sizing policy`)}</label>
+      ${siteSel(v, f.id, "site", f.site, hostSites(v.d)[0]?.id || "", `${nm} site`).replace('class="cc"', 'class="f"')}
+    </div>
+    <div class="row" style="gap:16px">${checkIn("Log Management", f.id, "logs", f.logs)}${checkIn("VCF Automation", f.id, "automation", f.automation)}</div>
+    ${insts}
+    <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">${button("+ Instance", { "data-add": "instance", "data-to": f.id })}<span class="hint">another VCF instance in this fleet, with its own management domain</span>
+      ${v.d.fleets.length > 1 ? `<span style="margin-left:auto">${button("Remove fleet", { "data-remove": f.id }, "link")}</span>` : ""}</div>
+  </details>`;
+}
+
+export const fleetCard       = {
+  id: "fleet", title: "Fleet design",
+  render: (v) => frame("fleet", "VCF fleet design", `<span class="hint">Fleets, instances, domains and clusters${tip("Each cluster is a host count on one host type. The first instance of a fleet runs the fleet's management appliances in its management domain; every workload domain's vCenter and NSX Manager run in its instance's management domain.")}</span>`,
+    `<div id="fleets">${v.d.fleets.map((f, fi) => fleet(v, f, fi)).join("")}</div>
+    <div class="row" style="gap:10px;align-items:center">${button("+ Fleet", { "data-add": "fleet" })}<span class="hint">a new VCF fleet with its own management</span></div>`),
+};

@@ -24,6 +24,7 @@
   "include": [
     "engine/src",
     "engine/test",
-    "studio/src"
+    "studio/src",
+    "vcf9/src"
   ]
 }
