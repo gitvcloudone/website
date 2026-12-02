@@ -2593,7 +2593,10 @@ function sddcRegName(x) { const c = (x && x.region) || S.region || ""; return c 
 function setAz(k, v) {
   const was = !!S.stOn;
   const n = Math.max(k, last && last.sddcs ? last.sddcs.length : 1);
-  if (!S.stOn) { if (v !== "stretched") return; S.stOn = true; S.azSel = {}; for (let j = 1; j <= n; j++) if (j !== k && azDefaultOf(S, j) !== "single") S.azSel[String(j)] = "single"; }
+  if (!S.stOn) { if (v !== "stretched") return; S.stOn = true; S.azSel = {};
+    // the tick is hidden while stretching is off, so one still on is left over from the old default: workload starts on single-AZ clusters
+    for (const g of groups) if (g.opts) g.opts.stretch = false;
+    for (let j = 1; j <= n; j++) if (j !== k && azDefaultOf(S, j) !== "single") S.azSel[String(j)] = "single"; }
   const t = { ...(S.azSel || {}) }; if (v && v !== azDefaultOf(S, k)) t[String(k)] = v; else delete t[String(k)]; S.azSel = t;
   let any = false; for (let j = 1; j <= n; j++) if (sddcStretched(S, j)) any = true;
   if (!any) { S.stOn = false; S.azSel = {}; S.stSel = {}; S.stHosts = {}; }
@@ -3243,6 +3246,9 @@ function applySettings(o) {
   if (o.scope) Object.assign(scope, o.scope);
   groups = (o.groups || []).map(g => ({ id: gid++, name: g.name, source: "manual", include: g.include !== false, values: { ...g.values }, parsed: null, over: new Set(),
     opts: (({ tier, ...rest }) => ({ ...newOpts(), stretch: true, ...rest }))(g.opts || {}), meta: g.meta || null }));
+  // "Always run stretched" only counts with stretched clusters on. Saved with them off, a tick is left over from the old default
+  // (every new group was ticked until 29 Nov 2026) and would stretch every cluster once stretching is turned on, so it's cleared.
+  if (!S.stOn) for (const g of groups) g.opts.stretch = false;
   files = []; renderFiles(); renderHosts(); refreshForm(); renderGroups(); recalc(); renderGroups();
   // old tiering settings: pick Cluster-1 in every SDDC, plus every cluster that ran an old tiered group
   if ((oldTier || oldGroups.length) && last && !Object.keys(S.tierSel).length) {
