@@ -6,6 +6,14 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: Storage hint no longer names FSx for OpenZFS
+
+**Fixed**
+- The Storage card's hint said a diskless management domain's principal datastore could be FSx for OpenZFS. OpenZFS was dropped
+  earlier (Dec 2026); the hint now says NFS v3 on FSx for NetApp ONTAP.
+
+**Results**: unchanged.
+
 ## 1 Dec 2026: fleet card pass (storage and tiering moved up, profile per fleet, fewer notes, domains follow hosts)
 
 **Changed**
