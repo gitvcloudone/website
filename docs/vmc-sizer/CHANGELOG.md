@@ -6,6 +6,27 @@ Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 2 Dec 2026: newer RVTools exports replace older ones
+
+**Fixed**
+- Adding a newer RVTools export of a vCenter that was already loaded didn't change the sizing: every VM in the new file counted as a
+  duplicate of the old one. The newer file now replaces the older one, and the file list says so ("replaces …, same vCenter").
+- After a reload or Load settings, a newer export of the same vCenter was added beside the restored group, counting that workload twice.
+  It now updates the restored group, keeping its settings (Place in, Protect to and the rest) and any values typed over.
+
+**Results**: unchanged for every saved sizing. Re-uploading a newer export now sizes as that export on its own.
+
+## 2 Dec 2026: stretched clusters
+
+**Fixed**
+- Setting an SDDC to Stretched could stretch every cluster. Until 29 Nov every new workload group had **Always run stretched** ticked,
+  and designs saved back then kept those ticks, so each group took stretched clusters of its own. Ticks are now cleared when a design saved
+  with stretching off is opened, and when stretching is first turned on (the tick is hidden while stretching is off). Workload starts on
+  single-AZ clusters and you choose what runs stretched.
+
+**Results**: unchanged for every saved design: a design saved with stretched clusters on keeps its ticks. A design open in the browser with
+the old ticks sizes with only Cluster-1 stretched once Stretched is turned off and on again.
+
 ## 1 Dec 2026: sizing policies
 
 **Added**

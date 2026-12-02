@@ -375,8 +375,8 @@ dialog::backdrop { background: rgb(0 0 0 / .35); }
 .mgmt { overflow-x: auto; }
 </style>
 <link rel="preload" href="/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=23707ea7">
-<link rel="stylesheet" href="/assets/theme-sizer.css?v=23707ea7">
+<link rel="stylesheet" href="/assets/site.css?v=11511edd">
+<link rel="stylesheet" href="/assets/theme-sizer.css?v=11511edd">
 </head>
 <body>
 <!-- vc:nav -->
@@ -2632,6 +2632,7 @@ $("groups").addEventListener("change", e => {
   else if (e.target.classList.contains("g-v")) {
     const k = e.target.dataset.f, v = parseFloat(e.target.value) || 0; g.values[k] = v;
     if (g.source === "rvtools") { if (Math.abs(v - g.parsed[k]) > 1e-9) g.over.add(k); else g.over.delete(k); }
+    else if (g.fromRv) g.over.add(k);   // restored from a saved sizing: a value typed now is kept when a new export updates the group
   }
   renderGroups(); recalc();
 });
@@ -2671,6 +2672,9 @@ async function handleFiles(list) {
       const rows = (n) => wb.Sheets[n] ? XLSX.utils.sheet_to_json(wb.Sheets[n], { defval: null }) : null;
       const p = parseRVTools(rows("vInfo"), rows("vHost"), rows("vDisk"), rows("vPartition"), f.name, rows("vCPU"), rows("vMemory"));
       Object.assign(rec, p, { status: p.error ? "error" : "ok" });
+      // a newer export of the same vCenter replaces the older file (otherwise every VM in it would count as a duplicate of the old one)
+      const same = rec.status === "ok" && rec.vcenter ? files.filter(f => f !== rec && f.status === "ok" && f.vcenter === rec.vcenter) : [];
+      if (same.length) { files = files.filter(f => !same.includes(f)); rec.replaced = same.map(f => f.fileName); }
     } catch (err) { rec.status = "error"; rec.error = "Couldn't read this file as an RVTools export (" + err.message + ")."; }
     renderFiles(); rebuildRV();
   }
@@ -2682,7 +2686,7 @@ function renderFiles() {
     files.map((f, i) => `<tr data-f="${i}"><td><input type="checkbox" class="f-inc" ${f.include ? "checked" : ""} ${f.status !== "ok" ? "disabled" : ""} aria-label="Include ${esc(f.fileName)}"></td>
       <td title="${esc(f.fileName)}">${esc(f.fileName.length > 34 ? f.fileName.slice(0, 31) + "…" : f.fileName)}</td><td>${esc(f.vcenter || "")}</td>
       <td class="n num">${f.vms ? nf(f.vms.length) : ""}</td>
-      <td>${f.status === "ok" ? (f.issues && f.issues.length ? `<span class="pill warn" title="${esc(f.issues.join(" "))}">read, ${f.issues.length} note${f.issues.length > 1 ? "s" : ""}</span>` : `<span class="pill good">read</span>`)
+      <td>${f.status === "ok" ? (f.replaced ? `<span class="hint" title="${esc(f.replaced.join(", "))}">replaces ${esc(f.replaced.length > 1 ? f.replaced.length + " files" : f.replaced[0])} (same vCenter)</span> ` : "") + (f.issues && f.issues.length ? `<span class="pill warn" title="${esc(f.issues.join(" "))}">read, ${f.issues.length} note${f.issues.length > 1 ? "s" : ""}</span>` : `<span class="pill good">read</span>`)
             : f.status === "error" ? `<span class="pill crit" title="${esc(f.error)}">error</span> <span class="hint">${esc(f.error)}</span>` : `<span class="pill">${f.status}</span>`}</td>
       <td><button type="button" class="link f-del">Remove</button></td></tr>`).join("")}</tbody></table></div>`;
 }
@@ -2694,7 +2698,8 @@ for (const [id, k, prop] of [["sc_off", "includeOff", "checked"], ["sc_tpl", "te
 function rebuildRV() {
   const ok = files.filter(f => f.status === "ok");
   const b = buildGroups(ok, scope, scope.groupBy);
-  const old = new Map(groups.filter(g => g.source === "rvtools").map(g => [g.name, g]));
+  // groups from RVTools, including ones restored from a saved sizing (fromRv): a new export of the same name updates them, keeping their settings
+  const old = new Map(groups.filter(g => g.source === "rvtools" || g.fromRv).map(g => [g.name, g]));
   const fresh = b.groups.map(x => {
     const parsed = { vms: x.vms, vcpu: x.vcpu, vramGiB: x.vramGiB, usedTiB: x.usedTiB, allocTiB: x.allocTiB, templTiB: x.templTiB };
     const prev = old.get(x.key);
@@ -2704,7 +2709,8 @@ function rebuildRV() {
     return g;
   });
   if (fresh.length) groups = groups.filter(g => !g.example);
-  groups = [...fresh, ...groups.filter(g => g.source === "manual")];
+  const freshNames = new Set(fresh.map(g => g.name));
+  groups = [...fresh, ...groups.filter(g => g.source === "manual" && !(g.fromRv && freshNames.has(g.name)))];
   const tip = (r) => r.count ? `${r.label} matched ${nf(r.count)} VM${r.count > 1 ? "s" : ""}, e.g.\n  ${r.samples.join("\n  ")}${r.count > r.samples.length ? `\n  …and ${nf(r.count - r.samples.length)} more` : ""}`
     : `${r.label} didn't match any VM. Check the spelling, or remove it.`;
   const big = b.rules.filter(r => b.considered > 0 && r.count / b.considered > 0.5);
@@ -4369,7 +4375,7 @@ import("./report.js?v=5c98744d").then(m => { RPT = m; if (last) recalc(); }).cat
 
 // ---------- settings copy / load ----------
 function settingsJSON() {
-  return JSON.stringify({ v: 3, tool: "evs", settings: S, scope, groups: groups.map(g => ({ name: g.name, source: g.source, include: g.include, values: g.values, opts: g.opts, meta: g.meta })) });
+  return JSON.stringify({ v: 3, tool: "evs", settings: S, scope, groups: groups.map(g => ({ name: g.name, source: g.fromRv ? "rvtools" : g.source, include: g.include, values: g.values, opts: g.opts, meta: g.meta, ...((g.source === "rvtools" || g.fromRv) && g.over && g.over.size ? { over: [...g.over] } : {}) })) });
 }
 $("copyset").addEventListener("click", async () => {
   const txt = settingsJSON();
@@ -4453,7 +4459,9 @@ function applySettings(o) {
   if (S.tierDrives !== 2) S.tierDrives = 1;
   for (const k of ["connLink", "connVpn", "connGroup", "connVpc", "connAws", "connAwsN", "tierC1", "deploy"]) delete S[k];
   if (o.scope) Object.assign(scope, o.scope);
-  groups = (o.groups || []).map(g => ({ id: gid++, name: g.name, source: "manual", include: g.include !== false, values: { ...g.values }, parsed: null, over: new Set(),
+  // the files aren't saved: groups from RVTools come back as manual groups that remember where they came from (fromRv) and what was typed over
+  groups = (o.groups || []).map(g => ({ id: gid++, name: g.name, source: "manual", ...(g.source === "rvtools" ? { fromRv: true } : {}), include: g.include !== false, values: { ...g.values }, parsed: null,
+    over: new Set(g.source === "rvtools" && Array.isArray(g.over) ? g.over.filter(k => typeof k === "string") : []),
     opts: (({ tier, ...rest }) => ({ ...newOpts(), stretch: true, ...rest }))(g.opts || {}), meta: g.meta || null }));
   files = []; renderFiles(); renderHosts(); refreshForm(); renderGroups(); recalc(); renderGroups();
   // old tiering settings
@@ -4564,6 +4572,6 @@ placeTips();
     }
 })();
 </script>
-<script src="/assets/site.js?v=23707ea7" defer></script>
+<script src="/assets/site.js?v=11511edd" defer></script>
 </body>
 </html>

@@ -9,6 +9,14 @@
   <lastBuildDate>Tue, 01 Dec 2026 12:00:00 +0000</lastBuildDate>
   <image><url>https://vcloudone.com/vcloudone_button.png</url><title>vCloudOne</title><link>https://vcloudone.com/</link></image>
   <item>
+    <title>VCF 9.1.2 for automation: 65 new APIs, PowerCLI, the SDKs and the vSphere Terraform provider</title>
+    <link>https://vcloudone.com/updates/#vcf-9-1-2-sdk-powercli-terraform</link>
+    <guid isPermaLink="true">https://vcloudone.com/updates/#vcf-9-1-2-sdk-powercli-terraform</guid>
+    <pubDate>Tue, 01 Dec 2026 12:00:00 +0000</pubDate>
+    <category>VMware</category>
+    <description>VCF 9.1.2 shipped on November 24 with AI quickstarts, GitOps and vSAN object storage. The automation side of the release got less attention, but it&#x27;s where the changes most likely to break an existing script are. This is a rundown of what changed in the APIs, PowerCLI, the SDKs and the vSphere…</description>
+  </item>
+  <item>
     <title>Deploying Amazon EVS with an AI agent: a hands-on guide to the EVS Agent Skill</title>
     <link>https://vcloudone.com/articles/evs-agent-skill/</link>
     <guid isPermaLink="true">https://vcloudone.com/articles/evs-agent-skill/</guid>
@@ -239,14 +247,6 @@
     <pubDate>Fri, 12 Jun 2026 12:00:00 +0000</pubDate>
     <category>Hyperscalers</category><category>VMware</category>
     <description>SDDC 1.26v3 is a maintenance release for VMware Cloud on AWS, with quality and stability fixes. It&#x27;s also the first release to deal with an expiring Microsoft Secure Boot certificate. Secure Boot checks that each piece of boot code is signed by a trusted key before it runs. Many of the keys VMs…</description>
-  </item>
-  <item>
-    <title>Google Cloud VMware Engine ve2 reaches more regions as ve1 hardware starts retiring</title>
-    <link>https://vcloudone.com/updates/#gcve-ve2-expansion-ve1-retirement</link>
-    <guid isPermaLink="true">https://vcloudone.com/updates/#gcve-ve2-expansion-ve1-retirement</guid>
-    <pubDate>Thu, 11 Jun 2026 12:00:00 +0000</pubDate>
-    <category>Hyperscalers</category><category>VMware</category>
-    <description>First-generation ve1 nodes on Google Cloud VMware Engine are being retired in batches, one placement group at a time. Targeted end-of-life notices started in Q1 2026, and the first batches reach end of life by Q1 2027. On May 15 a migration guide was published. Each notice comes with its own…</description>
   </item>
 </channel>
 </rss>
