@@ -108,7 +108,7 @@ test("Fleet card: each cluster row is its name line, then labelled settings that
   // 1 Dec: with external storage per cluster, a five-column grid squeezed the cluster name column to 0 px in the 668 px card
   assert.doesNotMatch(page, /grid-template-columns: minmax\(0, 1fr\) 150px 170px minmax\(150px, 260px\) 74px/);
   assert.match(page, /\.advr \.cs \{ display: flex; flex-wrap: wrap;/);
-  assert.match(page, /<div class="advr"><div class="cn"><b>\$\{CN\(k, c\)\}<\/b>/);
+  assert.match(page, /<div class="advr" data-clrow="\$\{k\}:\$\{c\}"><div class="cn"><b>\$\{CN\(k, c\)\}<\/b>/);
   assert.match(page, /cc\("Host type", hostSel\(c\)\)\}\$\{cc\("Sizing policy", polCell\(c, cl\)\)\}\$\{exC \? cc\("External storage", extCell\(c\)\) : ""\}/);
 });
 
@@ -116,7 +116,7 @@ test("Fleet card: domain settings are labelled above their controls; host-based 
   // 1 Dec (David): the domain row mixed labels beside and above controls, so they sat at different heights
   assert.match(page, /<div class="dc">\s*<label class="cc"><span>Region<\/span><select data-reg=/);
   assert.match(page, /<label class="cc"><span>Sizing policy<\/span>\$\{polSelect\(`data-poldom=/);
-  assert.match(page, /<label class="cc"><span>Edge pairs<\/span><input type="number" data-epairs=/);
+  assert.match(page, /<label class="cc" data-edgecc="\$\{k\}"><span>Edge pairs<\/span><input type="number" data-epairs=/);
   assert.match(page, /<label class="cc"><span>Edge size<\/span><select data-esize=/);
   assert.match(page, /\.envh \.dc \.cc > select, \.envh \.dc \.cc > input, \.advr \.cc > select, \.advr \.cc > input[^{]*\{ height: 34px;/);
   // the fleet's hosts decide its environments, so they come first, named after the fleet, with the layout they give
@@ -133,5 +133,17 @@ test("Fleet card: fleet, domain and cluster names are told apart by size and col
   assert.match(page, /\.envb\.dwld input\.ename \{ font-size: 15px; font-weight: 700; color: var\(--wld\); \}/);
   assert.match(page, /\.advr \.cn > b \{ font-family: var\(--mono/);
   assert.match(page, /--wld: #0f8b8d;/); assert.match(page, /\[data-theme="dark"\] \{[^}]*--wld: #3cc4c6;/, "teal in light and dark");
-  assert.match(page, /<div class="envb \$\{roleOf\(S, k\) === "wld" \? "dwld" : "dmgmt"\}">/);
+  assert.match(page, /<div class="envb \$\{roleOf\(S, k\) === "wld" \? "dwld" : "dmgmt"\}" data-env="\$\{k\}">/);
+});
+
+test("Topology: fleets, domains, clusters and Edge clusters link to their place in the VCF fleet design card (page only)", () => {
+  assert.match(page, /const go = \(to, label\) => opts\.print \? "" : ` data-goto="\$\{to\}" class="tgo" tabindex="0" role="link"/, "links only on the page, never in the report");
+  for (const to of ["env:\\$\\{i \\+ 1\\}", "edge:\\$\\{i \\+ 1\\}", "cl:\\$\\{i \\+ 1\\}:\\$\\{k \\+ 1\\}", "fleet:\\$\\{f\\}"]) assert.match(page, new RegExp(`go\\(\`${to}\``), to);
+  // the targets in the left pane, and the handler: the topology, the enlarged view and the keyboard
+  for (const a of ['data-env="${k}"', 'data-clrow="${k}:${c}"', 'data-edgecc="${k}"', 'data-fleet="${f}"']) assert.ok(page.includes(a), a);
+  assert.match(page, /function goFleet\(to\) \{/);
+  assert.match(page, /\$\("diagram"\)\.addEventListener\("click", e => \{ const t = e\.target\.closest\("\[data-goto\]"\); if \(t\) goFleet\(t\.dataset\.goto\); else openOv\(\); \}\);/);
+  assert.match(page, /\$\("ovvp"\)\.addEventListener\("click", e => \{ const t = e\.target\.closest\("\[data-goto\]"\); if \(t\) goFleet\(t\.dataset\.goto\); \}\);/);
+  assert.match(page, /if \(e\.key !== "Enter" && e\.key !== " "\) return;/);
+  assert.match(page, /scroll-margin-top: 84px;/, "lands clear of the site banner");
 });

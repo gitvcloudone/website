@@ -6,6 +6,16 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: click the topology to find it in VCF fleet design
+
+**Added**
+- On the page, a fleet's name, a domain, a cluster or an Edge cluster in the topology is a link: clicking it (or Tab and Enter)
+  scrolls the left pane's VCF fleet design card to that fleet, domain, cluster row or the domain's Edge settings, opens a collapsed
+  fleet, and flashes the item. It works from the enlarged view too (which closes). Clicking elsewhere still enlarges the diagram.
+  Before, a cluster scrolled to its row in the results table. Report and download pictures stay plain.
+
+**Results**: unchanged.
+
 ## 1 Dec 2026: fleet hosts lead each fleet; domain settings aligned
 
 **Changed**
