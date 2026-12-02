@@ -18,6 +18,11 @@ Files are read in the browser. Nothing is uploaded. The sizing is saved in the b
 The defaults follow VCF and industry best practice. The line under the card names the policy in use: *VCF best-practice policy*,
 *VDI sizing policy*, *This sizer's method before Dec 2026* (an old saved sizing) or *Custom sizing policy*.
 
+**Storage and memory tiering** follow Host type. External storage is one choice: None (vSAN only), All clusters (a share of every
+cluster's workload storage) or Chosen clusters (each cluster's share is set in VCF fleet design). With memory tiering on, tick NVMe
+memory tiering on the clusters to tier in VCF fleet design. **Deployment profile, Log Management and VCF Automation** are set per
+fleet, on the fleet's row in VCF fleet design.
+
 **Policies per fleet, domain and cluster.** The card's policy is the global one. In the VCF fleet design card, each fleet, domain and
 cluster has a Sizing policy select ("Inherit" by default); the lowest level wins (cluster, domain, fleet, global). In workload-based
 sizing a domain's policy sizes the workload placed in it and its Cluster-1; workload placed automatically keeps the global policy.

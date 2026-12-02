@@ -1,0 +1,105 @@
+// Amazon EVS Advanced Designer, fleet card pass (1 Dec 2026, David): Storage and Memory tiering below Host type; External storage as
+// one choice; deployment profile, Log Management and VCF Automation per fleet; the fleet card's notes gone and its fields aligned;
+// memory tiering ticked per cluster; host-based fleets grow and shrink at their tail instead of saying "no room to grow".
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import { loadEvsNew } from "../baseline/evs.mjs";
+
+const page = readFileSync(new URL("../../evs-sizing/index.html", import.meta.url), "utf8");
+const evs: any = loadEvsNew(page);
+const S = (o: any = {}) => ({ ...JSON.parse(JSON.stringify(evs.DEFAULTS)), ...o });
+const fnSrc = (name: string) => { const i = page.indexOf(`function ${name}(`); assert.ok(i > 0, name); let d = 0, j = page.indexOf("{", i);
+  for (; j < page.length; j++) { if (page[j] === "{") d++; else if (page[j] === "}" && --d === 0) break; } return page.slice(i, j + 1); };
+
+test("Fleet card pass: Storage, then Memory tiering, below Host type; the deployment profile card is gone", () => {
+  const at = (h: string) => page.indexOf(`<h2>${h}`);
+  assert.ok(at("Host type") > 0 && at("Host type") < at("Storage") && at("Storage") < at("Memory tiering") && at("Memory tiering") < at("VCF fleet design"));
+  assert.equal(at("VCF deployment profile"), -1);
+  assert.doesNotMatch(page, /id="profile" data-k="profile"|id="logMgmt"|id="vcfAutomation"/);
+});
+
+test("Fleet card pass: External storage is one choice (None, All clusters, Chosen clusters); saved designs map as they sized", () => {
+  assert.match(page, /<select id="extMode"><option value="none">None \(vSAN only\)<\/option><option value="all">All clusters<\/option><option value="cluster">Chosen clusters \(set in VCF fleet design\)<\/option><\/select>/);
+  assert.doesNotMatch(page, /id="extOn"|<select id="extScope"/, "the checkbox and the Applies to select are gone");
+  const m = /const extModeOf = (\(s\) => [^;]+);/.exec(page); assert.ok(m);
+  const extModeOf = vm.runInNewContext(m![1]);
+  assert.equal(extModeOf({ extScope: "cluster", extOn: true }), "cluster");
+  assert.equal(extModeOf({ extScope: "global", extOn: true }), "all");
+  assert.equal(extModeOf({ extScope: "global", extOn: false }), "none");
+  assert.equal(extModeOf({}), "none");
+  assert.match(page, /S\.extScope = v === "cluster" \? "cluster" : "global"; S\.extOn = v === "all";/);
+});
+
+test("Fleet card pass: deployment profile, Log Management and VCF Automation per fleet; nothing set sizes as before", () => {
+  const hb = { sizeBy: "hosts", hbLayout: [[4, 8], [4, 8]], envRole: { "2": "fleet" } };
+  const r0 = evs.hostCapacity(S(hb));
+  assert.deepStrictEqual(r0.sddcs.map((x: any) => x.mgmt.profile), ["HA Small", "HA Small"]);
+  const r = evs.hostCapacity(S({ ...hb, fleetProfile: { "2": "HA Large" }, fleetLog: { "2": false }, fleetAuto: { "2": true } }));
+  assert.deepStrictEqual(r.sddcs.map((x: any) => x.mgmt.profile), ["HA Small", "HA Large"], "fleet 2 on HA Large, fleet 1 still Auto");
+  const items = (i: number) => r.sddcs[i].mgmt.items.map((q: any) => q.name).join(" | ");
+  assert.match(items(0), /Log Management/); assert.doesNotMatch(items(1), /Log Management/, "Log Management off in fleet 2 only");
+  assert.match(items(0), /without VCF Automation/); assert.match(items(1), /VCF Automation included/, "VCF Automation (off by default) on in fleet 2 only");
+  // a saved design's design-wide profile is every fleet's starting value
+  assert.deepStrictEqual(evs.hostCapacity(S({ ...hb, profile: "HA Medium" })).sddcs.map((x: any) => x.mgmt.profile), ["HA Medium", "HA Medium"]);
+  // the fleet card: a Deployment profile select and the two toggles on every fleet's row; the design keeps them
+  for (const a of ["data-fprof", "data-flog", "data-fauto"]) assert.ok(page.includes(a), a);
+  assert.match(page, /fleetProfile: \{\}, fleetLog: \{\}, fleetAuto: \{\}/);
+  assert.match(page, /S\.fleetProfile = fm\(src\.fleetProfile/);
+});
+
+test("Fleet card pass: the notes are gone, host-based hides environment and cluster counts, the environments box shows any count", () => {
+  for (const id of ["fleetnote", "mgmtnote", "profhint", "addonload"]) assert.doesNotMatch(page, new RegExp(`id="${id}"`), id);
+  assert.doesNotMatch(page, /no room to grow/);
+  assert.doesNotMatch(page, /set per fleet below/);
+  assert.match(page, /<label class="f wl-only" id="sddcCountWrap">/); assert.match(page, /<label class="f wl-only" id="wlClustersWrap">/);
+  assert.match(page, /Array\.from\(\{ length: 64 \}, \(_, i\) => `<option value="\$\{i \+ 1\}">/, "a count past 12 (from + Workload domain) shows instead of a blank box");
+  assert.match(page, /\$\("edgeSize"\)\.options\[0\]\.textContent = `Auto \(\$\{EDGE_NAME\[e\.size\]\}\)`/, "Edge size names what Auto picks");
+});
+
+test("Fleet card pass: memory tiering is ticked per cluster; a policy with tiering On tiers its clusters, Off keeps them untiered", () => {
+  assert.doesNotMatch(page, /id="tiersel"/); assert.match(page, /data-tiercl="\$\{k\}:\$\{c\}"/);
+  const G = [{ id: 1, name: "Apps", include: true, opts: { place: "auto" }, values: { vms: 800, vcpu: 3200, vramGiB: 12800, usedTiB: 80, allocTiB: 80, templTiB: 0 } },
+    { id: 2, name: "SQL", include: true, opts: { place: "sddc:2" }, values: { vms: 40, vcpu: 320, vramGiB: 2560, usedTiB: 20, allocTiB: 20, templTiB: 0 } }];
+  const pol = (tier: string) => ({ id: "c-t", name: "Tiered", ver: 0, tier, values: { ...Object.fromEntries([...Object.keys(evs.CLASSIC), "growth", "protection"].map(k => [k, evs.DEFAULTS[k]])) } });
+  const on = evs.size(S({ tierOn: true, policyEnv: { "2": pol("on") } }), G);
+  const sql = on.sddcs[1].clusters.filter((c: any) => c.groups.includes("SQL"));
+  assert.ok(sql.length && sql.every((c: any) => c.tier), "On: tiered without a pick");
+  assert.ok(!on.sddcs[0].clusters.some((c: any) => c.tier), "other clusters aren't");
+  assert.ok(!evs.size(S({ tierOn: false, policyEnv: { "2": pol("on") } }), G).sddcs.some((x: any) => x.clusters.some((c: any) => c.tier)), "only with memory tiering on");
+});
+
+test("Fleet card pass (host-based): a fleet grows and shrinks at its tail; edited domains keep their clusters", () => {
+  // fleetGrow from the page, on stand-ins for the page's layout helpers (environments in S.hbLayout, a fleet starts at envRole "fleet")
+  const ctx: any = { S: { hbLayout: [] as number[][], envRole: {} as any, maxCluster: 32, hostsPerInstance: 32 }, SDDC_MAX_CLUSTER: 32, Math };
+  vm.createContext(ctx);
+  vm.runInContext(`
+    const envMax = (s) => Math.max(1, Math.min(32, Math.round(+s.hostsPerInstance || 32)));
+    const hbLayout = () => S.hbLayout.map(l => l.slice());
+    const setLayout = (L) => { S.hbLayout = L.filter(x => x.length).map(x => x.map(n => Math.max(1, Math.round(+n)))); };
+    const fleetEnvs = (n) => { const out = []; let f = 0; for (let k = 1; k <= n; k++) { if (k === 1 || S.envRole[k] === "fleet") f++; (out[f - 1] || (out[f - 1] = [])).push(k); } return out; };
+    const renumber = (fn) => { const o = {}; for (const [k, v] of Object.entries(S.envRole)) { const n = fn(+k); if (n > 0) o[n] = v; } S.envRole = o; };
+    const insertEnv = (at) => renumber(k => k >= at ? k + 1 : k);
+    const removeEnv = (at) => renumber(k => k === at ? 0 : k > at ? k - 1 : k);
+    const setRole = (k, role) => { if (role === "wld") delete S.envRole[k]; else S.envRole[k] = role; };
+    ${fnSrc("fleetGrow")}
+    globalThis.fleetGrow = fleetGrow;`, ctx);
+  const J = (v: any) => JSON.parse(JSON.stringify(v));   // plain copies (the vm context has its own Array)
+  const set = (L: number[][], roles: any = {}) => { ctx.S.hbLayout = L; ctx.S.envRole = roles; };
+  // fleet 1: Management 4 + 28, WLD-01 at 10 (edited to 6 + 4); fleet 2 after it
+  set([[4, 28], [6, 4], [4, 8]], { 3: "fleet" });
+  ctx.fleetGrow(1, 30);   // WLD-01 fills to 32 (22 more), then a new WLD-02 takes 8
+  assert.deepStrictEqual(J(ctx.S.hbLayout), [[4, 28], [6, 26], [8], [4, 8]]);
+  assert.deepStrictEqual(J(ctx.S.envRole), { 4: "fleet" }, "fleet 2 moves along");
+  ctx.fleetGrow(1, -12);   // fewer: WLD-02 goes (8), then 4 come off WLD-01's last cluster
+  assert.deepStrictEqual(J(ctx.S.hbLayout), [[4, 28], [6, 22], [4, 8]]);
+  assert.deepStrictEqual(J(ctx.S.envRole), { 3: "fleet" });
+  ctx.fleetGrow(2, 40);   // fleet 2: its management domain fills to 32 (last cluster first), then WLD-01 for the rest
+  assert.deepStrictEqual(J(ctx.S.hbLayout), [[4, 28], [6, 22], [4, 28], [20]]);
+  ctx.fleetGrow(1, -1000);   // a fleet never loses its management cluster
+  assert.deepStrictEqual(J(ctx.S.hbLayout[0]), [1]); assert.equal(ctx.S.hbLayout.length, 3);
+  // the page: a cluster typed past its environment's hosts grows the fleet's tail; the fleet's host total does the same
+  assert.match(page, /if \(v > mx - others\) \{ const fit = Math\.max\(1, mx - others\); L\[i\]\[j\] = fit; setLayout\(L\); fleetGrow\(fleetOf\(S, i \+ 1\), v - fit\); return true; \}/);
+  assert.match(page, /if \(hbEmpty\(\) \|\| !cur\) setFleetHosts\(f, v, fleetSplitOf\(f\)\); else fleetGrow\(f, v - cur\);/);
+});

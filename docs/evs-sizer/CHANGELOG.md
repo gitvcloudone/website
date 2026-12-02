@@ -6,6 +6,34 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: fleet card pass (storage and tiering moved up, profile per fleet, fewer notes, domains follow hosts)
+
+**Changed**
+- Card order: Sizing policy, Host type, Storage, Memory tiering, VCF fleet design. Storage and memory tiering depend on the host type,
+  so they follow it. (The roadmap had storage moving into the fleet card; David chose its own card below Host type instead.)
+- External storage is one choice: None (vSAN only), All clusters (a share of every cluster's workload storage), or Chosen clusters
+  (set per cluster in VCF fleet design). It replaces the "Applies to" select and the "Use external storage on every cluster"
+  checkbox; Service and Protocol grey out on None.
+- The VCF deployment profile card is gone: each fleet has its own Deployment profile (Auto by default, its ⓘ explains the profiles),
+  Log Management and VCF Automation, on the fleet's row in VCF fleet design. The diagram, report and Excel name each fleet's.
+- Memory tiering is ticked per cluster in VCF fleet design (NVMe memory tiering on each cluster row) once it's turned on; the cluster
+  picker in the Memory tiering card is gone. A cluster's sizing policy can turn it off (greyed) or on (ticked and locked); diskless
+  r7i clusters have none.
+- The fleet card loses its notes: the management load line, the Edges and fleet summary lines and the management cluster minimum
+  (all still under the results, in the report and Excel, in the Edge size field ("Auto (Large)") or in the ⓘ tips).
+- Host-based sizing: EVS environments and Clusters per environment are hidden (each fleet sets its own); the fields in each row line
+  up. A fleet now grows and shrinks at its tail: more hosts fill its last domain to Max hosts per environment, then add workload
+  domains; fewer come off the last domain first and an emptied domain goes; domains before it keep their clusters. A cluster typed
+  past its environment's hosts grows the fleet the same way. The "at 32 hosts, no room to grow" message is gone (lower Max hosts per
+  environment to leave room).
+
+**Fixed**
+- EVS environments showed a blank box when its count (from + Workload domain) was above 12; it lists every count up to 64.
+
+**Results**: unchanged for saved designs (every locked case is identical): the design-wide profile, Log Management, VCF Automation and
+external storage settings they saved apply to every fleet and map to the new choices as they sized. Host-based layouts change only
+when hosts are added or removed: before, a fleet's host total re-laid out the whole fleet; now only its tail moves.
+
 ## 1 Dec 2026: sizing policies by fleet, domain and cluster
 
 **Added**

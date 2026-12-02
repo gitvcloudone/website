@@ -443,7 +443,8 @@ test("EVS names and Edges (Dec 2026): f1- prefixes, Edge clusters -ec-a, Tier-0 
   assert.match(page, /const f = fleetOf\(s, k\), fp = `f\$\{f\}-`;/);
   assert.match(page, /`Tier-0 \$\{String\.fromCharCode\(65 \+ k\)\}`/);
   assert.doesNotMatch(page, /North-south Gbps|id="edgeSvc"/);
-  assert.match(page, /function mgmtSummary\(r\)/); assert.match(page, /mgmtDetails\(r\) \+ disclaimerCard\(\)/);
+  // the one-line management load summary went (1 Dec, David: it clogged the page); every appliance stays under the results
+  assert.doesNotMatch(page, /function mgmtSummary\(r\)|id="addonload"/); assert.match(page, /mgmtDetails\(r\) \+ disclaimerCard\(\)/);
   const r = api.size(S({ profile: "HA Large" }), G);
   const lm = Array.from(r.sddcs[0].mgmt.items).find((q: any) => /^Log Management/.test(q.name)) as any;
   assert.match(lm.name, /workers already Large in HA Large: replicas only/); assert.equal(lm.vcpu, 0); assert.ok(lm.disk > 0, "the replicas' disk still counts");

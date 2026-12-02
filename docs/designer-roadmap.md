@@ -109,6 +109,12 @@ the NAT gateway, on-premises and other VPCs through the Transit Gateway, static 
 Workload-domain VPCs compact (one row). Scaling: 1 to 3 Edge pairs drawn in full, 4 or more as one summary row with a bundled BGP line
 (detail in a table); above about 8 VPCs, compact boxes two per row; fleets grouped; downloads and the report paginate; phone stacks.
 
+**Fleet card pass (1 Dec, 20:20, David):** done. Storage and Memory tiering are cards below Host type (instead of item 5's storage in the
+fleet card); External storage is one choice (None, All clusters, Chosen clusters); the deployment profile, Log Management and VCF
+Automation are per fleet (`fleetProfile`, `fleetLog`, `fleetAuto`); memory tiering is ticked per cluster in the fleet card; the card's
+notes are gone; host-based fleets grow and shrink at their tail (no "no room to grow" message). Item 9's one-line management load
+summary was removed at David's request (the details stay under the results).
+
 David's decisions, to build in small pull requests (each tested, browser-checked, merged):
 
 1. **EVS environment rules.** One EVS environment holds one domain, up to 32 hosts (hard EVS limit) across all its clusters. The only
