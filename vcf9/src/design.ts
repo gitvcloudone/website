@@ -35,7 +35,9 @@ export interface ClusterD {
 }
 export interface DomainD { id: string; kind: "mgmt" | "wld"; name?: string; policy?: PolicyAssign | null; clusters: ClusterD[]; site?: string; /** environment for DNS names ({env}), e.g. prod */ env?: string;
   /** NSX workload connectivity (the NSX card): model, transit gateway mode, VPC external and private transit gateway blocks */
-  nsxCfg?: { conn?: "centralized" | "distributed"; tgwHa?: "aa" | "as"; ext?: string; priv?: string } }
+  nsxCfg?: { conn?: "centralized" | "distributed" | `via:${string}`; tgwHa?: "aa" | "as"; ext?: string; priv?: string;
+    /** a workload domain's NSX Manager: "mgmt" (the management domain's: Auto), "own", or another workload domain's id (joined) */
+    mgr?: string } }
 export interface InstanceD { id: string; name?: string; profile?: string; domains: DomainD[]; site?: string }
 export interface FleetD { id: string; name?: string; profile: string; logs: boolean; automation: boolean; policy?: PolicyAssign | null; instances: InstanceD[]; site?: string }
 
@@ -134,7 +136,8 @@ export function newDesign(): Design {
 
 export const uid = (d: Design, p: string) => `${p}${d.nextId++}`;
 export const newCluster = (d: Design, hosts = 4, hostType?: string): ClusterD => ({ id: uid(d, "c"), hosts, ...(hostType ? { hostType } : {}) });
-export const newDomain = (d: Design, kind: "mgmt" | "wld", hosts = 4): DomainD => ({ id: uid(d, "d"), kind, clusters: [newCluster(d, hosts)] });
+/** a new domain; a management domain's first cluster runs NSX Edges (Edges in a workload domain are a design choice) */
+export const newDomain = (d: Design, kind: "mgmt" | "wld", hosts = 4): DomainD => ({ id: uid(d, "d"), kind, clusters: [{ ...newCluster(d, hosts), ...(kind === "mgmt" ? { edge: true } : {}) }] });
 export const newInstance = (d: Design): InstanceD => ({ id: uid(d, "i"), domains: [newDomain(d, "mgmt", 4)] });
 export const newFleet = (d: Design): FleetD => ({ id: uid(d, "f"), profile: "Auto", logs: true, automation: false, instances: [newInstance(d)] });
 

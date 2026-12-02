@@ -102,9 +102,11 @@ export function size(s: Settings, topo: Topology, groups: Group[], hostTypes: Ho
   // NSX instances (for SSP and NSX scale checks): the management NSX of each instance + dedicated ones
   const nsxSets: NsxSet[] = [];
   topo.instances.forEach(inst => {
-    const shared = { name: `${inst.name} management NSX`, size: profOf(inst).nsx[1], inst, domains: [inst.mgmt, ...inst.wlds.filter(d => d.nsx !== "dedicated")] };
+    // a workload domain shares the management NSX, has its own ("dedicated"), or joins another's own ("join:<domain id>")
+    const joined = (d: Domain) => typeof d.nsx === "string" && d.nsx.startsWith("join:");
+    const shared = { name: `${inst.name} management NSX`, size: profOf(inst).nsx[1], inst, domains: [inst.mgmt, ...inst.wlds.filter(d => d.nsx !== "dedicated" && !joined(d))] };
     nsxSets.push(shared);
-    inst.wlds.filter(d => d.nsx === "dedicated").forEach(d => nsxSets.push({ name: `${d.name} NSX`, size: d.nsxSize, inst, domains: [d] }));
+    inst.wlds.filter(d => d.nsx === "dedicated").forEach(d => nsxSets.push({ name: `${d.name} NSX`, size: d.nsxSize, inst, domains: [d, ...inst.wlds.filter(x => x.nsx === `join:${d.id}`)] }));
   });
   if (s.vdefend !== "off" && s.ssp !== "off") {
     for (const n of nsxSets) {

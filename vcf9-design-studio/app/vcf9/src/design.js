@@ -36,7 +36,9 @@ export const FORMAT_VERSION = 1;
  
                                                                                                                                                                                                                 
                                                                                                                                
-                                                                                                       
+                                                                                                                      
+                                                                                                                                   
+                    
                                                                                                              
                                                                                                                                                                                
 
@@ -135,7 +137,8 @@ export function newDesign()         {
 
 export const uid = (d        , p        ) => `${p}${d.nextId++}`;
 export const newCluster = (d        , hosts = 4, hostType         )           => ({ id: uid(d, "c"), hosts, ...(hostType ? { hostType } : {}) });
-export const newDomain = (d        , kind                , hosts = 4)          => ({ id: uid(d, "d"), kind, clusters: [newCluster(d, hosts)] });
+/** a new domain; a management domain's first cluster runs NSX Edges (Edges in a workload domain are a design choice) */
+export const newDomain = (d        , kind                , hosts = 4)          => ({ id: uid(d, "d"), kind, clusters: [{ ...newCluster(d, hosts), ...(kind === "mgmt" ? { edge: true } : {}) }] });
 export const newInstance = (d        )            => ({ id: uid(d, "i"), domains: [newDomain(d, "mgmt", 4)] });
 export const newFleet = (d        )         => ({ id: uid(d, "f"), profile: "Auto", logs: true, automation: false, instances: [newInstance(d)] });
 

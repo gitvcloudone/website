@@ -98,7 +98,7 @@ export function plan(d        , r        , L           )          {
       if (fleetWide && ii > 0) continue;
       if (rule.per === "domain") for (const dm of inst.domains) { push({ owner: dm.id, comp: rule.key, label: `${rule.label} for ${domName(f, ii, dm)}`, ips, fqdn: 1, net, env: envOf(dm), loc: locOf(dm), dom: domTok(dm) }); count(net, ips); }
       else if (rule.per === "nsx" || rule.per === "nsxNode") for (const dm of inst.domains) {
-        if (!(dm.kind === "mgmt" || nsxDedicated(inst, dm))) continue;
+        if (!(dm.kind === "mgmt" || nsxDedicated(f, dm))) continue;
         const k = dm.kind === "mgmt" ? prof.nsx[0] : 3, g = `nsx:${dm.id}`;
         if (rule.per === "nsx") { push({ owner: dm.id, comp: rule.key, label: `${rule.label} for ${domName(f, ii, dm)}`, ips, fqdn: 1, net, env: envOf(dm), loc: locOf(dm), dom: domTok(dm), group: g }); count(net, ips); }
         else for (let i = 0; i < k; i++) { push({ owner: dm.id, comp: rule.key, label: `${rule.label} ${String.fromCharCode(65 + i)} for ${domName(f, ii, dm)}`, ips: 1, fqdn: 1, net, env: envOf(dm), loc: locOf(dm), dom: domTok(dm), group: g, node: i, nodes: k }); count(net, 1); }
