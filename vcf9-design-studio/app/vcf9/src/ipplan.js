@@ -42,7 +42,11 @@ export const NAMING_PRESETS = designer.tables.namingPresets.data                
                           
                                                                                                                                            
                                                                                                                                    
+                                                                                                       
+                                                             
  
+/** The host networks a cluster's hosts are on (one per site; with Layer 3 racks, the rack group its racks are in). */
+export const netsOfCluster = (nets           , clId        ) => nets.filter(n => n.parts?.some(p => p.cluster === clId));
 /** One address row; `pool` marks a range VCF hands out itself (vMotion, vSAN, TEPs, the management services range): no DNS record. */
                                                                                                   
                                                                                                                                                  
@@ -64,11 +68,13 @@ export function plan(d        , r        , L           )          {
   const sName = (id        ) => siteById.get(id)?.name || "Second site (not defined)";
   const code = (id        ) => siteById.get(id)?.code || "";
   const rOf = new Map(r.clusters.map(c => [c.id, c]));
-  const l3 = L.topology === "l3";
-  const growth = IPPLAN.growth, minP = IPPLAN.minPrefix;
-  const sizeP = (need        ) => Math.min(minP, prefixFor(Math.ceil(need * growth) + RESERVED + 2));
+  // room for twice today's addresses, kept between the smallest and largest sizes (never smaller than today's need)
+  const growth = IPPLAN.growth, SZ = { ...newPlan().sizes, ...(P.sizes || {}) };
+  const sizeP = (need        ) => { const today = prefixFor(need + RESERVED + 2), want = prefixFor(Math.ceil(need * growth) + RESERVED + 2);
+    return Math.min(today, Math.min(SZ.smallest, Math.max(SZ.largest, want))); };
   const add = (n                                                                                                     ) =>
     nets.push({ ...n, prefix: n.prefix ?? sizeP(n.need), siteName: sName(n.site), cidr: "", vlan: null, gw: "", mtu: MTU[n.kind] || 1500, src: "" });
+  const siteTopo = (sid        ) => L.sites.find(s => s.id === sid)?.topology || L.topology;
   // the racks each cluster's hosts are in, by site (from the network layout), for Layer 3 per-rack networks
   const racksOf = (clName        , siteId        ) => {
     const S = L.sites.find(s => s.id === siteId); if (!S) return []                                     ;
@@ -79,6 +85,7 @@ export function plan(d        , r        , L           )          {
     return PROFILES[inst.profile || ""] ? inst.profile  : PROFILES[fp] ? fp : "HA Small";
   };
   let witnessCount = 0;
+  const edgeBlk = new Map                ();
   d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => {
     const mg = inst.domains[0], mgCl = mg.clusters[0], mgSite = siteAt(d, f, inst, mg, mgCl), prof = PROFILES[profOf(f, fi, inst)], ha = prof.ha ? 1 : 0;
     const envOf = (dm         ) => dm.env || "", vmKey = `${inst.id}:vmmgmt`, vcfSep = P.vcfNet === "separate", vcfKey = vcfSep ? `${inst.id}:vcfmgmt` : vmKey;
@@ -114,36 +121,62 @@ export function plan(d        , r        , L           )          {
     for (const dm of inst.domains) for (const c of dm.clusters.filter(x => x.edge)) for (let i = 0; i < edgeOf(f, c).nodes; i++) { push({ owner: c.id, comp: "edge", node: i, label: `NSX Edge node ${i + 1} (${rOf.get(c.id)?.name || ""})`, ips: 1, fqdn: 1, net: vmKey, env: envOf(dm), loc: code(siteAt(d, f, inst, dm, c)), dom: domTok(dm) }); count(vmKey, 1); }
     add({ key: vmKey, kind: "vmmgmt", name: NET_LABEL.vmmgmt, scope: `${tag}${domName(f, ii, mg)}`, site: mgSite, rack: "", stretched: !!mgCl?.stretched, chunk: `${mg.id}@${mgSite}`, need: vmIps });
     if (vcfSep) add({ key: vcfKey, kind: "vcfmgmt", name: NET_LABEL.vcfmgmt, scope: `${tag}${domName(f, ii, mg)}`, site: mgSite, rack: "", stretched: !!mgCl?.stretched, chunk: `${mg.id}@${mgSite}`, need: vcfIps });
-    // each cluster's host networks: one set per site (a stretched cluster's are unique per site), per rack with Layer 3 at the leaf
-    inst.domains.forEach(dm => dm.clusters.forEach((cl, ci) => {
-      const o = rOf.get(cl.id); if (!o) return;
-      const s1 = siteAt(d, f, inst, dm, cl), sites = o.stretched ? [s1, site2At(d, s1, cl) || "_2"] : [s1];
-      const pr = storageOf(d, cl), arr = d.arrays.find(a => a.id === pr), suppArr = cl.supp ? d.arrays.find(a => a.id === cl.supp .array) : undefined;
-      const ipStor = (arr && STORAGE_PROTOCOLS[arr.protocol].ip) || (suppArr && STORAGE_PROTOCOLS[suppArr.protocol].ip);
-      sites.forEach((sid, si) => {
-        const hostsHere = o.stretched ? (si === 0 ? Math.ceil(o.hosts / 2) : Math.floor(o.hosts / 2)) : o.hosts;
-        const parts = l3 ? racksOf(o.name, sid) : [{ rack: "", hosts: hostsHere }];
-        for (const part of (parts.length ? parts : [{ rack: "", hosts: hostsHere }])) {
-          const base = { scope: `${tag}${domName(f, ii, dm)} · ${o.name}`, site: sid, rack: part.rack, stretched: false, chunk: `${dm.id}@${sid}` }, rk = part.rack ? `:${part.rack}` : "";
-          const n = part.hosts;
-          add({ ...base, key: `${cl.id}:esx:${sid}${rk}`, kind: "esx", name: NET_LABEL.esx, need: n });
-          add({ ...base, key: `${cl.id}:vmotion:${sid}${rk}`, kind: "vmotion", name: NET_LABEL.vmotion, need: n });
-          if (o.vsan) add({ ...base, key: `${cl.id}:vsan:${sid}${rk}`, kind: "vsan", name: NET_LABEL.vsan, need: n });
-          add({ ...base, key: `${cl.id}:tep:${sid}${rk}`, kind: "tep", name: NET_LABEL.tep, need: n * 2 });
-          if (ipStor) add({ ...base, key: `${cl.id}:ipstor:${sid}${rk}`, kind: "ipstor", name: NET_LABEL.ipstor, need: n });
-        }
+    // host networks: one set per domain and site, shared by all its clusters (a cluster's hosts are always on one network; a stretched
+    // cluster's are unique per site, VCF 9.1 stretched cluster model). With Layer 3 at the leaf, one set per rack, except that racks a
+    // cluster spans share one set (its VLANs then have to reach each of those racks).
+    inst.domains.forEach(dm => {
+                                                                                                                 
+      const bySite = new Map                ();
+      dm.clusters.forEach(cl => {
+        const o = rOf.get(cl.id); if (!o) return;
+        const s1 = siteAt(d, f, inst, dm, cl), sites = o.stretched ? [s1, site2At(d, s1, cl) || "_2"] : [s1];
+        const pr = storageOf(d, cl), arr = d.arrays.find(a => a.id === pr), suppArr = cl.supp ? d.arrays.find(a => a.id === cl.supp .array) : undefined;
+        const ipStor = !!((arr && STORAGE_PROTOCOLS[arr.protocol].ip) || (suppArr && STORAGE_PROTOCOLS[suppArr.protocol].ip));
+        sites.forEach((sid, si) => {
+          const hostsHere = o.stretched ? (si === 0 ? Math.ceil(o.hosts / 2) : Math.floor(o.hosts / 2)) : o.hosts;
+          const rk = siteTopo(sid) === "l3" ? racksOf(o.name, sid) : [];
+          const list = bySite.get(sid) || []; bySite.set(sid, list);
+          for (const z of (rk.length ? rk : [{ rack: "", hosts: hostsHere }])) list.push({ cluster: cl.id, name: o.name, rack: z.rack, hosts: z.hosts, vsan: !!o.vsan, ipStor });
+        });
+        if (o.stretched) witnessCount++;
       });
-      // an Edge cluster's Edge TEP and two uplinks, shared across sites when the cluster is stretched (so Edges can run in either)
-      if (cl.edge) {
+      for (const [sid, parts] of bySite) {
+        // rack groups: racks joined by a cluster that spans them (union-find), in the order the layout lists them
+        const order = (L.sites.find(x => x.id === sid)?.racks || []).map(k => k.name), up = new Map                ();
+        const root = (r        )         => { const p = up.get(r) ?? r; return p === r ? r : root(p); };
+        const join = (a        , b        ) => { const x = root(a), y = root(b); if (x !== y) up.set(order.indexOf(x) > order.indexOf(y) ? x : y, order.indexOf(x) > order.indexOf(y) ? y : x); };
+        for (const c of new Set(parts.map(p => p.cluster))) { const rs = parts.filter(p => p.cluster === c && p.rack).map(p => p.rack); rs.forEach(r => join(rs[0], r)); }
+        const groups = new Map                (); for (const p of parts) { const g = p.rack ? root(p.rack) : ""; groups.set(g, [...(groups.get(g) || []), p]); }
+        for (const [g, gp] of [...groups].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]))) {
+          const racks = [...new Set(gp.map(p => p.rack).filter(Boolean))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+          const cls = [...new Set(gp.map(p => p.name))];
+          const base = { scope: `${tag}${domName(f, ii, dm)} · ${cls.join(", ")}`, site: sid, rack: racks.join(" + "), stretched: false, chunk: `${dm.id}@${sid}`,
+            parts: gp.map(p => ({ cluster: p.cluster, rack: p.rack, hosts: p.hosts })) }, rk = g ? `:${g}` : "";
+          const sum = (pick                      ) => gp.filter(pick).reduce((a, p) => a + p.hosts, 0), n = sum(() => true), nv = sum(p => p.vsan), ns = sum(p => p.ipStor);
+          add({ ...base, key: `${dm.id}:esx:${sid}${rk}`, kind: "esx", name: NET_LABEL.esx, need: n });
+          add({ ...base, key: `${dm.id}:vmotion:${sid}${rk}`, kind: "vmotion", name: NET_LABEL.vmotion, need: n });
+          if (nv) add({ ...base, key: `${dm.id}:vsan:${sid}${rk}`, kind: "vsan", name: NET_LABEL.vsan, need: nv, parts: base.parts.filter(p => gp.find(q => q.cluster === p.cluster) .vsan) });
+          add({ ...base, key: `${dm.id}:tep:${sid}${rk}`, kind: "tep", name: NET_LABEL.tep, need: n * 2 });
+          if (ns) add({ ...base, key: `${dm.id}:ipstor:${sid}${rk}`, kind: "ipstor", name: NET_LABEL.ipstor, need: ns, parts: base.parts.filter(p => gp.find(q => q.cluster === p.cluster) .ipStor) });
+          if (racks.length > 1) {
+            const span = cls.filter(c => new Set(gp.filter(p => p.name === c).map(p => p.rack)).size > 1);
+            warnings.push({ lvl: "warn", t: `${span.join(", ")} span${span.length === 1 ? "s" : ""} ${racks.join(", ")} with Layer 3 at the leaf. A cluster's hosts share one set of networks, so ${tag}${domName(f, ii, dm)}'s host network VLANs must reach each of those racks (VLANs across racks, or BGP-EVPN). Or keep each cluster in one rack: raise Hosts per rack, or pick its rack in Fleet design.` });
+          }
+        }
+      }
+      // an Edge cluster's Edge TEP and two uplinks, shared across sites when the cluster is stretched (so Edges can run in either);
+      // the domain's first Edge cluster takes the rest of its domain's VLAN block, others a block of their own
+      dm.clusters.forEach(cl => {
+        const o = rOf.get(cl.id); if (!o || !cl.edge) return;
+        edgeBlk.set(cl.id, [...edgeBlk.values()].includes(dm.id) ? cl.id : dm.id);
+        const s1 = siteAt(d, f, inst, dm, cl);
         const base = { scope: `${tag}${domName(f, ii, dm)} · ${o.name}`, site: s1, rack: "", stretched: o.stretched, chunk: `${dm.id}@${s1}` };
         const en = edgeOf(f, cl).nodes;   // two TEPs per Edge node; uplinks: the Edges from .2, the ToR at .10 (a /28 holds 8 Edges)
         add({ ...base, key: `${cl.id}:etep`, kind: "etep", name: NET_LABEL.etep, need: en * 2 });
         add({ ...base, key: `${cl.id}:up1`, kind: "up1", name: NET_LABEL.up1, need: en + 1, prefix: 28 });
         add({ ...base, key: `${cl.id}:up2`, kind: "up2", name: NET_LABEL.up2, need: en + 1, prefix: 28 });
-      }
-      if (o.stretched) witnessCount++;
-      void ci;
-    }));
+      });
+    });
     // distributed connectivity: the transit gateway's external VLAN, routable; the VPC external IP block comes from it (VCF 9.1
     // Distributed VLAN Connectivity Model, REQD-CFG-004). A /24, as the Planning and Preparation Workbook lays it out.
     for (const dm of inst.domains) if (connOf(f, dm).conn === "distributed") {
@@ -188,7 +221,7 @@ export function plan(d        , r        , L           )          {
         for (const n of list) { planned[n.key] = { cidr: cidrText({ net: cur, prefix: n.prefix }), gw: ipText(cur + 1) }; cur += sizeOf(n.prefix); }
       }
     }
-    // VLAN IDs: per site, counting up from its range: one for each instance's VM management, then a block of ten per cluster (per rack
+    // VLAN IDs: per site, counting up from its range: one for each instance's VM management, then a block of ten per domain (per rack
     // too when racks get their own IDs); the order inside a block is fixed (ESX management, vMotion, vSAN, host TEP, IP storage, Edge)
     for (const S of d.sites) {
       const here = nets.filter(n => n.site === S.id); if (!here.length || !auto) continue;
@@ -196,7 +229,8 @@ export function plan(d        , r        , L           )          {
       let next = S.vlanStart, out = false;
       const take = (want        ) => { let v = want; while (used.has(v)) v++; if (v > S.vlanEnd) { out = true; return null; } used.add(v); return v; };
       const blockOf = new Map                ();
-      const bkOf = (n         ) => { const cl = n.key.split(":")[0]; return P.vlanPerRack === "unique" ? `${cl}:${n.site}:${n.rack}` : `${cl}:${n.site}`; };
+      // a block per domain (its host networks and first Edge cluster), per site, and per rack when racks get their own IDs
+      const bkOf = (n         ) => { const k = n.key.split(":")[0], cl = edgeBlk.get(k) ?? k; return P.vlanPerRack === "unique" ? `${cl}:${n.site}:${n.rack}` : `${cl}:${n.site}`; };
       // VLANs already fixed (typed or kept) anchor their cluster's block, so a network planned later lands in the same block
       for (const n of here) { const v = P.nets[n.key]?.vlan ?? P.kept[n.key]?.vlan; if (!v) continue;
         if (n.kind === "vmmgmt" || n.kind === "vcfmgmt" || n.kind === "witness" || n.kind === "dtgw") { next = Math.max(next, v + 1); continue; }
@@ -204,7 +238,7 @@ export function plan(d        , r        , L           )          {
       for (const n of here) {
         if (P.nets[n.key]?.vlan || P.kept[n.key]?.vlan) continue;
         if (n.kind === "vmmgmt" || n.kind === "vcfmgmt" || n.kind === "witness" || n.kind === "dtgw") { const v = take(next); if (v) { (planned[n.key] = planned[n.key] || {}).vlan = v; next = v + 1; } continue; }
-        const cl = n.key.split(":")[0], bk = bkOf(n);
+        const cl = edgeBlk.get(n.key.split(":")[0]) ?? n.key.split(":")[0], bk = bkOf(n);
         if (!blockOf.has(bk)) { const b = Math.ceil(next / 10) * 10; blockOf.set(bk, b); next = b + 10; }
         const want = blockOf.get(bk)  + VOFF[n.kind];
         if (P.vlanPerRack === "same" && n.rack && [...here].some(m => m !== n && m.key.split(":")[0] === cl && m.kind === n.kind && m.site === n.site && planned[m.key]?.vlan === want)) { (planned[n.key] = planned[n.key] || {}).vlan = want; continue; }
@@ -250,19 +284,20 @@ export function plan(d        , r        , L           )          {
       addrs.push({ net: x.net, component: x.label, fqdn: skipped ? "" : nm.fqdn, ip: i < x.ips ? ipFrom(x.net) : "", comp: x.comp, owner: x.owner, ...(x.node !== undefined ? { node: x.node } : {}) });
     }
   }
-  // ESX hosts: a name and a management address each, on their cluster's (site's, rack's) ESX management network
-  d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => dm.clusters.forEach(cl => {
-    const o = rOf.get(cl.id); if (!o) return;
-    for (const n of nets.filter(z => z.kind === "esx" && z.key.startsWith(`${cl.id}:`))) {
-      const hosts = n.rack ? (racksOf(o.name, n.site).find(z => z.rack === n.rack)?.hosts || 0) : o.stretched ? (n.site === siteAt(d, f, inst, dm, cl) ? Math.ceil(o.hosts / 2) : Math.floor(o.hosts / 2)) : o.hosts;
-      const rkTok = (rk        ) => { const m = /(\d+)$/.exec(rk); return m ? `r${m[1].padStart(2, "0")}` : ""; };
-      const dTok = domToken(f, ii, dm);
-      const spread = racksOf(o.name, n.site), rkOf = (h        ) => {   // one network across racks: host h sits in the rack its count reaches
-        if (n.rack) return n.rack; let k = h; for (const z of spread) { if (k < z.hosts) return z.rack; k -= z.hosts; } return spread[0]?.rack ?? ""; };
-      for (let h = 0; h < hosts; h++) { const nm = nameOf({ comp: "esx", env: dm.env || "", loc: code(n.site), dom: dTok, rack: rkTok(rkOf(h)) }); addrs.push({ net: n.key, component: `ESX host (${o.name})`, fqdn: skipped ? "" : nm.fqdn, ip: ipFrom(n.key), comp: "esx", owner: cl.id, node: h }); }
+  // ESX hosts: a name and a management address each, on their domain's ESX management network (by site, and rack group with Layer 3)
+  const rkTok = (rk        ) => { const m = /(\d+)$/.exec(rk); return m ? `r${m[1].padStart(2, "0")}` : ""; };
+  const hostNo = new Map                ();
+  d.fleets.forEach(f => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => {
+    const dTok = domToken(f, ii, dm);
+    for (const n of nets.filter(z => z.kind === "esx" && z.key.startsWith(`${dm.id}:`))) for (const p of n.parts || []) {
+      const o = rOf.get(p.cluster); if (!o) continue;
+      // without Layer 3 racks one network spans the cluster's racks: host h sits in the rack its count reaches (the {rack} token)
+      const spread = racksOf(o.name, n.site), rkOf = (h        ) => { if (p.rack) return p.rack; let k = h; for (const z of spread) { if (k < z.hosts) return z.rack; k -= z.hosts; } return spread[0]?.rack ?? ""; };
+      for (let h = 0; h < p.hosts; h++) { const node = hostNo.get(p.cluster) || 0; hostNo.set(p.cluster, node + 1);
+        const nm = nameOf({ comp: "esx", env: dm.env || "", loc: code(n.site), dom: dTok, rack: rkTok(rkOf(h)) });
+        addrs.push({ net: n.key, component: `ESX host (${o.name})`, fqdn: skipped ? "" : nm.fqdn, ip: ipFrom(n.key), comp: "esx", owner: p.cluster, node }); }
     }
-    void fi; void ii;
-  }))));
+  })));
   // address pools VCF fills itself: vMotion, vSAN, host and Edge TEPs, IP storage
   for (const n of nets.filter(z => ["vmotion", "vsan", "tep", "ipstor", "etep"].includes(z.kind))) {
     const c = n.cidr ? parseCidr(n.cidr) : null, first = c ? c.net + RESERVED + 1 : 0;
@@ -303,7 +338,7 @@ export function plan(d        , r        , L           )          {
     for (const S of d.sites) {
       const by = new Map                   ();
       for (const n of nets) if (n.site === S.id && n.vlan) by.set(n.vlan, [...(by.get(n.vlan) || []), n]);
-      for (const [v, xs] of by) { const racks = new Set(xs.map(x => x.rack)); if (xs.length > 1 && !(l3 && racks.size === xs.length && new Set(xs.map(x => x.kind)).size === 1)) warnings.push({ lvl: "crit", t: `${S.name}: VLAN ${v} is used by ${xs.map(label).join(" and ")}.` }); }
+      for (const [v, xs] of by) { const racks = new Set(xs.map(x => x.rack)); if (xs.length > 1 && !(siteTopo(S.id) === "l3" && racks.size === xs.length && new Set(xs.map(x => x.kind)).size === 1)) warnings.push({ lvl: "crit", t: `${S.name}: VLAN ${v} is used by ${xs.map(label).join(" and ")}.` }); }
     }
     // names: unique, DNS-safe lengths, no .local (VCF's containerized services don't support it)
     const seen = new Map                ();
@@ -316,7 +351,8 @@ export function plan(d        , r        , L           )          {
     if (/\.local$/.test(P.domain)) warnings.push({ lvl: "crit", t: `${P.domain}: VCF's containerized services don't support .local domains.` });
     if (missing.length) warnings.push({ lvl: "warn", t: `Before deployment, add ${missing.join(", ")}.` });
     const keys = new Set(nets.map(n => n.key)), stale = [...Object.keys(P.kept), ...Object.keys(P.nets)].filter(k => !keys.has(k));
-    if (stale.length) warnings.push({ lvl: "warn", t: `${stale.length} kept values no longer match a network: the design's racks, sites or clusters changed. Check the new networks and keep the values again.` });
+    if (stale.length) warnings.push({ lvl: "warn", t: `${stale.length} typed or kept values no longer match a network: the design's racks, sites or clusters changed (host networks are one per domain at each site). Check the new networks and keep or type the values again.` });
+    for (const n of nets) if (n.prefix < SZ.largest && n.kind !== "dtgw") warnings.push({ lvl: "warn", t: `${label(n)}: ${n.need} addresses need a /${n.prefix}, larger than the /${SZ.largest} the plan allows. Allow a larger subnet in the IP and DNS plan, or split the domain's hosts over more racks.` });
   }
   // what "Keep these values" fixes: every network's values as they stand (typed fields stay typed and win over kept ones)
   const objects = OBJ.rows.map(x => skipped ? { ...x, name: "" } : x);

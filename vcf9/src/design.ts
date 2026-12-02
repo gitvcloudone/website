@@ -3,6 +3,7 @@
 // Design from hardware: no workload input. Fleets hold VCF instances, instances hold a management domain and workload domains, domains
 // hold clusters, and each cluster is a host count on one host type.
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
+import ipplanK from "../../engine/knowledge/ipplan.json" with { type: "json" };
 import type { HostType } from "../../engine/src/types.ts";
 import type { StorageProtocol } from "../../engine/src/knowledge.ts";
 
@@ -100,10 +101,13 @@ export interface PlanD {
   ppwWld?: string;
   vlanPerRack: "same" | "unique"; nets: Record<string, NetEntry>; kept: Record<string, NetEntry>;
   asn: { nsx: number; tor: number; perRack: boolean }; bgp: Record<string, { asn?: number; peerAsn?: number }>;
+  /** the smallest and largest subnets the plan gives a network, as prefix lengths (27 and 22 by default) */
+  sizes: { smallest: number; largest: number };
 }
 export const newPlan = (): PlanD => ({ skip: false, mode: "auto", dns: "", ntp: "", domain: "", vcfNet: "separate", pattern: "{customer}{env}{component}{n}", sep: "", digits: 1, customer: "", names: {},
   fleetCode: "flt", objPattern: "{customer}{location}{domain}",
-  vlanPerRack: "same", nets: {}, kept: {}, asn: { nsx: 65100, tor: 65000, perRack: true }, bgp: {} });
+  vlanPerRack: "same", nets: {}, kept: {}, asn: { nsx: 65100, tor: 65000, perRack: true }, bgp: {},
+  sizes: { smallest: ipplanK.tables.sizing.data.smallest, largest: ipplanK.tables.sizing.data.largest } });
 
 /** Sizing values a policy carries, with this designer's defaults (General purpose). Same keys and meaning as assets/policies.js. */
 export const POLICY_DEFAULTS = {

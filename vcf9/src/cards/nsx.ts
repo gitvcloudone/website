@@ -3,18 +3,29 @@
 // (vcf9/src/nsx.ts). Edge clusters are marked in the Fleet design card.
 import type { Card } from "../ui.ts";
 import { frame, textIn, selectIn, numIn, esc, tip } from "../ui.ts";
-import { domName, clName, fleetName } from "../design.ts";
-import { edgeOf, connOf, CONN, EDGE_SIZES } from "../nsx.ts";
+import { domName, clName, fleetName, newPlan } from "../design.ts";
+import { edgeOf, connOf, nsxMgrOf, EDGE_SIZES } from "../nsx.ts";
+import { layout } from "../network.ts";
+import { plan } from "../ipplan.ts";
 
 export const nsx: Card = {
   id: "nsx", title: "NSX",
   render: (v) => {
-    const d = v.d, many = d.fleets.length > 1, doms: string[] = [], edges: string[] = [];
+    const d = v.d, P = { ...newPlan(), ...d.plan }, many = d.fleets.length > 1, doms: string[] = [], edges: string[] = [];
+    const bgp = new Map(P.skip ? [] : plan(d, v.r, layout(d, v.r)).bgp.map(b => [b.clusterId, b]));
     d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => {
-      const C = connOf(f, dm), nm = `${many ? fleetName(f, fi) + " · " : ""}${domName(f, ii, dm)}`;
-      const auto = C.hasEdge ? "Auto: centralized (Edge cluster)" : "Not planned yet";
+      const C = connOf(f, dm), M = nsxMgrOf(f, dm), nm = `${many ? fleetName(f, fi) + " · " : ""}${domName(f, ii, dm)}`, dn = (x: typeof dm) => domName(f, ii, x);
+      const auto = C.hasEdge ? "Auto: its own Edges" : C.via ? `Auto: ${dn(C.via)}'s Edges` : "Auto: none yet";
+      const cur = C.connAuto ? "" : dm.nsxCfg!.conn!;
+      const connOpts: [string, string][] = [["", auto], ["centralized", "Its own Edge cluster"], ...C.peers.map(p => [`via:${p.id}`, `${dn(p)}'s Edges`] as [string, string]),
+        ...(cur.startsWith("via:") && C.bad ? [[cur, "Edges no longer on its NSX Manager"] as [string, string]] : []), ["distributed", "Distributed (no Edges)"]];
+      const owners = inst.domains.filter(x => x.kind === "wld" && x !== dm && x.nsxCfg?.mgr === "own");
+      const mgrSel = dm.kind === "wld" ? selectIn("NSX Manager", dm.id, "nsxCfg.mgr", dm.nsxCfg?.mgr || "", [["", `Auto: ${dn(inst.domains[0])}'s`], ["mgmt", `${dn(inst.domains[0])}'s`], ["own", "Its own"], ...owners.map(o => [o.id, `${dn(o)}'s`] as [string, string]),
+        ...(M.broken ? [[dm.nsxCfg!.mgr!, "No longer available"] as [string, string]] : [])], { aria: `${nm} NSX Manager`, cls: dm.nsxCfg?.mgr ? "ovr" : "",
+        tip: "VCF 9.1: a workload domain can join the management domain's NSX Manager, or another workload domain's, and share its Edge clusters. Its own NSX Manager adds three appliances. Upgrades and patches of a shared NSX Manager affect every domain on it." }) : "";
       doms.push(`<div class="nsxrow"><b>${esc(nm)}</b><div class="grid">
-        ${selectIn("Connectivity", dm.id, "nsxCfg.conn", C.connAuto ? "" : C.conn, [["", auto], ...CONN], { aria: `${nm} connectivity`, cls: C.connAuto ? "" : "ovr" })}
+        ${mgrSel}
+        ${selectIn("Connectivity", dm.id, "nsxCfg.conn", cur, connOpts, { aria: `${nm} connectivity`, cls: C.connAuto ? "" : "ovr", tip: "North/south through its own Edge cluster, or the Edges of a domain on the same NSX Manager; distributed runs the transit gateway on the hosts. Auto: its own Edges, else the Edges of a domain on its NSX Manager." })}
         ${C.conn === "centralized" ? selectIn("Transit gateway", dm.id, "nsxCfg.tgwHa", C.tgwAuto ? "" : C.tgwHa, [["", `Auto: ${f.automation ? "active/standby" : "active/active"}`], ["aa", "Active/active"], ["as", "Active/standby"]], { aria: `${nm} transit gateway`, cls: C.tgwAuto ? "" : "ovr", tip: "Active/standby is required for VCF Automation All Apps organizations and vSphere Supervisor." }) : ""}
         ${C.conn ? textIn("External IP block", dm.id, "nsxCfg.ext", C.ext, { placeholder: C.conn === "distributed" ? "from the external VLAN" : "a.b.c.d/24", max: 20, aria: `${nm} external IP block`, tip: "Enterprise routable, a /24 or larger preferred: VPC public subnets, NAT and load balancer addresses." }) : ""}
         ${C.conn ? textIn("Private transit gateway block", dm.id, "nsxCfg.priv", C.priv, { placeholder: "172.16.0.0/16", max: 20, aria: `${nm} private transit gateway block`, tip: "Non-routable, a /23 or larger preferred, for traffic between VPCs." }) : ""}
@@ -26,14 +37,19 @@ export const nsx: Card = {
           ${numIn("Edge nodes", cl.id, "edgeCfg.nodes", E.nodes, { min: 2, max: E.t0 === "as" ? 2 : 8, step: 1, t: "int", aria: `${cn} Edge nodes` })}
           ${selectIn("Size", cl.id, "edgeCfg.size", E.sizeAuto ? "" : E.size, [["", `Auto (${E.sizeWhy.split(":")[0]})`], ...EDGE_SIZES], { aria: `${cn} Edge size`, cls: E.sizeAuto ? "" : "ovr" })}
           ${selectIn("Tier-0", cl.id, "edgeCfg.t0", E.t0, [["aa", "Active/active"], ["as", "Active/standby"]], { aria: `${cn} Tier-0` })}
-        </div></div>`);
+          ${(() => { const b = bgp.get(cl.id), o = P.bgp[cl.id] || {}; if (!b) return "";
+            const asnIn = (f: "asn" | "peerAsn", lbl: string, ph: number, t: string) => `<label class="f"><span>${lbl}${tip(t)}</span><input type="number" data-id="plan" data-key="bgp" data-t="bgp" data-cl="${esc(cl.id)}" data-f="${f}" value="${o[f] ?? ""}" placeholder="${ph}"${o[f] !== undefined ? ` class="ovr"` : ""} aria-label="${esc(`${cn} ${lbl}`)}"></label>`;
+            return asnIn("asn", "NSX ASN", b.asn, "Empty: the first NSX ASN plus one for each Edge cluster before this one.") + asnIn("peerAsn", "Top-of-rack ASN", b.peerAsn, "Empty: from the site's first ToR ASN in Sites and network (and the rack, with one ToR ASN per rack)."); })()}
+        </div>${(() => { const users = inst.domains.filter(x => x !== dm && connOf(f, x).via === dm); return users.length ? `<p class="hint" style="margin:4px 0 0">Also used by ${esc(users.map(dn).join(", "))}.</p>` : ""; })()}</div>`);
       });
     })));
     return frame("nsx", "NSX", "", `
-      <h3 class="sub" style="margin:0">Workload connectivity${tip("Centralized: VPCs reach the physical network through an NSX Edge cluster's Tier-0 gateway (needed for every stateful service). Distributed: the transit gateway runs on the hosts over a routable VLAN, no Edges; Edges are still needed for stateful north/south services such as NAT. VCF 9.1 workload connectivity design.")}</h3>
+      ${bgp.size ? `<div class="grid">${numIn("First NSX ASN", "plan", "asn.nsx", P.asn.nsx, { min: 1, step: 1, t: "int", tip: "Each Edge cluster's Tier-0 takes the next number unless set below. Private ASNs: 64512 to 65534 or 4200000000 to 4294967294." })}</div>` : ""}
+      <h3 class="sub" style="margin:0">NSX Manager and connectivity${tip("Centralized: VPCs reach the physical network through an NSX Edge cluster's Tier-0 gateway (needed for every stateful service). Distributed: the transit gateway runs on the hosts over a routable VLAN, no Edges; Edges are still needed for stateful north/south services such as NAT. VCF 9.1 workload connectivity design.")}</h3>
       ${doms.join("")}
       <h3 class="sub" style="margin:0">Edge clusters${tip("Two or more Edge nodes per Edge cluster, each on its own host. An active/active Tier-0 (Broadcom's recommendation) scales to eight; active/standby, needed for stateful services, runs on two. Edge VMs count against their cluster's capacity.")}</h3>
       ${edges.length ? edges.join("")
-        : `<p class="hint" style="margin:0">No Edge clusters. Mark a cluster as an Edge cluster in Fleet design to give a domain centralized connectivity.</p>`}`);
+        : `<p class="hint" style="margin:0">No Edge clusters. Mark a cluster as an Edge cluster in Fleet design to give a domain centralized connectivity.</p>`}
+      ${bgp.size ? `<p class="hint" style="margin:0">Each Tier-0 peers with both top-of-rack switches over its two uplink VLANs, with BFD. The IP and DNS plan panel lists the peer addresses.</p>` : ""}`);
   },
 };

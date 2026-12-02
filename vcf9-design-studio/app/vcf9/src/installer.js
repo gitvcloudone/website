@@ -8,7 +8,7 @@
 import { newPlan, storageOf, hostTypeOf, siteAt, siteName, siteServers } from "./design.js";
                                           
                                               
-import { plan } from "./ipplan.js";
+import { plan, netsOfCluster } from "./ipplan.js";
                                            
 import { objectNames } from "./objects.js";
 import { idOf } from "./identity.js";
@@ -27,7 +27,7 @@ export function installerSpec(d        , r        , L           )               
   if (P.skipped) return { spec: null, notes: ["The IP and DNS plan is skipped: plan it first, then export the installer spec."] };
   const f = d.fleets[0], inst = f.instances[0], mg = inst.domains[0], cl           = mg.clusters[0], C = O.byCluster.get(cl.id) ;
   const s1 = siteAt(d, f, inst, mg, cl);
-  const at = (kind                 ) => P.nets.find(n => n.kind === kind && n.key.startsWith(cl.id + ":") && n.site === s1);
+  const at = (kind                 ) => netsOfCluster(P.nets, cl.id).find(n => n.kind === kind && n.site === s1);
   const addr = (comp        , owner         , node         ) => P.addrs.find(a => a.comp === comp && (!owner || a.owner === owner) && (node === undefined || a.node === node));
   const fq = (comp        , owner         , node         ) => addr(comp, owner, node)?.fqdn || "";
   const range = (n          ) => { const a = n && P.addrs.find(x => x.pool && x.net === n.key && / to /.test(x.ip)); return a ? a.ip.split(" to ") : null; };

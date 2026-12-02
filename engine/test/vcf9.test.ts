@@ -24,9 +24,12 @@ test("VCF 9 designer: a new design is one fleet, a 4-host management domain and 
   assert.equal(d.format, "vcf9-design-studio"); assert.equal(d.formatVersion, 1);
   assert.deepStrictEqual(d.hostTypes.map(h => h.id), ["S", "M", "L", "MX"]); assert.equal(d.defaultHost, "M");
   assert.deepStrictEqual(r.clusters.map(c => [c.name, c.hosts, c.hostType]), [["f1-mgmt-cl01", 4, "M"], ["f1-wld01-cl01", 4, "M"]]);
-  // the management cluster runs the fleet's management and the workload domain's vCenter and NSX Manager; the workload cluster none
+  // the management cluster runs the fleet's management, the workload domain's vCenter and its NSX Edges; the workload domain shares
+  // the management domain's NSX Manager (Auto, VCF 9.1) and uses its Edges, so it adds no NSX Manager; the workload cluster runs none
   const m = r.clusters[0].mgmt.items.map(i => i.name).join(" | ");
-  assert.match(m, /VCF management, first instance/); assert.match(m, /WLD-01: vCenter/); assert.match(m, /WLD-01: NSX Manager/);
+  assert.match(m, /VCF management, first instance/); assert.match(m, /WLD-01: vCenter/); assert.doesNotMatch(m, /WLD-01: NSX Manager/); assert.match(m, /Management: NSX Edge ec01/);
+  assert.equal(d.fleets[0].instances[0].domains[0].clusters[0].edge, true, "a new management domain runs NSX Edges");
+  assert.ok(!r.warnings.some(w => /north\/south/.test(w.t)), "the workload domain reaches north/south through the management Edges");
   assert.equal(r.clusters[1].mgmt.items.length, 0);
   assert.ok(r.vmsWld > 0 && r.vmsMgmt > 0 && r.clusters[1].vms === r.vmsWld);
   // licensing: 2 × 32 cores per host, 8 hosts; vSAN raw 6 × 7.68 TB per host, inside the 1 TiB per core included
@@ -118,7 +121,11 @@ test("VCF 9 designer: cards and panels are modules in one list, each rendering i
   const d = newDesign(), r = run(d);
   const lib: PolicyLib = { list: () => [{ id: "general", name: "General purpose", builtin: true, version: 1, tierMode: "allowed", values: { ...POLICY_DEFAULTS } }], assign: () => null };
   const v = { d, r, lib };
-  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "sites", "fleet", "identity", "network", "nsx", "ipplan"]);
+  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "sites", "fleet", "identity", "nsx", "ipplan"]);
+  // Sites and network: the fabric settings sit above the sites
+  const sh = CARDS.find(c => c.id === "sites")!.render(v);
+  assert.match(sh, /Sites and network/); assert.match(sh, /data-id="network" data-key="topology"/); assert.match(sh, /data-id="network" data-key="hostsPerRack"/); assert.match(sh, /data-key="edgeRacks"/);
+  assert.ok(sh.indexOf('data-key="topology"') < sh.indexOf('data-site='), "the fabric comes before the site tiles");
   assert.equal(new Set(CARDS.map(c => c.id)).size, CARDS.length, "card ids are unique"); assert.equal(new Set(PANELS.map(p => p.id)).size, PANELS.length, "panel ids are unique");
   for (const c of CARDS) assert.match(c.render(v), new RegExp(`<section class="card" id="card-${c.id}" data-card="${c.id}">`));
   for (const p of PANELS) assert.ok(p.render(v).includes(`id="p-${p.id}"`));
@@ -211,7 +218,7 @@ test("VCF 9 designer licensing: the panel shows VCF cores, vSAN included and to 
   const d = newDesign(), r = run(d), lib: PolicyLib = { list: () => [], assign: () => null };
   const html = PANELS.find(p => p.id === "licensing")!.render({ d, r, lib });
   assert.match(html, /VCF cores<\/span><span class="big">512<\/span>/); assert.match(html, /1 TiB per VCF core/); assert.match(html, /KB 313548/);
-  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "sites", "fleet", "identity", "network", "nsx", "ipplan"]);
+  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "sites", "fleet", "identity", "nsx", "ipplan"]);
 });
 
 // ---------- part 3: network, design document, workbook ----------
@@ -222,8 +229,10 @@ import { hldHtml } from "../../studio/src/export/html.ts";
 import { workbook } from "../../studio/src/export/xlsx.ts";
 
 test("VCF 9 designer network: racks from the clusters, Auto topology, fault-domain racks, two sites and Edge racks", () => {
-  const d = newDesign(), L0 = layout(d, run(d));
+  const d0 = newDesign(), L0 = layout(d0, run(d0));
   assert.equal(L0.topology, "single"); assert.ok(L0.auto); assert.equal(L0.racks, 1); assert.equal(L0.spines, 0);
+  // the management cluster without Edges here, so only the workload Edge cluster gets an Edge rack
+  const d = ok(d0, [{ op: "update", id: walk(d0)[0].cl.id, values: { edge: false } }]).design;
   const w = d.fleets[0].instances[0].domains[1];
   const a = ok(d, [{ op: "update", id: w.clusters[0].id, values: { hosts: 24, fd: 4 } }, { op: "add", kind: "cluster", to: w.id, hosts: 16 }, { op: "add", kind: "cluster", to: w.id, hosts: 4, hostType: "L" }]);
   const [, st, ed] = walk(a.design).slice(1).map(x => x.cl.id);
@@ -272,10 +281,13 @@ test("VCF 9 designer output: the design document (Word, PDF) and the workbook fr
   assert.ok(JSON.stringify(h).includes("KB 313548")); assert.ok(JSON.stringify(h).includes("not affiliated with, endorsed by or supported by Broadcom"));
   const docx = hldDocx(h, {}); assert.ok(docx.length > 5000 && docx[0] === 0x50 && docx[1] === 0x4b, "a zip (docx)");
   assert.match(hldHtml(h, { network: netSvg(L, PRINT) }), /<svg[^>]+aria-label="Physical network/);
-  const sheets = workbookSheets(d, r, L); assert.deepStrictEqual(sheets.map(s => s.name), ["Summary", "Clusters", "Host types", "External storage", "Racks", "Management appliances", "Checks", "Prerequisites", "Networks and VLANs", "IP assignments", "DNS records", "Object names", "NSX connectivity", "Identity and access", "Roles", "Sources"]);
+  const sheets = workbookSheets(d, r, L); assert.deepStrictEqual(sheets.map(s => s.name), ["Summary", "Clusters", "Host types", "External storage", "Racks", "Management appliances", "Checks", "Prerequisites", "Networks and VLANs", "IP assignments", "DNS records", "Object names", "BGP", "NSX connectivity", "NSX Edge clusters", "Identity and access", "Roles", "Sources"]);
+  // the management domain's Edges: a BGP row and an Edge cluster row; each domain's NSX Manager and whose Edges it uses
+  const nc = sheets.find(s => s.name === "NSX connectivity")!; assert.deepStrictEqual(nc.head.slice(0, 3), ["Domain", "NSX Manager", "Connectivity"]);
+  assert.deepStrictEqual(nc.rows.map(x => x.slice(0, 3)), [["Management", "Its own", "Centralized (its own Edges)"], ["WLD-01", "Management's", "Centralized (Management's Edges)"]]);
   assert.equal(sheets[1].rows.length, 2); const x = workbook(sheets); assert.ok(x[0] === 0x50 && x[1] === 0x4b);
   assert.deepStrictEqual(PANELS.map(p => p.id), ["summary", "output", "network", "ipplan", "clusters", "licensing", "checks"]);
-  assert.ok(CARDS.some(c => c.id === "network"));
+  assert.ok(!CARDS.some(c => c.id === "network"), "the Network card's settings are in Sites and network");
 });
 
 test("VCF 9 designer network: racks follow the design (fleet, instance, domain), instances never share a rack, a cluster stays in one rack when it fits", () => {
@@ -311,14 +323,18 @@ const base = () => { let d = newDesign(); const w = walk(d);
 test("IP plan: every network the design needs, carved per domain from the site's block, VLANs in a fixed order, names from the pattern", () => {
   const d = base(), P = planOf(d);
   assert.deepStrictEqual(P.missing, []); assert.ok(!P.warnings.some(w => w.lvl === "crit"), P.warnings.map(w => w.t).join(" | "));
-  assert.deepStrictEqual(P.nets.map(n => n.kind), ["vmmgmt", "vcfmgmt", "esx", "vmotion", "vsan", "tep", "esx", "vmotion", "vsan", "tep"]);
+  // the management domain's host networks and its Edge cluster's (Edge TEP and two uplinks), then the workload domain's
+  assert.deepStrictEqual(P.nets.map(n => n.kind), ["vmmgmt", "vcfmgmt", "esx", "vmotion", "vsan", "tep", "etep", "up1", "up2", "esx", "vmotion", "vsan", "tep"]);
+  // sizes: room for twice today's addresses, no smaller than a /27 (uplinks stay /28)
+  assert.deepStrictEqual(P.nets.map(n => n.prefix), [27, 25, 27, 27, 27, 27, 27, 28, 28, 27, 27, 27, 27]);
   // each domain's subnets sit in one aligned chunk of the block, apart from the other domain's
   const chunk = (dm: number) => P.nets.filter(n => n.chunk === walk(d)[dm].dom.id + "@s1").map(n => parseCidr(n.cidr)!);
   const span = (xs: { net: number; prefix: number }[]) => [Math.min(...xs.map(x => x.net)), Math.max(...xs.map(x => x.net + sizeOf(x.prefix)))];
   const [a0, a1] = span(chunk(0)), [b0] = span(chunk(1)); assert.ok(a1 <= b0 || b0 < a0, "domains don't interleave"); assert.equal(a0 % 256, 0);
-  for (const n of P.nets) { const c = parseCidr(n.cidr)!; assert.ok(c.prefix <= 29, n.key); assert.equal(n.gw, `${n.cidr.split("/")[0].replace(/\d+$/, x => String(+x + 1))}`, "the gateway is the first address"); assert.equal(n.src, "planned"); }
-  // VLANs: VM management and VCF management first, then a block of ten per cluster: ESX management, vMotion, vSAN, host TEP
-  assert.deepStrictEqual(P.nets.map(n => n.vlan), [1000, 1001, 1010, 1011, 1012, 1013, 1020, 1021, 1022, 1023]);
+  for (const n of P.nets) { const c = parseCidr(n.cidr)!; assert.ok(c.prefix <= 28, n.key); assert.equal(n.gw, `${n.cidr.split("/")[0].replace(/\d+$/, x => String(+x + 1))}`, "the gateway is the first address"); assert.equal(n.src, "planned"); }
+  // VLANs: VM management and VCF management first, then a block of ten per domain: ESX management, vMotion, vSAN, host TEP, (IP
+  // storage), and its first Edge cluster's Edge TEP and uplinks
+  assert.deepStrictEqual(P.nets.map(n => n.vlan), [1000, 1001, 1010, 1011, 1012, 1013, 1015, 1016, 1017, 1020, 1021, 1022, 1023]);
   // addresses: appliances on VM management from the fourth address; one per ESX host on its cluster's network; pools for the rest
   const at = (a: { net: string; ip: string }) => ipNum(a.ip)! - parseCidr(P.nets.find(n => n.key === a.net)!.cidr)!.net;
   const vc = P.addrs.find(a => a.component === "vCenter for Management")!; assert.deepStrictEqual([vc.fqdn, at(vc), P.nets.find(n => n.key === vc.net)!.kind], ["acmeprodvcenter1.acme.com", 4, "vmmgmt"]);
@@ -377,7 +393,8 @@ test("IP plan: sites, stretched clusters, a witness site and a workload domain a
   // a stretched workload cluster: host networks unique per site, each from its site's block; the witness needs a site
   d = ok(d, [{ op: "update", id: w[1].dom.id, values: { site: "" } }, { op: "update", id: w[1].cl.id, values: { hosts: 8, stretched: true } }]).design;
   P = planOf(d);
-  const st = P.nets.filter(n => n.key.startsWith(w[1].cl.id + ":esx"));
+  const st = P.nets.filter(n => n.key.startsWith(w[1].dom.id + ":esx"));
+  assert.ok(st.every(n => n.parts!.length === 1 && n.parts![0].cluster === w[1].cl.id && n.parts![0].hosts === 4), "four hosts at each site");
   assert.deepStrictEqual(st.map(n => [n.site, n.cidr.slice(0, 6)]), [["s1", "10.10."], [s2, "10.20."]]);
   assert.ok(P.missing.some(m => /witness site/.test(m)));
   d = ok(d, [{ op: "add", kind: "site", witness: true }]).design; const ws = d.sites[2].id;
@@ -385,19 +402,52 @@ test("IP plan: sites, stretched clusters, a witness site and a workload domain a
   const wn = P.nets.find(n => n.kind === "witness")!; assert.ok(wn.cidr.startsWith("10.30.0.")); assert.ok(P.addrs.some(a => /vSAN witness for f1-wld01-cl01/.test(a.component) && a.ip.startsWith("10.30.")));
 });
 
-test("IP plan: Layer 3 racks get their own subnets with the same VLAN IDs (or unique ones), and BGP for each Edge cluster", () => {
+test("IP plan: host networks are one per domain at each site; Layer 3 racks get their own unless a cluster spans them; BGP for each Edge cluster", () => {
   let d = base(); const w = walk(d);
-  d = ok(d, [{ op: "update", id: w[1].cl.id, values: { hosts: 20, edge: true } }, { op: "update", id: "network", values: { hostsPerRack: 12 } }]).design;
+  // two workload clusters of 12 hosts, 12 hosts per rack: each in its own rack, so the domain gets a subnet per rack, the same VLAN ID
+  d = ok(d, [{ op: "update", id: w[1].cl.id, values: { hosts: 12, edge: true } }, { op: "add", kind: "cluster", to: w[1].dom.id, hosts: 12 }, { op: "update", id: "network", values: { hostsPerRack: 12 } }]).design;
+  const c2 = walk(d)[2].cl.id;
   let P = planOf(d);
-  const esx = P.nets.filter(n => n.key.startsWith(w[1].cl.id + ":esx"));
-  assert.ok(esx.length >= 2 && new Set(esx.map(n => n.cidr)).size === esx.length, "a subnet per rack");
+  const esx = P.nets.filter(n => n.key.startsWith(w[1].dom.id + ":esx"));
+  assert.equal(esx.length, 2); assert.equal(new Set(esx.map(n => n.cidr)).size, 2, "a subnet per rack");
+  assert.deepStrictEqual(esx.map(n => n.parts!.map(p => [p.cluster, p.hosts])), [[[w[1].cl.id, 12]], [[c2, 12]]]);
+  assert.ok(esx.every(n => n.prefix === 27), "12 hosts with room to double: a /27"); assert.ok(!P.warnings.some(x => /spans? /.test(x.t)));
   assert.equal(new Set(esx.map(n => n.vlan)).size, 1, "the same VLAN ID in every rack"); assert.ok(!P.warnings.some(x => /VLAN \d+ is used by/.test(x.t)));
   P = planOf(ok(d, [{ op: "update", id: "plan", values: { vlanPerRack: "unique" } }]).design);
-  assert.equal(new Set(P.nets.filter(n => n.key.startsWith(w[1].cl.id + ":esx")).map(n => n.vlan)).size, esx.length);
-  // BGP: an ASN for NSX and one per rack for the top-of-rack pair; uplinks are /28s with the ToR first and the Edges next
-  const b = planOf(d).bgp[0]; assert.equal(b.asn, 65100); assert.ok(b.peerAsn >= 65000); assert.match(b.torA, /\.1$|\.17$|\.\d+$/); assert.equal(b.edges.length, 2);
-  const o = planOf(ok(d, [{ op: "update", id: "plan", values: { bgp: { cluster: w[1].cl.id, asn: 64900, peerAsn: 64800 } } }]).design).bgp[0];
+  assert.equal(new Set(P.nets.filter(n => n.key.startsWith(w[1].dom.id + ":esx")).map(n => n.vlan)).size, 2);
+  // a cluster's hosts are always on one network: a cluster over two racks makes one network across them, and says its VLANs must reach both
+  const sp = planOf(ok(d, [{ op: "update", id: w[1].cl.id, values: { hosts: 20 } }]).design), se = sp.nets.filter(n => n.key.startsWith(w[1].dom.id + ":esx"));
+  for (const c of [w[1].cl.id, c2]) assert.equal(se.filter(n => n.parts!.some(p => p.cluster === c)).length, 1, `${c}: one network`);
+  assert.ok(se.some(n => / \+ /.test(n.rack))); assert.ok(sp.warnings.some(x => x.lvl === "warn" && /f1-wld01-cl01.* spans .*must reach each of those racks/.test(x.t)));
+  // one site without Layer 3: one network for the whole domain, sized for every host in it
+  const one = planOf(ok(d, [{ op: "update", id: "network", values: { topology: "l2" } }]).design).nets.filter(n => n.key.startsWith(w[1].dom.id + ":"));
+  assert.deepStrictEqual(one.filter(n => n.kind === "esx").map(n => [n.need, n.prefix]), [[24, 26]]); assert.deepStrictEqual(one.filter(n => n.kind === "tep").map(n => [n.need, n.prefix]), [[48, 25]]);
+  // BGP: the management Edges' Tier-0 first (65100), then this one; one ToR ASN per rack; uplinks are /28s
+  const bs = planOf(d).bgp, b = bs.find(x => x.clusterId === w[1].cl.id)!; assert.deepStrictEqual(bs.map(x => x.asn), [65100, 65101]); assert.ok(b.peerAsn > 65000); assert.equal(b.edges.length, 2);
+  const o = planOf(ok(d, [{ op: "update", id: "plan", values: { bgp: { cluster: w[1].cl.id, asn: 64900, peerAsn: 64800 } } }]).design).bgp.find(x => x.clusterId === w[1].cl.id)!;
   assert.deepStrictEqual([o.asn, o.peerAsn], [64900, 64800]);
+});
+
+test("IP plan: subnets have room to double, between the smallest and largest sizes; saved per-cluster values move to the domain's network", () => {
+  let d = base(); const w = walk(d);
+  // 150 hosts in one workload domain at one Layer 2 site: host TEP needs 300, twice that is a /22, the largest by default
+  d = ok(d, [{ op: "update", id: w[1].cl.id, values: { hosts: 50 } }, { op: "add", kind: "cluster", to: w[1].dom.id, hosts: 50 }, { op: "add", kind: "cluster", to: w[1].dom.id, hosts: 50 }, { op: "update", id: "network", values: { topology: "l2" } }]).design;
+  const tepOf = (x: Design) => planOf(x).nets.find(n => n.key.startsWith(w[1].dom.id + ":tep"))!;
+  assert.deepStrictEqual([tepOf(d).need, tepOf(d).prefix], [300, 22]);
+  assert.equal(planOf(d).nets.find(n => n.key.startsWith(w[1].dom.id + ":esx"))!.prefix, 23, "ESX management: 150, room for 300, a /23");
+  const cap = ok(d, [{ op: "update", id: "plan", values: { sizes: { largest: 24 } } }]).design;
+  assert.equal(tepOf(cap).prefix, 23, "never smaller than today's need"); assert.ok(planOf(cap).warnings.some(x => /larger than the \/24 the plan allows/.test(x.t)));
+  const small = ok(base(), [{ op: "update", id: "plan", values: { sizes: { smallest: 24 } } }]).design;
+  assert.ok(planOf(small).nets.filter(n => !["up1", "up2"].includes(n.kind)).every(n => n.prefix <= 24));
+  assert.match(apply(d, [{ op: "update", id: "plan", values: { sizes: { smallest: 22, largest: 26 } } }]).errors[0], /can't be smaller/);
+  assert.match(apply(d, [{ op: "update", id: "plan", values: { sizes: { smallest: 31 } } }]).errors[0], /\/16 to \/29/);
+  // a design saved with per-cluster host networks: typed values move to the domain's network, the first cluster's winning
+  const b0 = base(), wb = walk(b0), old = JSON.parse(JSON.stringify(b0)) as Design;
+  old.plan.nets = { [`${wb[1].cl.id}:esx:s1`]: { cidr: "10.10.40.0/24", vlan: 1400 }, [`${wb[0].cl.id}:up1`]: { vlan: 1499 } };
+  const L = load(old, newDesign).design;
+  assert.deepStrictEqual(L.plan.nets, { [`${wb[1].dom.id}:esx:s1`]: { cidr: "10.10.40.0/24", vlan: 1400 }, [`${wb[0].cl.id}:up1`]: { vlan: 1499 } });
+  const lp = planOf(L).nets.find(n => n.key === `${wb[1].dom.id}:esx:s1`)!; assert.deepStrictEqual([lp.cidr, lp.vlan, lp.src], ["10.10.40.0/24", 1400, "typed"]);
+  assert.deepStrictEqual(L.plan.sizes, { smallest: 27, largest: 22 });
 });
 
 test("IP plan: the VCF management network, MTUs, ToR peers at .10 and Broadcom's naming (Planning and Preparation Workbook 9.1.1)", () => {
@@ -423,7 +473,9 @@ test("IP plan: the VCF management network, MTUs, ToR peers at .10 and Broadcom's
   const fq = (c: string) => B.addrs.filter(a => a.component.startsWith(c)).map(a => a.fqdn.replace(".acme.com", ""));
   assert.deepStrictEqual(fq("vCenter for"), ["sfo-m01-vc01", "sfo-w01-vc01"]);
   assert.deepStrictEqual(fq("NSX Manager node").slice(0, 3), ["sfo-m01-nsx01a", "sfo-m01-nsx01b", "sfo-m01-nsx01c"]);
-  assert.deepStrictEqual(fq("NSX Manager cluster VIP"), ["sfo-m01-nsx01", "sfo-w01-nsx01"]);
+  assert.deepStrictEqual(fq("NSX Manager cluster VIP"), ["sfo-m01-nsx01"], "Auto: the workload domain shares the management NSX Manager");
+  const own = planOf(ok(bd, [{ op: "update", id: w[1].dom.id, values: { nsxCfg: { mgr: "own" } } }]).design);
+  assert.deepStrictEqual(own.addrs.filter(a => a.component.startsWith("NSX Manager cluster VIP")).map(a => a.fqdn.replace(".acme.com", "")), ["sfo-m01-nsx01", "sfo-w01-nsx01"]);
   assert.deepStrictEqual(fq("VCF Operations node"), ["flt-ops01a", "flt-ops01b", "flt-ops01c"]);
   assert.equal(fq("ESX host")[0], "sfo-m01-r01-esx01"); assert.equal(fq("SDDC Manager")[0], "sfo-vcf01");
   const all = B.addrs.map(a => a.fqdn).filter(Boolean); assert.equal(new Set(all).size, all.length, "no DNS name twice");
@@ -435,9 +487,9 @@ test("IP plan: object names as the Planning and Preparation Workbook lays them o
   const names = (dom: string, kind: string) => P.objects.filter(o => o.domain === dom && o.kind === kind).map(o => o.name);
   assert.deepStrictEqual([names("Management", "Management domain"), names("Management", "Datacenter"), names("Management", "Cluster"), names("Management", "Datastore (principal)")],
     [["sfo-m01"], ["sfo-m01-dc01"], ["sfo-m01-cl01"], ["sfo-m01-cl01-ds-vsan01"]]);
-  assert.deepStrictEqual(names("Management", "Port group"), ["sfo-m01-cl01-vds01-pg-esx-mgmt", "sfo-m01-cl01-vds01-pg-vm-mgmt", "sfo-m01-cl01-vds01-pg-vcf-mgmt", "sfo-m01-cl01-vds01-pg-vmotion", "sfo-m01-cl01-vds01-pg-vsan"]);
+  assert.deepStrictEqual(names("Management", "Port group"), ["sfo-m01-cl01-vds01-pg-esx-mgmt", "sfo-m01-cl01-vds01-pg-vm-mgmt", "sfo-m01-cl01-vds01-pg-vcf-mgmt", "sfo-m01-cl01-vds01-pg-vmotion", "sfo-m01-cl01-vds01-pg-vsan", "sfo-m01-cl01-vds01-pg-uplink01", "sfo-m01-cl01-vds01-pg-uplink02"]);
   assert.deepStrictEqual([names("WLD-01", "Edge cluster"), names("WLD-01", "Tier-0 gateway")], [["sfo-w01-ec01"], ["sfo-w01-ec01-t0-gw01"]]);
-  assert.equal(P.bgp[0].t0, "sfo-w01-ec01-t0-gw01");
+  assert.deepStrictEqual(P.bgp.map(b => b.t0), ["sfo-m01-ec01-t0-gw01", "sfo-w01-ec01-t0-gw01"], "the management domain's Edge cluster first");
   assert.ok(!names("WLD-01", "Port group").some(x => /vm-mgmt|vcf-mgmt/.test(x)), "VM and VCF management live in the management domain");
   // four NICs: storage on a second switch; on VM management, no VCF management port group
   const h = walk(d)[0].cl.hostType || d.defaultHost, four = ok(d, [{ op: "update", id: h, values: { nics: 4, nicGbps: 25 } }, { op: "update", id: "plan", values: { vcfNet: "vm" } }]).design, Q = planOf(four);
@@ -454,11 +506,11 @@ test("IP plan: object names as the Planning and Preparation Workbook lays them o
 
 test("IP plan: skipped, the outputs keep every row with blank values", () => {
   const d = ok(base(), [{ op: "update", id: "plan", values: { skip: true } }]).design, r = run(d), L = layout(d, r), P = ipPlan(d, r, L);
-  assert.ok(P.skipped && P.nets.length === 10 && P.nets.every(n => !n.cidr && !n.vlan) && P.addrs.every(a => !a.fqdn && !a.ip));
+  assert.ok(P.skipped && P.nets.length === 13 && P.nets.every(n => !n.cidr && !n.vlan) && P.addrs.every(a => !a.fqdn && !a.ip));
   const h = buildReport(d, r, L, "2026-12-02"), sec = h.sections.find(s => s.id === "ipplan")!;
-  assert.equal(sec.blocks[0].t, "tbd"); assert.ok(sec.blocks.some(b => b.t === "table" && b.rows.length === 10));
+  assert.equal(sec.blocks[0].t, "tbd"); assert.ok(sec.blocks.some(b => b.t === "table" && b.rows.length === 13));
   const sheets = workbookSheets(d, r, L), nets = sheets.find(s => s.name === "Networks and VLANs")!, ips = sheets.find(s => s.name === "IP assignments")!;
-  assert.equal(nets.rows.length, 10); assert.ok(nets.rows.every(x => x[4] === "" && x[5] === "" && x[6] === ""));
+  assert.equal(nets.rows.length, 13); assert.ok(nets.rows.every(x => x[4] === "" && x[5] === "" && x[6] === ""));
   assert.ok(ips.rows.length > 20 && ips.rows.every(x => x[1] === ""));
   assert.ok(sheets.find(s => s.name === "Prerequisites")!.rows.every(x => x[1] === ""));
 });
@@ -574,12 +626,16 @@ test("Identity and access: the broker mode, identity provider and directory, rol
 });
 
 // ---------- NSX ----------
-import { nsxChecks, edgeOf, connOf } from "../../vcf9/src/nsx.ts";
+import { nsxChecks, edgeOf, connOf, nsxMgrOf } from "../../vcf9/src/nsx.ts";
 
 test("NSX: connectivity per domain, Edge clusters' nodes, size and Tier-0, their checks, sizing, IP plan and outputs", () => {
   const d0 = base(), w = walk(d0), wd = w[1].dom.id, wc = w[1].cl.id;
-  // no Edge cluster: connectivity isn't planned and nothing is flagged; an Edge cluster makes the domain centralized
-  assert.equal(connOf(w[1].fleet, w[1].dom).conn, ""); assert.ok(!nsxChecks(d0).length);
+  // a new design: the management domain's Edges, and the workload domain (on the management NSX Manager) uses them
+  const C0 = connOf(w[1].fleet, w[1].dom); assert.deepStrictEqual([C0.conn, C0.via?.id, C0.connAuto], ["centralized", w[0].dom.id, true]);
+  assert.ok(!nsxChecks(d0).some(x => x.lvl !== "info"), nsxChecks(d0).map(x => x.t).join(" | "));
+  // no Edge cluster anywhere: the workload domain has no north/south path, which the checks say
+  const none = ok(d0, [{ op: "update", id: w[0].cl.id, values: { edge: false } }]).design, N0 = walk(none)[1];
+  assert.equal(connOf(N0.fleet, N0.dom).conn, ""); assert.ok(nsxChecks(none).some(x => x.lvl === "warn" && /WLD-01: no north\/south path/.test(x.t)));
   let d = ok(d0, [{ op: "update", id: wc, values: { edge: true } }]).design; const W = walk(d)[1];
   assert.equal(connOf(W.fleet, W.dom).conn, "centralized"); assert.deepStrictEqual(edgeOf(W.fleet, W.cl), { nodes: 2, size: "medium", t0: "aa", sizeAuto: true, sizeWhy: "medium" });
   // the Edge VMs count against their cluster: two medium Edges are 8 vCPU of management load
@@ -592,7 +648,7 @@ test("NSX: connectivity per domain, Edge clusters' nodes, size and Tier-0, their
   assert.ok(nsxChecks(ok(auto, [{ op: "update", id: wd, values: { nsxCfg: { tgwHa: "aa" } } }]).design).some(x => x.lvl === "crit" && /active\/standby/.test(x.t)));
   // more Edge nodes: more addresses, a bigger Edge TEP pool, the BGP rows list each; active/standby stops at two
   const four = ok(d, [{ op: "update", id: wc, values: { edgeCfg: { nodes: 4 } } }]).design, P4 = planOf(four);
-  assert.equal(P4.addrs.filter(a => a.comp === "edge").length, 4); assert.equal(P4.nets.find(n => n.key === `${wc}:etep`)!.need, 8); assert.equal(P4.bgp[0].edges.length, 4);
+  assert.equal(P4.addrs.filter(a => a.comp === "edge" && a.owner === wc).length, 4); assert.equal(P4.nets.find(n => n.key === `${wc}:etep`)!.need, 8); assert.equal(P4.bgp.find(b => b.clusterId === wc)!.edges.length, 4);
   assert.ok(nsxChecks(ok(four, [{ op: "update", id: wc, values: { edgeCfg: { t0: "as" } } }]).design).some(x => x.lvl === "crit" && /runs on 2 Edge nodes, not 4/.test(x.t)));
   assert.match(apply(d, [{ op: "update", id: wc, values: { edgeCfg: { nodes: 9 } } }]).errors.join(" "), /2 to 8/);
   // centralized without an Edge cluster is a must-fix; distributed adds the transit gateway's external VLAN to the IP plan
@@ -613,6 +669,56 @@ test("NSX: connectivity per domain, Edge clusters' nodes, size and Tier-0, their
   assert.deepStrictEqual([ve("wld_ec_formfactor_chosen"), ve("wld_tier0_ha_chosen")], ["Medium", "Active Active"]); assert.ok(Fe.notes.some(t => /4 Edge nodes/.test(t)));
 });
 
+test("NSX Manager per workload domain: the management domain's (Auto), its own, or another's; Edges shared on one NSX Manager", () => {
+  let d = base(); const w = walk(d);
+  d = ok(d, [{ op: "update", id: w[1].cl.id, values: { hosts: 70 } }, { op: "add", kind: "domain", to: w[0].inst.id, hosts: 70 }]).design;
+  const W = walk(d), m = W[0].dom, w1 = W[1].dom, w2 = W[2].dom, f = W[0].fleet;
+  const items = (x: Design) => run(x).clusters[0].mgmt.items.map(i => i.name).join(" | ");
+  // Auto: both on the management NSX Manager, using its Edges; a note that its upgrades reach every domain on it
+  assert.doesNotMatch(items(d), /WLD-0\d: NSX Manager/); assert.deepStrictEqual([nsxMgrOf(f, w1).mode, nsxMgrOf(f, w1).auto, connOf(f, w2).via?.id], ["mgmt", true, m.id]);
+  assert.ok(nsxChecks(d).some(x => x.lvl === "info" && /WLD-02 shares Management's NSX Manager.*upgrades and patches/.test(x.t)));
+  // WLD-01 its own (sized for itself and WLD-02 joining it: 140 hosts, large), WLD-02 joins it: one more NSX Manager, not two
+  const j = ok(d, [{ op: "update", id: w1.id, values: { nsxCfg: { mgr: "own" } } }, { op: "update", id: w2.id, values: { nsxCfg: { mgr: w1.id } } }]).design, J = walk(j)[0].fleet;
+  assert.match(items(j), /WLD-01: NSX Manager \(large\) × 3/); assert.doesNotMatch(items(j), /WLD-02: NSX Manager/);
+  assert.deepStrictEqual([nsxMgrOf(J, walk(j)[2].dom).mode, nsxMgrOf(J, walk(j)[2].dom).root.id], ["join", w1.id]);
+  // its own NSX Manager and no Edges: WLD-01 and WLD-02 have no north/south path (the management Edges are on another NSX Manager)
+  assert.ok(nsxChecks(j).some(x => x.lvl === "warn" && /WLD-02: no north\/south path/.test(x.t)));
+  // an Edge cluster in WLD-01: WLD-02 uses it (Auto), and the IP plan adds no Edge networks or BGP rows for WLD-02
+  const je = ok(j, [{ op: "update", id: walk(j)[1].cl.id, values: { edge: true } }]).design, JE = walk(je);
+  assert.equal(connOf(JE[0].fleet, JE[2].dom).via?.id, w1.id); const PE = planOf(je);
+  assert.equal(PE.bgp.length, 2); assert.ok(!PE.nets.some(n => n.key.startsWith(JE[2].cl.id + ":")));
+  // a choice that stops working is flagged: Edges of a domain on another NSX Manager, an NSX Manager that's no longer its own
+  assert.ok(nsxChecks(ok(je, [{ op: "update", id: w2.id, values: { nsxCfg: { conn: `via:${m.id}` } } }]).design).some(x => x.lvl === "crit" && /no longer on its NSX Manager/.test(x.t)));
+  const lost = ok(je, [{ op: "update", id: w1.id, values: { nsxCfg: { mgr: "" } } }]).design;
+  assert.ok(nsxChecks(lost).some(x => x.lvl === "warn" && /WLD-02: the NSX Manager it was set to join/.test(x.t))); assert.equal(nsxMgrOf(walk(lost)[0].fleet, walk(lost)[2].dom).root.id, m.id);
+  // operations refuse what VCF doesn't do
+  assert.match(apply(d, [{ op: "update", id: m.id, values: { nsxCfg: { mgr: "own" } } }]).errors[0], /management domain has its own/);
+  assert.match(apply(d, [{ op: "update", id: w2.id, values: { nsxCfg: { mgr: "d999" } } }]).errors[0], /NSX Manager/);
+  assert.match(apply(d, [{ op: "update", id: w2.id, values: { nsxCfg: { conn: "via:d999" } } }]).errors[0], /same instance/);
+  // the card: an NSX Manager choice per workload domain, connectivity through any domain's Edges on it, and each Edge cluster's ASNs
+  const lib: PolicyLib = { list: () => [], assign: () => null }, html = CARDS.find(c => c.id === "nsx")!.render({ d: je, r: run(je), lib });
+  assert.match(html, new RegExp(`data-id="${w2.id}" data-key="nsxCfg.mgr"`)); assert.match(html, /<option value="own"[^>]*>Its own<\/option>/); assert.match(html, /<option value="via:[^"]+">WLD-01&#39;s Edges<\/option>/);
+  assert.match(html, /data-key="asn.nsx"/); assert.match(html, /data-key="bgp" data-t="bgp" data-cl="[^"]+" data-f="peerAsn"/); assert.match(html, /Also used by WLD-02/);
+  assert.doesNotMatch(CARDS.find(c => c.id === "ipplan")!.render({ d: je, r: run(je), lib }), /data-key="bgp"|data-key="asn\./, "the IP and DNS plan shows BGP, the NSX card and Sites set it");
+  // outputs: the document names each domain's NSX Manager and Edges; the workbook marks WLD-02 as joining and leaves its Edges out
+  const r = run(je), L = layout(je, r), nsx = JSON.stringify(buildReport(je, r, L, "2026-12-02").sections.find(s => s.id === "nsx"));
+  assert.match(nsx, /"WLD-02","WLD-01's","Centralized \(WLD-01's Edges\)"/);
+  const F = ppwFields(ok(je, [{ op: "update", id: "plan", values: { ppwWld: w2.id } }]).design, r, L), v = (n: string) => F.fields.find(x => x.name === n)?.value;
+  assert.deepStrictEqual([v("wld_cl01_nsxt_deployent_type_chosen"), v("wld_bf_nsx_join_manager_chosen"), v("input_wld_nsxt_vip_fqdn"), v("input_wld_ec_name")], ["Join existing NSX Manager instance", "Join existing NSX Manager Instance", undefined, undefined]);
+  assert.ok(F.notes.some(t => /WLD-02 joins WLD-01's NSX Manager/.test(t)) && F.notes.some(t => /uses WLD-01's Edge clusters/.test(t)));
+  // a new design's first instance and every added one run Edges in the management domain; saved designs keep what they had
+  const ni = ok(newDesign(), [{ op: "add", kind: "instance", to: newDesign().fleets[0].id }]).design;
+  assert.ok(ni.fleets[0].instances.every(i => i.domains[0].clusters[0].edge === true));
+  const saved = JSON.parse(JSON.stringify(newDesign())) as Design; delete saved.fleets[0].instances[0].domains[0].clusters[0].edge;
+  assert.equal(load(saved, newDesign).design.fleets[0].instances[0].domains[0].clusters[0].edge, undefined);
+});
+
+test("Network drawing: each rack's ToR pair has two lines to its first cluster; the clusters below aren't wired again", () => {
+  const two = newDesign(), three = ok(two, [{ op: "add", kind: "cluster", to: walk(two)[1].dom.id, hosts: 4 }]).design;
+  const lines = (x: Design) => (netSvg(layout(x, run(x)), PRINT).match(/<line /g) || []).length;
+  assert.equal(layout(three, run(three)).sites[0].racks[0].segs.length, 3); assert.equal(lines(three), lines(two), "a third cluster in the rack adds no lines");
+});
+
 test("Planning and Preparation Workbook: a stretched cluster's second site and witness, more racks, and the workload domain to fill", () => {
   let d = base(); d = ok(d, [{ op: "add", kind: "site", name: "B" }, { op: "add", kind: "site", witness: true }]).design;
   const s2 = d.sites[1].id, ws = d.sites[2].id, w = walk(d);
@@ -623,13 +729,15 @@ test("Planning and Preparation Workbook: a stretched cluster's second site and w
   assert.equal(v("mgmt_stretched_cluster_chosen"), "Include"); assert.match(String(v("input_mgmt_az2_mgmt_cidr")), /^10\.20\./); assert.match(String(v("input_mgmt_az2_vsan_network")), /^10\.20\.\d+\.\d+$/);
   assert.match(String(v("input_mgmt_az2_vsan_mask")), /^255\.255\.255\.\d+$/); assert.ok(v("input_mgmt_az2_host4_fqdn") && !v("input_mgmt_az2_host5_fqdn"), "four hosts at each site");
   assert.match(String(v("input_mgmt_witnessaz_mgmt_cidr")), /^10\.30\.0\./); assert.ok(v("input_mgmt_witness_fqdn") && v("input_mgmt_witness_ip"));
-  // the first workload domain by default; a chosen one with 30 hosts over several racks: rack 1 in the domain's sheet, the rest in Additional Racks
+  // the first workload domain by default; a chosen one with 30 hosts over several racks: one set of networks across them (a cluster's
+  // hosts share one network), so the workbook's Additional Racks sheet stays empty
   assert.equal(v("input_wld_sddc_domain"), "acme-nyc-w01"); assert.ok(F.notes.some(t => /hold WLD-01\. For WLD-02/.test(t)));
   const W2 = W.find(x => x.dom.kind === "wld" && x.dom !== W[1].dom)!.dom.id;
   const d2 = ok(d, [{ op: "update", id: "plan", values: { ppwWld: W2 } }]).design, F2 = ppwFields(d2, run(d2), layout(d2, run(d2))), v2 = (n: string) => F2.fields.find(f => f.name === n)?.value;
-  const nr = planOf(d2).nets.filter(n => n.kind === "esx" && n.key.startsWith(W.find(x => x.dom.id === W2)!.cl.id + ":")).length; assert.ok(nr >= 3);
-  assert.equal(v2("input_wld_sddc_domain"), "acme-nyc-w02"); assert.ok(v2("input_wld_az1_rack2_mgmt_cidr") && v2(`input_wld_az1_rack${nr}_host1_fqdn`) && !v2(`input_wld_az1_rack${nr + 1}_mgmt_vlan`));
-  assert.equal(v2("input_wld_az1_rack2_mgmt_mtu"), 1500); assert.equal(v2("wld_az1_rack2_reuse_vcf_networkpool_chosen"), "Create a new VCF Network Pool");
+  const P2 = planOf(d2), en = P2.nets.filter(n => n.kind === "esx" && n.key.startsWith(W2 + ":")); assert.equal(en.length, 1); assert.match(en[0].rack, / \+ .* \+ /, "three racks");
+  assert.ok(P2.warnings.some(x => /spans .*must reach each of those racks/.test(x.t)));
+  assert.equal(v2("input_wld_sddc_domain"), "acme-nyc-w02"); assert.ok(v2("input_wld_az1_host16_fqdn") && !v2("input_wld_az1_rack2_mgmt_cidr"));
+  assert.ok(F2.notes.some(t => /the workbook lists 16 hosts; the other 14/.test(t)));
   assert.match(apply(d, [{ op: "update", id: "plan", values: { ppwWld: W[0].dom.id } }]).errors.join(" "), /No workload domain/);
   assert.equal(new Set(F2.fields.map(f => f.name)).size, F2.fields.length, "each cell once");
 });
@@ -672,10 +780,11 @@ test("Sites: their own card above Fleet design, with optional DNS, NTP and first
   const ids = CARDS.map(c => c.id); assert.ok(ids.indexOf("sites") === ids.indexOf("fleet") - 1, "Sites sits right above Fleet design");
   const lib: PolicyLib = { list: () => [], assign: () => null }, html = CARDS.find(c => c.id === "sites")!.render({ d, r: run(d), lib });
   assert.ok(html.includes(`data-id="${s2}" data-key="dns"`)); assert.match(html, /placeholder="65100"/, "Boston's ToR ASN defaults to the plan's plus 100");
-  assert.doesNotMatch(CARDS.find(c => c.id === "network")!.render({ d, r: run(d), lib }), /Address block/, "the Network card no longer holds sites");
+  assert.match(html, /Sites and network/); assert.match(html, /data-id="network" data-key="topology"/);
   // the plan: Boston's Edge cluster peers with Boston's ToR ASN; a set ASN wins; bad input is refused; clearing falls back
-  assert.equal(planOf(d).bgp[0].peerAsn, 65100);
-  assert.equal(planOf(ok(d, [{ op: "update", id: s2, values: { torAsn: 64700 } }]).design).bgp[0].peerAsn, 64700);
+  const bos = (x: Design) => planOf(x).bgp.find(b => b.clusterId === w[1].cl.id)!;
+  assert.equal(bos(d).peerAsn, 65100); assert.equal(planOf(d).bgp.find(b => b.clusterId === w[0].cl.id)!.peerAsn, 65000, "the management Edges peer at Site 1");
+  assert.equal(bos(ok(d, [{ op: "update", id: s2, values: { torAsn: 64700 } }]).design).peerAsn, 64700);
   assert.match(apply(d, [{ op: "update", id: s2, values: { dns: "dns.bos.acme.com" } }]).errors.join(" "), /not an IP address/);
   assert.equal(ok(d, [{ op: "update", id: s2, values: { dns: "" } }]).design.sites[1].dns, undefined);
   // a site without servers of its own, with none in the plan either, is named in what's still needed

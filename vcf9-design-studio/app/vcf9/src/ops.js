@@ -254,7 +254,17 @@ function one(d        , o    , added          )                {
     if ("name" in v) { const s = str(v.name, 40); if (s) w.dom.name = s; else delete w.dom.name; }
     if (v.nsxCfg && typeof v.nsxCfg === "object") {
       const x = v.nsxCfg                           , c = { ...(w.dom.nsxCfg || {}) };
-      if ("conn" in x) { if (!x.conn || x.conn === "auto") delete c.conn; else if (x.conn !== "centralized" && x.conn !== "distributed") return "conn: centralized or distributed."; else c.conn = x.conn; }
+      const doms = () => d.fleets.flatMap(f => f.instances.flatMap(i => i.domains.includes(w.dom ) ? i.domains : []));
+      if ("conn" in x) { const s = String(x.conn ?? "");
+        if (!s || s === "auto") delete c.conn;
+        else if (s.startsWith("via:")) { if (!doms().some(o => o.id === s.slice(4) && o !== w.dom)) return "Edges: a domain in the same instance."; c.conn = s                   ; }
+        else if (s !== "centralized" && s !== "distributed") return "conn: centralized, distributed or via:<domain>."; else c.conn = s; }
+      if ("mgr" in x) { const s = String(x.mgr ?? "");
+        if (w.dom.kind !== "wld") return "The management domain has its own NSX Manager.";
+        if (!s || s === "auto") delete c.mgr;
+        else if (s === "own" || s === "mgmt") c.mgr = s;
+        else if (!doms().some(o => o.id === s && o.kind === "wld" && o !== w.dom)) return "NSX Manager: Auto, own, mgmt or a workload domain in the same instance.";
+        else c.mgr = s; }
       if ("tgwHa" in x) { if (!x.tgwHa || x.tgwHa === "auto") delete c.tgwHa; else if (x.tgwHa !== "aa" && x.tgwHa !== "as") return "tgwHa: aa or as."; else c.tgwHa = x.tgwHa; }
       for (const k of ["ext", "priv"]         ) if (k in x) {
         const t = str(x[k], 20); if (!t) { delete c[k]; continue; }
@@ -295,9 +305,28 @@ export function load(raw         , fresh              )                         
   delete (out.network                                      ).twoSites;
   if (!Array.isArray(out.sites) || !out.sites.some(x => !x.witness)) out.sites = d.sites;
   out.plan = { ...newPlan(), ...(n.plan && typeof n.plan === "object" ? n.plan : {}) };
+  out.plan.sizes = { ...newPlan().sizes, ...(out.plan.sizes || {}) };
+  hostNetsByDomain(out);
   out.identity = idOf(out);
   out.nextId = Math.max(Number(n.nextId) || 1, d.nextId);
   return { design: out, note: "" };
+}
+
+/** Host networks used to be one per cluster (keys "<cluster id>:esx:<site>[:rack]"); they're one per domain now. A value typed or
+ *  kept for a cluster's network moves to its domain's, the first cluster's winning; the others stay under their old key, and the plan
+ *  reports them as values that no longer match a network. */
+function hostNetsByDomain(d        ) {
+  const domOf = new Map                (); for (const f of d.fleets) for (const i of f.instances) for (const dm of i.domains) for (const c of dm.clusters) domOf.set(c.id, dm.id);
+  for (const k of ["nets", "kept"]         ) {
+    const src = d.plan[k]; if (!src || typeof src !== "object") continue;
+    const outN             = {};
+    for (const [key, val] of Object.entries(src)) {
+      const p = key.split(":"), dm = domOf.get(p[0]);
+      if (dm && ["esx", "vmotion", "vsan", "tep", "ipstor"].includes(p[1])) { const nk = [dm, ...p.slice(1)].join(":"); if (!(nk in outN) && !(nk in src)) { outN[nk] = val; continue; } }
+      outN[key] = val;
+    }
+    d.plan[k] = outN;
+  }
 }
 
 /** a site choice: a host site's id, or "" to inherit */
@@ -373,6 +402,9 @@ function planUpdate(d        , v                         )                {
   if (v.asn && typeof v.asn === "object") { const a = v.asn                           ; P.asn = { ...P.asn };
     for (const k of ["nsx", "tor"]         ) if (k in a) { const x = asnOk(a[k]); if (x === null) return `asn.${k}: an AS number from 1 to 4294967294.`; P.asn[k] = x; }
     if ("perRack" in a) P.asn.perRack = !!a.perRack; }
+  if (v.sizes && typeof v.sizes === "object") { const a = v.sizes                           , z = { ...P.sizes };
+    for (const k of ["smallest", "largest"]         ) if (k in a) { const x = int(a[k], 16, 29); if (x === null || Number(a[k]) < 16 || Number(a[k]) > 29) return "Subnet sizes: a prefix length from /16 to /29."; z[k] = x; }
+    if (z.largest > z.smallest) return "The largest subnet can't be smaller than the smallest."; P.sizes = z; }
   if (v.bgp && typeof v.bgp === "object") {
     const b = v.bgp                                                          , c = String(b.cluster || ""); if (!c) return "bgp: which Edge cluster?";
     const cur = { ...(P.bgp[c] || {}) };

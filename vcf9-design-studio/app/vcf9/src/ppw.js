@@ -9,11 +9,11 @@
 import { newPlan, storageOf, hostTypeOf, instName, siteAt, site2At, siteName, find, domName, siteServers } from "./design.js";
                                           
                                               
-import { plan } from "./ipplan.js";
+import { plan, netsOfCluster } from "./ipplan.js";
                                                     
 import { objectNames } from "./objects.js";
 import { idOf, IDENTITY } from "./identity.js";
-import { connOf, edgeOf } from "./nsx.js";
+import { connOf, edgeOf, nsxMgrOf } from "./nsx.js";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
 import { readZip, itemText, newItem, writeZip } from "../../studio/src/export/zipedit.js";
 import { xml } from "../../studio/src/export/zip.js";
@@ -75,12 +75,17 @@ export function ppwFields(d        , r        , L           )                   
     const wc = wd.clusters[0];
     put("input_wld_sddc_domain", O.byCluster.get(wc.id)?.domain, "Workload domain name");
     put("input_wld_vc_fqdn", fq("vcenter", wd.id), "Workload domain vCenter FQDN"); put("input_wld_vc_ip", ip("vcenter", wd.id), "Workload domain vCenter IP");
-    if (addr("nsxVip", wd.id)) {
+    const WM = nsxMgrOf(f, wd), wn = (x         ) => domName(f, f.instances.findIndex(i => i.domains.includes(x)), x);
+    put("wld_cl01_nsxt_deployent_type_chosen", WM.mode === "own" ? "Create new NSX Manager instance" : "Join existing NSX Manager instance", "NSX Manager: create new or join existing");
+    put("wld_bf_nsx_join_manager_chosen", WM.mode === "own" ? "Create new NSX Manager Instance" : "Join existing NSX Manager Instance", "NSX Manager: create new or join existing");
+    if (WM.mode !== "own") notes.push(`${wn(wd)} joins ${wn(WM.root)}'s NSX Manager: pick that NSX Manager when you deploy the domain.`);
+    if (WM.mode === "own" && addr("nsxVip", wd.id)) {
       put("input_wld_nsxt_vip_fqdn", fq("nsxVip", wd.id), "Workload domain NSX Manager VIP FQDN"); put("input_wld_nsxt_vip_ip", ip("nsxVip", wd.id), "Workload domain NSX Manager VIP IP");
       ["a", "b", "c"].forEach((x, i) => { put(`input_wld_nsxt_mgr${x}_fqdn`, fq("nsxNode", wd.id, i), `Workload domain NSX Manager ${x.toUpperCase()} FQDN`); put(`input_wld_nsxt_mgr${x}_ip`, ip("nsxNode", wd.id, i), `Workload domain NSX Manager ${x.toUpperCase()} IP`); });
-    } else notes.push("The first workload domain shares an NSX Manager: its NSX fields stay as they are.");
+    }
     cluster("wld", wd, wc, false);
-    const wEdge = wd.clusters.find(c => c.edge); if (wEdge) edge("wld", wEdge);
+    const wEdge = wd.clusters.find(c => c.edge), WC = connOf(f, wd); if (wEdge) edge("wld", wEdge);
+    else if (WC.via) notes.push(`${wn(wd)} uses ${wn(WC.via)}'s Edge clusters: the workbook's Configure Workload Domain Edge section stays empty.`);
     connectivity("wld", wd);
     const more = wlds.length - 1;
     const dn = (x         ) => domName(f, f.instances.findIndex(i => i.domains.includes(x)), x);
@@ -109,7 +114,7 @@ export function ppwFields(d        , r        , L           )                   
     // the cluster's networks by site and rack: the first rack of its first site is "AZ1"; a stretched cluster's second site is "AZ2";
     // more racks with Layer 3 at the leaf go to the workbook's Additional Racks sheet (workload domains only)
     const W = find(d, cl.id) , s1 = siteAt(d, f, W.inst , dm, cl), s2 = cl.stretched ? site2At(d, s1, cl) : "";
-    const at = (kind                 , site        ) => P.nets.filter(n => n.kind === kind && n.key.startsWith(cl.id + ":") && n.site === site);
+    const at = (kind                 , site        ) => netsOfCluster(P.nets, cl.id).filter(n => n.kind === kind && n.site === site);
     const C = O.byCluster.get(cl.id), esx = at("esx", s1)[0], vmo = at("vmotion", s1)[0], vsan = at("vsan", s1)[0], ipst = at("ipstor", s1)[0], tep = at("tep", s1)[0];
     const pr = storageOf(d, cl), arr = d.arrays.find(a => a.id === pr), proto = arr ? arr.protocol : "", nfsPr = !!proto && STORAGE_PROTOCOLS[proto].kind === "nfs";
     const hostsOn = (n          ) => n ? P.addrs.filter(a => a.comp === "esx" && a.owner === cl.id && a.net === n.key) : [];

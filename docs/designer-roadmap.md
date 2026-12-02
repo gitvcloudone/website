@@ -476,6 +476,37 @@ part of ESX names, can change in multi-rack designs.
   the legend; cluster boxes keep their role colours. With one fleet, no fleet colours.
 - Auto placement now fills the first rack of the same instance with room for the whole cluster (not only the last one).
 
+### Step 6, part 12: NSX Manager sharing, Sites and network, subnet sizes (built 2 Dec, from David's review)
+
+- **NSX Manager per workload domain** (`nsxCfg.mgr`, `nsxMgrOf` in `vcf9/src/nsx.ts`): Auto shares the management domain's
+  (VCF 9.1: a workload domain can join the management domain's NSX Manager, or another workload domain's, and share its Edge
+  clusters); "own" adds three appliances, sized for the domain and those that join it; another workload domain's id joins its own.
+  The engine passes `nsx: "shared" | "dedicated" | "join:<id>"` to the shared fleet engine. **Results change**: saved designs on Auto
+  used the old rule (a workload domain had its own NSX Manager unless two or more small ones), so they now count fewer NSX Manager
+  appliances. A note on every shared NSX Manager: its upgrades and patches affect every domain on it.
+- **Connectivity** (`nsxCfg.conn`: centralized, distributed or `via:<domain id>`): its own Edges, or the Edges of any domain on the same
+  NSX Manager. Auto: its own, then the NSX Manager's own domain's, then the others'; a workload domain with no north/south path is a
+  warning, and Edges in a workload domain are always a choice (Fleet design), never Auto.
+- **Management Edges by default**: a new design's management domain, and each added instance's, runs NSX Edges on its first cluster.
+  Saved designs keep what they had.
+- **Outputs**: the document and the NSX connectivity sheet name each domain's NSX Manager and whose Edges it uses; the workbook fill sets
+  "Join existing NSX Manager instance" for a joining workload domain, leaves its NSX fields and (with someone else's Edges) its Edge
+  section empty, with notes. Shared Edges add no Edge networks or BGP rows.
+- **Sites and network**: the Network card's settings (topology, hosts per rack, dedicated Edge racks, one ToR ASN per rack) moved to
+  the top of the Sites card; the Network card is gone. The first NSX ASN and each Tier-0's NSX and ToR ASNs moved to the NSX card;
+  the IP and DNS plan shows BGP read-only. Data is where it was (`d.network`, `plan.asn`, `plan.bgp`), so nothing changes.
+- **Host networks per domain**: ESX management, vMotion, vSAN, host TEP and IP storage are one set per domain at each site, shared by its
+  clusters (a cluster's hosts are always on one network). With Layer 3 at the leaf, one set per rack, and racks a cluster spans share
+  one, with a warning that its VLANs must reach each of them. A stretched cluster's stay unique per site (VCF stretched cluster
+  model). Edge TEP and uplinks stay per Edge cluster. The workbook's Additional Racks sheet is no longer filled. Saved typed or kept
+  values move from the cluster's network to its domain's on load (the first cluster's wins; others are reported as no longer matching).
+- **Subnet sizes**: room for twice today's addresses, kept between the smallest (/27) and largest (/22) sizes, both settable in the IP
+  and DNS plan (`plan.sizes`); never smaller than today's need, with a warning when that's above the largest. Uplinks stay /28 and the
+  distributed transit gateway /24. Broadcom gives no prefix per network (VCF-NET-RCMD-IPA-001 only asks for room to grow); the
+  largest cluster (96 hosts, vSphere 9.0 configuration maximums) fits a /23. **Results change**: planned subnets get bigger and
+  move; typed values stay. The VLAN block is now per domain (its first Edge cluster's networks in the same block).
+- **Drawing**: each rack's ToR pair has two lines to its first cluster only.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

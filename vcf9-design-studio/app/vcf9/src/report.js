@@ -8,7 +8,7 @@ import designer from "../../engine/knowledge/designer.json" with { type: "json" 
                                                              
                                           
 import { fleetName, instName, domName, arrayName, clName, siteTorAsn } from "./design.js";
-import { connOf, edgeOf, connLabel, haLabel, EDGE_SIZES } from "./nsx.js";
+import { connOf, edgeOf, connLabel, haLabel, EDGE_SIZES, nsxMgrOf } from "./nsx.js";
 import { INSTALLER_SOURCE } from "./installer.js";
                                           
                                               
@@ -141,8 +141,10 @@ function identitySection(d        )          {
 function nsxTables(d        ) {
   const doms                        = [], edges                        = [], many = d.fleets.length > 1;
   d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => {
-    const C = connOf(f, dm), nm = `${many ? fleetName(f, fi) + " · " : ""}${domName(f, ii, dm)}`;
-    doms.push([nm, connLabel(C.conn), C.conn === "centralized" ? haLabel(C.tgwHa) : C.conn ? "Distributed" : "", C.ext, C.priv]);
+    const C = connOf(f, dm), M = nsxMgrOf(f, dm), nm = `${many ? fleetName(f, fi) + " · " : ""}${domName(f, ii, dm)}`, dn = (x           ) => domName(f, ii, x);
+    const mgr = dm.kind === "mgmt" ? "Its own" : M.mode === "own" ? "Its own" : `${dn(M.root)}'s`;
+    const conn = C.conn === "centralized" ? (C.via ? `Centralized (${dn(C.via)}'s Edges)` : "Centralized (its own Edges)") : connLabel(C.conn);
+    doms.push([nm, mgr, conn, C.conn === "centralized" ? haLabel(C.tgwHa) : C.conn ? "Distributed" : "", C.ext, C.priv]);
     dm.clusters.forEach((cl, ci) => { if (!cl.edge) return; const E = edgeOf(f, cl), sz = EDGE_SIZES.find(x => x[0] === E.size) [1];
       edges.push([clName(f, fi, ii, dm, ci), nm, E.nodes, sz, haLabel(E.t0)]); });
   })));
@@ -152,7 +154,8 @@ function nsxSection(d        )          {
   const T = nsxTables(d);
   return sec("nsx", "NSX", [
     p("Centralized connectivity reaches the physical network through an NSX Edge cluster's Tier-0 gateway (eBGP with BFD to both top-of-rack switches); distributed connectivity runs the transit gateway on the hosts over a routable VLAN, without Edges, and needs Edges only for stateful north/south services. VCF 9.1 workload connectivity design."),
-    table(["Domain", "Connectivity", "Transit gateway", "External IP block", "Private transit gateway block"], T.doms),
+    p("A workload domain can share the management domain's NSX Manager, or another workload domain's, and use the Edge clusters of any domain on that NSX Manager (VCF 9.1 domain models). Upgrades and patches of a shared NSX Manager affect every domain on it."),
+    table(["Domain", "NSX Manager", "Connectivity", "Transit gateway", "External IP block", "Private transit gateway block"], T.doms),
     ...(T.edges.length ? [table(["Edge cluster", "Domain", "Edge nodes", "Size", "Tier-0"], T.edges, [2]), p("Each Edge node runs on its own host; the Edge VMs are counted in their cluster's management load.")] : [p("No NSX Edge clusters.")]),
   ]);
 }
@@ -167,6 +170,7 @@ function planSection(d        , P         )          {
     table(["Component", "FQDN", "IP"], T.addrs),
     table(["Domain", "Object", "Name", "Note"], T.objs),
     ...(T.bgp.length ? [table(["Tier-0", "NSX ASN", "Peer ASN", "ToR A", "ToR B", "Edge uplinks", "VLANs", "BGP password"], T.bgp)] : []),
+    p("Host networks (ESX management, vMotion, vSAN, host TEP, IP storage) are one set per domain at each site, shared by its clusters, so every cluster's hosts are on one network; with Layer 3 at the leaf, one set per rack, and racks a cluster spans share one. A stretched cluster's are unique per site (VCF 9.1 stretched cluster model). Each subnet has room for twice today's addresses, within the plan's smallest and largest sizes, because VCF can't change an infrastructure subnet's mask later (VCF-NET-RCMD-IPA-001)."),
     p("The gateway is each subnet's first address and the next two are kept for the top-of-rack pair. vMotion, vSAN and TEP addresses are pools VCF assigns from, as is the VCF management services range. Object names follow the Planning and Preparation Workbook's layout: domain, datacenter, cluster, datastore, distributed switch and port group. Every FQDN needs forward (A) and reverse (PTR) records before deployment."),
   ]);
 }
@@ -193,7 +197,7 @@ export function workbookSheets(d        , r        , L           )          {
       { name: "Object names", head: ["Domain", "Object", "Name", "Note"], rows: T.objs },
       ...(T.bgp.length ? [{ name: "BGP", head: ["Tier-0", "NSX ASN", "Peer ASN", "ToR A", "ToR B", "Edge uplinks", "VLANs", "BGP password"], rows: T.bgp }] : []),
     ]; })(plan(d, r, L))),
-    ...((T => [{ name: "NSX connectivity", head: ["Domain", "Connectivity", "Transit gateway", "External IP block", "Private transit gateway block"], rows: T.doms },
+    ...((T => [{ name: "NSX connectivity", head: ["Domain", "NSX Manager", "Connectivity", "Transit gateway", "External IP block", "Private transit gateway block"], rows: T.doms },
       ...(T.edges.length ? [{ name: "NSX Edge clusters", head: ["Edge cluster", "Domain", "Edge nodes", "Size", "Tier-0"], rows: T.edges }] : [])])(nsxTables(d))),
     ...((T => [{ name: "Identity and access", head: ["Setting", "Value"], rows: [...T.main, ...T.glass.map(([k, v]) => [`Break-glass: ${k}`, v])] },
       { name: "Roles", head: ["Group", "Scope", "Access"], rows: T.roles }])(identityTables(d))),
