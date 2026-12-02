@@ -9,6 +9,9 @@ import type { Design } from "./design.ts";
 import { fleetName, instName, domName, arrayName } from "./design.ts";
 import type { Result } from "./engine.ts";
 import type { NetLayout } from "./network.ts";
+import { plan } from "./ipplan.ts";
+import type { PlanOut } from "./ipplan.ts";
+import { newPlan } from "./design.ts";
 import { POLICY_FIELDS } from "./cards/policy.ts";
 
 export const TOOL = "VCF Design Studio";
@@ -80,6 +83,7 @@ export function buildReport(d: Design, r: Result, L: NetLayout, today: string): 
       sec("network", "Physical network", [{ t: "diagram", id: "network", caption: `${L.label}: ${L.racks} racks, ${L.hostsPerRack} hosts per rack at most.` }, p(`${L.label}: ${L.short}. ${L.tradeoff}`),
         table(["Site", "Rack", "Hosts", "Clusters"], racks, [2]),
         p(`Ports on each top-of-rack switch at the busiest rack: ${L.torPorts.map(x => `${x.ports} × ${x.gbps} GbE`).join(", ") || "none"}, plus uplinks.`)]),
+      planSection(d, plan(d, r, L)),
       sec("licensing", "Licensing", [p("VCF is licensed per core, with at least 16 cores counted for each CPU. Each VCF core includes 1 TiB of vSAN raw capacity; raw capacity past that is licensed as vSAN capacity (Broadcom KB 313548)."),
         table(["Fleet", "Hosts", "Physical cores", "VCF cores", "vSAN raw TiB"], lic, [1, 2, 3, 4])]),
       sec("mgmt", "Management appliances", [table(["Cluster", "Appliance", "vCPU", "RAM GB", "Disk GB"], mgmt, [2, 3, 4])]),
@@ -87,6 +91,31 @@ export function buildReport(d: Design, r: Result, L: NetLayout, today: string): 
       sec("sources", "Sources", [list(sources()), p(DISCLAIMER)]),
     ],
   };
+}
+
+const ptr = (ip: string) => /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? `${ip.split(".").reverse().join(".")}.in-addr.arpa` : "";
+/** The IP and DNS plan's tables; a skipped plan keeps every row with blank values for the customer to fill in. */
+function planTables(d: Design, P: PlanOut) {
+  const Q = { ...newPlan(), ...d.plan }, sk = P.skipped;
+  return {
+    prereq: [["DNS servers", sk ? "" : Q.dns], ["NTP servers", sk ? "" : Q.ntp], ["DNS domain", sk ? "" : Q.domain], ["Naming pattern", sk ? "" : Q.pattern]],
+    nets: P.nets.map(n => [n.siteName, n.name, `${n.scope}${n.rack ? ` · ${n.rack}` : ""}${n.stretched ? " (stretched)" : ""}`, n.need, n.vlan ? String(n.vlan) : "", n.cidr, n.gw]),
+    addrs: P.addrs.map(a => [a.component, a.fqdn, a.ip]),
+    dns: P.addrs.filter(a => a.fqdn || sk).filter(a => !a.component.includes(" pool (")).map(a => [a.fqdn, "A", /^\d/.test(a.ip) ? a.ip : "", /^\d/.test(a.ip) ? ptr(a.ip) : ""]),
+    bgp: P.bgp.map(b => [b.t0, sk ? "" : String(b.asn), sk ? "" : String(b.peerAsn), b.torA, b.torB, b.edges.filter(Boolean).join("; "), b.vlans]),
+  };
+}
+function planSection(d: Design, P: PlanOut): Section {
+  const T = planTables(d, P);
+  return sec("ipplan", "IP, VLAN and DNS plan", [
+    ...(P.skipped ? [{ t: "tbd", text: "To be defined: the IP and DNS plan was skipped. The tables list every network, address, DNS name and BGP peer this design needs; fill in the blanks." } as Block]
+      : P.missing.length ? [p(`Still needed before deployment: ${P.missing.join(", ")}.`)] : []),
+    table(["Prerequisite", "Value"], T.prereq),
+    table(["Site", "Network", "Where", "IPs needed", "VLAN", "Subnet", "Gateway"], T.nets, [3]),
+    table(["Component", "FQDN", "IP"], T.addrs),
+    ...(T.bgp.length ? [table(["Tier-0", "NSX ASN", "Peer ASN", "ToR A", "ToR B", "Edge uplinks", "VLANs"], T.bgp)] : []),
+    p("The gateway is each subnet's first address and the next two are kept for the top-of-rack pair. vMotion, vSAN and TEP addresses are pools VCF assigns from. Every FQDN needs forward (A) and reverse (PTR) records before deployment."),
+  ]);
 }
 
 /** The same design as an Excel workbook: one sheet per table. */
@@ -103,6 +132,13 @@ export function workbookSheets(d: Design, r: Result, L: NetLayout): Sheet[] {
     { name: "Racks", head: ["Site", "Rack", "Hosts", "Cluster", "Cluster hosts", "Fault domain", "NICs", "GbE"], rows: L.sites.flatMap(s => s.racks.flatMap(k => k.segs.map(g => [s.name, k.name, k.hosts, g.cluster, g.hosts, g.fd || "", g.nics, g.gbps]))) },
     { name: "Management appliances", head: ["Cluster", "Appliance", "vCPU", "RAM GB", "Disk GB"], rows: cl.flatMap(c => c.mgmt.items.map(i => [c.name, i.name, i.vcpu, i.ram, i.disk])) },
     { name: "Checks", head: ["Level", "Check"], rows: [...r.warnings, ...L.warnings].map(w => [w.lvl === "crit" ? "Must fix" : w.lvl === "warn" ? "Review" : "Note", w.t]) },
+    ...((P => { const T = planTables(d, P); return [
+      { name: "Prerequisites", head: ["Prerequisite", "Value"], rows: T.prereq },
+      { name: "Networks and VLANs", head: ["Site", "Network", "Where", "IPs needed", "VLAN", "Subnet", "Gateway"], rows: T.nets },
+      { name: "IP assignments", head: ["Component", "FQDN", "IP"], rows: T.addrs },
+      { name: "DNS records", head: ["FQDN", "Type", "IP", "PTR"], rows: T.dns },
+      ...(T.bgp.length ? [{ name: "BGP", head: ["Tier-0", "NSX ASN", "Peer ASN", "ToR A", "ToR B", "Edge uplinks", "VLANs"], rows: T.bgp }] : []),
+    ]; })(plan(d, r, L))),
     { name: "Sources", head: ["Source"], rows: sources().map(s => [s]) },
   ];
 }

@@ -11,6 +11,7 @@ import { CARDS, PANELS } from "./cards/index.js";
                                                              
 import { layout, svg as netSvg, PRINT } from "./network.js";
 import { buildReport, workbookSheets } from "./report.js";
+import { plan } from "./ipplan.js";
 import { reportPage } from "./print.js";
 
                                                                                                                                                                        
@@ -72,6 +73,8 @@ function opFor(el                                                            )  
   const id = el.dataset.id, key = el.dataset.key; if (!id || !key) return null;
   const v = valueOf(el); if (v === undefined) return null;
   if (el.dataset.t === "nic") { const [n, g] = String(v).split("x").map(Number); return { op: "update", id, values: { nics: n, nicGbps: g } }; }
+  if (el.dataset.t === "net") return { op: "update", id: "plan", values: { net: { key: el.dataset.net, [el.dataset.f ]: el.value } } };
+  if (el.dataset.t === "bgp") return { op: "update", id: "plan", values: { bgp: { cluster: el.dataset.cl, [el.dataset.f ]: el.value } } };
   if (el.dataset.t === "bool" && key === "supp") return { op: "update", id, values: { supp: v ? {} : null } };
   if (el.dataset.t === "policy" && id === "policy") return v ? { op: "update", id, values: { policy: v } } : null;
   // "set.cpuRatio" -> { set: { cpuRatio: v } }
@@ -145,6 +148,7 @@ function bind() {
     if (b.dataset.remove) { run([{ op: "remove", id: b.dataset.remove }]); return; }
     if (b.dataset.add) {
       const kind = b.dataset.add           ;
+      if (kind === "site"          ) { run([{ op: "add", kind: "site", witness: !!b.dataset.witness }]); return; }
       if (kind === "hostType"          ) { const sel = b.dataset.templateFrom ? ($(b.dataset.templateFrom)                     ).value : undefined; run([{ op: "add", kind: "hostType", template: sel, from: b.dataset.from }]); return; }
       const a = run([{ op: "add", kind, to: b.dataset.to }      ]);
       const id = a.added[0], el = id && document.querySelector(`[data-clrow="${id}"],[data-dom="${id}"],[data-inst="${id}"],[data-fleet="${id}"]`);
@@ -152,6 +156,8 @@ function bind() {
       return;
     }
     const act = b.dataset.act;
+    if (act === "plan:keep") { const P = plan(d, r, layout(d, r)); run([{ op: "update", id: "plan", values: { kept: P.planned } }]); status("Planned values kept: later design changes won't move them."); }
+    if (act === "plan:release") { run([{ op: "update", id: "plan", values: { kept: null } }]); status("The planner updates the values again."); }
     if (act === "project:save") { download(fileName(), JSON.stringify(d, null, 2)); status("Saved the design file."); }
     if (act === "project:open") ($("openfile")                    ).click();
     if (act === "project:new") { history.push(d); d = newDesign(); r = evaluate(d); store(); renderForm(); renderResults(); status("Started a new design. Undo brings the last one back."); }

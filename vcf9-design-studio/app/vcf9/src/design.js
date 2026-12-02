@@ -26,10 +26,12 @@ export const FORMAT_VERSION = 1;
                                                                                                                                           
                                                                                                    
                  
+                                                                            
+                                
  
-                                                                                                                                
-                                                                                              
-                                                                                                                                                                
+                                                                                                                                                                                                                 
+                                                                                                             
+                                                                                                                                                                               
 
                          
                                                                
@@ -46,11 +48,31 @@ export const FORMAT_VERSION = 1;
                    
                                                                                             
                     
+                 
+              
  
                                                                      
-/** twoSites "auto": on when a cluster is stretched */
-                                                                                                                           
-export const newNetwork = ()           => ({ topology: "auto", hostsPerRack: 16, edgeRacks: false, twoSites: "auto" });
+                                                                                          
+export const newNetwork = ()           => ({ topology: "auto", hostsPerRack: 16, edgeRacks: false });
+
+/** A site (data center or location): where fleets, instances, domains and clusters are, with the address block and VLAN range their
+ *  networks come from. code: a short DNS code, used only when the naming pattern has {location}. witness: a third site for vSAN
+ *  witness appliances only. */
+                                                                                                                                       
+export const newSite = (id        , n        )        => ({ id, name: `Site ${n}`, block: "", vlanStart: n * 1000, vlanEnd: n * 1000 + 999, code: "" });
+
+/** The IP, VLAN and DNS plan. skip: left for later (outputs list every row, blank). mode "auto": the planner fills what isn't
+ *  entered; "manual": nothing is filled. nets: what the user typed, by network key; kept: planned values fixed with "Keep these
+ *  values". Names: pattern tokens {customer} {env} {component} {location} {n}, sep between adjacent tokens, digits for {n}. */
+                                                                       
+                        
+                                                                                   
+                                                                                                
+                                                                                                 
+                                                                                                               
+ 
+export const newPlan = ()        => ({ skip: false, mode: "auto", dns: "", ntp: "", domain: "", pattern: "{customer}{env}{component}{n}", sep: "", digits: 1, customer: "", names: {},
+  vlanPerRack: "same", nets: {}, kept: {}, asn: { nsx: 65100, tor: 65000, perRack: true }, bgp: {} });
 
 /** Sizing values a policy carries, with this designer's defaults (General purpose). Same keys and meaning as assets/policies.js. */
 export const POLICY_DEFAULTS = {
@@ -72,7 +94,7 @@ export function newDesign()         {
     format: FORMAT, formatVersion: FORMAT_VERSION, nextId: 1,
     project: { customer: "", notes: "", version: "9.1" },
     policy: generalPolicy(), avgVm: { vcpu: 4, ram: 16, stor: 100 },
-    hostTypes: Object.keys(TEMPLATES).map(k => fromTemplate(k, k)), defaultHost: "M", mgmtRatio: 2, arrays: [], network: newNetwork(),
+    hostTypes: Object.keys(TEMPLATES).map(k => fromTemplate(k, k)), defaultHost: "M", mgmtRatio: 2, arrays: [], network: newNetwork(), sites: [newSite("s1", 1)], plan: newPlan(),
     fleets: [],
   };
   const f = newFleet(d);
@@ -129,3 +151,18 @@ export function storageOf(d        , cl          )         {
   return diskless(hostTypeOf(d, cl)) ? (d.arrays[0] ? d.arrays[0].id : "") : "esa";
 }
 export const arrayName = (a                      ) => (a.name || "").trim() || "External storage";
+
+// ---------- sites ----------
+export const hostSites = (d        ) => d.sites.filter(s => !s.witness);
+const siteOk = (d        , id         ) => !!id && d.sites.some(s => s.id === id && !s.witness);
+/** The site of a fleet, instance, domain or cluster: its own, else its parent's, else the first site. */
+export function siteAt(d        , f        , inst            , dom          , cl           )         {
+  for (const x of [cl, dom, inst, f]) if (x && siteOk(d, x.site)) return x.site ;
+  return (hostSites(d)[0] || d.sites[0]).id;
+}
+/** A stretched cluster's second site: its own choice, else the next host site; "" when the design has only one. */
+export function site2At(d        , first        , cl          )         {
+  if (siteOk(d, cl.site2) && cl.site2 !== first) return cl.site2 ;
+  return hostSites(d).find(s => s.id !== first)?.id || "";
+}
+export const siteName = (d        , id        ) => d.sites.find(s => s.id === id)?.name || "Second site (not defined)";

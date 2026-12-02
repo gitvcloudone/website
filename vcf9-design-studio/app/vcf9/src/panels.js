@@ -3,6 +3,7 @@
                                      
 import { esc, nf } from "./ui.js";
 import { layout, svg, PAGE } from "./network.js";
+import { plan } from "./ipplan.js";
 
 export const summary        = {
   id: "summary",
@@ -86,4 +87,18 @@ export const outputPanel        = {
   render: ({ r }) => `<section class="card" id="p-output"><header><h3>Design output</h3><span class="hint" id="outmsg" role="status"></span></header>
     <div class="row" style="gap:8px;flex-wrap:wrap"><button type="button" data-act="out:docx">Design document (Word)</button><button type="button" data-act="out:pdf">Design document (PDF)</button><button type="button" class="ghost" data-act="out:xlsx">Excel workbook</button><button type="button" class="ghost" data-act="project:save">Design file</button></div>
     ${r.warnings.some(w => w.lvl === "crit") ? `<p class="hint" style="margin:0">The document lists the checks still to fix.</p>` : ""}</section>`,
+};
+
+// IP and DNS plan: networks, every address and name, BGP, and the plan's checks.
+export const planPanel        = {
+  id: "ipplan",
+  render: ({ d, r }) => {
+    const L = layout(d, r), P = plan(d, r, L), named = P.addrs.filter(a => a.fqdn);
+    const blank = (t        ) => t || `<span class="hint">–</span>`;
+    return `<section class="card" id="p-ipplan"><header><h3>IP and DNS plan</h3><span class="hint">${P.skipped ? "skipped: outputs list every row blank" : `${P.nets.filter(n => n.cidr).length} of ${P.nets.length} networks · ${named.length} DNS names`}</span></header>
+      ${P.skipped ? "" : `<details><summary class="hint">Networks</summary><div class="tablewrap"><table><thead><tr><th>Site</th><th>Network</th><th>VLAN</th><th>Subnet</th><th>Gateway</th></tr></thead><tbody>${P.nets.map(n => `<tr><td>${esc(n.siteName)}</td><td>${esc(n.name)}<br><span class="hint">${esc(n.scope)}${n.rack ? ` · ${esc(n.rack)}` : ""}</span></td><td class="n">${blank(n.vlan ? String(n.vlan) : "")}</td><td>${blank(esc(n.cidr))}</td><td>${blank(esc(n.gw))}</td></tr>`).join("")}</tbody></table></div></details>
+      <details><summary class="hint">Addresses and DNS names</summary><div class="tablewrap"><table><thead><tr><th>Component</th><th>FQDN</th><th>IP</th></tr></thead><tbody>${P.addrs.map(a => `<tr><td>${esc(a.component)}</td><td>${blank(esc(a.fqdn))}</td><td>${blank(esc(a.ip))}</td></tr>`).join("")}</tbody></table></div></details>
+      ${P.bgp.length ? `<details><summary class="hint">BGP</summary><div class="tablewrap"><table><thead><tr><th>Tier-0</th><th class="n">NSX ASN</th><th class="n">Peer ASN</th><th>ToR A</th><th>ToR B</th><th>Edge uplinks</th><th>VLANs</th></tr></thead><tbody>${P.bgp.map(b => `<tr><td>${esc(b.t0)}</td><td class="n">${b.asn}</td><td class="n">${b.peerAsn}</td><td>${blank(esc(b.torA))}</td><td>${blank(esc(b.torB))}</td><td>${blank(esc(b.edges.filter(Boolean).join("; ")))}</td><td>${blank(esc(b.vlans))}</td></tr>`).join("")}</tbody></table></div><p class="hint" style="margin:4px 0 0">eBGP with BFD to both top-of-rack switches, one uplink VLAN to each.</p></details>` : ""}
+      <ul class="warns">${P.warnings.map(w => `<li class="${w.lvl}">${esc(w.t)}</li>`).join("") || "<li>No issues found.</li>"}</ul>`}</section>`;
+  },
 };

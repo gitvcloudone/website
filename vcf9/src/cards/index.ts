@@ -7,7 +7,8 @@ import { hardware } from "./hardware.ts";
 import { fleetCard } from "./fleet.ts";
 import { storage } from "./storage.ts";
 import { network } from "./network.ts";
-import { summary, clusterTable, licensing, checksPanel, networkPanel, outputPanel } from "../panels.ts";
+import { ipplan } from "./ipplan.ts";
+import { summary, clusterTable, licensing, checksPanel, networkPanel, outputPanel, planPanel } from "../panels.ts";
 
-export const CARDS: Card[] = [project, hardware, storage, policy, fleetCard, network];
-export const PANELS: Panel[] = [summary, outputPanel, networkPanel, clusterTable, licensing, checksPanel];
+export const CARDS: Card[] = [project, hardware, storage, policy, fleetCard, network, ipplan];
+export const PANELS: Panel[] = [summary, outputPanel, networkPanel, planPanel, clusterTable, licensing, checksPanel];

@@ -6,13 +6,14 @@
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
                                                          
                                                     
+import { walk, siteAt, site2At, hostSites, domName, fleetName } from "./design.js";
                                           
 
 export const PHYS = designer.tables.physicalNetwork.data;
                                            
                                                                                                             
                                                                                                 
-                                                     
+                                                                 
                             
                                                                                                      
                                                                                                             
@@ -27,11 +28,18 @@ export const PHYS = designer.tables.physicalNetwork.data;
  *  cluster puts half its hosts in each site; the rest fill racks in order, so a cluster can span racks. */
 export function layout(d        , r        )            {
   const N = d.network, per = Math.max(2, N.hostsPerRack), cs = r.clusters;
-  const two = N.twoSites === "on" || (N.twoSites === "auto" && cs.some(c => c.stretched));
-  const sites         = two ? [{ name: "Site A", racks: [] }, { name: "Site B", racks: [] }] : [{ name: "", racks: [] }];
+  // where each cluster is: its site (inherited from domain, instance, fleet) and a stretched cluster's second site
+  const at = new Map(walk(d).map(w => { const s1 = siteAt(d, w.fleet, w.inst, w.dom, w.cl); return [w.cl.id, { s1, s2: w.cl.stretched ? site2At(d, s1, w.cl) || "_2" : "" }]; }));
+  const used = new Set([...at.values()].flatMap(x => [x.s1, x.s2]).filter(Boolean));
+  const defs = [...hostSites(d).filter(x => used.has(x.id)), ...(used.has("_2") ? [{ id: "_2", name: "Second site (not defined)" }] : [])];
+  const multi = defs.length > 1, letter = (i        ) => String.fromCharCode(65 + i);
+  const sites         = defs.map(x => ({ id: x.id, name: multi ? x.name : "", racks: [] }));
+  const siteOf = (id        ) => sites.find(x => x.id === id) || sites[0];
+  const two = cs.some(c => c.stretched);
   const nicOf = (id        ) => { const h = d.hostTypes.find(x => x.id === id); return h ? { nics: h.nics, gbps: h.nicGbps } : { nics: 2, gbps: 25 }; };
   const edgeOf = (id        ) => { for (const f of d.fleets) for (const i of f.instances) for (const dm of i.domains) for (const c of dm.clusters) if (c.id === id) return !!c.edge; return false; };
-  const newRack = (s      , edge = false) => { const k       = { name: `${s.name ? s.name.slice(-1) + "-" : ""}Rack ${s.racks.length + 1}`, segs: [], edge, hosts: 0 }; s.racks.push(k); return k; };
+  const pre = (s      ) => multi ? `${letter(sites.indexOf(s))}-` : "";
+  const newRack = (s      , edge = false) => { const k       = { name: `${pre(s)}Rack ${s.racks.length + 1}`, segs: [], edge, hosts: 0 }; s.racks.push(k); return k; };
   const open = (s      ) => { const k = s.racks.filter(x => !x.edge).pop(); return k && !k.own && k.hosts < per ? k : null; };
   // fill: hosts of one cluster into a site, continuing the last open rack
   const fill = (s      , seg                    , n        , fresh = false) => {
@@ -41,18 +49,19 @@ export function layout(d        , r        )            {
   const order = [...cs.filter(c => c.kind === "mgmt"), ...cs.filter(c => c.kind !== "mgmt")];
   const edges            = [];
   for (const c of order) {
-    const nic = nicOf(c.hostTypeId), kind       = edgeOf(c.id) ? "edge" : c.kind, base = { cluster: c.name, kind, ...nic };
+    const nic = nicOf(c.hostTypeId), kind       = edgeOf(c.id) ? "edge" : c.kind, base = { cluster: c.name, kind, ...nic }, p = at.get(c.id) , S1 = siteOf(p.s1);
     if (kind === "edge" && N.edgeRacks) { edges.push(c); continue; }
-    if (c.stretched && two) { fill(sites[0], base, Math.ceil(c.hosts / 2)); fill(sites[1], base, Math.floor(c.hosts / 2)); continue; }
+    if (c.stretched) { fill(S1, base, Math.ceil(c.hosts / 2)); fill(siteOf(p.s2), base, Math.floor(c.hosts / 2)); continue; }
     // a fault domain is a rack (or more) of its own
-    if (c.fd >= 3) { const each = Math.floor(c.hosts / c.fd); for (let i = 0; i < c.fd; i++) { const n0 = sites[0].racks.length; fill(sites[0], { ...base, fd: i + 1 }, each + (i < c.hosts % c.fd ? 1 : 0), true); sites[0].racks.slice(n0).forEach(k => { k.own = true; }); } continue; }
-    fill(sites[0], base, c.hosts);
+    if (c.fd >= 3) { const each = Math.floor(c.hosts / c.fd); for (let i = 0; i < c.fd; i++) { const n0 = S1.racks.length; fill(S1, { ...base, fd: i + 1 }, each + (i < c.hosts % c.fd ? 1 : 0), true); S1.racks.slice(n0).forEach(k => { k.own = true; }); } continue; }
+    fill(S1, base, c.hosts);
   }
   // dedicated NSX Edge racks, after the others
-  const edgeRack = (st      ) => { const k = newRack(st, true); k.name = `${st.name ? st.name.slice(-1) + "-" : ""}Edge rack ${st.racks.filter(x => x.edge).length}`; return k; };
+  const edgeRack = (st      ) => { const k = newRack(st, true); k.name = `${pre(st)}Edge rack ${st.racks.filter(x => x.edge).length}`; return k; };
   for (const c of edges) {
-    let left = c.hosts, k = edgeRack(sites[0]);
-    while (left > 0) { if (k.hosts >= per) k = edgeRack(sites[0]); const m = Math.min(left, per - k.hosts); k.segs.push({ cluster: c.name, hosts: m, kind: "edge", ...nicOf(c.hostTypeId) }); k.hosts += m; left -= m; }
+    const S1 = siteOf(at.get(c.id) .s1);
+    let left = c.hosts, k = edgeRack(S1);
+    while (left > 0) { if (k.hosts >= per) k = edgeRack(S1); const m = Math.min(left, per - k.hosts); k.segs.push({ cluster: c.name, hosts: m, kind: "edge", ...nicOf(c.hostTypeId) }); k.hosts += m; left -= m; }
   }
   const racks = sites.reduce((a, s) => a + s.racks.length, 0);
   const auto = N.topology === "auto", topology = (auto ? (racks <= 1 ? "single" : "l3") : N.topology)                         ;
@@ -70,7 +79,16 @@ export function layout(d        , r        )            {
   if (N.edgeRacks && !edges.length) w.push({ lvl: "warn", t: "Dedicated NSX Edge racks are on, but no cluster runs NSX Edges. Tick \"Runs NSX Edges\" on the Edge cluster in VCF fleet design." });
   if (edges.length || cs.some(c => edgeOf(c.id))) w.push({ lvl: "info", t: `NSX Edge cluster hosts must be within ${PHYS.latencyMs.edgeCluster} ms of each other, and Edge TEP switch ports need an MTU of at least ${PHYS.mtu.hostTep} (${src}).` });
   if (two) w.push({ lvl: "info", t: `Two sites: hosts of one cluster within ${PHYS.latencyMs.cluster} ms round trip, the witness within ${PHYS.latencyMs.witness} ms (MTU ${PHYS.mtu.witness} is enough for witness traffic). Stretched VLANs need a highly available gateway (VRRP or similar) and the same MTU end to end (${src}).` });
-  if (N.twoSites === "on" && !cs.some(c => c.stretched)) w.push({ lvl: "info", t: "Two sites is on, but no cluster is stretched: Site B has no hosts. Stretch a vSAN cluster in VCF fleet design, or turn two sites off." });
+  if (used.has("_2")) w.push({ lvl: "crit", t: "A stretched cluster needs a second site: add one in the Network card." });
+  // a workload domain (or a cluster) at another site than its instance's management domain: VCF 9.1 latency limits
+  for (const f of d.fleets) f.instances.forEach((inst, ii) => {
+    const m = siteAt(d, f, inst, inst.domains[0]);
+    for (const dm of inst.domains) {
+      const ss = new Set(dm.clusters.map(c => at.get(c.id) .s1));
+      if (dm.kind === "wld" && [...ss].some(x => x !== m)) w.push({ lvl: "info", t: `${fleetName(f, d.fleets.indexOf(f))} · ${domName(f, ii, dm)} is at another site than its management domain: keep them within ${PHYS.latencyMs.workloadDomain} ms round trip (its vCenter and NSX Manager run in the management domain) (${src}).` });
+      else if (ss.size > 1) w.push({ lvl: "info", t: `${domName(f, ii, dm)} has clusters at more than one site: keep them within ${PHYS.latencyMs.workloadDomain} ms round trip (${src}).` });
+    }
+  });
   w.push({ lvl: "info", t: `Switch ports: each host connects to two top-of-rack switches at its NIC speed, with independent uplinks (no LACP by default). Host and Edge TEP ports need an MTU of at least ${PHYS.mtu.hostTep}; ${PHYS.mtu.recommended} is recommended (${src}).` });
   return { topology, auto, label: T.label, short: T.short, tradeoff: T.tradeoff, sites, witness: r.witnesses.map(x => x.cluster), spines: topology === "single" ? 0 : 2, racks, hostsPerRack: per, edgeRacks: N.edgeRacks, spans,
     torPorts: [...busiest].sort((a, b) => a[0] - b[0]).map(([gbps, ports]) => ({ gbps, ports })), warnings: w };

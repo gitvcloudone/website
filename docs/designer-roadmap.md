@@ -18,7 +18,7 @@ every change, and merge only when David says so.
 | 3 | Sizing policies (shared engine) | EVS, VMC, VCF | Part 1 done 1 Dec: built-ins, library, import/export, global policy. Part 2 (EVS) done 1 Dec: policies per fleet, domain and cluster. Next: per-cluster vSAN override, VMC (SDDC, cluster) |
 | 4 | Deployment workbook (IP plan, DNS, routing) | EVS | Planned |
 | 5 | Disaster recovery | EVS | Later; step 2 must leave room for it |
-| 6 | VCF Design Studio (VCF 9.1) from the EVS components | VCF | Parts 1 to 3 built 2 Dec on branch vcf9-design-studio (page, cards, design file, operations, Hardware, Sizing policy, Fleet design; Storage, Licensing; Network, design document, workbook). Next: identity and access, NSX, IP plan, then the AI-assist card |
+| 6 | VCF Design Studio (VCF 9.1) from the EVS components | VCF | Parts 1 to 3 built 2 Dec on branch vcf9-design-studio (page, cards, design file, operations, Hardware, Sizing policy, Fleet design; Storage, Licensing; Network, design document, workbook). IP and DNS plan built 2 Dec (sites, placement, planner). Next: identity and access, NSX, then the AI-assist card |
 
 Each step: its own pull request, tests (saved sizings keep their numbers), a browser check at desktop and phone width,
 Excel, Word and PDF export checks, change logs and docs updated, screenshots to David before merging.
@@ -336,6 +336,25 @@ Checks come from Broadcom's VCF 9.1 Physical Data Center Network Design (knowled
 to the plan: VCF 9.1 describes Layer 2 campus, Layer 3 leaf/spine and BGP-EVPN fabrics without naming one as recommended (the 5.2
 guide did). Design output: one content model (`vcf9/src/report.ts`) rendered as Word and PDF by the guided app's exporters
 (`studio/src/export`, now also built into this app), and an Excel workbook; SVG and PNG of the network.
+
+### Step 6, part 4: IP, VLAN and DNS plan (agreed and built 2 Dec)
+
+- **Sites** are defined in the Network card (name, address block, VLAN range; a DNS code only when the naming pattern has
+  {location}; witness sites for vSAN witnesses). Fleets, instances, domains and clusters pick a site, each using its parent's unless
+  set; a stretched cluster picks a second site. A workload domain can be at another site than its management domain (100 ms, VCF 9.1).
+- **Networks** (`vcf9/src/ipplan.ts`): VM management per instance (with its management domain, shared across sites when stretched);
+  per cluster and site (per rack with Layer 3 at the leaf): ESX management, vMotion, vSAN, host TEP, IP storage; per Edge cluster:
+  Edge TEP and two uplinks (/28, ToR A and B). Stretched clusters' host networks are unique per site (VCF 9.1 stretched cluster
+  model). Each domain gets one aligned chunk of its site's block; subnets sized for twice today's addresses, /29 at least.
+- **VLANs**: per site from its range, VM management first, then a block of ten per cluster in a fixed order; the same IDs in every
+  rack by default (unique per rack as an option); typed or kept VLANs anchor their cluster's block.
+- **Addresses**: .1 gateway, .2 and .3 the top-of-rack pair; appliances (the VCF 9.1 FQDN and IP list) and Edge node management on VM
+  management, one per ESX host, pools for vMotion, vSAN and TEPs. **Names** from a pattern with {customer} {env} {component}
+  {location} {n}, a separator, digits and editable short names; checks for duplicates, length and .local.
+- **BGP**: per Edge cluster a Tier-0, an NSX ASN and a top-of-rack ASN (per rack with Layer 3), peers on the uplinks, BFD; editable.
+- **Modes**: Plan it for me, or I'll enter it; typed values always stay; "Keep these values" fixes planned ones (a change of racks or
+  sites says when kept values no longer match). **Skip for now**: the design document marks the section To be defined and the
+  workbook keeps every row (Prerequisites, Networks and VLANs, IP assignments, DNS records with PTR, BGP) with blank values.
 
 ## Proposed, not yet decided
 

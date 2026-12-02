@@ -112,6 +112,14 @@ function storageChecks(d        , c              , nm        , T        , cl    
   if (cl.supp && cl.storage === cl.supp.array) w.push({ lvl: "info", t: `${nm}: the supplemental datastore is on the same storage system as its principal storage.` });
 }
 
+/** A workload domain's own NSX Manager: one each, except when an instance has two or more workload domains under 16 hosts each,
+ *  where the later ones share the first one's (an NSX Manager serves several workload domains). */
+export function nsxDedicated(inst                        , dom         ) {
+  if (dom.kind !== "wld") return false;
+  const wlds = inst.domains.filter(x => x.kind === "wld"), small = wlds.length >= 2 && wlds.every(x => x.clusters.reduce((a, c) => a + c.hosts, 0) < 16);
+  return !(small && wlds.indexOf(dom) > 0);
+}
+
 /** prev: the previous pass's Auto profiles (by fleet id) and VMs that fit (by domain id) */
                                                                                        
 export function evaluate(d        , prev       )         {
@@ -128,9 +136,8 @@ export function evaluate(d        , prev       )         {
     const topo           = { instances: f.instances.map((inst, ii) => {
       const mkDom = (dom         )         => {
         const hosts = dom.clusters.reduce((a, c) => a + c.hosts, 0), vms = (prev && prev.vms[dom.id]) || 0;
-        const wlds = inst.domains.filter(x => x.kind === "wld"), small = wlds.length >= 2 && wlds.every(x => x.clusters.reduce((a, c) => a + c.hosts, 0) < 16);
         return { id: dom.id, name: `${fname} · ${domName(f, ii, dom)}`, kind: dom.kind, vcSize: vcSizeFor(hosts, vms),
-          nsx: dom.kind === "wld" && !(small && wlds.indexOf(dom) > 0) ? "dedicated" : "shared", nsxSize: hosts > 128 ? "large" : "medium", nsxNodes: 3, edges: [],
+          nsx: nsxDedicated(inst, dom) ? "dedicated" : "shared", nsxSize: hosts > 128 ? "large" : "medium", nsxNodes: 3, edges: [],
           clusters: dom.clusters.map((cl, ci) => {
             const at = policyAt(d, f, dom, cl), v = vals(at.pol), h = hostTypeOf(d, cl), pr = storageOf(d, cl);
             const arr = d.arrays.find(a => a.id === pr), vs = pr === "esa" || pr === "osa", st = vs && !!cl.stretched, fd = vs && !st && (cl.fd || 0) >= 3 ? cl.fd  : 0;
