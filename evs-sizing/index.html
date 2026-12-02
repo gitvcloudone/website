@@ -459,6 +459,13 @@ h3.sub { margin: 6px 0 0; font-size: 14px; }
 #diagov .vp.drag { cursor: grabbing; }
 #diagov .vp svg { max-width: none !important; }
 tr.flash td { background: var(--accent-soft); transition: background .6s; }
+/* topology links to the fleet card: pointer and an outline on hover or keyboard focus; the target flashes once */
+svg .tgo { cursor: pointer; outline: none; }
+svg .tgo:hover > rect:first-of-type, svg .tgo:focus > rect:first-of-type { stroke: var(--accent); stroke-width: 2.2px; }
+svg .tgo:hover > text:first-of-type, svg .tgo:focus > text:first-of-type { text-decoration: underline; }
+#azsel .fleetb, #azsel [data-env], #azsel [data-clrow], #azsel [data-edgecc] { scroll-margin-top: 84px; }
+#azsel .lflash { animation: lflash 1.8s ease-out; border-radius: 8px; }
+@keyframes lflash { 0% { box-shadow: 0 0 0 3px var(--accent); background: var(--accent-soft); } 70% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 0 transparent; } }
 .tsel { display: grid; grid-template-columns: minmax(110px, 160px) minmax(0, 1fr); gap: 6px 12px; align-items: start; padding: 8px 0; border-top: 1px solid var(--line); }
 .tsel .nm b { display: block; } .tsel .nm span { font-size: 12px; color: var(--muted); }
 .tdd { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; background: var(--panel); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
@@ -2741,7 +2748,7 @@ function recalc() {
 
   <section class="card">
     <header><h3>Topology</h3><div class="row" style="gap:6px"><button type="button" class="ghost" id="expand">Expand</button><button type="button" class="ghost" id="dlsvg">Download SVG</button><button type="button" class="ghost" id="dlpng">Download PNG</button></div></header>
-    <div id="diagram" title="Click to enlarge; click a cluster to find it in the table"></div>
+    <div id="diagram" title="Click a fleet, domain, cluster or Edge cluster to find it in VCF fleet design; click elsewhere to enlarge"></div>
     <p class="hint" style="margin:0">Click a cluster to find it in the table below.</p>
   </section>
 
@@ -2803,7 +2810,7 @@ ${RPT ? recCard(RPT.rankOptions(size, HOSTS, S, groups, offeredHere)) : ""}
   $("dlsvg").addEventListener("click", () => downloadDiagram("svg"));
   $("dlpng").addEventListener("click", () => downloadDiagram("png"));
   $("expand").addEventListener("click", openOv);
-  $("diagram").addEventListener("click", e => { const t = e.target.closest("[data-cl]"); if (t) goCluster(t); else openOv(); });
+  $("diagram").addEventListener("click", e => { const t = e.target.closest("[data-goto]"); if (t) goFleet(t.dataset.goto); else openOv(); });
   drawPanelDiagram();
   if (ov.open) drawOv();
 }
@@ -3007,7 +3014,7 @@ function recalcHosts() {
 
   <section class="card">
     <header><h3>Topology</h3><div class="row" style="gap:6px"><button type="button" class="ghost" id="expand">Expand</button><button type="button" class="ghost" id="dlsvg">Download SVG</button><button type="button" class="ghost" id="dlpng">Download PNG</button></div></header>
-    <div id="diagram" title="Click to enlarge; click a cluster to find it in the table"></div>
+    <div id="diagram" title="Click a fleet, domain, cluster or Edge cluster to find it in VCF fleet design; click elsewhere to enlarge"></div>
   </section>
 
   <section class="card">
@@ -3033,7 +3040,7 @@ function recalcHosts() {
   $("dlsvg").addEventListener("click", () => downloadDiagram("svg"));
   $("dlpng").addEventListener("click", () => downloadDiagram("png"));
   $("expand").addEventListener("click", openOv);
-  $("diagram").addEventListener("click", e => { const t = e.target.closest("[data-cl]"); if (t) goCluster(t); else openOv(); });
+  $("diagram").addEventListener("click", e => { const t = e.target.closest("[data-goto]"); if (t) goFleet(t.dataset.goto); else openOv(); });
   drawPanelDiagram();
   if (ov.open) drawOv();
 }
@@ -3169,13 +3176,13 @@ function renderAzSel(r) {
       <label class="cc"><span>Sizing policy</span>${polSelect(`data-poldom="${k}"`, dpol, din, `${nm.full} sizing policy`)}</label>
       ${k > 1 ? `<label class="cc"><span>Role</span><select data-role="${k}" class="${roleV ? "ovr" : ""}" aria-label="${esc(nm.full)} role"><option value="" ${!roleV ? "selected" : ""}>Default (${dn})</option><option value="wld" ${roleV === "wld" ? "selected" : ""}>Workload domain</option><option value="instance" ${roleV === "instance" ? "selected" : ""}>Additional instance</option><option value="fleet" ${roleV === "fleet" ? "selected" : ""}>New fleet</option></select></label>` : ""}
       ${(() => { const o = (S.envEdges || {})[String(k)] || {};
-        return `<label class="cc"><span>Edge pairs</span><input type="number" data-epairs="${k}" class="sth${o.pairs !== undefined && o.pairs !== "" ? " ovr" : ""}" min="0" max="10" step="1" value="${o.pairs !== undefined ? o.pairs : ""}" placeholder="${nf(+S.edgePairs || 0)}" style="width:52px" aria-label="${esc(nm.full)} NSX Edge pairs"></label>
+        return `<label class="cc" data-edgecc="${k}"><span>Edge pairs</span><input type="number" data-epairs="${k}" class="sth${o.pairs !== undefined && o.pairs !== "" ? " ovr" : ""}" min="0" max="10" step="1" value="${o.pairs !== undefined ? o.pairs : ""}" placeholder="${nf(+S.edgePairs || 0)}" style="width:52px" aria-label="${esc(nm.full)} NSX Edge pairs"></label>
         <label class="cc"><span>Edge size</span><select data-esize="${k}" class="${o.size ? "ovr" : ""}" aria-label="${esc(nm.full)} Edge size"><option value="" ${!o.size ? "selected" : ""}>Default (${EDGE_NAME[edgesOf({ ...S, envEdges: {} }, k).size]})</option>${Object.keys(EDGE_SIZES).map(z => `<option value="${z}" ${o.size === z ? "selected" : ""}>${EDGE_NAME[z]}</option>`).join("")}</select></label>`; })()}
       ${n > 1 && !(k === 1) ? `<button type="button" class="link" data-envdel="${k}">Remove</button>` : ""}</div></div>`;
     // host-based: this environment's clusters and their hosts
     const lay = hb ? `<div class="cl">${(L[k - 1] || []).map((v, j) => `<label>${CN(k, j + 1)}<span class="row" style="gap:4px"><input type="number" min="1" max="${SDDC_MAX_CLUSTER}" step="1" value="${v}" data-hb="${k - 1}:${j}" aria-label="${CN(k, j + 1)} hosts">${(L[k - 1] || []).length > 1 || n === 1 ? `<button type="button" class="link" data-hbrm="${k - 1}:${j}" aria-label="Remove ${CN(k, j + 1)}">×</button>` : ""}</span></label>`).join("")}
       ${(L[k - 1] || []).length < S.maxClusters && envHosts(k) < max ? `<button type="button" class="ghost" data-hbadd="${k - 1}">+ Cluster</button>` : `<span class="hint">${envHosts(k) >= max ? `${nf(max)} of ${nf(max)} hosts` : ""}</span>`}</div>` : "";
-    return `<div class="envb ${roleOf(S, k) === "wld" ? "dwld" : "dmgmt"}">${head}${lay}${x ? advClusters(r, k, x, budget, dh) : ""}</div>`;
+    return `<div class="envb ${roleOf(S, k) === "wld" ? "dwld" : "dmgmt"}" data-env="${k}">${head}${lay}${x ? advClusters(r, k, x, budget, dh) : ""}</div>`;
   };
   const fleets = fleetEnvs(n);
   const block = (ks, fi) => {
@@ -3336,7 +3343,7 @@ function advClusters(r, k, x, budget, dh) {
   const cc = (lab, html) => html && html !== "<span></span>" ? `<label class="cc"><span>${lab}</span>${html}</label>` : "";
   return `<div class="strun advl">` + nums.map(c => {
     const cl = x.clusters[c - 1];
-    if (!cl) return `<div class="advr"><div class="cn"><b>${CN(k, c)}</b> · <span class="hint" style="color:var(--warn)">not in the current plan</span> <button type="button" class="link" data-stclr="${k}:${c}">Clear</button></div><div class="cs">${cc("Host type", hostSel(c))}${cc("Sizing policy", polCell(c, null))}</div></div>`;
+    if (!cl) return `<div class="advr" data-clrow="${k}:${c}"><div class="cn"><b>${CN(k, c)}</b> · <span class="hint" style="color:var(--warn)">not in the current plan</span> <button type="button" class="link" data-stclr="${k}:${c}">Clear</button></div><div class="cs">${cc("Host type", hostSel(c))}${cc("Sizing policy", polCell(c, null))}</div></div>`;
     const c1 = c === 1, on = c1 && x.stretched || cl.stretched, pick = sel.includes(c);
     const what = hb ? `${nf(cl.vms)} VMs` : c1 ? (x.appliance === "wld" ? "workloads + NSX Edges" : cl.role === "mgmt" ? "management" : "management + workloads") : esc(cl.groups.join(", ") || "workload");
     const sz = `${nf(cl.total)} hosts${cl.stretched ? ` (${nf(cl.total / 2)} | ${nf(cl.total / 2)})` : ""}${cl.setHosts ? (cl.total > cl.setHosts ? `, set ${cl.setHosts}, needs ${cl.total}` : ", set") : ""} · ${cl.atMin ? "minimum" : (cl.limiter === "RAM" ? "memory" : cl.limiter === "VMs" ? "VMs per host" : (cl.limiter || "").toLowerCase())}`;
@@ -3345,7 +3352,7 @@ function advClusters(r, k, x, budget, dh) {
     const tierBox = !S.tierOn ? "" : th && th.diskless ? `<br><span class="hint">no local NVMe: no memory tiering</span>`
       : `<br><label class="tiercl"${tm !== "allowed" ? ` title="${tm === "off" ? "Off" : "On"} in the ${esc(cl.policy ? cl.policy.name : S.policyName || "current")} policy"` : ""}><input type="checkbox" data-tiercl="${k}:${c}" ${(tm === "on" || (tm !== "off" && tv.includes(c))) ? "checked" : ""} ${tm !== "allowed" ? "disabled" : ""}> NVMe memory tiering${tm === "off" ? " (off in its policy)" : tm === "on" ? " (on in its policy)" : ""}</label>`;
     const below = cl.protBelow ? `<br><span class="pill warn" title="The policy asks for ${esc(cl.protBelow)}, which needs ${cl.protNeeds} or more hosts">Below policy: ${esc(cl.prot)}</span>` : "";
-    return `<div class="advr"><div class="cn"><b>${CN(k, c)}</b> · ${sz} · <span class="hint">${what}</span>${below.replace("<br>", " ")}</div>
+    return `<div class="advr" data-clrow="${k}:${c}"><div class="cn"><b>${CN(k, c)}</b> · ${sz} · <span class="hint">${what}</span>${below.replace("<br>", " ")}</div>
       <div class="cs">${cc("Host type", hostSel(c))}${cc("Sizing policy", polCell(c, cl))}${exC ? cc("External storage", extCell(c)) : ""}${hb ? "" : cc("Hosts", sgField(c))}${tierBox ? `<span class="cc">${tierBox.replace("<br>", "")}</span>` : ""}</div></div>`;
   }).join("") + `</div>`;
 }
@@ -3467,6 +3474,8 @@ function domainApps(r, i) {
 // and its workload domains, with their clusters and a dashed card for each NSX Edge pair. opts.only: one environment (the report's
 // figures, under its fleet's title); opts.rows [from, to): only those rows of cluster cards.
 function diagramSvg(r, width, opts = {}) {
+  // on the page, fleets, domains, clusters and Edge clusters are links to their place in the VCF fleet design card (goFleet)
+  const go = (to, label) => opts.print ? "" : ` data-goto="${to}" class="tgo" tabindex="0" role="link" aria-label="${esc(label)}: show in VCF fleet design"`;
   const C = chartColors(opts.print);
   const F = "IBM Plex Sans, Segoe UI, Arial, sans-serif", M = "IBM Plex Mono, Menlo, monospace";
   const W = Math.max(380, Math.round(width || 660)), PAD = 10, TW = 158, TH = 96, GAP = 8, ET = 150;
@@ -3508,20 +3517,20 @@ function diagramSvg(r, width, opts = {}) {
       tops[i + 1] = top + 16;
       const gm = gmText(x);
       const head = `${wld ? "workload domain" : x.appliance === "first" ? "management domain · fleet services" : "management domain · additional instance"} · vCenter ${ap.vc || "–"} · NSX ${ap.nsx || "–"}${ap.where ? ` ${ap.where}` : ""}${gm ? ` · ${gm}` : ""} · ${x.total} hosts`;
-      body.push(box(DX, top, DW, sh, { rx: 6, fill: C.bg, stroke: C.line }), `<rect x="${DX}" y="${top}" width="4" height="${sh}" rx="2" fill="${roleCol(x)}"/>`,
+      body.push(`<g${go(`env:${i + 1}`, nm.full)}>`, box(DX, top, DW, sh, { rx: 6, fill: C.bg, stroke: C.line }), `<rect x="${DX}" y="${top}" width="4" height="${sh}" rx="2" fill="${roleCol(x)}"/>`,
         txt(DX + 12, top + 18, `${nm.name} · EVS environment ${i + 1} · VPC ${i + 1}${sddcRegName(x) ? ` · ${sddcRegName(x)}` : ""}${r0 > 0 ? " (continued)" : ""}`, { bold: true, size: 12.5 }),
-        txt(DX + 12, top + 33, cut(head, Math.floor((DW - 24) / 5.5)), { size: 10, fill: C.muted }));
+        txt(DX + 12, top + 33, cut(head, Math.floor((DW - 24) / 5.5)), { size: 10, fill: C.muted }), `</g>`);
       keep.forEach((q, n) => {
         const cx = DX + 12 + (n % perRow) * (TW + GAP), cy = top + 42 + Math.floor(n / perRow) * (TH + GAP);
         if (q.edge !== undefined) {
-          body.push(box(cx, cy, TW, 62, { fill: C.panel, stroke: C.muted, dash: "4 3" }), txt(cx + 8, cy + 16, `${nm.pre}-ec-${String.fromCharCode(97 + q.edge)}`, { mono: true, bold: true, size: 11 }),
-            txt(cx + 8, cy + 32, `NSX Edge · 2 × ${EDGE_NAME[e.size].toLowerCase()}${x.rtep ? " · RTEP" : ""}`, { size: 9.5, fill: C.muted }), txt(cx + 8, cy + 46, `active/standby · on ${nm.pre}-cl01`, { size: 9.5, fill: C.muted }));
+          body.push(`<g${go(`edge:${i + 1}`, `${nm.pre}-ec-${String.fromCharCode(97 + q.edge)}`)}>`, box(cx, cy, TW, 62, { fill: C.panel, stroke: C.muted, dash: "4 3" }), txt(cx + 8, cy + 16, `${nm.pre}-ec-${String.fromCharCode(97 + q.edge)}`, { mono: true, bold: true, size: 11 }),
+            txt(cx + 8, cy + 32, `NSX Edge · 2 × ${EDGE_NAME[e.size].toLowerCase()}${x.rtep ? " · RTEP" : ""}`, { size: 9.5, fill: C.muted }), txt(cx + 8, cy + 46, `active/standby · on ${nm.pre}-cl01`, { size: 9.5, fill: C.muted }), `</g>`);
           return;
         }
         const c = q.c, k = q.k, c1 = k === 0, mg = c.role === "mgmt";
         const name = `${nm.pre}-cl${String(k + 1).padStart(2, "0")}`, tag = mg ? "mgmt" : c1 && !wld && c.role === "shared" ? "mgmt + wl" : c.dr ? "DR replica" : c.own ? "own" : "";
         const hh = hostById(c.hostId || r.host.id), what = c.groups.length ? c.groups.join(", ") : mg ? "management appliances" : "";
-        body.push(`<g data-cl="${i + 1}-${k + 1}"><title>${esc(`${EN(i + 1)} ${name}: ${c.total} hosts, ${c.prot}, limited by ${c.limiter}${c.groups.length ? ". Groups: " + c.groups.join(", ") : ""}`)}</title>`,
+        body.push(`<g data-cl="${i + 1}-${k + 1}"${go(`cl:${i + 1}:${k + 1}`, name)}><title>${esc(`${EN(i + 1)} ${name}: ${c.total} hosts, ${c.prot}, limited by ${c.limiter}${c.groups.length ? ". Groups: " + c.groups.join(", ") : ""}${opts.print ? "" : ". Click to show in VCF fleet design"}`)}</title>`,
           box(cx, cy, TW, TH, { fill: mg ? C.warnSoft : C.panel, stroke: c.total > S.maxCluster ? C.crit : c.dr ? C.muted : roleCol(x), dash: c.dr ? "4 3" : "" }),
           txt(cx + 8, cy + 15, name, { mono: true, bold: true, size: 11 }), tag ? txt(cx + TW - 8, cy + 15, tag, { anchor: "end", size: 9, fill: mg ? C.warn : C.muted }) : "",
           txt(cx + 8, cy + 28, cut(`${hh ? hh.id : ""}${what ? " · " + what : ""}`, 28), { size: 9.5, fill: C.muted }),
@@ -3545,7 +3554,7 @@ function diagramSvg(r, width, opts = {}) {
     }
     const fh = yy - fTop + 4;
     out.push(box(FX, fTop, FW, fh, { rx: 9, stroke: fc, sw: 2, fill: C.panel }),
-      txt(FX + 12, fTop + 21, fleetLabel(S, f), { bold: true, size: 14 }),
+      `<g${go(`fleet:${f}`, fleetLabel(S, f))}>`, `<rect x="${FX + 4}" y="${fTop + 4}" width="${Math.min(FW - 8, 30 + fleetLabel(S, f).length * 8.5)}" height="24" rx="5" fill="transparent" stroke="none"/>`, txt(FX + 12, fTop + 21, fleetLabel(S, f), { bold: true, size: 14 }), `</g>`,
       txt(FX + FW - 12, fTop + 21, cut(`fleet: ${svc} · ${prof} · ${fHosts} hosts`, Math.floor((FW - 110) / 5.8)), { anchor: "end", size: 10.5, fill: C.muted }), ...body);
     y = fTop + fh + 10;
   }
@@ -3727,12 +3736,26 @@ async function downloadDiagram(kind, from, what = "topology") {
   img.onload = () => { const cv = document.createElement("canvas"); cv.width = vb.width * sc; cv.height = vb.height * sc; const g = cv.getContext("2d"); g.scale(sc, sc); g.drawImage(img, 0, 0); cv.toBlob(b => b && save(b), "image/png"); };
   img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(t);
 }
-function goCluster(g) {
+// A topology item clicked (or Enter on it): its place in the VCF fleet design card, scrolled to the top clear of the site banner and
+// flashed. to: "fleet:<f>", "env:<k>", "cl:<k>:<c>" or "edge:<k>" (an Edge cluster: its domain's Edge settings)
+function goFleet(to) {
   closeOv();
-  const row = $("cl-" + g.dataset.cl); if (!row) return;
-  row.scrollIntoView({ behavior: "smooth", block: "center" });
-  row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 1600);
+  const [kind, a, b] = String(to || "").split(":"), env = kind === "fleet" ? null : +a;
+  const fl = document.querySelector(`#azsel details.fleetb[data-fleet="${kind === "fleet" ? +a : fleetOf(S, env)}"]`);
+  if (fl && !fl.open) fl.open = true;
+  const el = kind === "fleet" ? fl : kind === "env" ? document.querySelector(`#azsel [data-env="${env}"]`)
+    : kind === "cl" ? document.querySelector(`#azsel [data-clrow="${env}:${+b}"]`) || document.querySelector(`#azsel [data-env="${env}"]`)
+    : kind === "edge" ? document.querySelector(`#azsel [data-edgecc="${env}"]`) || document.querySelector(`#azsel [data-env="${env}"]`) : null;
+  if (!el) return false;
+  el.scrollIntoView({ behavior: "smooth", block: "start" });
+  el.classList.remove("lflash"); void el.offsetWidth; el.classList.add("lflash"); setTimeout(() => el.classList.remove("lflash"), 1800);
+  const f = el.querySelector("input, select"); if (f && kind === "edge") f.focus({ preventScroll: true });
+  return true;
 }
+const goCluster = (g) => goFleet(g.dataset.goto || `cl:${String(g.dataset.cl).replace("-", ":")}`);
+// the enlarged view and the keyboard: the same links
+$("ovvp").addEventListener("click", e => { const t = e.target.closest("[data-goto]"); if (t) goFleet(t.dataset.goto); });
+document.addEventListener("keydown", e => { if (e.key !== "Enter" && e.key !== " ") return; const t = e.target.closest && e.target.closest("[data-goto]"); if (t) { e.preventDefault(); goFleet(t.dataset.goto); } });
 
 document.addEventListener("click", e => { if (e.target.closest("[data-dlnet]")) downloadDiagram("svg", $("netdiagram"), "network"); });
 document.addEventListener("change", e => { const el = e.target.closest("[data-mtu]"); if (!el) return;
