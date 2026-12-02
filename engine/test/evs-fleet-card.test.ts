@@ -147,3 +147,23 @@ test("Topology: fleets, domains, clusters and Edge clusters link to their place 
   assert.match(page, /if \(e\.key !== "Enter" && e\.key !== " "\) return;/);
   assert.match(page, /scroll-margin-top: 84px;/, "lands clear of the site banner");
 });
+
+test("Regions inherit: project, then fleet, then domain; clusters are in their domain's region", () => {
+  // 2 Dec (David): a fleet's region applies to every domain in it unless a domain picks its own
+  const regionOf = (s: any, k: number) => evs.sddcRegionOf ? evs.sddcRegionOf(s, k) : null;
+  const m = /const fleetRegionOf = [^\n]+\nconst sddcRegionOf = [^\n]+\nconst otherRegion = [^\n]+/.exec(page); assert.ok(m, "the three helpers");
+  const ctx: any = { fleetOf: (s: any, k: number) => (k >= 3 ? 2 : 1) }; vm.createContext(ctx); vm.runInContext(m![0] + "; globalThis.r = { fleetRegionOf, sddcRegionOf, otherRegion };", ctx);
+  const s = { region: "us-east-1", fleetRegion: { 2: "eu-central-1" }, sddcRegion: { 4: "eu-central-2" } };
+  assert.equal(ctx.r.sddcRegionOf(s, 1), "us-east-1", "fleet 1: the project's");
+  assert.equal(ctx.r.sddcRegionOf(s, 3), "eu-central-1", "fleet 2's domains: the fleet's");
+  assert.equal(ctx.r.sddcRegionOf(s, 4), "eu-central-2", "a domain's own beats its fleet's");
+  assert.equal(ctx.r.otherRegion(s, 1), false); assert.equal(ctx.r.otherRegion(s, 3), true);
+  assert.equal(ctx.r.sddcRegionOf({ region: "" }, 1), "");
+  void regionOf;
+  // the page: a Region select on each fleet; a domain's select inherits its fleet's (or the project's) and says which
+  assert.match(page, /<label class="f">Region<select data-freg="\$\{f\}"/);
+  assert.match(page, /\$\{regionOpts\(reg, fleetRegionOf\(S, nm\.fleet\), \(S\.fleetRegion \|\| \{\}\)\[String\(nm\.fleet\)\] \? "fleet" : "project"\)\}/);
+  assert.match(page, />Inherit from \$\{from\}\$\{ri \? ": " \+ esc\(ri\.name\) : ""\}<\/option>/);
+  assert.match(page, /if \(rg\.value && rg\.value !== fleetRegionOf\(S, fleetOf\(S, \+k\)\)\) t\[k\] = rg\.value; else delete t\[k\];/, "a domain stores only a region that differs from what it inherits");
+  assert.match(page, /S\.fleetRegion = Object\.fromEntries\(Object\.entries\(src\.fleetRegion/, "saved and loaded");
+});
