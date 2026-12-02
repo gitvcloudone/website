@@ -458,6 +458,13 @@ h3.sub { margin: 6px 0 0; font-size: 14px; }
 #diagov .vp { overflow: auto; cursor: grab; min-height: 0; padding: 12px; }
 #diagov .vp.drag { cursor: grabbing; }
 #diagov .vp svg { max-width: none !important; }
+/* the Network card's tabs */
+.nettabs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 2px 0 10px; }
+.nettab { border: 1.2px solid var(--line); background: var(--panel); color: var(--muted); border-radius: 15px; padding: 4px 14px; font: 500 12.5px var(--body); cursor: pointer; }
+.nettab.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.nettabs select { margin-left: auto; max-width: 100%; }
+#netdiagram svg .tgo { cursor: pointer; }
+#netdiagram svg .tgo:hover > rect:first-of-type, #netdiagram svg .tgo:focus > rect:first-of-type { stroke: var(--accent); stroke-width: 2.2px; }
 tr.flash td { background: var(--accent-soft); transition: background .6s; }
 /* topology links to the fleet card: pointer and an outline on hover or keyboard focus; the target flashes once */
 svg .tgo { cursor: pointer; outline: none; }
@@ -2768,7 +2775,7 @@ function recalc() {
   </section>
 
   <section class="card">
-    <header><h3>EVS network design</h3><button type="button" class="ghost" data-dlnet>Download SVG</button></header>
+    ${netCardHead(r)}
     <div id="netdiagram"></div>
     ${vlanTable(r)}
   </section>
@@ -3033,7 +3040,7 @@ function recalcHosts() {
   </section>
 
   <section class="card">
-    <header><h3>EVS network design</h3><button type="button" class="ghost" data-dlnet>Download SVG</button></header>
+    ${netCardHead(r)}
     <div id="netdiagram"></div>
     ${vlanTable(r)}
   </section>
@@ -3707,6 +3714,7 @@ function designData(r) {
         locations: q.locs.map(l => ({ envs: l.envs, name: l.envs.map(k => names[k - 1].full).join(" + "), pairs: l.envs.reduce((a, k) => a + (((r.sddcs[k - 1] || {}).mgmt || {}).edges || { pairs: 0 }).pairs, 0) })) })) }; })() : null,
     needs: r.sddcs.map((x, i) => { const n = vlanNeeds(x, S); return { k: i + 1, label: names[i].full, rows: VLANS.filter(v => n[v.fn] > 0).map(v => [vlanName(v), nf(n[v.fn]), cidrFit(n[v.fn]) || "over /24"]) }; }),
     netChecks: [],   // network checks are in the report's checks
+    netFigs: r.sddcs.map((x, i) => ({ id: `net-${i + 1}`, caption: `VPC ${i + 1} · ${names[i].full}: Edge cluster, VPC Route Server and BGP, route tables and VLAN subnets.` })),
   };
 }
 // a domain's sizing policy in words: its own or inherited one, and clusters here on another (report and Excel)
@@ -3734,7 +3742,8 @@ function designSheets(wb, r) {
     [], ["Network checks", ""], ...networkWarnings(r).map(w => [w.lvl, w.t])]), "Network");
 }
 function reportCharts(r) {
-  const out = { capacity: breakdownSvg(r, 680, { print: true }), limits: limitSvg(r, 680, { print: true }), topology: diagramSvg(r, 680, { print: true }), network: networkSvg(r, 680, { print: true }) };
+  const out = { capacity: breakdownSvg(r, 680, { print: true }), limits: limitSvg(r, 680, { print: true }), topology: diagramSvg(r, 680, { print: true }), network: netOverviewSvg(r, 1000, { print: true }) };
+  (r.sddcs || []).forEach((x, i) => { out[`net-${i + 1}`] = netDetailSvg(r, i + 1, 1000, { print: true }); });
   for (const q of topoParts(r)) out[q.id] = diagramSvg(r, 680, { print: true, only: q.sddc, rows: q.rows });
   return out;
 }
@@ -3772,7 +3781,7 @@ const goCluster = (g) => goFleet(g.dataset.goto || `cl:${String(g.dataset.cl).re
 $("ovvp").addEventListener("click", e => { const t = e.target.closest("[data-goto]"); if (t) goFleet(t.dataset.goto); });
 document.addEventListener("keydown", e => { if (e.key !== "Enter" && e.key !== " ") return; const t = e.target.closest && e.target.closest("[data-goto]"); if (t) { e.preventDefault(); goFleet(t.dataset.goto); } });
 
-document.addEventListener("click", e => { if (e.target.closest("[data-dlnet]")) downloadDiagram("svg", $("netdiagram"), "network"); });
+document.addEventListener("click", e => { const b = e.target.closest("[data-dlnet]"); if (b) downloadDiagram(b.dataset.dlnet === "png" ? "png" : "svg", $("netdiagram"), NET.tab === "vpc" ? `network_VPC${NET.k}` : "network"); });
 document.addEventListener("change", e => { const el = e.target.closest("[data-mtu]"); if (!el) return;
   const v = Math.round(+el.value || 0), t = { ...(S.vlanMtu || {}) }, def = VLANS.find(q => q.fn === el.dataset.mtu);
   if (v > 0 && def && v !== def.mtu) t[el.dataset.mtu] = Math.max(1280, Math.min(9001, v)); else delete t[el.dataset.mtu];
@@ -3839,69 +3848,277 @@ function vlanTable(r) {
       ${VLANS.map(v => `<tr><td>${esc(vlanName(v))}</td><td class="hint vcarry">${esc(vlanUse(v))}</td><td class="n">${i === 0 ? `<input type="number" data-mtu="${v.fn}" class="sth${(S.vlanMtu || {})[v.fn] ? " ovr" : ""}" min="1280" max="9001" step="1" value="${mtuOf(v)}" style="width:70px" aria-label="${esc(v.name)} MTU">` : nf(mtuOf(v))}</td><td class="n">${n[v.fn] ? nf(n[v.fn]) : "–"}</td><td class="n">${n[v.fn] ? (cidrFit(n[v.fn]) || '<span style="color:var(--crit)">over /24</span>') : "–"}</td></tr>`).join("")}
       </tbody></table></div></div>`; }).join("") + `<p class="hint" style="margin:0">Each VLAN subnet is /28 to /24 and can't be added or resized after the environment is created, so AWS recommends /24 (${VLAN_USABLE} usable addresses) for every one; vMotion, vSAN and VTEP must be the same size as host management. IPs needed is an estimate from this sizing's hosts, appliances and Edges (one virtual IP per three-node appliance cluster). MTU applies to every environment; up to 8500, the Transit Gateway and Direct Connect limit. VLAN subnets carry VCF underlay traffic only: workloads run on NSX overlay segments.</p>`;
 }
-// The EVS network: per environment its VPC (one AZ) with the 10 VLAN subnets, the service access subnet with two VPC Route Server
-// endpoints, each active/standby Edge pair's Tier-0 peering with both endpoints over BGP, the NSX overlay behind the Tier-0s and a NAT
-// gateway; every VPC on one Transit Gateway with Direct Connect or Site-to-Site VPN to on-premises (static routes for overlay prefixes).
-function networkSvg(r, width, opts = {}) {
-  const C = chartColors(opts.print), F = "IBM Plex Sans, Segoe UI, Arial, sans-serif";
-  const W = Math.max(380, Math.round(width || 660)), PAD = 10, out = [];
-  const t = (x, y, s0, o = {}) => `<text x="${x}" y="${y}" font-family="${F}" font-size="${o.size || 10}"${o.bold ? ' font-weight="600"' : ""}${o.anchor ? ` text-anchor="${o.anchor}"` : ""} fill="${o.fill || C.ink}">${esc(s0)}</text>`;
-  const rect = (x, y, w, h, o = {}) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${o.rx || 5}" fill="${o.fill || C.panel}" stroke="${o.stroke || C.line}" stroke-width="${o.sw || 1}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}/>`;
-  const ln = (x1, y1, x2, y2, o = {}) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${o.stroke || C.muted}" stroke-width="${o.sw || 1.2}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}/>`;
-  // colours mean roles, the same in every fleet: management domain blue, workload domain teal, management cluster amber; fleet frames neutral
-  const roleCol = (x) => (x.appliance === "wld" || x.role === "wld" ? C.wld : C.accent);
-  const narrow = W < 560, sd = r.sddcs || [], TG = opts.only === undefined && sd.length ? 14 : 0;   // TG: a left gutter for the Transit Gateway trunk
-  const colW = narrow ? W - 2 * PAD - TG - 16 : Math.floor((W - 2 * PAD - TG - 24) / 2);
-  let y = 8; const tops = [];
-  sd.forEach((x, i) => {
-    if (opts.only !== undefined && i !== opts.only) return;
-    const e = (x.mgmt && x.mgmt.edges) || { pairs: 0, size: "large" }, fc = roleCol(x);
-    const vlH = 5 * 22 + 8, egH = Math.max(1, e.pairs) * 30 + 84, bodyH = narrow ? vlH + egH + 14 : Math.max(vlH, egH);
-    const h = 40 + bodyH + 12, X = PAD + TG, Wb = W - 2 * PAD - TG;
-    out.push(rect(X, y, Wb, h, { rx: 8, stroke: fc, sw: x.role === "wld" ? 1.3 : 2, dash: x.role === "wld" ? "6 4" : "" }),
-      t(X + 10, y + 16, `VPC ${i + 1} · ${EN(i + 1)} · ${x.role === "wld" ? `workload domain of ${nameAt(x.owner).name}` : x.appliance === "first" ? "fleet management" : "additional instance"}`, { bold: true, size: 12 }),
-      t(X + 10, y + 30, `${sddcRegName(x) || "Project region"} · one Availability Zone · ${x.total} hosts`, { size: 9.5, fill: C.muted }));
-    // VLAN subnets: two columns of five chips
-    const vx = X + 10, vy = y + 40, cw = Math.floor((colW - 8) / 2);
-    VLANS.forEach((v, j) => { const cx = vx + (j % 2) * (cw + 6), cy = vy + Math.floor(j / 2) * 22, used = v.fn === "expansionVlan1" ? !!x.rtep : v.fn.startsWith("expansion") ? false : !(v.fn === "hcx" && !(x.mgmt && x.mgmt.items.some(q => /^HCX/.test(q.name))));
-      out.push(rect(cx, cy, cw, 18, { fill: used ? C.soft : C.bg, stroke: used ? C.accent : C.line, dash: used ? "" : "3 2" }), t(cx + 5, cy + 12.5, `${vlanName(v)} · ${mtuOf(v)}`, { size: 9, fill: used ? C.ink : C.muted })); });
-    { const gm = gmText(x);
-      if (gm) out.push(t(X + Wb - 10, y + 16, `NSX ${gm}`, { size: 10, bold: true, anchor: "end", fill: C.good })); }
-    out.push(t(vx, vy + 5 * 22 + 6, "VLAN subnets (VCF underlay only) · MTU", { size: 8.5, fill: C.muted }));
-    // service access subnet with the two Route Server endpoints, the Edge pairs and their Tier-0s, overlay, NAT gateway
-    const ex = narrow ? vx : vx + colW + 14, ey = narrow ? vy + vlH + 8 : vy, ew = narrow ? Wb - 20 : Wb - (colW + 34);
-    out.push(rect(ex, ey, ew, 26, { fill: C.bg }), t(ex + 6, ey + 11, "Service access subnet", { size: 9, bold: true }),
-      rect(ex + ew - 150, ey + 4, 66, 18, { fill: C.warnSoft, stroke: C.warn }), t(ex + ew - 117, ey + 16, "RS endpoint 1", { size: 8, anchor: "middle" }),
-      rect(ex + ew - 78, ey + 4, 66, 18, { fill: C.warnSoft, stroke: C.warn }), t(ex + ew - 45, ey + 16, "RS endpoint 2", { size: 8, anchor: "middle" }),
-      t(ex + 6, ey + 22, "VPC Route Server · NAT gateway", { size: 8.5, fill: C.muted }));
-    const pairs = Math.max(0, e.pairs);
-    for (let k = 0; k < pairs; k++) { const py = ey + 36 + k * 30;
-      out.push(rect(ex, py, 62, 22, { fill: C.panel, stroke: C.accent }), t(ex + 31, py + 9, "Edge (A)", { size: 8.5, anchor: "middle" }), t(ex + 31, py + 19, EDGE_NAME[e.size], { size: 8, anchor: "middle", fill: C.muted }),
-        rect(ex + 66, py, 62, 22, { fill: C.bg, stroke: C.line, dash: "3 2" }), t(ex + 97, py + 9, "Edge (S)", { size: 8.5, anchor: "middle", fill: C.muted }), t(ex + 97, py + 19, "standby", { size: 8, anchor: "middle", fill: C.muted }),
-        rect(ex + 134, py + 2, 50, 18, { fill: C.soft, stroke: C.accent }), t(ex + 159, py + 14, `Tier-0 ${String.fromCharCode(65 + k)}`, { size: 8.5, anchor: "middle" }),
-        ln(ex + 184, py + 11, ex + ew - 117, ey + 22, { stroke: C.warn, dash: "2 2", sw: 0.9 }), ln(ex + 184, py + 11, ex + ew - 45, ey + 22, { stroke: C.warn, dash: "2 2", sw: 0.9 })); }
-    const oy = ey + 36 + Math.max(1, pairs) * 30;
-    out.push(rect(ex, oy, Math.min(ew, 200), 22, { fill: C.panel, stroke: C.good }), t(ex + 6, oy + 14, pairs ? "NSX overlay segments (workloads)" : "No Edge pair: no Tier-0 to the VPC", { size: 9, fill: pairs ? C.ink : C.crit }),
-      t(ex, oy + 36, pairs ? `BGP: every Edge peers with both endpoints · ${pairs} of 10 pairs` : "", { size: 8.5, fill: C.warn }));
-    tops.push({ ym: y + 20 }); y += h + 10;
+// ---------- EVS network diagrams (Dec 2026): an overview of every VPC on the Transit Gateway, and each VPC's routing ----------
+// Both draw at two widths: wide (the report, about 1000 px, scaled to the page) and narrow (the right panel, its own width). Colours
+// mean roles everywhere: management domain blue, workload domain teal, VPC Route Server and BGP orange, NSX Federation purple.
+// netData: what both need, from a sizing. Sessions: every Edge node peers with both Route Server endpoints, so each endpoint carries
+// 2 sessions per Edge pair, of the 20 a Route Server endpoint allows (EDGE_MAX_PAIRS = 10 pairs).
+const RS_SESSIONS = 20;
+function netData(r) {
+  const sd = r.sddcs || [], names = domainNamesOf(S, sd.length), fed = fedOf(S, sd.length);
+  const envs = sd.map((x, i) => {
+    const k = i + 1, nm = names[i], e = (x.mgmt && x.mgmt.edges) || { pairs: 0, size: "large" }, fleet = fleetOf(S, k);
+    const fedWith = fed ? [...new Set(fed.sets.filter(q => q.active && q.envs.includes(k)).flatMap(q => q.envs).filter(j => j !== k))] : [];
+    return { k, x, nm, fleet, fleetName: fleetLabel(S, fleet), mgmt: roleOf(S, k) !== "wld", hosts: x.total, pairs: e.pairs, size: e.size,
+      sessions: e.pairs * 2, rtep: !!(fed && fed.rtep(k)), fedWith, region: sddcRegName(x) || "" };
   });
-  // Transit Gateway and on-premises
-  if (opts.only === undefined && sd.length) {
-    const ty = y + 6, tw = Math.min(260, W - 2 * PAD), tx = Math.round((W - tw) / 2);
-    const gx = PAD + 5;   // trunk: every VPC's Transit Gateway attachment
-    out.push(ln(gx, tops[0].ym, gx, ty + 12, { stroke: C.accent, sw: 1.4 }), ln(gx, ty + 12, tx, ty + 12, { stroke: C.accent, sw: 1.4 }));
-    tops.forEach(q => out.push(ln(gx, q.ym, PAD + TG, q.ym, { stroke: C.accent, sw: 1.4 }), `<circle cx="${gx}" cy="${q.ym}" r="2.5" fill="${C.accent}"/>`));
-    out.push(rect(tx, ty, tw, 24, { fill: C.soft, stroke: C.accent, sw: 1.4 }), t(tx + tw / 2, ty + 16, "AWS Transit Gateway (MTU 8500)", { size: 10, bold: true, anchor: "middle" }),
-      ln(tx + tw / 2, ty + 24, tx + tw / 2, ty + 40, { stroke: C.accent }), rect(tx, ty + 40, tw, 24, { fill: C.panel }), t(tx + tw / 2, ty + 56, "Direct Connect or Site-to-Site VPN · on-premises", { size: 9.5, anchor: "middle" }),
-      t(PAD, ty + 80, "No VPC peering. The Transit Gateway doesn't learn NSX routes from Route Server: add static routes for overlay prefixes.", { size: 9, fill: C.muted }));
-    y = ty + 88;
-    if (S.fedOn) { const f = fedOf(S, sd.length);
-      for (const q of f.sets.filter(q => q.active)) { out.push(t(PAD, y + 4, `NSX Federation, ${q.label} (${q.envs.map(EN).join(", ")}): Global Manager active in ${EN(q.active)}, standby ${q.standby > 0 ? `in ${EN(q.standby)}` : "in another site"}.`, { size: 9, fill: C.good })); y += 14; }
-      out.push(t(PAD, y + 4, "Edge RTEPs (Expansion 1) tunnel between locations over the Transit Gateway.", { size: 9, fill: C.good })); y += 14; }
+  const fleets = [...new Set(envs.map(v => v.fleet))].map(f => ({ f, name: fleetLabel(S, f), envs: envs.filter(v => v.fleet === f) }));
+  const checks = [];
+  for (const v of envs) {
+    if (!v.pairs) checks.push({ lvl: "crit", k: v.k, t: `VPC ${v.k} · ${v.nm.name} has no NSX Edge pair: its overlay networks can't reach the VPC.` });
+    else if (v.sessions >= RS_SESSIONS * 0.8) checks.push({ lvl: "warn", k: v.k, t: `VPC ${v.k} · ${v.nm.name} uses ${v.sessions} of ${RS_SESSIONS} BGP sessions per Route Server endpoint.` });
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${y}" width="${W}" height="${y}" style="max-width:100%;height:auto;display:block" role="img" aria-label="EVS network design diagram">${out.join("")}</svg>`;
+  return { envs, fleets, fed, checks, region: (typeof regionLabel === "function" ? regionLabel(S.region) : S.region) || "" };
 }
-function drawNetDiagram() { const el = $("netdiagram"); if (el && last) el.innerHTML = networkSvg(last, el.clientWidth); }
+// shared drawing helpers for both diagrams
+function netKit(opts) {
+  const C = chartColors(opts.print), F = "IBM Plex Sans, Segoe UI, Arial, sans-serif", M = "IBM Plex Mono, Menlo, monospace";
+  const t = (x, y, s, o = {}) => `<text x="${x}" y="${y}" font-family="${o.mono ? M : F}" font-size="${o.size || 12}"${o.w ? ` font-weight="${o.w}"` : ""}${o.anchor ? ` text-anchor="${o.anchor}"` : ""} fill="${o.fill || C.ink}">${esc(String(s))}</text>`;
+  const rect = (x, y, w, h, o = {}) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${o.rx === undefined ? 8 : o.rx}" fill="${o.fill || C.panel}"${o.fo !== undefined ? ` fill-opacity="${o.fo}"` : ""} stroke="${o.stroke || C.line}" stroke-width="${o.sw === undefined ? 1.2 : o.sw}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}/>`;
+  const ln = (x1, y1, x2, y2, o = {}) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${o.stroke || C.muted}" stroke-width="${o.sw || 1.4}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}/>`;
+  const pth = (d, o = {}) => `<path d="${d}" fill="none" stroke="${o.stroke || C.muted}" stroke-width="${o.sw || 1.4}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}/>`;
+  const cut = (s, n) => { s = String(s); return s.length > n ? s.slice(0, Math.max(1, n - 1)) + "…" : s; };
+  // text over lines of at most n characters, at spaces
+  const wrap = (s, n) => { const out = []; let cur = ""; for (const w of String(s).split(" ")) { if (cur && (cur + " " + w).length > n) { out.push(cur); cur = w; } else cur = cur ? cur + " " + w : w; } if (cur) out.push(cur); return out; };
+  // a chip: text in a rounded pill; tone: { stroke, fill, fo } (a tinted fill)
+  const chip = (x, y, w, s, c, o = {}) => rect(x, y, w, o.h || 18, { rx: (o.h || 18) / 2, stroke: c, fill: o.solid ? C.panel : c, fo: o.solid ? undefined : 0.12, sw: 1 }) + t(x + w / 2, y + (o.h || 18) / 2 + 4, s, { size: o.size || 10.5, w: 600, fill: c, anchor: "middle" });
+  const AMB = C.orange, PUR = C.tier, roleCol = (v) => (v.mgmt ? C.accent : C.wld);
+  const svg = (W, H, body, label) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="max-width:100%;height:auto;display:block" role="img" aria-label="${esc(label)}"><rect width="${W}" height="${H}" fill="${opts.print ? "#ffffff" : C.panel}"/>${body.join("")}</svg>`;
+  return { C, t, rect, ln, pth, cut, wrap, chip, AMB, PUR, roleCol, svg };
+}
+const fedLabel = (v, long) => v.fedWith.length === 1 ? `${long ? "Federated" : "Fed."} ↔ VPC ${v.fedWith[0]}` : `${long ? "Federated" : "Fed."} · ${v.fedWith.length + 1} VPCs`;
+const vpcLink = (opts, k, label) => opts.print ? "" : ` data-netvpc="${k}" class="tgo" tabindex="0" role="link" aria-label="${esc(label)}: show its routing"`;
+
+// The overview: every VPC on the Transit Gateway, grouped by fleet. Wide (report): fleets in two columns either side of the hub;
+// narrow (panel): the Transit Gateway on top and one row per VPC hanging off a single line. Rows are links to the VPC's detail.
+function netOverviewSvg(r, width, opts = {}) {
+  const K = netKit(opts), { C, t, rect, ln, pth, cut, wrap, chip, AMB, PUR, roleCol } = K, D = netData(r), n = D.envs.length, o = [];
+  if (!n) return K.svg(400, 40, [t(10, 24, "Add a workload or hosts to see the network.", { fill: C.muted })], "EVS network overview");
+  const W = Math.max(360, Math.round(width || 660)), wide = W >= 900;
+  const badge = (v, x, y, w) => !v.pairs ? chip(x, y, w, "no Edge pair", C.crit) : chip(x, y, w, `BGP ${v.sessions} of ${RS_SESSIONS}${v.sessions >= 16 ? " · near limit" : ""}`, v.sessions >= 16 ? C.warn : AMB);
+  if (wide) {
+    // ---- report: hub in the middle, fleets either side; cards of three lines; Federation named on the cards
+    // two cards a row when a fleet panel is wide enough, else one (the report draws at 1000 px: one a row, readable once scaled)
+    const HW = 190, PW = Math.floor((W - HW - 80) / 2), PER = PW >= 520 ? 2 : 1, CW = PER === 2 ? Math.floor((PW - 36) / 2) : PW - 32, CH = 84, GAP = 12;
+    o.push(t(20, 30, `EVS network · ${D.fleets.length} fleet${D.fleets.length === 1 ? "" : "s"} · ${n} VPC${n === 1 ? "" : "s"}${D.region ? ` · ${D.region}` : ""}`, { size: 17, w: 700 }));
+    o.push(t(20, 50, "Every VPC attaches to one Transit Gateway (MTU 8500). Each card is one EVS environment: its domain, hosts, Edge pairs, Route Server sessions.", { size: 12, fill: C.muted }));
+    const sides = [[], []]; D.fleets.forEach((fl, i) => sides[i % 2].push(fl));
+    const X = [20, W - 20 - PW], top0 = 68, cards = [], panels = [];
+    let maxY = top0;
+    sides.forEach((list, s) => {
+      let y = top0;
+      for (const fl of list) {
+        const rows = Math.ceil(fl.envs.length / PER), ph = 34 + rows * (CH + GAP) + 6;
+        panels.push(rect(X[s], y, PW, ph, { fill: C.bg, rx: 12, sw: 1 }), t(X[s] + 16, y + 22, fl.name, { size: 13, w: 700, fill: C.muted }),
+          t(X[s] + PW - 16, y + 22, `${fl.envs.length} VPC${fl.envs.length === 1 ? "" : "s"} · ${fl.envs.reduce((a, v) => a + v.hosts, 0)} hosts`, { size: 11.5, fill: C.muted, anchor: "end" }));
+        fl.envs.forEach((v, i) => cards.push({ v, s, x: X[s] + 16 + (i % PER) * (CW + 4), y: y + 34 + Math.floor(i / PER) * (CH + GAP) }));
+        y += ph + 14;
+      }
+      maxY = Math.max(maxY, y);
+    });
+    const HX = Math.round((W - HW) / 2), HY = Math.max(top0 + 30, Math.round((top0 + maxY) / 2) - 60);
+    // spokes: a trunk beside each side's panels, a stub from each card (cards in the inner column reach it directly)
+    const T = [X[0] + PW + 12, X[1] - 12], lines = [];
+    for (const c of cards) { const cy = c.y + CH / 2; lines.push(c.s === 0 ? ln(c.x + CW, cy, T[0], cy, { sw: 1.1 }) : ln(T[1], cy, c.x, cy, { sw: 1.1 })); }
+    [0, 1].forEach(s => { const ys = cards.filter(c => c.s === s).map(c => c.y + CH / 2); if (!ys.length) return;
+      lines.push(ln(T[s], Math.min(...ys, HY + 28), T[s], Math.max(...ys, HY + 28), { sw: 1.8 }), ln(T[s], HY + 28, s === 0 ? HX : HX + HW, HY + 28, { sw: 1.8 })); });
+    o.push(...panels, ...lines);
+    for (const { v, x, y } of cards) {
+      const c = !v.pairs ? C.crit : roleCol(v);
+      o.push(`<g${vpcLink(opts, v.k, `VPC ${v.k} · ${v.nm.name}`)}>`, rect(x, y, CW, CH, { fill: !v.pairs ? C.crit : C.panel, fo: !v.pairs ? 0.08 : undefined, stroke: c, sw: 1.4, dash: v.mgmt || !v.pairs ? "" : "5 3" }), rect(x, y, 5, CH, { fill: c, stroke: c, sw: 0, rx: 2 }),
+        t(x + 14, y + 22, cut(`VPC ${v.k} · ${v.nm.name}`, Math.floor((CW - 20) / 7.6)), { size: 13.5, w: 700 }),
+        t(x + 14, y + 40, cut(`${v.nm.pre} · ${v.hosts} hosts · ${v.pairs} Edge pair${v.pairs === 1 ? "" : "s"}`, Math.floor((CW - 20) / 6.2)), { size: 11.5, fill: C.muted }),
+        badge(v, x + 14, y + 52, 112), chip(x + 132, y + 52, 46, "NAT", C.muted),
+        v.fedWith.length && CW - 196 >= fedLabel(v).length * 6.3 + 16 ? chip(x + 184, y + 52, Math.round(fedLabel(v).length * 6.3 + 16), fedLabel(v), PUR) : v.fedWith.length ? t(x + CW - 10, y + 22, "Fed.", { size: 10.5, w: 700, fill: PUR, anchor: "end" }) : "", `</g>`);
+    }
+    o.push(rect(HX, HY, HW, 56, { fill: C.soft, stroke: C.accent, sw: 2, rx: 10 }), t(HX + HW / 2, HY + 24, "AWS Transit Gateway", { size: 14.5, w: 700, anchor: "middle" }),
+      t(HX + HW / 2, HY + 42, `MTU 8500 · ${n} VPC attachment${n === 1 ? "" : "s"}`, { size: 11, fill: C.muted, anchor: "middle" }),
+      ln(HX + HW / 2, HY + 56, HX + HW / 2, HY + 90, { sw: 1.8 }), rect(HX, HY + 90, HW, 46, { rx: 10, stroke: C.muted }),
+      t(HX + HW / 2, HY + 110, "Direct Connect / VPN", { size: 13, w: 600, anchor: "middle" }), t(HX + HW / 2, HY + 127, "on-premises", { size: 11, fill: C.muted, anchor: "middle" }));
+    let y = Math.max(maxY, HY + 150) + 6;
+    // Federation and checks, under everything
+    if (D.fed) for (const q of D.fed.sets.filter(q => q.active)) {
+      const ls = wrap(`Global Manager ${GM_NODES} × ${D.fed.size[0]} active in VPC ${q.active} (${EN(q.active)}), standby ${q.standby > 0 ? `in VPC ${q.standby} (${EN(q.standby)})` : "in another site"} · RTEP on every Edge node of VPC ${q.envs.join(", ")} on Expansion 1, through the Transit Gateway`, Math.floor((W - 72) / 6.4));
+      o.push(rect(20, y, W - 40, 36 + ls.length * 17, { fill: PUR, fo: 0.07, stroke: PUR, sw: 1, rx: 10 }), t(36, y + 22, `NSX Federation of the ${q.label}`, { size: 13, w: 700, fill: PUR }), ...ls.map((s, i) => t(36, y + 42 + i * 17, s, { size: 11.5 })));
+      y += 46 + ls.length * 17;
+    }
+    if (D.checks.length) { o.push(rect(20, y, W - 40, 30 + D.checks.length * 20, { fill: C.bg, rx: 10, sw: 1 }), t(36, y + 21, "Checks", { size: 13, w: 700 }));
+      D.checks.forEach((q, i) => o.push(t(36, y + 42 + i * 20, `● ${q.t}`, { size: 12, fill: q.lvl === "crit" ? C.crit : C.warn }))); y += 40 + D.checks.length * 20; }
+    const foot = wrap("Blue: management domain · teal (dashed): workload domain · orange: VPC Route Server BGP sessions per endpoint · purple: NSX Federation. Addresses and ASNs come from the deployment workbook.", Math.floor((W - 40) / 6));
+    foot.forEach((s, i) => o.push(t(20, y + 14 + i * 15, s, { size: 11, fill: C.muted })));
+    return K.svg(W, y + 14 + foot.length * 15, o, "EVS network overview");
+  }
+  // ---- panel: Transit Gateway on top, one row per VPC
+  const RH = 34, BUS = 22, X0 = 44;
+  let y = 8;
+  o.push(rect(10, y, W - 20, 30, { rx: 8, stroke: C.muted }), t(W / 2, y + 20, "Direct Connect / VPN → on-premises", { size: 12, w: 500, anchor: "middle" }), ln(W / 2, y + 30, W / 2, y + 42, { sw: 1.6 }));
+  y += 42;
+  o.push(rect(10, y, W - 20, 40, { fill: C.soft, stroke: C.accent, sw: 1.8, rx: 8 }), t(W / 2, y + 18, "AWS Transit Gateway", { size: 13.5, w: 700, anchor: "middle" }), t(W / 2, y + 33, `MTU 8500 · ${n} VPC attachment${n === 1 ? "" : "s"}`, { size: 11, fill: C.muted, anchor: "middle" }));
+  const tgwB = y + 40; y += 54;
+  const rowsSvg = []; let lastRow = y;
+  for (const fl of D.fleets) {
+    rowsSvg.push(t(X0, y + 14, fl.name, { size: 12, w: 700, fill: C.muted }), t(W - 12, y + 14, `${fl.envs.length} VPC${fl.envs.length === 1 ? "" : "s"} · ${fl.envs.reduce((a, v) => a + v.hosts, 0)} hosts`, { size: 11.5, fill: C.muted, anchor: "end" }));
+    y += 22;
+    for (const v of fl.envs) {
+      const c = !v.pairs ? C.crit : roleCol(v), wRow = W - X0 - 10;
+      rowsSvg.push(ln(BUS, y + (RH - 6) / 2, X0, y + (RH - 6) / 2, { sw: 1.2 }), `<g${vpcLink(opts, v.k, `VPC ${v.k} · ${v.nm.name}`)}>`,
+        rect(X0, y, wRow, RH - 6, { fill: !v.pairs ? C.crit : C.panel, fo: !v.pairs ? 0.08 : undefined, stroke: c, sw: 1.3, rx: 7, dash: v.mgmt || !v.pairs ? "" : "4 3" }), rect(X0, y, 5, RH - 6, { fill: c, stroke: c, sw: 0, rx: 2 }),
+        t(X0 + 14, y + 18, cut(`VPC ${v.k} · ${v.nm.name}`, 22), { size: 12.5, w: 700 }));
+      if (W >= 520) {
+        rowsSvg.push(t(X0 + 168, y + 18, `${v.hosts} hosts`, { size: 11.5, fill: C.muted }), badge(v, X0 + 238, y + 5, 118), chip(X0 + 362, y + 5, 42, "NAT", C.muted));
+        if (v.fedWith.length) { const room = wRow - 430, s = fedLabel(v, room >= 130); rowsSvg.push(chip(X0 + 410, y + 5, Math.min(room, Math.round(s.length * 6.3 + 20)), s, PUR)); }
+      } else rowsSvg.push(badge(v, X0 + wRow - 140, y + 5, 118));
+      if (!opts.print) rowsSvg.push(t(X0 + wRow - 8, y + 19, "›", { size: 16, fill: C.muted, anchor: "end" }));
+      rowsSvg.push(`</g>`);
+      lastRow = y + (RH - 6) / 2; y += RH;
+    }
+    y += 8;
+  }
+  o.push(ln(BUS, tgwB, BUS, lastRow, { sw: 1.8 }), ...rowsSvg);
+  if (D.fed) for (const q of D.fed.sets.filter(q => q.active)) {
+    for (const s of wrap(`NSX Federation (${q.label}): Global Manager active in VPC ${q.active}, standby ${q.standby > 0 ? `in VPC ${q.standby}` : "in another site"}; RTEP on Expansion 1`, Math.floor((W - 20) / 6.3))) { o.push(t(10, y + 12, s, { size: 11.5, w: 600, fill: PUR })); y += 17; }
+    y += 5; }
+  if (D.checks.length) { o.push(rect(10, y, W - 20, 26 + D.checks.length * 18, { fill: C.bg, rx: 8, sw: 1 }), t(22, y + 18, "Checks", { size: 12, w: 700 }));
+    D.checks.forEach((q, i) => o.push(t(22, y + 36 + i * 18, cut(`● ${q.t}`, Math.floor((W - 44) / 5.9)), { size: 11.5, fill: q.lvl === "crit" ? C.crit : C.warn }))); y += 34 + D.checks.length * 18; }
+  return K.svg(W, y + 4, o, "EVS network overview");
+}
+
+// One VPC's routing: its Edge clusters (active and standby nodes, Tier-0, Tier-1, overlay summary), the two VPC Route Server endpoints
+// with every node's BGP sessions (active solid, standby dotted), the NAT gateway, the VPC and Transit Gateway route tables, and the 10
+// VLAN subnets with the ones this view uses highlighted. Wide (report): left to right. Narrow (panel): top to bottom. The first Edge
+// pair is drawn in full; further pairs are rows with one bundled BGP line each.
+function netDetailSvg(r, k, width, opts = {}) {
+  const K = netKit(opts), { C, t, rect, ln, pth, cut, wrap, chip, AMB, PUR, roleCol } = K, D = netData(r), v = D.envs[k - 1];
+  if (!v) return K.svg(400, 40, [t(10, 24, `VPC ${k} isn't in this sizing.`, { fill: C.muted })], "EVS VPC routing");
+  const W = Math.max(360, Math.round(width || 660)), wide = W >= 900, o = [], rc = roleCol(v), pre = v.nm.pre, n = D.envs.length;
+  const node = (j) => `${pre}-en${String(j).padStart(2, "0")}`, ec = (p) => `${pre}-ec-${String.fromCharCode(97 + p)}`;
+  const others = n > 1 ? `VPC ${D.envs.filter(q => q.k !== k).map(q => q.k).join(", ").replace(/^(\d+), .*, (\d+)$/, (m, a, b) => `${a}–${b}`)}` : "";
+  const vpcRows = [["0.0.0.0/0", "NAT gateway", "static"], ...(v.pairs ? [[`${pre} overlay summary`, node(1), "Route Server, active"]] : []), [`on-premises${others ? ", " + others : ""}`, "Transit Gateway", "static"]];
+  const tgwRows = [...(v.pairs ? [[`${pre} overlay summary`, `VPC ${k} attachment`, "static: add it"]] : []), [`VPC ${k} CIDR`, `VPC ${k} attachment`, "propagated"], ["on-premises", "DX / VPN", "propagated"]];
+  const head = `VPC ${k} · EVS environment ${k} · ${v.fleetName} · ${v.nm.name} (${pre})`;
+  const sub = `${v.hosts} hosts · ${v.pairs ? `${v.pairs} Edge pair${v.pairs === 1 ? "" : "s"}, ${EDGE_NAME[v.size]}` : "no Edge pair"}${v.rtep ? " · federated" : ""}${v.region ? ` · ${v.region}` : ""}`;
+  const table = (x, y, w, title, rows, note, cols) => {
+    if (w < 480) {   // narrow (a phone): each row on two lines, the destination, then where it goes and how
+      const s = [t(x + 14, y + 22, title, { size: 13, w: 700 })]; let yy = y + 44;
+      rows.forEach((row, i) => { s.push(t(x + 14, yy, cut(row[0], Math.floor((w - 28) / 6.4)), { size: 11.5 }), t(x + 14, yy + 17, cut(`→ ${row[1]} · ${row[2]}`, Math.floor((w - 28) / 6.2)), { size: 11, fill: C.muted }));
+        if (i < rows.length - 1) s.push(ln(x + 10, yy + 26, x + w - 10, yy + 26, { stroke: C.line, sw: 1 })); yy += 40; });
+      const nl = wrap(note, Math.floor((w - 28) / 5.6)); nl.forEach((q, i) => s.push(t(x + 14, yy - 6 + i * 14, q, { size: 10.5, fill: C.muted })));
+      const h = yy - y + nl.length * 14 + 4; return { s: rect(x, y, w, h, { rx: 10 }) + s.join(""), h };
+    }
+    const s = [rect(x, y, w, 40 + 24 * rows.length + 24, { rx: 10 }), t(x + 14, y + 22, title, { size: 13, w: 700 })];
+    const fit = [Math.floor((cols[1] - 10) / 6.4), Math.floor((w - 28 - cols[1] - 96) / 6.4), 16];
+    rows.forEach((row, i) => { const yy = y + 46 + i * 24; row.forEach((c, j) => s.push(t(j === 2 ? x + w - 14 : x + 14 + cols[j], yy, cut(c, fit[j]), { size: 11.5, fill: j === 2 ? C.muted : C.ink, anchor: j === 2 ? "end" : "start" })));
+      if (i < rows.length - 1) s.push(ln(x + 10, yy + 9, x + w - 10, yy + 9, { stroke: C.line, sw: 1 })); });
+    s.push(t(x + 14, y + 40 + 24 * rows.length + 12, cut(note, Math.floor((w - 28) / 5.6)), { size: 10.5, fill: C.muted }));
+    return { s: s.join(""), h: 40 + 24 * rows.length + 24 };
+  };
+  const vlans = (x, y, w) => { const s = []; let cx = x, cy = y;
+    for (const q of VLANS) {
+      const tone = q.fn === "vTep" || q.fn === "edgeVTep" ? C.accent : q.fn === "nsxUplink" ? AMB : q.fn === "expansionVlan1" && v.rtep ? PUR : null;
+      const label = q.fn === "expansionVlan1" && v.rtep ? "Expansion 1 · RTEP" : q.name, cw = Math.round(label.length * 6.6 + 22);
+      if (cx + cw > x + w) { cx = x; cy += 30; }
+      s.push(rect(cx, cy, cw, 24, { rx: 12, stroke: tone || C.line, fill: tone || C.panel, fo: tone ? 0.12 : undefined, sw: 1.2 }), t(cx + cw / 2, cy + 16, label, { size: 11, w: tone ? 600 : 400, fill: tone ? C.ink : C.muted, anchor: "middle" }));
+      cx += cw + 6;
+    }
+    return { s: s.join(""), h: cy - y + 24 };
+  };
+  // the Edge cluster box: the first pair's nodes, Tier-0 A, Tier-1, the overlay; returns where each node's BGP line leaves
+  const edgeBox = (x, y, w, vertical) => {
+    const s = [rect(x, y, w, 0, { stroke: rc, sw: 1.4, rx: 10 })]; let h;
+    if (!v.pairs) { s.push(t(x + 14, y + 24, "No NSX Edge pair", { size: 13, w: 700, fill: C.crit }), t(x + 14, y + 44, "Overlay networks need a Tier-0 on an Edge pair to reach the VPC.", { size: 11.5, fill: C.muted })); h = 60; s[0] = rect(x, y, w, h, { stroke: C.crit, sw: 1.4, rx: 10 }); return { s: s.join(""), h, outs: [] }; }
+    s.push(t(x + 14, y + 22, `Edge cluster ${ec(0)}${v.pairs > 1 ? ` (and ${v.pairs - 1} more)` : ""}`, { size: 13, w: 700 }));
+    const nw = vertical ? Math.floor((w - 42) / 2) : w - 28, n1 = { x: x + 14, y: y + 34 }, n2 = vertical ? { x: x + 28 + nw, y: y + 34 } : { x: x + 14, y: y + 90 };
+    s.push(rect(n1.x, n1.y, nw, 46, { fill: C.soft, stroke: rc, sw: 1.4 }), t(n1.x + 12, n1.y + 20, node(1), { size: 12.5, w: 500, mono: true }), t(n1.x + 12, n1.y + 37, "active · advertises", { size: 11, fill: C.muted }),
+      rect(n2.x, n2.y, nw, 46, { stroke: C.muted, sw: 1.3, dash: "5 3" }), t(n2.x + 12, n2.y + 20, node(2), { size: 12.5, w: 500, mono: true }), t(n2.x + 12, n2.y + 37, "standby · takes over", { size: 11, fill: C.muted }));
+    let yy = (vertical ? n1.y : n2.y) + 46;
+    const cx = vertical ? x + w / 2 : x + 14 + Math.min(nw, 220) / 2 + 40;
+    if (vertical) s.push(pth(`M${n1.x + nw / 2} ${yy} L${n1.x + nw / 2} ${yy + 12} L${n2.x + nw / 2} ${yy + 12} L${n2.x + nw / 2} ${yy}`, { sw: 1.2 }), ln(cx, yy + 12, cx, yy + 20, { sw: 1.2 }));
+    else s.push(ln(cx, n1.y + 46, cx, n2.y, { sw: 1.2 }), ln(cx, yy, cx, yy + 20, { sw: 1.2 }));
+    yy += 20;
+    s.push(rect(cx - 104, yy, 208, 28, { fill: C.soft, stroke: rc, sw: 1.5, rx: 14 }), t(cx, yy + 19, "Tier-0 A (active/standby)", { size: 12, w: 700, anchor: "middle" }), ln(cx, yy + 28, cx, yy + 38, { sw: 1.2 }));
+    yy += 38;
+    s.push(rect(cx - 56, yy, 112, 24, { stroke: rc, sw: 1.3, rx: 12 }), t(cx, yy + 16, "Tier-1", { size: 12, w: 600, anchor: "middle" }));
+    yy += 40;
+    s.push(t(vertical ? cx : x + 14, yy, `Overlay segments → one summary route: ${pre} overlay`, { size: 11.5, fill: C.muted, anchor: vertical ? "middle" : "start" }));
+    yy += 12;
+    for (let p = 1; p < v.pairs; p++) { s.push(t(x + (vertical ? 36 : 14), yy + 16, `${ec(p)}: ${node(2 * p + 1)} active · ${node(2 * p + 2)} standby → Tier-0 ${String.fromCharCode(65 + p)}`, { size: 11.5, mono: false })); yy += 22; }
+    h = yy - y + 10; s[0] = rect(x, y, w, h, { stroke: rc, sw: 1.4, rx: 10 });
+    // where the BGP lines leave: vertical, down the box's outer edges; wide, out of the nodes' right side
+    const outs = vertical ? [{ x: x + 22, y: n1.y + 46, ex: x + 22, ey: y + h, solid: true }, { x: x + w - 22, y: n2.y + 46, ex: x + w - 22, ey: y + h, solid: false }]
+      : [{ x: n1.x + nw, y: n1.y + 23, ex: x + w, ey: n1.y + 23, solid: true }, { x: n2.x + nw, y: n2.y + 23, ex: x + w, ey: n2.y + 23, solid: false }];
+    return { s: s.join(""), h, outs };
+  };
+  const rsBox = (x, y, w, vertical, gap) => {
+    const s = [], ew = vertical ? Math.floor((w - 42) / 2) : w - 28, e1 = { x: x + 14, y: y + (vertical ? 14 : 14) }, e2 = vertical ? { x: x + 28 + ew, y: y + 14 } : { x: x + 14, y: y + 72 };
+    const sess = `${v.sessions} of ${RS_SESSIONS} sessions`;
+    const rows = vertical ? 1 : 2, bodyY = (vertical ? e1.y : e2.y) + 46;
+    s.push(t(x + 14, bodyY + 22, w < 480 ? "Full mesh · keepalive, no BFD" : "Full mesh · keepalive, no BFD · persistent routes 1–5 min", { size: 11.5 }),
+      ln(x + 14, bodyY + 40, x + 38, bodyY + 40, { stroke: AMB, sw: 2.2 }), t(x + 44, bodyY + 44, "active node", { size: 11 }), ln(x + 128, bodyY + 40, x + 152, bodyY + 40, { stroke: AMB, sw: 1.7, dash: "3 3" }), t(x + 158, bodyY + 44, "standby node", { size: 11 }),
+      rect(x + 14, bodyY + 56, w - 28, 32, { rx: 8, stroke: C.muted }), t(x + 28, bodyY + 77, "NAT gateway · internet, outbound only", { size: 11.5, w: 500 }));
+    const h = bodyY + 100 - y;
+    const back = rect(x, y, w, h, { fill: AMB, fo: 0.08, stroke: AMB, sw: 1.2, rx: 10 });
+    const eps = [e1, e2].map((e, i) => rect(e.x, e.y, ew, 44, { stroke: AMB, sw: 1.5 }) + t(e.x + 12, e.y + 19, `RS endpoint ${i + 1}`, { size: 12.5, w: 600, mono: true }) + t(e.x + 12, e.y + 35, sess, { size: 11, fill: AMB }));
+    const ins = vertical ? [{ x: e1.x + ew / 2, y: e1.y }, { x: e2.x + ew / 2, y: e2.y }] : [{ x: e1.x, y: e1.y + 22 }, { x: e2.x, y: e2.y + 22 }];
+    return { back, s: eps.join("") + s.join(""), h, ins };
+  };
+  if (wide) {
+    o.push(t(20, 30, head, { size: 17, w: 700 }), t(20, 50, sub, { size: 12, fill: C.muted }));
+    const top = 86, half = Math.floor((W - 40 - 60) / 2), c1 = { x: 20, w: half }, c2 = { x: 20 + half + 60, w: half };
+    o.push(t(c1.x, 74, `NSX IN ${pre.toUpperCase()}`, { size: 11, w: 700, fill: C.muted }), t(c2.x, 74, "VPC ROUTE SERVER (SERVICE ACCESS SUBNET)", { size: 11, w: 700, fill: C.muted }));
+    const eb = edgeBox(c1.x, top, c1.w, false), rs = rsBox(c2.x, top, c2.w, false);
+    o.push(eb.s, rs.back);
+    // BGP: each node to both endpoints, across the gap between the two boxes, drawn over the Route Server box
+    for (const out of eb.outs) for (const inn of rs.ins) o.push(pth(`M${out.x} ${out.y} L${out.ex + 14} ${out.y} L${inn.x - 14} ${inn.y} L${inn.x} ${inn.y}`, { stroke: AMB, sw: out.solid ? 2.2 : 1.7, dash: out.solid ? "" : "3 3" }));
+    o.push(rs.s);
+    let y = top + Math.max(eb.h, rs.h) + 22;
+    o.push(t(20, y, "ROUTES", { size: 11, w: 700, fill: C.muted })); y += 10;
+    const tw = Math.floor((W - 40 - 20) / 2);
+    const tv = table(20, y, tw, `VPC ${k} route table (VLAN subnets)`, vpcRows, v.pairs ? "Route Server keeps the overlay route on the active node" : "No overlay route: this VPC has no NSX Edge pair", [0, Math.round(tw * 0.44)]);
+    const tt = table(40 + tw, y, tw, "Transit Gateway route table", tgwRows, "The Transit Gateway doesn't learn NSX routes: add each overlay summary", [0, Math.round(tw * 0.44)]);
+    o.push(tv.s, tt.s); y += Math.max(tv.h, tt.h) + 26;
+    o.push(t(20, y, `EVS VLAN SUBNETS IN VPC ${k} (10, created with the environment; /24 recommended)`, { size: 11, w: 700, fill: C.muted }));
+    const vl = vlans(20, y + 10, W - 40); o.push(vl.s); y += 10 + vl.h + 22;
+    const foot = wrap(`Highlighted: what this view uses. VTEP and Edge VTEP carry the overlay; NSX uplink carries the Tier-0 uplinks and BGP${v.rtep ? "; Expansion 1 carries RTEP (federated)" : ""}. Addresses, gateways and MTUs come from the deployment workbook.`, Math.floor((W - 40) / 6));
+    foot.forEach((s, i) => o.push(t(20, y + i * 15, s, { size: 11, fill: C.muted })));
+    return K.svg(W, y + foot.length * 15 + 4, o, `VPC ${k} routing`);
+  }
+  // ---- panel: top to bottom
+  let y = 6;
+  o.push(t(10, y + 16, cut(sub, Math.floor((W - 20) / 6)), { size: 11.5, fill: C.muted })); y += 30;
+  const eb = edgeBox(10, y, W - 20, true); o.push(eb.s); y += eb.h + (v.pairs ? 70 : 14);
+  const rs = rsBox(10, y, W - 20, true);
+  o.push(rs.back);
+  for (const out of eb.outs) for (const inn of rs.ins) o.push(ln(out.ex, out.ey - 0, inn.x, inn.y, { stroke: AMB, sw: out.solid ? 2.2 : 1.7, dash: out.solid ? "" : "3 3" }));
+  for (const out of eb.outs) o.push(ln(out.x, out.y, out.ex, out.ey, { stroke: AMB, sw: out.solid ? 2.2 : 1.7, dash: out.solid ? "" : "3 3" }));
+  o.push(rs.s); y += rs.h + 12;
+  const tv = table(10, y, W - 20, `VPC ${k} route table`, vpcRows, (v.pairs ? "Route Server keeps the overlay route on the active node" : "No overlay route: this VPC has no NSX Edge pair"), [0, Math.round((W - 20) * 0.42)]); o.push(tv.s); y += tv.h + 10;
+  const tt = table(10, y, W - 20, "Transit Gateway route table", tgwRows, "The Transit Gateway doesn't learn NSX routes: add each overlay summary", [0, Math.round((W - 20) * 0.42)]); o.push(tt.s); y += tt.h + 18;
+  o.push(t(10, y, "VLAN SUBNETS (10)", { size: 11, w: 700, fill: C.muted }));
+  const vl = vlans(10, y + 8, W - 20); o.push(vl.s); y += 8 + vl.h + 18;
+  o.push(t(10, y, "Addresses, gateways and MTUs come from the deployment workbook.", { size: 10.5, fill: C.muted }));
+  return K.svg(W, y + 10, o, `VPC ${k} routing`);
+}
+// The Network card (Dec 2026): Overview (every VPC on the Transit Gateway) or VPC detail (one VPC's routing), with a VPC picker and
+// SVG / PNG downloads of the view shown. A VPC row in the overview opens its detail.
+const NET = { tab: "ov", k: 1 };
+function netCardHead(r) {
+  const n = (r.sddcs || []).length; if (NET.k > n) NET.k = 1;
+  const tab = (id, label) => `<button type="button" class="nettab${NET.tab === id ? " on" : ""}" data-nettab="${id}" role="tab" aria-selected="${NET.tab === id}">${label}</button>`;
+  return `<header><h3>EVS network design</h3><span class="row" style="gap:12px"><button type="button" class="link" data-dlnet="svg">SVG</button><button type="button" class="link" data-dlnet="png">PNG</button></span></header>
+    <div class="nettabs" role="tablist">${tab("ov", "Overview")}${tab("vpc", "VPC detail")}
+    <select data-netpick aria-label="VPC to show" ${NET.tab === "vpc" ? "" : "hidden"}>${(r.sddcs || []).map((x, i) => `<option value="${i + 1}" ${NET.k === i + 1 ? "selected" : ""}>VPC ${i + 1} · ${esc(EN(i + 1))}</option>`).join("")}</select></div>`;
+}
+function drawNetDiagram() { const el = $("netdiagram"); if (!el || !last) return;
+  el.innerHTML = NET.tab === "vpc" ? netDetailSvg(last, NET.k, el.clientWidth) : netOverviewSvg(last, el.clientWidth);
+  for (const b of document.querySelectorAll("[data-nettab]")) { const on = b.dataset.nettab === NET.tab; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); }
+  const pk = document.querySelector("[data-netpick]"); if (pk) { pk.hidden = NET.tab !== "vpc"; pk.value = String(NET.k); } }
+function netShow(tab, k) { NET.tab = tab; if (k) NET.k = k; drawNetDiagram(); }
+document.addEventListener("click", e => {
+  const tb = e.target.closest("[data-nettab]"); if (tb) { netShow(tb.dataset.nettab); return; }
+  const row = e.target.closest("#netdiagram [data-netvpc]"); if (row) netShow("vpc", +row.dataset.netvpc);
+});
+document.addEventListener("keydown", e => { if (e.key !== "Enter" && e.key !== " ") return; const row = e.target.closest && e.target.closest("#netdiagram [data-netvpc]"); if (row) { e.preventDefault(); netShow("vpc", +row.dataset.netvpc); } });
+document.addEventListener("change", e => { const pk = e.target.closest("[data-netpick]"); if (pk) netShow("vpc", +pk.value); });
 function drawPanelDiagram() { const el = $("diagram"); if (el && last) el.innerHTML = diagramSvg(last, el.clientWidth); drawNetDiagram(); }
 
 // ---------- enlarged diagram ----------
@@ -4093,7 +4310,7 @@ async function saveFile(name, data, type, msg) {
 async function exportReport(kind) {
   const r = last, msg = $("xlsmsg"); if (!r) return;
   try {
-    if (!RPT) RPT = await import("./report.js?v=3a07eb01");
+    if (!RPT) RPT = await import("./report.js?v=5c98744d");
     const today = new Date().toISOString().slice(0, 10);
     const sources = [...document.querySelectorAll("#sources li")].map(li => li.textContent);   // every source, open or closed
     const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "Amazon EVS Advanced Designer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r), cap: capBreakAll(r), topo: topoParts(r), design: designData(r) }) : RPT.vmcReport({ S, groups, r: { ...r, warnings: [...r.warnings, ...networkWarnings(r)] }, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "Amazon EVS Advanced Designer", set: assumptionSet(), region: regionLabel(S.region), cap: capBreakAll(r), topo: topoParts(r) , design: designData(r)});
@@ -4114,7 +4331,7 @@ async function exportReport(kind) {
     }
   } catch (e) { msg.textContent = "Couldn't make the report: " + (e && e.message ? e.message : e); }
 }
-import("./report.js?v=3a07eb01").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
+import("./report.js?v=5c98744d").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
 
 // ---------- settings copy / load ----------
 function settingsJSON() {

@@ -244,7 +244,9 @@ test("EVS network design: 10 VLAN subnets with AWS's MTUs, a /24 limit, Route Se
   assert.match(page, /const VLAN_USABLE = 251;/);
   assert.match(page, /if \(over\.length\) w\.push\(\{ lvl: "warn", t: `MTU above 8500/);
   assert.match(page, /Geneve needs at least 1600/);
-  for (const t of ["Service access subnet", "RS endpoint 1", "RS endpoint 2", "AWS Transit Gateway (MTU 8500)", "Direct Connect or Site-to-Site VPN", "No VPC peering", "NSX overlay segments (workloads)", "VLAN subnets (VCF underlay only)"]) assert.ok(page.includes(t), t);
+  // the network diagrams (1 Dec: overview and VPC detail replaced the single drawing): Route Server endpoints, the Transit Gateway,
+  // on-premises, the overlay summary route, the route tables and the VLAN subnets
+  for (const t of ["VPC ROUTE SERVER (SERVICE ACCESS SUBNET)", "`RS endpoint ${i + 1}`", "AWS Transit Gateway", "Direct Connect / VPN", "Transit Gateway route table", "Overlay segments → one summary route", "VLAN SUBNETS"]) assert.ok(page.includes(t), t);
   assert.equal((page.match(/\$\{vlanTable\(r\)\}/g) || []).length, 2, "both sizing modes show the network design");
   assert.match(page, /S\.vlanMtu = Object\.fromEntries/);
 });
@@ -252,12 +254,12 @@ test("EVS network design: 10 VLAN subnets with AWS's MTUs, a /24 limit, Route Se
 test("EVS reports and Excel: fleet design, external storage and network sections in both reports and both workbooks", () => {
   const report = readFileSync(new URL("../../evs-sizing/report.js", import.meta.url), "utf8");
   for (const s0 of ['sec("fleet", "VCF fleet design", DB.fleet)', 'sec("storage", "External storage", DB.ext)', 'sec("network", "EVS network design", DB.net)']) assert.equal(report.split(s0).length - 1, 2, s0);
-  assert.match(report, /fig\("network", "EVS network design/);
+  assert.match(report, /fig\("network", "EVS network overview/);
   assert.doesNotMatch(report, /Extra NSX Edge pairs/);
   assert.equal((page.match(/designSheets\(wb, r\);/g) || []).length, 2);
   assert.match(page, /"Fleet design"\);/); assert.match(page, /"Network"\);/);
   assert.equal((page.match(/design: designData\(r\)/g) || []).length, 2);
-  assert.match(page, /topology: diagramSvg\(r, 680, \{ print: true \}\), network: networkSvg\(r, 680, \{ print: true \}\)/);
+  assert.match(page, /topology: diagramSvg\(r, 680, \{ print: true \}\), network: netOverviewSvg\(r, 1000, \{ print: true \}\)/);
 });
 
 // ---------- NSX Federation (Dec 2026) ----------
@@ -315,7 +317,7 @@ test("EVS NSX Federation: RTEP on Expansion 1, the diagram, report and Excel say
   assert.match(page, /expansionVlan1: x\.rtep \? nodes : 0/);
   assert.match(page, /<select id="fedScope" data-k="fedScope"><option value="auto">Auto<\/option><option value="mgmt">Management domains<\/option><option value="wld">Workload domains<\/option>/);
   assert.match(page, /NSX Federation remote tunnel endpoints \(RTEP\), one per Edge node/);
-  assert.match(page, /Edge RTEPs \(Expansion 1\) tunnel between locations over the Transit Gateway/);
+  assert.match(page, /RTEP on every Edge node of VPC \$\{q\.envs\.join\(", "\)\} on Expansion 1, through the Transit Gateway/);
   assert.match(page, /<input type="checkbox" id="fedOn" data-k="fedOn"> NSX Federation/);
   assert.match(page, /\["NSX Federation", ""\]/);
   const report = readFileSync(new URL("../../evs-sizing/report.js", import.meta.url), "utf8");
@@ -429,8 +431,9 @@ test("EVS: EVS environment 1, 2 on the card and topology, VPC 1, 2 in the networ
   assert.match(page, /`\$\{nm\.name\} · EVS environment \$\{i \+ 1\} · VPC/);
   assert.match(page, /<span class="tag">EVS environment \$\{k\} · VPC \$\{k\}<\/span>/);
   // colours mean roles in every fleet, never one colour per fleet
-  assert.doesNotMatch(page, /fleetCol/); assert.equal((page.match(/const roleCol = \(x\) => \(x\.appliance === "wld" \|\| x\.role === "wld" \? C\.wld : C\.accent\);/g) || []).length, 2);
-  assert.match(page, /`VPC \$\{i \+ 1\} · \$\{EN\(i \+ 1\)\}/);
+  assert.doesNotMatch(page, /fleetCol/); assert.equal((page.match(/const roleCol = \(x\) => \(x\.appliance === "wld" \|\| x\.role === "wld" \? C\.wld : C\.accent\);/g) || []).length, 1, "topology");
+  assert.match(page, /roleCol = \(v\) => \(v\.mgmt \? C\.accent : C\.wld\)/, "network diagrams: the same colours by role");
+  assert.match(page, />VPC \$\{i \+ 1\} · \$\{esc\(EN\(i \+ 1\)\)\}<\/option>/, "the network card's VPC picker");
   assert.match(page, /\[\["Fleet", "Domain \(EVS environment\)", "VPC", "Role",/);
   const report = readFileSync(new URL("../../evs-sizing/report.js", import.meta.url), "utf8");
   assert.match(report, /table\(\["Fleet", "Domain", "VPC", "Region", "Role",/);
@@ -445,7 +448,7 @@ test("EVS fleets can be named; unnamed ones stay Fleet 1, Fleet 2", () => {
 
 test("EVS names and Edges (Dec 2026): f1- prefixes, Edge clusters -ec-a, Tier-0 A; Edge size Auto or a size; management load summary", () => {
   assert.match(page, /const f = fleetOf\(s, k\), fp = `f\$\{f\}-`;/);
-  assert.match(page, /`Tier-0 \$\{String\.fromCharCode\(65 \+ k\)\}`/);
+  assert.match(page, /→ Tier-0 \$\{String\.fromCharCode\(65 \+ p\)\}`/);
   assert.doesNotMatch(page, /North-south Gbps|id="edgeSvc"/);
   // the one-line management load summary went (1 Dec, David: it clogged the page); every appliance stays under the results
   assert.doesNotMatch(page, /function mgmtSummary\(r\)|id="addonload"/); assert.match(page, /mgmtDetails\(r\) \+ disclaimerCard\(\)/);

@@ -6,6 +6,18 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: network diagrams: overview and VPC detail
+
+**Changed**
+- The EVS network design card has two views. **Overview**: the Transit Gateway with Direct Connect / VPN, and every VPC as a row by
+  fleet (domain, hosts, BGP sessions of 20 per Route Server endpoint, NAT gateway, NSX Federation), flagged red with no Edge pair and
+  amber near the session limit, with the checks under it; a row opens its detail. **VPC detail** (pick a VPC): the Edge cluster
+  (active and standby nodes, Tier-0, Tier-1, overlay summary; further Edge pairs as rows), both Route Server endpoints with every
+  node's BGP sessions, the NAT gateway, the VPC and Transit Gateway route tables (the overlay summary a static route to add), and the
+  10 VLAN subnets with the ones routing uses highlighted. SVG and PNG downloads of the view shown. Light and dark themes; on a phone the
+  route tables stack.
+- The report shows the overview (fleets either side of the Transit Gateway) and then one figure per VPC with its routing, drawn to stay
+  readable on the page. The old single network drawing is gone.
 ## 1 Dec 2026: Max hosts per cluster and per environment re-lay out both ways
 
 **Fixed**

@@ -161,7 +161,9 @@ function designBlocks(design, S) {
   ] : [];
   const net = (design.vlans || []).length ? [
     p("Each EVS environment has its own VPC in one Availability Zone with 10 VLAN subnets for the VCF underlay, a service access subnet with two VPC Route Server endpoints and a NAT gateway. Every Edge pair's Tier-0 peers with both endpoints over BGP. All VPCs attach to one Transit Gateway (MTU 8500) for each other and for on-premises over Direct Connect or Site-to-Site VPN; the Transit Gateway doesn't learn NSX routes from Route Server, so add static routes for overlay prefixes."),
-    fig("network", "EVS network design: VPCs, VLAN subnets, VPC Route Server, NSX Edges and the Transit Gateway."),
+    fig("network", "EVS network overview: every VPC on the Transit Gateway, by fleet, with its Edge pairs and VPC Route Server sessions."),
+    // each VPC's routing: its Edge cluster, the Route Server endpoints and BGP, the VPC and Transit Gateway route tables, its VLAN subnets
+    ...(design.netFigs || []).map(q => fig(q.id, q.caption)),
     table(["VLAN subnet", "Carries", "MTU"], design.vlans.map(v => [v.name, v.use, nf(v.mtu)]), [2]),
     ...(design.needs || []).map(e => table([e.label, "IPs needed", "Fits in"], e.rows, [1])),
     p("AWS recommends /24 for every VLAN subnet (251 usable addresses, the largest EVS allows); they can't be added or resized after the environment is created. IPs needed is an estimate from this sizing."),

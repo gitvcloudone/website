@@ -100,7 +100,9 @@ f1-wld01-t0-a come with the network redraw), 6 (32 per environment), 7 (automati
 (environment 1 holds Management + WLD-01 under Management only; saved designs keep their layout), 4 and 5 (simpler card, storage and
 tiering moved in, role dropdowns and additional instance removed), 10 (Federation in the diagrams), 11 (network diagram redraw).
 
-**11. Network diagram redraw** (mock-up approved 1 Dec): per VPC, no addresses or ASNs until the IP plan exists (step 4). VLANs as one
+**11. Network diagram redraw** (done 1 Dec, evening, on David's second mock-up: an overview of every VPC on the Transit Gateway and a
+routing detail per VPC, wide in the report and vertical in the panel's Network card with Overview and VPC detail tabs; SVG and PNG, no
+draw.io yet in the EVS designer). The first mock-up, kept for reference: per VPC, no addresses or ASNs until the IP plan exists (step 4). VLANs as one
 line (NSX uplink, Edge VTEP, RTEP when federated named). Per domain: Edge cluster, active and standby nodes, Tier-0 A (B, C), Tier-1,
 a note that overlay segments are advertised as one summary route. Service access subnet: RS endpoint 1 and 2 as a redundant pair
 (full mesh, persistent routes 1 to 5 min, BGP keepalive, no BFD) and the NAT gateway. BGP: every Edge node to both endpoints, the active
