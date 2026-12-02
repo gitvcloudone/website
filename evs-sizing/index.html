@@ -995,6 +995,7 @@ function singleNums(s) { return s.stOn ? Object.entries(s.azSel || {}).filter(([
 // single-AZ environments when any are set; otherwise (or relax) to single-AZ clusters in a stretched environment.
 function eligAt(s, p, pin, k, relax) {
   if (pin) return pin === k;
+  if (s._siteOnly && s._siteOnly[k]) return false;   // a site's own workload domains take only that site's groups (site placement)
   if (otherRegion(s, k)) return false;   // an environment in another region takes only groups placed in it (Place in / Protect to)
   if (p.dr || !s.stOn) return true;
   // Workload set to always run stretched goes only to stretched environments; everything else may go to any environment (in a stretched environment it runs
@@ -1052,13 +1053,16 @@ function domainNamesOf(s, n) {
     let name, pre;
     if (roleOf(s, k) === "wld") { wld[f] = (wld[f] || 0) + 1; const z = String(wld[f]).padStart(2, "0"); name = `WLD-${z}`; pre = `${fp}wld${z}`; }
     else { inst[f] = (inst[f] || 0) + 1; name = inst[f] === 1 ? "Management" : `Instance ${inst[f]} management`; pre = `${fp}mgmt${inst[f] === 1 ? "" : inst[f]}`; }
+    if (s._sitePre && s._sitePre[k]) { pre = fp + s._sitePre[k]; name = s._siteName[k]; }   // site placement: named after the site
     const own = String(((s.envName || {})[String(k)]) || "").replace(/\s+/g, " ").trim().slice(0, 40);
     out.push({ k, fleet: f, name: own || name, auto: name, pre, fleetName: fleetLabel(s, f), full: `${fleetLabel(s, f)} · ${own || name}` });
   }
   return out;
 }
 let NAMES_S = null;
-const nameAt = (k) => { const s = NAMES_S || (typeof S !== "undefined" ? S : {}); return domainNamesOf(s, Math.max(1, +k))[+k - 1]; };
+// the design as sized: with site placement, the layout's roles, regions and names (last.siteS) over the saved settings
+const SV = () => (typeof last !== "undefined" && last && last.siteS ? { ...S, ...last.siteS } : S);
+const nameAt = (k) => { const s = NAMES_S || (typeof S !== "undefined" ? SV() : {}); return domainNamesOf(s, Math.max(1, +k))[+k - 1]; };
 const EN = (k) => nameAt(k).full;   // "Fleet 1 · WLD-01"
 const CN = (k, c) => `${nameAt(k).pre}-cl${String(c).padStart(2, "0")}`;   // "wld01-cl02"
 // ---------- host-based fleets (Dec 2026) ----------
@@ -1647,7 +1651,112 @@ function drVmsOf(s, groups) {
 // Cluster-1) when that needs at most MGMT_AUTO_MAX hosts and fewer than dedicated. Broadcom suggests the consolidated model for small
 // environments and proofs of concept without giving a number; 6 hosts is a vCloudOne choice.
 const MGMT_AUTO_MAX = 6;
+// ---------- site placement (step 3b, Dec 2026) ----------
+// A workload group (usually one RVTools file: one site, one vCenter) can be placed by site instead of by environment number:
+//   site:mgmt   the fleet's management domain (environment 1); past the 32-host limit, more domains of this site in its region
+//   site:own    workload domains of its own, as many as it needs, shared with no other group, in its region (opts.siteRegion),
+//               managed (opts.siteMgmt) from the fleet's management domain ("same"), by a separate instance in this fleet
+//               with its own management domain in that region ("instance"), or Auto: same geography as the fleet = same
+//   site:fleet  a fleet of its own: a management domain in its region, then more domains of the site
+// The layout, in order: fleet 1's first environment (and the management site's other domains), same-instance sites, Auto
+// workload, separate-instance sites, new fleets. Sizing runs on it, and a site that spills into another's environment gets one
+// more domain until none does. Placement is kept by site, so environment numbers can move without moving a site.
+const SITE_PLACES = ["site:mgmt", "site:own", "site:fleet"];
+const isSitePlace = (v) => SITE_PLACES.includes(v);
+const geoOf = (code) => { const r = regionInfoOf(code); return r ? r.geo : ""; };
+const siteSlug = (name) => String(name || "site").split(/[.\s/]/)[0].toLowerCase().replace(/[^a-z0-9-]+/g, "").slice(0, 16) || "site";
+// the sites in a design: one per group placed by site (groups of one vCenter grouped by cluster form one site)
+function sitesOf(s, groups) {
+  const fr = fleetRegionOf(s, 1), out = new Map();
+  for (const g of groups) {
+    const o = g.opts || {};
+    if (!g.include || !isSitePlace(o.place)) continue;
+    const key = o.place === "site:mgmt" ? "site:mgmt" : `${o.place}|${(g.meta && g.meta.vc) || g.name}`;
+    if (!out.has(key)) {
+      const region = o.place === "site:mgmt" ? fr : (o.siteRegion || fr);
+      const want = o.siteMgmt === "same" || o.siteMgmt === "instance" ? o.siteMgmt : "auto";
+      const far = !!(geoOf(region) && geoOf(fr) && geoOf(region) !== geoOf(fr));
+      const mgmt = o.place === "site:mgmt" ? "fleet" : o.place === "site:fleet" ? "own fleet" : want === "auto" ? (far ? "instance" : "same") : want;
+      out.set(key, { key, place: o.place, label: siteSlug((g.meta && g.meta.vc) || g.name), region, far, mgmt, mgmtAuto: o.place === "site:own" && want === "auto", groups: [] });
+    }
+    out.get(key).groups.push(g.name);
+  }
+  return [...out.values()];
+}
+// s: the design after advOf. Returns the settings and groups to size with, and the sites with their environments; null without sites.
+function siteLayout(s, groups, opts) {
+  const sites = sitesOf(s, groups);
+  if (!sites.length) return null;
+  const cnt = new Map(sites.map(x => [x.key, 1]));
+  let autoN = 0;
+  const build = () => {
+    const lay = [];   // { site, role: first | instance | fleet | wld, region }
+    const fr = fleetRegionOf(s, 1), m = sites.find(x => x.place === "site:mgmt");
+    if (m) for (let i = 0; i < cnt.get(m.key); i++) lay.push({ site: m, role: i ? "wld" : "first", region: fr });
+    else lay.push({ site: null, role: "first", region: fr });
+    for (const x of sites.filter(x => x.place === "site:own" && x.mgmt === "same")) for (let i = 0; i < cnt.get(x.key); i++) lay.push({ site: x, role: "wld", region: x.region });
+    for (let i = 0; i < autoN; i++) lay.push({ site: null, role: "wld", region: fr });
+    for (const x of sites.filter(x => x.place === "site:own" && x.mgmt === "instance")) for (let i = 0; i < cnt.get(x.key); i++) lay.push({ site: x, role: i ? "wld" : "instance", region: x.region });
+    for (const x of sites.filter(x => x.place === "site:fleet")) for (let i = 0; i < cnt.get(x.key); i++) lay.push({ site: x, role: i ? "wld" : "fleet", region: x.region });
+    const envRole = {}, sddcRegion = {}, siteOnly = {}, siteOf = {}, sitePre = {}, siteName = {}, first = new Map(), seen = new Map();
+    lay.forEach((e, i) => {
+      const k = i + 1;
+      if (k > 1) envRole[k] = e.role === "instance" ? "instance" : e.role === "fleet" ? "fleet" : "wld";
+      if (e.region) sddcRegion[k] = e.region;
+      if (!e.site) return;
+      siteOf[k] = e.site.key;
+      if (e.site.place !== "site:mgmt") siteOnly[k] = true;
+      if (!first.has(e.site.key)) first.set(e.site.key, k);
+      if (e.site.place !== "site:mgmt") {   // the management site's domains keep the fleet's names (f1-mgmt, f1-wld01)
+        const n = (seen.get(e.site.key) || 0) + (e.role === "wld" ? 1 : 0); seen.set(e.site.key, n);
+        sitePre[k] = e.role === "wld" ? `wld-${e.site.label}-${String(n).padStart(2, "0")}` : `mgmt-${e.site.label}`;
+        siteName[k] = e.role === "wld" ? `${e.site.label} WLD-${String(n).padStart(2, "0")}` : `${e.site.label} management`;
+      }
+    });
+    const keyOf = (g) => { const o = g.opts || {}; return o.place === "site:mgmt" ? "site:mgmt" : `${o.place}|${(g.meta && g.meta.vc) || g.name}`; };
+    const gx = groups.map(g => g.include && isSitePlace((g.opts || {}).place) ? { ...g, opts: { ...g.opts, place: `sddc:${first.get(keyOf(g))}` } } : g);
+    const sx = { ...s, _siteN: lay.length, envRole: { ...(s.envRole || {}), ...envRole }, sddcRegion: { ...(s.sddcRegion || {}), ...sddcRegion }, _siteOnly: siteOnly, _siteOf: siteOf, _sitePre: sitePre, _siteName: siteName };
+    for (let k = lay.length + 1; k <= 64; k++) { delete sx.envRole[k]; }   // environments past the layout: workload domains of fleet 1's last instance
+    return { lay, sx, gx, first };
+  };
+  let L = build();
+  for (let it = 0; it < 24; it++) {
+    const r = size(L.sx, L.gx, { ...opts, _site: true });
+    let changed = false;
+    const siteOfGroup = new Map(); for (const x of sites) for (const n of x.groups) siteOfGroup.set(n, x.key);
+    // a site's workload in an environment that isn't the site's (it continued past its domains): one more domain for that site
+    const grow = new Set();
+    (r.sddcs || []).forEach((x, i) => {
+      for (const n of new Set((x.clusters || []).flatMap(c => c.groups || []))) {
+        const key = siteOfGroup.get(n), e = L.lay[i];
+        if (key && (!e || !e.site || e.site.key !== key)) grow.add(key);
+      }
+    });
+    for (const key of grow) { cnt.set(key, cnt.get(key) + 1); changed = true; }
+    const extra = (r.sddcs || []).length - L.lay.length;
+    if (!changed && extra > 0) { autoN += extra; changed = true; }
+    if (!changed) break;
+    L = build();
+  }
+  // drop a site's last domain while it holds none of the site's workload (a domain added before the layout settled)
+  for (let it = 0; it < 24; it++) {
+    const r = size(L.sx, L.gx, { ...opts, _site: true }), used = new Set();
+    (r.sddcs || []).forEach((x, i) => { for (const c of x.clusters || []) for (const n of c.groups || []) if (L.lay[i] && L.lay[i].site && L.lay[i].site.groups.includes(n)) used.add(i); });
+    const x = sites.find(z => cnt.get(z.key) > 1 && (() => { const idx = L.lay.map((e, i) => e.site && e.site.key === z.key ? i : -1).filter(i => i >= 0); return !used.has(idx[idx.length - 1]); })());
+    if (!x) break;
+    cnt.set(x.key, cnt.get(x.key) - 1); L = build();
+  }
+  const info = sites.map(x => ({ ...x, envs: L.lay.map((e, i) => e.site && e.site.key === x.key ? i + 1 : 0).filter(Boolean) }));
+  return { s: L.sx, groups: L.gx, sites: info };
+}
+// With site placement each sizing (one per host type, per option) has its own layout, so the names the engine used while sizing
+// (NAMES_S) are cleared afterwards: the page then names domains from the shown sizing (SV()).
 function size(s, groups, opts = {}) {
+  const r = sizeRun(s, groups, opts);
+  if (!opts._site && r && r.siteS) NAMES_S = null;
+  return r;
+}
+function sizeRun(s, groups, opts = {}) {
   if (s.mgmtCluster !== "dedicated" && s.mgmtCluster !== "shared") {
     const rD = size({ ...s, mgmtCluster: "dedicated" }, groups, opts);
     if (rD.n === 1 && rD.sddcs && rD.sddcs.length === 1) {
@@ -1658,6 +1767,8 @@ function size(s, groups, opts = {}) {
   }
   const sIn = s;
   s = advOf(s);
+  const site = opts._site ? null : siteLayout(s, groups, opts);
+  if (site) { s = site.s; groups = site.groups; }
   if (opts.hostId) s = { ...s, hostSel: {} };   // comparing host types: every cluster on that type
   const h = hostById(opts.hostId || s.hostType);
   const extOn = opts.extOn !== undefined ? opts.extOn : s.extOn;
@@ -1676,11 +1787,11 @@ function size(s, groups, opts = {}) {
   const g = 1 + s.growth / 100;
   // environments a pin may name: the environments set, or those the workload needs without pins plus one new environment
   const want0 = Math.max(0, Math.round(s.sddcCount) || 0);
-  const need0 = planSddcs(buildPools(s, groups, h, cfg, 0), cfg, s, 0).sd.length;
+  const need0 = s._siteN ? 0 : planSddcs(buildPools(s, groups, h, cfg, 0), cfg, s, 0).sd.length;
   // Pins may name any environment up to the larger of the set count and the environments needed, plus new environments numbered on in sequence (2, 3, …)
   const pinsUsed = [...new Set(groups.filter(gr => gr.include && gr.opts).flatMap(gr => [gr.opts.place, gr.opts.drTo])
     .map(v => { const m = /^(?:sddc|own):(\d+)$/.exec(v || ""); return m ? +m[1] : 0; }).filter(Boolean))].sort((x, y) => x - y);
-  let pinMax = Math.max(want0, need0);
+  let pinMax = s._siteN ? s._siteN : Math.max(want0, need0);   // site placement: the environments of the site layout
   for (const k of pinsUsed) if (k <= pinMax + 1) pinMax = Math.max(pinMax, k);
   const maxPin = pinMax + 1;   // choices offered: every valid environment plus one new one
   const pools = buildPools(s, groups, h, cfg, pinMax);
@@ -1776,7 +1887,16 @@ function size(s, groups, opts = {}) {
   advSum(s, sd, h, res);
   const stLeft = s.stOn ? (plan.left || []).filter(p => p.stretched && !p.dr).flatMap(p => p.groups) : [];
   if (stLeft.length) res.stLeft = stLeft;
+  if (site) {
+    // a site continuing into its own next domain is the plan, not a warning
+    res.spill = res.spill.filter(q => !(s._siteOf[q.from] && s._siteOf[q.from] === s._siteOf[q.from + 1]));
+    res.sites = site.sites;
+    for (const x of site.sites.filter(z => z.place === "site:own" && z.mgmt === "same" && z.far))
+      res.warnSite = (res.warnSite || []).concat(`${x.label} is in another geography (${(regionInfoOf(x.region) || { name: x.region }).name}) but managed from ${fleetLabel(s, 1)}'s management domain: its vCenter, NSX Manager and operations depend on the cross-region link, and VCF Operations needs a collector within 50 ms of them. A separate instance in that region is recommended.`);
+    res.siteS = { envRole: s.envRole, sddcRegion: s.sddcRegion, _siteN: s._siteN, _siteOnly: s._siteOnly, _siteOf: s._siteOf, _sitePre: s._sitePre, _siteName: s._siteName, adv: true };
+  }
   res.warnings = warnings(res, s, groups);
+  for (const t of res.warnSite || []) res.warnings.unshift({ lvl: "warn", t });
   // ⚠ on the environments tile only when the result goes past a value you set
   const why = [];
   if (res.sddcs.some(x => x.clusters.some(c => c.setHosts && c.total > c.setHosts))) why.push(res.sddcs.some(x => x.clusters.some(c => c.role === "mgmt" && c.setHosts && c.total > c.setHosts)) ? "Management cluster hosts had to be raised" : "A cluster's set host count had to be raised");
@@ -2557,15 +2677,27 @@ $("resetfleet").addEventListener("click", () => {
 
 // ---------- workload groups ----------
 // Place in / Protect to choices come from the current sizing: environments in the plan, plus one new environment.
-const PLACE_TIP = "<b>Auto</b>: shares Cluster-1 and the workload clusters, spread over the environments. <b>Own clusters</b>: this group gets clusters of its own. <b>A domain</b> (Fleet 1 · WLD-01): runs only in that EVS environment (sharing its Cluster-1 when nothing else is there). <b>A domain · own clusters</b>: its own clusters in that environment, so they can have their own sizing policy. The list follows the current sizing; if a chosen environment drops out after a change, the group is placed automatically and the choice comes back when the environment does.";
+// site placement: the site's region and, for its own workload domains, who manages them
+function siteRow(g, o) {
+  if (o.place !== "site:own" && o.place !== "site:fleet") return "";
+  const site = last && last.sites ? last.sites.find(x => x.groups.includes(g.name)) : null;
+  const fr = fleetRegionOf(S, 1), reg = `<label>Region <select class="g-o" data-o="siteRegion" aria-label="Site region">${regionOpts(o.siteRegion || "", fr, "fleet")}</select></label>`;
+  if (o.place === "site:fleet") return reg;
+  const auto = site && site.mgmtAuto ? ` (${site.mgmt === "instance" ? "separate instance" : "same instance"})` : "";
+  const mg = `<label>Managed by <select class="g-o" data-o="siteMgmt" aria-label="Managed by"><option value="auto" ${!o.siteMgmt || o.siteMgmt === "auto" ? "selected" : ""}>Auto${auto}</option><option value="same" ${o.siteMgmt === "same" ? "selected" : ""}>${esc(fleetLabel(S, 1))}'s management domain</option><option value="instance" ${o.siteMgmt === "instance" ? "selected" : ""}>Separate instance in this fleet</option></select>${tip(SITE_MGMT_TIP)}</label>`;
+  return reg + mg;
+}
+const SITE_MGMT_TIP = "<b>Auto</b>: in the same geography as the fleet (Americas, Europe, Asia Pacific, Middle East), the fleet's management domain runs this site's vCenter and NSX Manager; in another geography the site gets a separate VCF instance with its own management domain (4 hosts) in its region, so it keeps running if the link to the fleet's site is lost. <b>Fleet's management domain</b>: fewer hosts, but vCenter, NSX and operations depend on the cross-region link; VCF Operations needs a collector within 50 ms of each vCenter and NSX Manager. <b>Separate instance</b>: its own management domain in this region, joined to the fleet. For a site in a different geography, or a recovery site, a separate instance (or a new fleet) is recommended.";
+const PLACE_TIP = "<b>This site</b> (for a group that is one site, such as one RVTools file): <b>Management domain</b> runs it in the fleet's management domain, continuing into more domains of this site past 32 hosts. <b>Own workload domains</b>: as many domains as it needs, shared with no other group, in the region you choose. <b>New fleet</b>: a fleet of its own, with its management domain in its region. <b>Auto</b>: shares Cluster-1 and the workload clusters, spread over the environments. <b>Own clusters</b>: this group gets clusters of its own. <b>A domain</b> (Fleet 1 · WLD-01): runs only in that EVS environment (sharing its Cluster-1 when nothing else is there). <b>A domain · own clusters</b>: its own clusters in that environment, so they can have their own sizing policy. The list follows the current sizing; if a chosen environment drops out after a change, the group is placed automatically and the choice comes back when the environment does.";
 const DR_TIP = "Protect this group with VMware Live Recovery to another environment. <b>Storage only</b> adds its replicas to the target. <b>Full failover</b> also reserves its CPU and RAM there. Pin the group to a different environment with Place in, so the source and replica aren't in the same environment.";
 function maxSddc() { return last ? last.maxPin : 1; }
-function sddcLabel(k) { const n = last ? last.n : 0, rg = S.adv && otherRegion(S, k) && sddcRegionOf(S, k); return `${EN(k)}${rg ? ` · ${(regionInfoOf(rg) || { name: rg }).name}` : ""}${k > n ? " (new)" : ""}`; }
+function sddcLabel(k) { const n = last ? last.n : 0, rg = S.adv && otherRegion(SV(), k) && sddcRegionOf(SV(), k); return `${EN(k)}${rg ? ` · ${(regionInfoOf(rg) || { name: rg }).name}` : ""}${k > n ? " (new)" : ""}`; }
 // a Place in / Protect to value in words: "Fleet 1 · WLD-01", "Fleet 1 · WLD-01 · own clusters"
 function placeName(v) { const m = /^(sddc|own):(\d+)$/.exec(v || ""); return m ? `${EN(+m[2])}${m[1] === "own" ? " · own clusters" : ""}` : v === "own" ? "Own clusters" : v === "auto" ? "Auto" : v || ""; }
 function placeOptions(v, noAuto) {
   const m = maxSddc(), cur = /^(sddc|own):(\d+)$/.exec(v || "");
-  const opts = [["auto", "Auto"], ["own", "Own clusters"], ...Array.from({ length: m }, (_, i) => [["sddc:" + (i + 1), sddcLabel(i + 1)], ["own:" + (i + 1), `${sddcLabel(i + 1)} · own clusters`]]).flat()];
+  const f1 = esc(fleetLabel(S, 1));
+  const opts = [["auto", "Auto"], ["own", "Own clusters"], ["site:mgmt", `${f1} · Management domain (this site)`], ["site:own", `${f1} · Own workload domains (this site)`], ["site:fleet", "New fleet (this site)"], ...Array.from({ length: m }, (_, i) => [["sddc:" + (i + 1), sddcLabel(i + 1)], ["own:" + (i + 1), `${sddcLabel(i + 1)} · own clusters`]]).flat()];
   if (cur && +cur[2] > m) opts.push([v, `${EN(cur[2])}${cur[1] === "own" ? " · own clusters" : ""} (not in the current plan)`]);
   return opts.map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${t}</option>`).join("");
 }
@@ -2587,7 +2719,7 @@ function renderGroups() {
     const sn = g.meta && g.meta.snap;
     const coreSel = "" && `<select class="g-o" data-o="cores" aria-label="Cores per host"><option value="0">All ${h.cores}</option>${h.coreOpts.three.map(c => `<option value="${c}" ${o.cores === c ? "selected" : ""}>${c}</option>`).join("")}</select>`;
     return `<tr class="gopt" data-g="${g.id}"><td colspan="${FIELDS.length + 3}"><div class="optrow">
-      <label>Place in <select class="g-o" data-o="place" aria-label="Place in">${placeOptions(o.place || "auto")}</select>${tip(PLACE_TIP)}</label>
+      <label>Place in <select class="g-o" data-o="place" aria-label="Place in">${placeOptions(o.place || "auto")}</select>${tip(PLACE_TIP)}</label>${siteRow(g, o)}
       <label>Protect to <select class="g-o" data-o="drTo" aria-label="Protect to">${drOptions(o.drTo || "")}</select>${tip(DR_TIP)}</label>
       ${o.drTo ? `<label>Recovery <select class="g-o" data-o="drMode" aria-label="Recovery"><option value="storage" ${o.drMode !== "full" ? "selected" : ""}>Storage only</option><option value="full" ${o.drMode === "full" ? "selected" : ""}>Full failover</option></select></label>` : ""}
       <label>Peak CPU % <input type="number" class="g-o" data-o="cpuPeak" min="0" max="100" step="1" value="${o.cpuPeak || ""}" placeholder="ratio">${tip("Size this group on measured peak CPU instead of the CPU ratio: cores = vCPU × peak % ÷ 80%, so cores stay at or below 80% busy at peak. Use a peak from monitoring over a representative period, not the RVTools snapshot.")}</label>
@@ -2624,7 +2756,7 @@ $("groups").addEventListener("change", e => {
   if (e.target.classList.contains("g-o")) {
     const k = e.target.dataset.o;
     if (k === "stretch") g.opts.stretch = e.target.checked;
-    else if (k === "place" || k === "drTo" || k === "drMode") g.opts[k] = e.target.value;
+    else if (k === "place" || k === "drTo" || k === "drMode" || k === "siteRegion" || k === "siteMgmt") g.opts[k] = e.target.value;
     else { const v = parseFloat(e.target.value); g.opts[k] = isFinite(v) && v > 0 ? Math.min(k === "cores" ? 999 : 100, v) : 0; }
   }
   else if (e.target.classList.contains("g-inc")) g.include = e.target.checked;
@@ -2635,6 +2767,7 @@ $("groups").addEventListener("change", e => {
     else if (g.fromRv) g.over.add(k);   // restored from a saved sizing: a value typed now is kept when a new export updates the group
   }
   renderGroups(); recalc();
+  if (/^(place|siteRegion|siteMgmt)$/.test(e.target.dataset.o || "")) renderGroups();   // the site's Auto management choice comes from the new sizing
 });
 $("groups").addEventListener("click", e => {
   const tr = e.target.closest("tr[data-g]"); if (!tr) return;
@@ -3167,7 +3300,7 @@ function renumberEnvs(f) {   // f(k) -> new number, or 0 to drop
 const insertEnv = (at) => renumberEnvs(k => (k >= at ? k + 1 : k));
 const removeEnv = (at) => renumberEnvs(k => (k === at ? 0 : k > at ? k - 1 : k));
 // the environments of each fleet, in order: [[1, 2, 3], [4, 5]]
-function fleetEnvs(n) { const out = []; for (let k = 1; k <= n; k++) { const f = fleetOf(S, k); (out[f - 1] || (out[f - 1] = [])).push(k); } return out.filter(Boolean); }
+function fleetEnvs(n) { const out = []; for (let k = 1; k <= n; k++) { const f = fleetOf(SV(), k); (out[f - 1] || (out[f - 1] = [])).push(k); } return out.filter(Boolean); }
 // explicit roles for environments the card adds, so they stay workload domains whatever "Environments 2 and up" says
 function setRole(k, role) { const t = { ...(S.envRole || {}) }; if (k > 1 && role !== (S.envRoleDefault === "instance" ? "instance" : S.envRoleDefault === "fleet" ? "fleet" : "wld")) t[String(k)] = role; else delete t[String(k)]; S.envRole = t; }
 // host-based: replace fleet f's environments with a layout for `total` hosts (fill or even, at least m environments)
@@ -3206,27 +3339,28 @@ function renderAzSel(r) {
   const budget = { n: 24 }, h0 = hostById(S.hostType), max = envMax(S);
   const envHosts = (k) => hb ? (L[k - 1] || []).reduce((a, v) => a + (+v || 0), 0) : ((r.sddcs[k - 1] || {}).total || 0);
   const envBlock = (k) => {
-    const x = r && r.sddcs ? r.sddcs[k - 1] : null, reg = (S.sddcRegion || {})[String(k)] || "", nm = nameAt(k), own = (S.envName || {})[String(k)] || "";
+    const x = r && r.sddcs ? r.sddcs[k - 1] : null, reg = ((!hb && r && r.siteS ? r.siteS : S).sddcRegion || {})[String(k)] || "", nm = nameAt(k), own = (S.envName || {})[String(k)] || "";
     const na = x ? x.clusters.length : hb ? (L[k - 1] || []).length : 0;
     const info = x ? `${nf(x.total)} hosts · ${na} cluster${na === 1 ? "" : "s"}${hb ? ` · ${nf(x.vms)} VMs` : ""}` : hb ? `${nf(envHosts(k))} hosts` : "";
     // the domain's sizing policy: what it sizes (host-based: every cluster here; workload-based: workload placed here and Cluster-1)
     const dpol = polVal((S.policyEnv || {})[String(k)]), din = polInherit(k, "domain"), eff = dpol ? { name: dpol.name, from: "domain" } : din;
     const pol = `Sizing policy: ${esc(polLabel(eff))}${eff.from !== "global" && !hb ? " (workload placed here; workload placed automatically keeps the global policy)" : ""}`;
     const dh = defaultHostAt(S, k, h0), roleV = (S.envRole || {})[String(k)] || "";
+    const lockS = !hb && !!(r && r.siteS);   // site placement lays out roles and regions
     const dn = { wld: "workload domain", instance: "additional instance", fleet: "new fleet" }[S.envRoleDefault] || "workload domain";
     const head = `<div class="tsel envh"><div class="nm"><span class="row" style="gap:6px;align-items:baseline"><b>${esc(nm.fleetName)} ·</b><input type="text" class="ename${own ? " ovr" : ""}" data-ename="${k}" value="${esc(own)}" placeholder="${esc(nm.auto)}" maxlength="40" aria-label="${esc(nm.full)} name"><span class="tag">EVS environment ${k} · VPC ${k}</span></span><span>${info}${info ? " · " : ""}${pol}</span></div>
       <div class="dc">
-      <label class="cc"><span>Region</span><select data-reg="${k}" class="${reg ? "ovr" : ""}" aria-label="${esc(nm.full)} region">${regionOpts(reg, fleetRegionOf(S, nm.fleet), (S.fleetRegion || {})[String(nm.fleet)] ? "fleet" : "project")}</select></label>
+      <label class="cc"><span>Region</span><select data-reg="${k}" class="${reg && !lockS ? "ovr" : ""}" ${lockS ? `disabled title="Set by the site's Place in under Workload"` : ""} aria-label="${esc(nm.full)} region">${regionOpts(reg, fleetRegionOf(S, nm.fleet), (S.fleetRegion || {})[String(nm.fleet)] ? "fleet" : "project")}</select></label>
       <label class="cc"><span>Sizing policy</span>${polSelect(`data-poldom="${k}"`, dpol, din, `${nm.full} sizing policy`)}</label>
-      ${k > 1 ? `<label class="cc"><span>Role</span><select data-role="${k}" class="${roleV ? "ovr" : ""}" aria-label="${esc(nm.full)} role"><option value="" ${!roleV ? "selected" : ""}>Default (${dn})</option><option value="wld" ${roleV === "wld" ? "selected" : ""}>Workload domain</option><option value="instance" ${roleV === "instance" ? "selected" : ""}>Additional instance</option><option value="fleet" ${roleV === "fleet" ? "selected" : ""}>New fleet</option></select></label>` : ""}
+      ${k > 1 && lockS ? `<label class="cc"><span>Role</span><span class="hint">${roleOf(SV(), k) === "wld" ? "workload domain" : roleOf(SV(), k) === "add" ? "separate instance" : "new fleet"} (by site)</span></label>` : k > 1 ? `<label class="cc"><span>Role</span><select data-role="${k}" class="${roleV ? "ovr" : ""}" aria-label="${esc(nm.full)} role"><option value="" ${!roleV ? "selected" : ""}>Default (${dn})</option><option value="wld" ${roleV === "wld" ? "selected" : ""}>Workload domain</option><option value="instance" ${roleV === "instance" ? "selected" : ""}>Additional instance</option><option value="fleet" ${roleV === "fleet" ? "selected" : ""}>New fleet</option></select></label>` : ""}
       ${(() => { const o = (S.envEdges || {})[String(k)] || {};
         return `<label class="cc" data-edgecc="${k}"><span>Edge pairs</span><input type="number" data-epairs="${k}" class="sth${o.pairs !== undefined && o.pairs !== "" ? " ovr" : ""}" min="0" max="10" step="1" value="${o.pairs !== undefined ? o.pairs : ""}" placeholder="${nf(+S.edgePairs || 0)}" style="width:52px" aria-label="${esc(nm.full)} NSX Edge pairs"></label>
         <label class="cc"><span>Edge size</span><select data-esize="${k}" class="${o.size ? "ovr" : ""}" aria-label="${esc(nm.full)} Edge size"><option value="" ${!o.size ? "selected" : ""}>Default (${EDGE_NAME[edgesOf({ ...S, envEdges: {} }, k).size]})</option>${Object.keys(EDGE_SIZES).map(z => `<option value="${z}" ${o.size === z ? "selected" : ""}>${EDGE_NAME[z]}</option>`).join("")}</select></label>`; })()}
-      ${n > 1 && !(k === 1) ? `<button type="button" class="link" data-envdel="${k}">Remove</button>` : ""}</div></div>`;
+      ${n > 1 && !(k === 1) && !lockS ? `<button type="button" class="link" data-envdel="${k}">Remove</button>` : ""}</div></div>`;
     // host-based: this environment's clusters and their hosts
     const lay = hb ? `<div class="cl">${(L[k - 1] || []).map((v, j) => `<label>${CN(k, j + 1)}<span class="row" style="gap:4px"><input type="number" min="1" max="${SDDC_MAX_CLUSTER}" step="1" value="${v}" data-hb="${k - 1}:${j}" aria-label="${CN(k, j + 1)} hosts">${(L[k - 1] || []).length > 1 || n === 1 ? `<button type="button" class="link" data-hbrm="${k - 1}:${j}" aria-label="Remove ${CN(k, j + 1)}">×</button>` : ""}</span></label>`).join("")}
       ${(L[k - 1] || []).length < S.maxClusters && envHosts(k) < max ? `<button type="button" class="ghost" data-hbadd="${k - 1}">+ Cluster</button>` : `<span class="hint">${envHosts(k) >= max ? `${nf(max)} of ${nf(max)} hosts` : ""}</span>`}</div>` : "";
-    return `<div class="envb ${roleOf(S, k) === "wld" ? "dwld" : "dmgmt"}" data-env="${k}">${head}${lay}${x ? advClusters(r, k, x, budget, dh) : ""}</div>`;
+    return `<div class="envb ${roleOf(SV(), k) === "wld" ? "dwld" : "dmgmt"}" data-env="${k}">${head}${lay}${x ? advClusters(r, k, x, budget, dh) : ""}</div>`;
   };
   const fleets = fleetEnvs(n);
   const block = (ks, fi) => {
@@ -3244,7 +3378,7 @@ function renderAzSel(r) {
       <label class="f">Region<select data-freg="${f}" class="${(S.fleetRegion || {})[String(f)] ? "ovr" : ""}" aria-label="${esc(fleetLabel(S, f))} region">${regionOpts((S.fleetRegion || {})[String(f)] || "")}</select></label>
       <label class="f">Sizing policy${polSelect(`data-polfleet="${f}"`, (S.policyFleet || {})[String(f)], polInherit(null, "fleet"), `${fleetLabel(S, f)} sizing policy`)}</label>
       ${(() => { const k1 = ks[0], pv = profAt(S, k1), own = ((S.fleetProfile || {})[String(f)]) || "", lg = logAt(S, k1), au = autoAt(S, k1);
-        const fx = (r && r.sddcs) ? r.sddcs.filter((x, i) => fleetOf(S, i + 1) === f && x.mgmt && x.mgmt.profile && x.appliance !== "wld").map(x => x.mgmt.profile) : [];
+        const fx = (r && r.sddcs) ? r.sddcs.filter((x, i) => fleetOf(SV(), i + 1) === f && x.mgmt && x.mgmt.profile && x.appliance !== "wld").map(x => x.mgmt.profile) : [];
         const autoLbl = `Auto${fx.length ? ` (${[...new Set(fx)].join(", ")})` : " (HA, sized per instance)"}`;
         return `<label class="f"><span>Deployment profile${tip(profTipText())}</span><select data-fprof="${f}" class="${own ? "ovr" : ""}" aria-label="${esc(fleetLabel(S, f))} deployment profile">${["Auto", "Simple", "HA Small", "HA Medium", "HA Large"].map(v => `<option value="${v}" ${pv === v ? "selected" : ""}>${v === "Auto" ? esc(autoLbl) : v === "Simple" ? "Simple (one NSX Manager, no HA)" : v}</option>`).join("")}</select></label>
         <label class="toggle"><input type="checkbox" data-flog="${f}" ${lg ? "checked" : ""}> Log Management</label>
@@ -3252,13 +3386,14 @@ function renderAzSel(r) {
 </div>
       ${ks.map(envBlock).join("")}
       ${notes.length ? `<p class="hint" style="color:var(--warn);margin:4px 0">${notes.join(" ")}</p>` : ""}
-      <div class="row" style="gap:10px;margin-top:6px"><button type="button" class="ghost" data-addwld="${f}">+ Workload domain</button><span class="hint">${hb ? "spreads this fleet's hosts evenly over its environments" : "adds an EVS environment to this fleet; the workload spreads over its environments"}</span></div></details>`;
+      ${!hb && r && r.siteS ? "" : `<div class="row" style="gap:10px;margin-top:6px"><button type="button" class="ghost" data-addwld="${f}">+ Workload domain</button><span class="hint">${hb ? "spreads this fleet's hosts evenly over its environments" : "adds an EVS environment to this fleet; the workload spreads over its environments"}</span></div>`}</details>`;
   };
   el.innerHTML = (hb && hbEmpty() ? `<p class="hint" style="margin:6px 0">Set the hosts in fleet 1, or add a cluster, to see how many VMs fit.</p>` : "")
+    + (!hb && r && r.sites ? `<p class="note" style="margin:6px 0">Laid out by site: ${r.sites.map(x => `<b>${esc(x.label || x.groups.join(", "))}</b> ${x.place === "site:mgmt" ? "in the management domain" : x.place === "site:fleet" ? "as its own fleet" : x.mgmt === "instance" ? "as a separate instance" : "as workload domains"}${x.region ? ` in ${esc((regionInfoOf(x.region) || { name: x.region }).name)}` : ""} (${x.envs.length} domain${x.envs.length > 1 ? "s" : ""})`).join(" · ")}. Each site's domains, roles and regions follow its Place in under Workload; names and cluster settings can still be changed here.</p>` : "")
     + fleets.map(block).join("")
     + (kept.length ? `<div class="envb"><p class="hint" style="margin:4px 0">Settings kept for environments this sizing doesn't have: ${kept.map(k => `${esc(EN(k))} <button type="button" class="link" data-azclear="${k}">Clear</button>`).join(" · ")}</p></div>` : "")
     + (hbMsg ? `<p class="hint" style="color:var(--warn);margin:4px 0">${esc(hbMsg)}</p>` : "")
-    + `<div class="row" style="gap:10px;margin-top:8px"><button type="button" class="ghost" id="addfleet">+ Fleet</button><span class="hint">a new VCF fleet: its own management domain in a new EVS environment</span></div>`
+    + (!hb && r && r.siteS ? "" : `<div class="row" style="gap:10px;margin-top:8px"><button type="button" class="ghost" id="addfleet">+ Fleet</button><span class="hint">a new VCF fleet: its own management domain in a new EVS environment</span></div>`)
     + `<p class="hint" style="margin:6px 0 0">Every host in a cluster is one type; clusters can mix host types (an r7i cluster needs external principal storage such as FSx for NetApp ONTAP). ${hb ? "Hosts per cluster: 1 to 32." : "Set a cluster's hosts to fix its size; empty is sized automatically."} Changed settings are highlighted.</p>`;
 }
 // fleet-level actions (host-based layout, fleets, domains, names)
@@ -3372,7 +3507,7 @@ function advClusters(r, k, x, budget, dh) {
     // diskless hosts (r7i) keep every datastore external: the share is fixed at 100%, the service and protocol are still chosen; a
     // management domain's diskless Cluster-1 defaults to NFS v3, which the VCF Installer needs (another protocol means the Converge
     // workflow, and the checks say so) (Dec 2026: these showed only "all (diskless)")
-    const mgmtNfs = dl && c === 1 && roleOf(S, k) !== "wld";
+    const mgmtNfs = dl && c === 1 && roleOf(SV(), k) !== "wld";
     const sv = EXT_SVC[o.svc] ? o.svc : "", pr0 = EXT_SVC[sv || S.extSvc] ? EXT_SVC[sv || S.extSvc].protos : ["nfs3"], pr = pr0;
     // ticked per cluster, like memory tiering: "Chosen clusters" turns nothing on by itself (2 Dec 2026, David); a diskless cluster is
     // always on. The amount it puts on external storage shows in TiB (exact GiB on hover): diskless clusters have no share to set
@@ -3520,7 +3655,7 @@ function chartColors(print) {
 }
 const HATCH = (id) => `<pattern id="${id}" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="4" fill="#dde1e7"/><rect width="2" height="4" fill="#b9c0ca"/></pattern>`;
 // Names in the topology: domain and cluster names per fleet (Management, WLD-01 …; mgmt-cl01, wld01-cl01 …)
-function domainNames(r) { return domainNamesOf(S, (r.sddcs || []).length); }
+function domainNames(r) { return domainNamesOf(SV(), (r.sddcs || []).length); }
 // vCenter and NSX Manager of a domain: a management domain's from its profile; a workload domain's as sized in its owner's management domain
 const PROFILE_VC = { "Simple": "Small", "HA Small": "Small", "HA Medium": "Medium", "HA Large": "Large" };
 const PROFILE_NSX = { "Simple": "1 × Medium", "HA Small": "3 × Medium", "HA Medium": "3 × Medium", "HA Large": "3 × Large" };
@@ -3732,9 +3867,9 @@ function topoParts(r) {
 // The fleet design, external storage and network for the report and Excel (report.js designBlocks)
 // each fleet's deployment profile and fleet services, in words (report and Excel): "Fleet 1: Auto (HA Large), Log Management, no VCF Automation"
 function fleetProfText(r) {
-  const sd = r.sddcs || [], fl = [...new Set(sd.map((x, i) => fleetOf(S, i + 1)))];
-  return fl.map(f => { const k1 = sd.findIndex((x, i) => fleetOf(S, i + 1) === f) + 1, pv = profAt(S, k1);
-    const used = [...new Set(sd.filter((x, i) => fleetOf(S, i + 1) === f && x.mgmt && x.mgmt.profile && x.appliance !== "wld").map(x => x.mgmt.profile))].join(" + ");
+  const sd = r.sddcs || [], fl = [...new Set(sd.map((x, i) => fleetOf(SV(), i + 1)))];
+  return fl.map(f => { const k1 = sd.findIndex((x, i) => fleetOf(SV(), i + 1) === f) + 1, pv = profAt(S, k1);
+    const used = [...new Set(sd.filter((x, i) => fleetOf(SV(), i + 1) === f && x.mgmt && x.mgmt.profile && x.appliance !== "wld").map(x => x.mgmt.profile))].join(" + ");
     return `${fleetLabel(S, f)}: ${pv === "Auto" ? `Auto${used ? ` (${used})` : ""}` : pv}, ${logAt(S, k1) ? "Log Management" : "no Log Management"}, ${autoAt(S, k1) ? "VCF Automation" : "no VCF Automation"}`; }).join("; ");
 }
 function designData(r) {
@@ -3742,6 +3877,8 @@ function designData(r) {
   return {
     fleetProfiles: fleetProfText(r),
     names: names.map(q => ({ full: q.full, name: q.name, pre: q.pre })),
+    sites: (r.sites || []).map(x => ({ label: x.label || x.groups.join(", "), groups: x.groups, place: x.place, mgmt: x.mgmt, mgmtAuto: x.mgmtAuto, far: x.far,
+      region: x.region ? (regionInfoOf(x.region) || { name: x.region }).name : "", domains: x.envs.map(k => names[k - 1] ? names[k - 1].full : `EVS environment ${k}`) })),
     domains: r.sddcs.map((x, i) => { const ap = domainApps(r, i), e = (x.mgmt && x.mgmt.edges) || { pairs: 0, size: "large" };
       return { k: i + 1, vpc: `VPC ${i + 1}`, fleet: x.fleet || 1, fleetName: names[i].fleetName, name: names[i].full, role: x.appliance === "wld" ? "wld" : x.appliance, owner: x.owner, profile: x.mgmt && x.mgmt.profile, vc: ap.vc, nsx: ap.nsx + (ap.where ? ` (${ap.where})` : ""),
         hosts: x.total, clusters: x.clusters.length, edges: e.pairs ? `${e.pairs} × ${EDGE_NAME[e.size]}` : "none", region: sddcRegName(x), policy: domPolicyText(r, i) }; }),
@@ -3773,6 +3910,9 @@ function designSheets(wb, r) {
     ...d.domains.map(x => [x.fleetName, x.name, x.vpc, x.role === "wld" ? `workload domain of ${EN(x.owner)}` : x.role === "first" ? "fleet and instance management" : "additional instance", x.profile || "", x.vc, x.nsx, x.hosts, x.clusters, x.edges, x.region, x.policy]),
     ...(d.policies.length ? [[], ["Sizing policy", "Applied to", "CPU", "Memory", "HA", "vSAN ESA", "Memory tiering", "Growth"], ...d.policies.map(q => [q.name, q.where, q.cpu, q.mem, q.ha, q.vsan, q.tier, q.growth]),
       ["", `Everything else${d.hostMode ? "" : ", and workload placed automatically,"} uses the global ${d.globalPolicy} policy.`]] : []),
+    ...(d.sites.length ? [[], ["Site", "Workload groups", "Placement", "Region", "Managed by", "Domains"], ...d.sites.map(x => [x.label, x.groups.join(", "),
+      x.place === "site:mgmt" ? "Management domain" : x.place === "site:fleet" ? "New fleet" : "Own workload domains", x.region || "",
+      x.place === "site:mgmt" ? "Fleet management" : x.place === "site:fleet" ? "Its own fleet" : (x.mgmt === "instance" ? "Separate instance" : "Fleet's management domain") + (x.mgmtAuto ? " (Auto)" : ""), x.domains.join(", ")])] : []),
     [], ["Domain", "Runs in Cluster-1", "Component", "vCPU", "RAM GB", "Disk GB"],
     ...d.mgmt.flatMap(m => m.items.map(i => [EN(m.k), m.label, i.name, i.vcpu, i.ram, i.disk]))]), "Fleet design");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Domain", "VLAN subnet", "Carries", "MTU", "IPs needed", "Fits in", "AWS recommends"],
@@ -3895,11 +4035,11 @@ function vlanTable(r) {
 // 2 sessions per Edge pair, of the 20 a Route Server endpoint allows (EDGE_MAX_PAIRS = 10 pairs).
 const RS_SESSIONS = 20;
 function netData(r) {
-  const sd = r.sddcs || [], names = domainNamesOf(S, sd.length), fed = fedOf(S, sd.length);
+  const sd = r.sddcs || [], names = domainNamesOf(SV(), sd.length), fed = fedOf(SV(), sd.length);
   const envs = sd.map((x, i) => {
-    const k = i + 1, nm = names[i], e = (x.mgmt && x.mgmt.edges) || { pairs: 0, size: "large" }, fleet = fleetOf(S, k);
+    const k = i + 1, nm = names[i], e = (x.mgmt && x.mgmt.edges) || { pairs: 0, size: "large" }, fleet = fleetOf(SV(), k);
     const fedWith = fed ? [...new Set(fed.sets.filter(q => q.active && q.envs.includes(k)).flatMap(q => q.envs).filter(j => j !== k))] : [];
-    return { k, x, nm, fleet, fleetName: fleetLabel(S, fleet), mgmt: roleOf(S, k) !== "wld", hosts: x.total, pairs: e.pairs, size: e.size,
+    return { k, x, nm, fleet, fleetName: fleetLabel(S, fleet), mgmt: roleOf(SV(), k) !== "wld", hosts: x.total, pairs: e.pairs, size: e.size,
       sessions: e.pairs * 2, rtep: !!(fed && fed.rtep(k)), fedWith, region: sddcRegName(x) || "" };
   });
   const fleets = [...new Set(envs.map(v => v.fleet))].map(f => ({ f, name: fleetLabel(S, f), envs: envs.filter(v => v.fleet === f) }));
@@ -4350,7 +4490,7 @@ async function saveFile(name, data, type, msg) {
 async function exportReport(kind) {
   const r = last, msg = $("xlsmsg"); if (!r) return;
   try {
-    if (!RPT) RPT = await import("./report.js?v=5c98744d");
+    if (!RPT) RPT = await import("./report.js?v=3fb605af");
     const today = new Date().toISOString().slice(0, 10);
     const sources = [...document.querySelectorAll("#sources li")].map(li => li.textContent);   // every source, open or closed
     const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "Amazon EVS Advanced Designer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r), cap: capBreakAll(r), topo: topoParts(r), design: designData(r) }) : RPT.vmcReport({ S, groups, r: { ...r, warnings: [...r.warnings, ...networkWarnings(r)] }, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "Amazon EVS Advanced Designer", set: assumptionSet(), region: regionLabel(S.region), cap: capBreakAll(r), topo: topoParts(r) , design: designData(r)});
@@ -4371,7 +4511,7 @@ async function exportReport(kind) {
     }
   } catch (e) { msg.textContent = "Couldn't make the report: " + (e && e.message ? e.message : e); }
 }
-import("./report.js?v=5c98744d").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
+import("./report.js?v=3fb605af").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
 
 // ---------- settings copy / load ----------
 function settingsJSON() {

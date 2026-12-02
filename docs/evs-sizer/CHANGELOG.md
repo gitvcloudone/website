@@ -6,6 +6,21 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 2 Dec 2026: site placement
+
+**Added**
+- **Place in** has three choices for a group that is one site (usually one RVTools file): **Management domain** (the fleet's
+  management domain, continuing into more domains of the site past 32 hosts), **Own workload domains** (as many domains as the
+  site needs, shared with no other group) and **New fleet** (a fleet of its own). Each site picks its **Region**.
+- Own workload domains are **Managed by** the fleet's management domain or a **separate instance** in the fleet (its own management
+  domain in the site's region). Auto picks by geography: same as the fleet's is the fleet's management domain, another is a
+  separate instance. A site in another geography managed from the fleet is a warning, and a risk in the report.
+- A site's domains are named after it (for example f1-wld-vcenter-02-01). The VCF fleet design card says how it's laid out and
+  shows each domain's region and role as set by its site.
+- The report and Excel list each site: groups, placement, region, who manages it and its domains.
+
+**Results**: unchanged unless a group is placed by site.
+
 ## 2 Dec 2026: newer RVTools exports replace older ones
 
 **Fixed**

@@ -133,7 +133,7 @@ test("Fleet card: fleet, domain and cluster names are told apart by size and col
   assert.match(page, /\.envb\.dwld input\.ename \{ font-size: 15px; font-weight: 700; color: var\(--wld\); \}/);
   assert.match(page, /\.advr \.cn > b \{ font-family: var\(--mono/);
   assert.match(page, /--wld: #0f8b8d;/); assert.match(page, /\[data-theme="dark"\] \{[^}]*--wld: #3cc4c6;/, "teal in light and dark");
-  assert.match(page, /<div class="envb \$\{roleOf\(S, k\) === "wld" \? "dwld" : "dmgmt"\}" data-env="\$\{k\}">/);
+  assert.match(page, /<div class="envb \$\{roleOf\(SV\(\), k\) === "wld" \? "dwld" : "dmgmt"\}" data-env="\$\{k\}">/);
 });
 
 test("Topology: fleets, domains, clusters and Edge clusters link to their place in the VCF fleet design card (page only)", () => {
@@ -178,7 +178,7 @@ test("External storage on diskless hosts (r7i): the cluster rows show 100%, the 
   assert.match(page, /data-exon="\$\{k\}:\$\{c\}" \$\{on \? "checked" : ""\} \$\{dl \? "disabled" : ""\}> External storage\$\{dl \? " \(no local disks\)" : ""\}/);
   assert.doesNotMatch(page, /value="100%" disabled/);
   assert.match(page, /\$\("extGlobal"\)\.style\.display = mode === "all" && anyDisks \? "" : "none";/, "no share slider when every cluster is diskless");
-  assert.match(page, /const mgmtNfs = dl && c === 1 && roleOf\(S, k\) !== "wld";/);
+  assert.match(page, /const mgmtNfs = dl && c === 1 && roleOf\(SV\(\), k\) !== "wld";/);
   // a diskless management Cluster-1 keeps every protocol (another than NFS v3 means the Converge workflow, which the checks say); the
   // row says NFS v3 is what the VCF Installer deploys
   assert.match(page, />NFS v3 for the VCF Installer<\/span>/);

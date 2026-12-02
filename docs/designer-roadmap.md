@@ -16,7 +16,7 @@ every change, and merge only when David says so.
 | 1 | Average VM size default and blank boxes | EVS, VMC | Done 1 Dec |
 | 2 | VCF fleet design card (shared component) | EVS (VCF later) | Done 1 Dec (#67 names, #68 card, #69 Auto, Place in and slots) |
 | 3 | Sizing policies (shared engine) | EVS, VMC, VCF | Part 1 done 1 Dec: built-ins, library, import/export, global policy. Part 2 (EVS) done 1 Dec: policies per fleet, domain and cluster. Next: per-cluster vSAN override, VMC (SDDC, cluster) |
-| 3b | Site placement: each RVTools site in its own fleet, domains and region | EVS | In progress 2 Dec |
+| 3b | Site placement: each RVTools site in its own fleet, domains and region | EVS | Done 2 Dec (first pass: Fleet 1 and New fleet; per-domain settings still follow environment numbers) |
 | 4 | Deployment workbook (IP plan, DNS, routing) | EVS | Planned |
 | 5 | Disaster recovery | EVS | Later; step 2 must leave room for it |
 | 6 | VCF Design Studio on the shared pieces | VCF | After steps 2 and 3 |
