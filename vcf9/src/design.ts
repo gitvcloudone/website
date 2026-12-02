@@ -3,6 +3,7 @@
 // Design from hardware: no workload input. Fleets hold VCF instances, instances hold a management domain and workload domains, domains
 // hold clusters, and each cluster is a host count on one host type.
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
+import ipplanK from "../../engine/knowledge/ipplan.json" with { type: "json" };
 import type { HostType } from "../../engine/src/types.ts";
 import type { StorageProtocol } from "../../engine/src/knowledge.ts";
 
@@ -35,7 +36,9 @@ export interface ClusterD {
 }
 export interface DomainD { id: string; kind: "mgmt" | "wld"; name?: string; policy?: PolicyAssign | null; clusters: ClusterD[]; site?: string; /** environment for DNS names ({env}), e.g. prod */ env?: string;
   /** NSX workload connectivity (the NSX card): model, transit gateway mode, VPC external and private transit gateway blocks */
-  nsxCfg?: { conn?: "centralized" | "distributed"; tgwHa?: "aa" | "as"; ext?: string; priv?: string } }
+  nsxCfg?: { conn?: "centralized" | "distributed" | `via:${string}`; tgwHa?: "aa" | "as"; ext?: string; priv?: string;
+    /** a workload domain's NSX Manager: "mgmt" (the management domain's: Auto), "own", or another workload domain's id (joined) */
+    mgr?: string } }
 export interface InstanceD { id: string; name?: string; profile?: string; domains: DomainD[]; site?: string }
 export interface FleetD { id: string; name?: string; profile: string; logs: boolean; automation: boolean; policy?: PolicyAssign | null; instances: InstanceD[]; site?: string }
 
@@ -98,10 +101,13 @@ export interface PlanD {
   ppwWld?: string;
   vlanPerRack: "same" | "unique"; nets: Record<string, NetEntry>; kept: Record<string, NetEntry>;
   asn: { nsx: number; tor: number; perRack: boolean }; bgp: Record<string, { asn?: number; peerAsn?: number }>;
+  /** the smallest and largest subnets the plan gives a network, as prefix lengths (27 and 22 by default) */
+  sizes: { smallest: number; largest: number };
 }
 export const newPlan = (): PlanD => ({ skip: false, mode: "auto", dns: "", ntp: "", domain: "", vcfNet: "separate", pattern: "{customer}{env}{component}{n}", sep: "", digits: 1, customer: "", names: {},
   fleetCode: "flt", objPattern: "{customer}{location}{domain}",
-  vlanPerRack: "same", nets: {}, kept: {}, asn: { nsx: 65100, tor: 65000, perRack: true }, bgp: {} });
+  vlanPerRack: "same", nets: {}, kept: {}, asn: { nsx: 65100, tor: 65000, perRack: true }, bgp: {},
+  sizes: { smallest: ipplanK.tables.sizing.data.smallest, largest: ipplanK.tables.sizing.data.largest } });
 
 /** Sizing values a policy carries, with this designer's defaults (General purpose). Same keys and meaning as assets/policies.js. */
 export const POLICY_DEFAULTS = {
@@ -134,7 +140,8 @@ export function newDesign(): Design {
 
 export const uid = (d: Design, p: string) => `${p}${d.nextId++}`;
 export const newCluster = (d: Design, hosts = 4, hostType?: string): ClusterD => ({ id: uid(d, "c"), hosts, ...(hostType ? { hostType } : {}) });
-export const newDomain = (d: Design, kind: "mgmt" | "wld", hosts = 4): DomainD => ({ id: uid(d, "d"), kind, clusters: [newCluster(d, hosts)] });
+/** a new domain; a management domain's first cluster runs NSX Edges (Edges in a workload domain are a design choice) */
+export const newDomain = (d: Design, kind: "mgmt" | "wld", hosts = 4): DomainD => ({ id: uid(d, "d"), kind, clusters: [{ ...newCluster(d, hosts), ...(kind === "mgmt" ? { edge: true } : {}) }] });
 export const newInstance = (d: Design): InstanceD => ({ id: uid(d, "i"), domains: [newDomain(d, "mgmt", 4)] });
 export const newFleet = (d: Design): FleetD => ({ id: uid(d, "f"), profile: "Auto", logs: true, automation: false, instances: [newInstance(d)] });
 

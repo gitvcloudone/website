@@ -3,7 +3,7 @@
 // network's subnet, VLAN and gateway: planned from each site's block ("Plan it for me") or typed ("I'll enter it"); typed values
 // always stay. It can be skipped: the outputs then list every row blank for the customer to fill in.
                                      
-import { frame, textIn, selectIn, numIn, checkIn, button, esc, nf, tip } from "../ui.js";
+import { frame, textIn, selectIn, checkIn, button, esc, nf, tip } from "../ui.js";
 import { walk, domName, newPlan } from "../design.js";
 import { layout } from "../network.js";
 import { plan, NAME_DEFAULTS } from "../ipplan.js";
@@ -30,6 +30,9 @@ export const ipplan       = {
         ${textIn("DNS servers", "plan", "dns", P.dns, { placeholder: "10.0.0.10, 10.0.0.11", max: 120 })}
         ${textIn("NTP servers", "plan", "ntp", P.ntp, { placeholder: "10.0.0.20 or ntp.acme.com", max: 160 })}
         ${textIn("DNS domain", "plan", "domain", P.domain, { placeholder: "acme.com", max: 120 })}
+        ${(() => { const SZ = { ...newPlan().sizes, ...(P.sizes || {}) }, sz = (lo        , hi        ) => Array.from({ length: hi - lo + 1 }, (_, i) => [lo + i, `/${lo + i} (${(2 ** (32 - lo - i) - 2).toLocaleString("en-US")} addresses)`]                    );
+          return selectIn("Smallest subnet", "plan", "sizes.smallest", SZ.smallest, sz(SZ.largest, 29), { t: "int", tip: "No planned network gets less than this. Each subnet gets room for twice today's addresses, because VCF can't change an infrastructure subnet's mask later (VCF-NET-RCMD-IPA-001)." })
+            + selectIn("Largest subnet", "plan", "sizes.largest", SZ.largest, sz(16, SZ.smallest), { t: "int", tip: "No planned network gets more than this, unless it needs more today. Host networks are one per domain at each site (per rack with Layer 3 at the leaf), so they're sized for every host in the domain. Uplinks stay /28 and the distributed transit gateway /24." }); })()}
         ${selectIn("VCF management network", "plan", "vcfNet", P.vcfNet, [["separate", "Its own network"], ["vm", "On VM management"]], { tip: "VCF Operations, the fleet and instance management services, Identity Broker and VCF Automation sit on the VCF management network. Its own network is what the Planning and Preparation Workbook lays out; sharing VM management saves a VLAN." })}
       </div>
       ${out.missing.length ? `<p class="hint" style="margin:0;color:var(--warn)">Still needed before deployment: ${esc(out.missing.join(", "))}.</p>` : ""}
@@ -48,11 +51,8 @@ export const ipplan       = {
       ${P.pattern.includes("{env}") ? `<div class="grid">${doms.map(x => textIn(`${domName(x.f, x.ii, x.dm)} env`, x.dm.id, "env", x.dm.env || "", { placeholder: x.dm.kind === "mgmt" ? "mgmt" : "prod", max: 12 })).join("")}</div>` : ""}
       <details class="plannames"><summary class="hint">Component short names</summary><div class="grid" style="margin-top:8px">${Object.entries(NAME_DEFAULTS).map(([k, dflt]) => textIn(k, "plan", `names.${k}`, P.names[k] || "", { placeholder: dflt, max: 20 })).join("")}</div></details>
       ${L.topology === "l3" ? `<div class="grid">${selectIn("VLAN IDs per rack", "plan", "vlanPerRack", P.vlanPerRack, [["same", "The same IDs in every rack"], ["unique", "Unique IDs for each rack"]], { tip: "With Layer 3 at the leaf a VLAN only matters inside its rack: the same IDs keep switch configurations alike; unique IDs make a VLAN traceable to its rack." })}</div>` : ""}
-      ${edges.length ? `<h3 class="sub" style="margin:0">BGP${tip("Each Edge cluster's Tier-0 peers with both top-of-rack switches over its two uplink VLANs, with BFD. ASNs are private (64512 to 65534 or 4200000000 to 4294967294).")}</h3>
-        <div class="grid">${numIn("NSX ASN (first)", "plan", "asn.nsx", P.asn.nsx, { min: 1, step: 1, t: "int" })}${numIn("Top-of-rack ASN (first)", "plan", "asn.tor", P.asn.tor, { min: 1, step: 1, t: "int" })}${L.topology === "l3" ? `<span>${checkIn("One ToR ASN per rack", "plan", "asn.perRack", P.asn.perRack)}</span>` : ""}</div>
-        <div class="tablewrap"><table><thead><tr><th>Tier-0</th><th>NSX ASN</th><th>Peer ASN</th><th>Peers</th></tr></thead><tbody>${edges.map(b => `<tr><td>${esc(b.t0)}</td>
-          <td><input type="number" data-id="plan" data-key="bgp" data-t="bgp" data-cl="${esc(b.clusterId)}" data-f="asn" value="${P.bgp[b.clusterId]?.asn ?? ""}" placeholder="${b.asn}" style="width:96px"></td>
-          <td><input type="number" data-id="plan" data-key="bgp" data-t="bgp" data-cl="${esc(b.clusterId)}" data-f="peerAsn" value="${P.bgp[b.clusterId]?.peerAsn ?? ""}" placeholder="${b.peerAsn}" style="width:96px"></td>
+      ${edges.length ? `<h3 class="sub" style="margin:0">BGP${tip("Each Edge cluster's Tier-0 peers with both top-of-rack switches over its two uplink VLANs, with BFD. Set the ASNs in the NSX card (NSX side) and Sites and network (top-of-rack side).")}</h3>
+        <div class="tablewrap"><table><thead><tr><th>Tier-0</th><th class="n">NSX ASN</th><th class="n">Peer ASN</th><th>Peers</th></tr></thead><tbody>${edges.map(b => `<tr><td>${esc(b.t0)}</td><td class="n">${b.asn}</td><td class="n">${b.peerAsn}</td>
           <td class="hint">${esc([b.torA, b.torB].filter(Boolean).join(", ") || "from the uplink subnets")}</td></tr>`).join("")}</tbody></table></div>` : ""}
       <details class="plannets"><summary><b>Networks</b> <span class="hint">· ${out.nets.length} · ${out.nets.filter(n => n.cidr).length} with a subnet${Object.keys(P.nets).length ? ` · ${Object.keys(P.nets).length} typed` : ""}${Object.keys(P.kept).length ? " · planned values kept" : ""}</span></summary>
         <div class="tablewrap"><table><thead><tr><th>Site</th><th>Network</th><th class="n">IPs</th><th>VLAN</th><th>Subnet</th><th>Gateway</th><th>MTU</th></tr></thead><tbody>${out.nets.map(netRow).join("")}</tbody></table></div>

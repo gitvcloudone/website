@@ -99,6 +99,8 @@ export const IPPLAN = {
   reserved: ipplan.tables.reserved.data,
   growth: ipplan.tables.sizing.data.growth,
   minPrefix: ipplan.tables.sizing.data.minPrefix,
+  /** the VCF 9 designer's default smallest and largest subnet prefixes */
+  smallest: ipplan.tables.sizing.data.smallest, largest: ipplan.tables.sizing.data.largest,
 };
 
 // Best-practice rules: pillar, level, step, why, risk, source (checks in the studio, by id)

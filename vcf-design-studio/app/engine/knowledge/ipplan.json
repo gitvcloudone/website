@@ -253,12 +253,14 @@
       ]
     },
     "sizing": {
-      "source": "VCF Design Studio default: subnets get room for twice today's addresses, because VCF can't change an infrastructure subnet's mask later (VCF-NET-RCMD-IPA-001). Tier-0 peering /28 (VCF-WLDCON-CTGW-RCMD-CFG-009).",
+      "source": "VCF Design Studio defaults: a subnet gets room for twice today's addresses, kept between the smallest (/27) and largest (/22) sizes the design allows, because VCF can't change an infrastructure subnet's mask later (VCF-NET-RCMD-IPA-001; Broadcom gives no prefix length per network). Host networks are one per domain and site, so they're sized for every host in the domain; the largest cluster (96 hosts, vSphere 9.0 configuration maximums) fits a /23 with room to double. Tier-0 peering /28 (VCF-WLDCON-CTGW-RCMD-CFG-009). minPrefix: the classic studio's smallest subnet.",
       "url": "https://techdocs.broadcom.com/us/en/vmware-cis/vcf/vcf-9-0-and-later/9-1/design/design-library/datacenter-network-requirements/infrastucture-ip-addressing-models/ipv4-addressing-model.html",
-      "verified": "2026-11-26",
+      "verified": "2026-12-02",
       "data": {
         "growth": 2,
-        "minPrefix": 29
+        "minPrefix": 29,
+        "smallest": 27,
+        "largest": 22
       }
     }
   }

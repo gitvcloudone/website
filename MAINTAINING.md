@@ -71,12 +71,12 @@ VCF engine (`engine/src`) and knowledge files with the guided app and adds its o
 | What can change in a design, and its rules | `vcf9/src/ops.ts` (every change is an operation: cards, files and the AI assistant later all use them) |
 | Capacity, management load, licensing, checks | `vcf9/src/engine.ts` (VCF math stays in `engine/src`) |
 | Add, remove or reorder a card or results panel | `vcf9/src/cards/index.ts` (one entry each; a card is a file in `vcf9/src/cards/`) |
-| Sites, the IP / VLAN / DNS plan, naming and BGP | `vcf9/src/ipplan.ts` (component list and reserved ranges: `engine/knowledge/ipplan.json`); card `vcf9/src/cards/ipplan.ts` |
+| Sites, the IP / VLAN / DNS plan, naming and BGP | `vcf9/src/ipplan.ts` (component list, reserved ranges and the default smallest and largest subnets: `engine/knowledge/ipplan.json`); card `vcf9/src/cards/ipplan.ts`; host networks are one set per domain and site (rack groups with Layer 3), `netsOfCluster` finds a cluster's |
 | Components with a name and address, address ranges, default MTUs, the Broadcom naming preset | `engine/knowledge/designer.json` (`ipRecords`, `mtu`, `namingPresets`) |
 | Identity and access (broker mode, identity provider, directory, roles, break-glass, their checks) | `vcf9/src/identity.ts`, card `vcf9/src/cards/identity.ts`; modes and providers in `engine/knowledge/identity.json` |
-| NSX connectivity, Edge clusters (nodes, size, Tier-0), their checks | `vcf9/src/nsx.ts`, card `vcf9/src/cards/nsx.ts`; rules in `engine/knowledge/nsx.json`; Edge VM sizes in `management.json` |
+| NSX Manager per domain (shared, own, joined), connectivity (own Edges, another domain's, distributed), Edge clusters (nodes, size, Tier-0, ASNs), their checks | `vcf9/src/nsx.ts` (`nsxMgrOf`, `connOf`), card `vcf9/src/cards/nsx.ts`; the engine's NSX sets in `engine/src/fleet.ts`; rules in `engine/knowledge/nsx.json`; Edge VM sizes in `management.json` |
 | The VCF Installer deployment spec (JSON) | `vcf9/src/installer.ts` (field names from Broadcom's VCF Installer API SddcSpec; check them against a new release) |
-| Sites (address blocks, VLAN ranges, per-site DNS, NTP and ToR ASN) | card `vcf9/src/cards/sites.ts`; `siteServers` and `siteTorAsn` in `vcf9/src/design.ts` |
+| Sites and network (topology, hosts per rack, Edge racks, ToR ASN per rack; address blocks, VLAN ranges, per-site DNS, NTP and ToR ASN) | card `vcf9/src/cards/sites.ts`; `siteServers` and `siteTorAsn` in `vcf9/src/design.ts` |
 | Rack placement, rack picks, per-site fabrics and the drawing, fleet colours | `vcf9/src/network.ts` (`layout`, `svg`); colours in `FLEET_COLORS` (`vcf9/src/design.ts`) |
 | Object names (domain, datacenter, cluster, datastores, switches, port groups, Edge, Tier-0) | `vcf9/src/objects.ts` |
 | Which design values go into Broadcom's Planning and Preparation Workbook | `vcf9/src/ppw.ts` (`ppwFields`: one `put` per workbook cell name; zip handling in `studio/src/export/zipedit.ts`). Check a new release locally: `PPW_XLSX=path/to/workbook.xlsx npm test` |

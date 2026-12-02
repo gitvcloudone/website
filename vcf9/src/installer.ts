@@ -7,7 +7,7 @@ import type { Design, ClusterD } from "./design.ts";
 import { newPlan, storageOf, hostTypeOf, siteAt, siteName, siteServers } from "./design.ts";
 import type { Result } from "./engine.ts";
 import type { NetLayout } from "./network.ts";
-import { plan } from "./ipplan.ts";
+import { plan, netsOfCluster } from "./ipplan.ts";
 import type { PlanNet } from "./ipplan.ts";
 import { objectNames } from "./objects.ts";
 import { idOf } from "./identity.ts";
@@ -26,7 +26,7 @@ export function installerSpec(d: Design, r: Result, L: NetLayout): { spec: Recor
   if (P.skipped) return { spec: null, notes: ["The IP and DNS plan is skipped: plan it first, then export the installer spec."] };
   const f = d.fleets[0], inst = f.instances[0], mg = inst.domains[0], cl: ClusterD = mg.clusters[0], C = O.byCluster.get(cl.id)!;
   const s1 = siteAt(d, f, inst, mg, cl);
-  const at = (kind: PlanNet["kind"]) => P.nets.find(n => n.kind === kind && n.key.startsWith(cl.id + ":") && n.site === s1);
+  const at = (kind: PlanNet["kind"]) => netsOfCluster(P.nets, cl.id).find(n => n.kind === kind && n.site === s1);
   const addr = (comp: string, owner?: string, node?: number) => P.addrs.find(a => a.comp === comp && (!owner || a.owner === owner) && (node === undefined || a.node === node));
   const fq = (comp: string, owner?: string, node?: number) => addr(comp, owner, node)?.fqdn || "";
   const range = (n?: PlanNet) => { const a = n && P.addrs.find(x => x.pool && x.net === n.key && / to /.test(x.ip)); return a ? a.ip.split(" to ") : null; };

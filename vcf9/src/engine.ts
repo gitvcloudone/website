@@ -13,7 +13,7 @@ import type { Design, PolicyAssign, FleetD, DomainD, ClusterD } from "./design.t
 import { POLICY_DEFAULTS, VSAN_NET, fleetName, instName, domName, clName, hostTypeOf, diskless, storageOf, arrayName } from "./design.ts";
 import { osaCapacity } from "../../engine/src/cluster.ts";
 import { identityChecks } from "./identity.ts";
-import { edgeOf, nsxChecks } from "./nsx.ts";
+import { edgeOf, nsxChecks, nsxMgrOf } from "./nsx.ts";
 
 const FD = designer.tables.faultDomains.data;
 
@@ -115,11 +115,8 @@ function storageChecks(d: Design, c: SizedCluster, nm: string, T: number, cl: Cl
 
 /** A workload domain's own NSX Manager: one each, except when an instance has two or more workload domains under 16 hosts each,
  *  where the later ones share the first one's (an NSX Manager serves several workload domains). */
-export function nsxDedicated(inst: { domains: DomainD[] }, dom: DomainD) {
-  if (dom.kind !== "wld") return false;
-  const wlds = inst.domains.filter(x => x.kind === "wld"), small = wlds.length >= 2 && wlds.every(x => x.clusters.reduce((a, c) => a + c.hosts, 0) < 16);
-  return !(small && wlds.indexOf(dom) > 0);
-}
+/** A workload domain with an NSX Manager of its own (the NSX card; Auto shares the management domain's, VCF 9.1). */
+export function nsxDedicated(f: FleetD, dom: DomainD) { return dom.kind === "wld" && nsxMgrOf(f, dom).mode === "own"; }
 
 /** prev: the previous pass's Auto profiles (by fleet id) and VMs that fit (by domain id) */
 export interface Prev { profiles: Record<string, string>; vms: Record<string, number> }
@@ -138,7 +135,9 @@ export function evaluate(d: Design, prev?: Prev): Result {
       const mkDom = (dom: DomainD): Domain => {
         const hosts = dom.clusters.reduce((a, c) => a + c.hosts, 0), vms = (prev && prev.vms[dom.id]) || 0;
         return { id: dom.id, name: `${fname} · ${domName(f, ii, dom)}`, kind: dom.kind, vcSize: vcSizeFor(hosts, vms),
-          nsx: nsxDedicated(inst, dom) ? "dedicated" : "shared", nsxSize: hosts > 128 ? "large" : "medium", nsxNodes: 3,
+          // NSX Manager: its own (sized for it and the domains that join it), joined to another's, or the management domain's
+          nsx: (() => { const M = nsxMgrOf(f, dom); return dom.kind === "mgmt" || M.mode === "mgmt" ? "shared" : M.mode === "own" ? "dedicated" : `join:${M.root.id}`; })(),
+          nsxSize: (dom.kind === "wld" && nsxMgrOf(f, dom).mode === "own" ? inst.domains.filter(x => x === dom || (x.kind === "wld" && nsxMgrOf(f, x).root === dom)).reduce((a, x) => a + x.clusters.reduce((b, c) => b + c.hosts, 0), 0) : hosts) > 128 ? "large" : "medium", nsxNodes: 3,
           // each Edge cluster's Edge VMs run on it (the NSX card: nodes and size)
           edges: dom.clusters.filter(c => c.edge).map((c, k) => { const E = edgeOf(f, c); return { id: `${c.id}:ec`, name: `ec${String(k + 1).padStart(2, "0")}`, nodes: E.nodes, size: E.size, on: c.id, bmCores: 0 }; }),
           clusters: dom.clusters.map((cl, ci) => {

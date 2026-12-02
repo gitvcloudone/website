@@ -7,12 +7,11 @@ import { policy } from "./policy.js";
 import { hardware } from "./hardware.js";
 import { fleetCard } from "./fleet.js";
 import { storage } from "./storage.js";
-import { network } from "./network.js";
 import { ipplan } from "./ipplan.js";
 import { identity } from "./identity.js";
 import { nsx } from "./nsx.js";
 import { sites } from "./sites.js";
 import { summary, clusterTable, licensing, checksPanel, networkPanel, outputPanel, planPanel } from "../panels.js";
 
-export const CARDS         = [project, hardware, storage, policy, sites, fleetCard, identity, network, nsx, ipplan];
+export const CARDS         = [project, hardware, storage, policy, sites, fleetCard, identity, nsx, ipplan];
 export const PANELS          = [summary, outputPanel, networkPanel, planPanel, clusterTable, licensing, checksPanel];

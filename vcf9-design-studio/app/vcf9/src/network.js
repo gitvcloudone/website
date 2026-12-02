@@ -217,7 +217,8 @@ export function svg(L           , C         , title = "Physical network", width 
         if (!k.segs.length) out.push(t(x + RW / 2, ty + 46, "empty", { anchor: "middle", size: 10, fill: C.muted }));
         k.segs.forEach((g, j) => {
           const gy = ty + 32 + j * (SEGH + 6), c = kcol(g.kind);
-          out.push(ln(x + 39, ty + 20, x + 39, gy, c), ln(x + RW - 39, ty + 20, x + RW - 39, gy, c));
+          // two short lines from the ToR pair to the rack's first cluster; the clusters below are connected the same way, undrawn
+          if (j === 0) out.push(ln(x + 39, ty + 20, x + 39, gy, C.net), ln(x + RW - 39, ty + 20, x + RW - 39, gy, C.net));
           // an Edge cluster keeps its domain's colour, with an Edge tag and outline
           out.push(rect(x + 8, gy, RW - 16, SEGH, { fill: c, fo: 0.12, stroke: g.edge ? C.edge : c, rx: 4, ...(g.edge ? { sw: 1.8 } : {}) }), t(x + 13, gy + 13, g.cluster + (g.fd ? ` · FD ${g.fd}` : ""), { size: 9.5, w: 600, fill: c }), t(x + 13, gy + 25, `${g.hosts} × ${g.nics} × ${g.gbps} GbE`, { size: 9, fill: C.muted }));
           if (g.edge) out.push(rect(x + RW - 46, gy + 4, 32, 14, { fill: C.edge, fo: 0.15, stroke: C.edge, rx: 3 }), t(x + RW - 30, gy + 14, "Edge", { size: 8.5, w: 600, fill: C.edge, anchor: "middle" }));
