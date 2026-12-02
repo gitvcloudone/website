@@ -7,7 +7,7 @@ import designer from "../../engine/knowledge/designer.json" with { type: "json" 
                                                                    
                                                              
                                           
-import { fleetName, instName, domName, arrayName, clName } from "./design.js";
+import { fleetName, instName, domName, arrayName, clName, siteTorAsn } from "./design.js";
 import { connOf, edgeOf, connLabel, haLabel, EDGE_SIZES } from "./nsx.js";
 import { INSTALLER_SOURCE } from "./installer.js";
                                           
@@ -104,7 +104,10 @@ const ptr = (ip        ) => /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? `${ip.split(".").r
 function planTables(d        , P         ) {
   const Q = { ...newPlan(), ...d.plan }, sk = P.skipped;
   return {
-    prereq: [["DNS servers", sk ? "" : Q.dns], ["NTP servers", sk ? "" : Q.ntp], ["DNS domain", sk ? "" : Q.domain], ["Naming pattern", sk ? "" : Q.pattern]],
+    prereq: [["DNS servers", sk ? "" : Q.dns], ["NTP servers", sk ? "" : Q.ntp],
+      ...d.sites.filter(S => S.dns || S.ntp).flatMap(S => [...(S.dns ? [[`DNS servers (${S.name})`, sk ? "" : S.dns]] : []), ...(S.ntp ? [[`NTP servers (${S.name})`, sk ? "" : S.ntp]] : [])]),
+      ...(d.sites.filter(S => !S.witness).length > 1 ? d.sites.filter(S => !S.witness).map(S => [`First ToR ASN (${S.name})`, sk ? "" : String(siteTorAsn(d, S.id))]) : []),
+      ["DNS domain", sk ? "" : Q.domain], ["Naming pattern", sk ? "" : Q.pattern]],
     nets: P.nets.map(n => [n.siteName, n.name, `${n.scope}${n.rack ? ` · ${n.rack}` : ""}${n.stretched ? " (stretched)" : ""}`, n.need, n.vlan ? String(n.vlan) : "", n.cidr, n.gw, String(n.mtu)]),
     addrs: P.addrs.map(a => [a.component, a.fqdn, a.ip]),
     dns: P.addrs.filter(a => a.fqdn || sk).filter(a => !a.pool).map(a => [a.fqdn, "A", /^\d/.test(a.ip) ? a.ip : "", /^\d/.test(a.ip) ? ptr(a.ip) : ""]),

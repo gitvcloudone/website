@@ -5,7 +5,7 @@
 // password: the installer generates the appliance passwords it's allowed to, and the ESX root passwords are added before use.
 // The installer's own validation (Validate Sddc Spec) has the last word.
                                                     
-import { newPlan, storageOf, hostTypeOf, siteAt, siteName } from "./design.js";
+import { newPlan, storageOf, hostTypeOf, siteAt, siteName, siteServers } from "./design.js";
                                           
                                               
 import { plan } from "./ipplan.js";
@@ -95,8 +95,8 @@ export function installerSpec(d        , r        , L           )               
     ...(datastoreSpec ? { datastoreSpec } : {}),
     dvsSpecs, networkSpecs, managementPoolName: `${C.domain}-network-pool-01`,
     nsxtSpec,
-    dnsSpec: { subdomain: need(Q.domain, "DNS domain"), nameservers: servers(Q.dns) },
-    ntpServers: servers(Q.ntp),
+    dnsSpec: { subdomain: need(Q.domain, "DNS domain"), nameservers: servers(siteServers(d, s1).dns) },
+    ntpServers: servers(siteServers(d, s1).ntp),
     sddcManagerSpec: { hostname: need(fq("sddc", inst.id), "SDDC Manager name") },
     vcfOperationsSpec: { nodes: ops.map((a, k) => ({ hostname: a.fqdn, type: ["master", "replica", "data"][k] || "data" })) },
     vcfOperationsCollectorSpec: { hostname: fq("cloudProxy", inst.id) },

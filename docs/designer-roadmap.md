@@ -458,6 +458,24 @@ domain's colour with an Edge tag. The drawing names each fleet and instance abov
 the default host type (the Default label marks it). Sizing is unchanged; rack placement, and with it per-rack subnets and the rack
 part of ESX names, can change in multi-rack designs.
 
+### Step 6, part 11: sites first, a fabric per site, rack picks, fleet colours (built 2 Dec, from David's review)
+
+- **Sites card** (`vcf9/src/cards/sites.ts`) right above Fleet design: name, address block, VLAN range, DNS code, witness site, and
+  optional DNS and NTP servers (else the plan's) and first ToR ASN (else the plan's plus 100 per site after the first). The IP plan,
+  BGP, the workbook fill and the installer spec use each site's own. The Network card keeps topology, hosts per rack, Edge racks.
+- **A fabric per site** (`vcf9/src/network.ts`): each site its own box with its own spines (Auto: one rack is just its ToR pair,
+  more racks get leaf/spine; a picked topology applies everywhere), racks and fleet and instance headings; the sites joined by an
+  inter-site line to the data center network / WAN.
+- **Remote workload domains**: racks at the other site are headed "managed from Site A"; Fleet design tags the domain "remote
+  site"; the note says its workloads keep running if the managing site is down but can't be managed, and suggests an instance at
+  the remote site or a stretched management cluster.
+- **Rack picks per cluster** (`ClusterD.rack`, `rack2` for a stretched cluster's second site): Auto, a rack of its own, or a rack
+  number. Picked clusters are placed first; a pick that doesn't fit carries on into the next rack, with a note; a rack shared
+  across fleets or instances by choice is allowed and noted; an empty rack is noted. Auto never adds to a shared rack.
+- **Fleet colours** (`FLEET_COLORS` in design.ts): a stripe on each rack and a bar on each heading, a swatch in Fleet design, and
+  the legend; cluster boxes keep their role colours. With one fleet, no fleet colours.
+- Auto placement now fills the first rack of the same instance with room for the whole cluster (not only the last one).
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

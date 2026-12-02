@@ -33,3 +33,6 @@ table.roles input, table.roles select { width: 100%; min-width: 0; }
   table.roles td:first-child { grid-column: 1 / -1; }
 }
 .nsxrow { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); }
+/* a fleet's colour (the network drawing's rack stripes) */
+.fsw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.tag.remote { border-color: var(--warn); color: var(--warn); }
