@@ -6,6 +6,18 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 2 Dec 2026: external storage choices on diskless hosts (r7i)
+
+**Fixed**
+- With External storage on Chosen clusters, a cluster on diskless hosts (r7i) showed only "all (diskless)", so its service and
+  protocol couldn't be chosen. It now shows its share as 100% (locked) with the same Service and Protocol choices as other clusters; a
+  management domain's diskless Cluster-1 notes that the VCF Installer deploys it on NFS v3 (another protocol means the Converge
+  workflow, as the checks say).
+- With r7i as the host type, External storage None looked selected while every cluster used external storage. None is now disabled
+  ("None (not with r7i)"), Service and Protocol stay in use, and a line under the choice says the hosts have no local disks.
+
+**Results**: unchanged.
+
 ## 1 Dec 2026: network diagrams: overview and VPC detail
 
 **Changed**
