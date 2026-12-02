@@ -92,6 +92,41 @@ management domain choice on small single-environment sizings; list them.
 
 **Decided against:** an "Other appliances" list (backup proxies, AD, monitoring): third-party products are out of scope.
 
+## Step 2b: fleet card, second pass (agreed 1 Dec evening)
+
+David's decisions, to build in small pull requests (each tested, browser-checked, merged):
+
+1. **EVS environment rules.** One EVS environment holds one domain, up to 32 hosts (hard EVS limit) across all its clusters. The only
+   exception: a fleet's first environment with **Management only** holds the management domain (management cluster, default 4 hosts)
+   **and** a workload domain, WLD-01, in the rest of its hosts (for example 4 + 28). WLD-01 has its own vCenter and NSX Manager
+   (run in the management domain) and its own Edge pair (on its first cluster). **Consolidated**: one domain, one cluster (mgmt +
+   workloads), no second cluster. Later environments are WLD-02, WLD-03. AWS has no say in the VCF design inside an environment; the
+   design only has to stay within EVS limits. Saved sizings keep their old layout (workload clusters in the management domain) so
+   their numbers don't move; new designs use the new one. Every locked case that moves is listed in the change log.
+2. **Names.** Every fleet is prefixed, fleet 1 too: f1-mgmt-cl01, f1-wld01, f1-wld01-cl01, f2-mgmt-cl01; "cl", not "c". Cluster
+   numbers run on within an environment (environment 1: f1-mgmt-cl01, then f1-wld01-cl02). Each fleet numbers its own workload
+   domains. Fleets can be named (done, #74). Headers say "EVS environment n · VPC n" (topology and card).
+3. **Tier-0 and Edges (option C).** The network diagram labels each Tier-0 "Tier-0 A", "Tier-0 B" inside its domain; tables (report,
+   Excel, workbook) use unique names f1-wld01-t0-a, Edge clusters f1-wld01-ec-a, Edge nodes f1-wld01-en01/en02. Topology Edge cards
+   become "f1-mgmt-ec-a". Every domain gets 1 Edge pair by default.
+4. **Card.** Remove the role dropdowns and "Environments 2 and up": + Fleet and + Workload domain decide roles. Drop "additional
+   instance" from the card (saved designs with one still load and show it). Fleet settings collapse to one summary line (management,
+   NSX Manager, Edges, Federation, hosts per environment, storage, tiering); one line per domain with a fill bar (n/32) and its
+   clusters as editable host counts; rare settings (name, region, host type, storage, Edge overrides) behind a per-domain menu.
+5. **Storage and NVMe tiering move into the fleet card**: defaults in fleet settings; per-cluster storage and tiering on each cluster
+   line (overrides highlighted, reset); the Storage and Memory tiering cards go. Policies still lock tiering (Database production).
+6. **32-host limit** per environment in host-based sizing (+ Cluster greys out when full; over-limit input trimmed with a note; a
+   critical warning for saved designs over the limit).
+7. **Automatic re-layout.** When Max hosts per cluster, Max hosts per environment, Management cluster hosts or Management only vs
+   consolidated change, clusters re-split to the fewest that fit, spread evenly (32 at max 10: 8 / 8 / 8 / 8; 33: 9 / 8 / 8 / 8);
+   an environment over its limit hands the rest to a new workload domain; below a minimum is raised with a note.
+8. **Edges.** Edge size stays Auto or a chosen size; Auto = Large. Remove the North-south Gbps box and Edge services.
+9. **Management load** on the profile card becomes one line per environment; the full appliance list moves to a collapsed section
+   on the results side; report and Excel keep it. Log Management on HA Large shows "included in HA Large", not 0 vCPU · 0 GB.
+10. **NSX Federation shown**: topology Global Manager cards (active/standby, which federation), "Federated · Local Manager" badges on
+    member domains, a federation line per fleet; network diagram RTEP tunnels between federated VPCs through the Transit Gateway,
+    Expansion 1 marked RTEP only where federated, Local Manager labels.
+
 ## Step 3: sizing policies
 
 A policy is a named, **full** set of sizing values. Assigning one replaces every value below it (no partial policies).
