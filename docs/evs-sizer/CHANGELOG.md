@@ -6,6 +6,18 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 2 Dec 2026: external storage ticked per cluster, with its amount in TiB
+
+**Changed**
+- With external storage on Chosen clusters, each cluster in VCF fleet design has an External storage tick, off by default, like
+  NVMe memory tiering. Ticking it shows the cluster's share, service and protocol (a first tick starts at 100%); unticking keeps
+  them for later.
+- Each ticked cluster shows the amount it puts on external storage in TiB (exact GiB on hover). A cluster on diskless hosts (r7i)
+  is always ticked, shows no share percentage, only the amount, service and protocol.
+- In the Storage card, the share slider for All clusters is hidden when every cluster is diskless.
+
+**Results**: unchanged. Saved designs with a share on a cluster load with that cluster ticked.
+
 ## 2 Dec 2026: regions inherit from the project, then the fleet
 
 **Added**
