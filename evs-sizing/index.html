@@ -553,12 +553,10 @@ tr.flash td { background: var(--accent-soft); transition: background .6s; }
       <label class="f">Workload domain NSX Manager<select id="wldNsx" data-k="wldNsx"><option value="auto">Auto</option><option value="dedicated">Dedicated per workload domain</option><option value="shared">Shared per instance</option></select></label>
       <label class="f">NSX Edge pairs per environment<input type="number" id="edgePairs" data-k="edgePairs" step="1" min="0" max="10"></label>
       <label class="f">Edge size<select id="edgeSize" data-k="edgeSize"><option value="auto">Auto</option><option value="small">Small (2 vCPU, 4 GB)</option><option value="medium">Medium (4 vCPU, 8 GB)</option><option value="large">Large (8 vCPU, 32 GB)</option><option value="xlarge">Extra Large (16 vCPU, 64 GB)</option></select></label>
-      <label class="f" data-edgeauto>North-south Gbps (per pair)<input type="number" id="edgeGbps" data-k="edgeGbps" step="1" min="0" max="100" placeholder="0"></label>
       <label class="toggle" style="align-self:end"><input type="checkbox" id="fedOn" data-k="fedOn"> NSX Federation</label>
       <label class="f" data-fed>Federate<select id="fedScope" data-k="fedScope"><option value="auto">Auto</option><option value="mgmt">Management domains</option><option value="wld">Workload domains</option><option value="both">Both (two Global Manager clusters)</option></select></label>
       <label class="f" data-fed>Global Manager size<select id="fedGm" data-k="fedGm"><option value="auto">Auto (Medium)</option><option value="medium">Medium (6 vCPU, 24 GB per node)</option><option value="large">Large (12 vCPU, 48 GB per node)</option></select></label>
       <label class="f" data-fed>Standby Global Manager<select id="fedStandby" data-k="fedStandby" data-num="1"></select></label>
-      <label class="f" data-edgeauto>Edge services<select id="edgeSvc" data-k="edgeSvc"><option value="l4">L2 to L4 (routing, NAT, L4 firewall and load balancing)</option><option value="l7">L7 load balancing (for example SSL offload)</option><option value="vpn">VPN with L7 load balancing</option></select></label>
     </div>
     <p class="mgmt" id="fleetnote" style="margin:0"></p>
     <div class="mgmt" id="mgmtnote"></div>
@@ -968,14 +966,14 @@ function policy(arch, stretched, n, s) {
 // VCF management per environment: the profile's first (fleet) or additional (instance) totals. Returns items and totals (vCPU, GiB, TiB).
 // ---------- Domain names (Dec 2026) ----------
 // Every EVS environment is named by its fleet and domain ("Fleet 1 · Management", "Fleet 1 · WLD-01", "Fleet 1 · Instance 2
-// management"); s.envName["<k>"] renames the domain part. Clusters follow the domain: mgmt-cl01, wld01-cl02, and f2-mgmt-cl01 in
-// fleet 2, so every name is unique across fleets. fleetMark keeps the design last sized, so messages can name its environments.
+// management"); s.envName["<k>"] renames the domain part. Clusters follow the domain and fleet: f1-mgmt-cl01, f1-wld01-cl02,
+// f2-mgmt-cl01, so every name is unique across fleets. fleetMark keeps the design last sized, so messages can name its environments.
 // a fleet's name: as the user named it (s.fleetName { "<fleet>": "Production" }), else "Fleet 1", "Fleet 2"
 const fleetLabel = (s, f) => String(((s.fleetName || {})[String(f)]) || "").replace(/\s+/g, " ").trim().slice(0, 40) || `Fleet ${f}`;
 function domainNamesOf(s, n) {
   const out = [], inst = {}, wld = {};
   for (let k = 1; k <= n; k++) {
-    const f = fleetOf(s, k), fp = f > 1 ? `f${f}-` : "";
+    const f = fleetOf(s, k), fp = `f${f}-`;
     let name, pre;
     if (roleOf(s, k) === "wld") { wld[f] = (wld[f] || 0) + 1; const z = String(wld[f]).padStart(2, "0"); name = `WLD-${z}`; pre = `${fp}wld${z}`; }
     else { inst[f] = (inst[f] || 0) + 1; name = inst[f] === 1 ? "Management" : `Instance ${inst[f]} management`; pre = `${fp}mgmt${inst[f] === 1 ? "" : inst[f]}`; }
@@ -1050,7 +1048,7 @@ function mgmtLoad(s, which, k = 1) { NAMES_S = s;
       const a = AUTOMATION[pn], auto = s.vcfAutomation !== false;
       if (auto) add(`VCF fleet and instance management (${pn}, VCF Automation included)`, [m.vcpu, m.ram, m.disk]);
       else add(`VCF fleet and instance management (${pn}, without VCF Automation)`, [m.vcpu - a[0] * a[1], m.ram - a[0] * a[2], m.disk - a[0] * a[3]]);
-      if (s.logMgmt) { const L = LOGMGMT[pn]; add(`Log Management (Small, ${L[3]} replica${L[3] > 1 ? "s" : ""}; workers upsized to Large)`, [L[0] * Math.max(0, LOG_WORKER[0] - L[1]), L[0] * Math.max(0, LOG_WORKER[1] - L[2]), L[3] * LOG_REPLICA_GB]); }
+      if (s.logMgmt) { const L = LOGMGMT[pn]; add(`Log Management (Small, ${L[3]} replica${L[3] > 1 ? "s" : ""}; ${L[1] >= LOG_WORKER[0] && L[2] >= LOG_WORKER[1] ? `workers already Large in ${pn}: replicas only` : "workers upsized to Large"})`, [L[0] * Math.max(0, LOG_WORKER[0] - L[1]), L[0] * Math.max(0, LOG_WORKER[1] - L[2]), L[3] * LOG_REPLICA_GB]); }
     }
     if (s.hcxOn) {
       add(`HCX Cloud Manager (${{ default: "default", mon: "MON scale-up", large: "large migration" }[s.hcxMgr] || "default"})`, ADDON.hcxMgr[s.hcxMgr] || ADDON.hcxMgr.default);
@@ -2219,6 +2217,16 @@ function renderRegions() {
 // a host card's workload vCPU per core (CPU ratio × its performance); kept current when the policy changes
 function wlCpuText(h) { return perfOf(S, h) === 1 ? "baseline" : `workload ${nf(S.cpuRatio * perfOf(S, h), 2)} vCPU per core`; }
 // the deployment profile and fleet design hints, which name what this sizing chose (so they follow each recalculation)
+// the management load in one line per environment (profile card); the full list is under the results, collapsed (mgmtDetails)
+function mgmtSummary(r) {
+  const l = r.sddcs.map((x, i) => ({ x, k: i + 1 })).filter(q => q.x.mgmt && q.x.mgmt.items.length);
+  if (!l.length) return "";
+  return `<p class="mgmt" style="margin:6px 0 0"><b>Management load</b> (Cluster-1): ${l.map(({ x, k }) => `${esc(nameAt(k).name)} ${nf(x.mgmt.vcpu)} vCPU · ${nf(x.mgmt.ram)} GB · ${nf(x.mgmt.stor, 1)} TiB`).join(" · ")}. Every appliance is listed under the results and in the report.</p>`;
+}
+function mgmtDetails(r) {
+  const t = mgmtTables(r); if (!t) return "";
+  return `<section class="card"><details><summary><b>Management load details</b> <span class="hint">· every appliance by environment</span></summary>${t}</details></section>`;
+}
 function mgmtTables(r) {
   return r.sddcs.map((x, i) => ({ x, k: i + 1 })).filter(q => q.x.mgmt && q.x.mgmt.items.length).map(({ x, k }) => `<div class="mgmt"><b>${esc(EN(k))}: ${CN(k, 1)} (${esc(envRole(x))})</b><table><tbody>
     ${x.mgmt.items.map(i => `<tr><td>${esc(i.name)}</td><td class="n">${nf(i.vcpu)} vCPU · ${nf(i.ram)} GB · ${nf(i.disk !== undefined ? i.disk : i.stor * 1024)} GB</td></tr>`).join("")}
@@ -2529,7 +2537,7 @@ function recalc() {
   const h = r.host, st = r.stAny;
   renderStorageNeed(r);
   const ml = r.sddcs[0].mgmt;
-  $("addonload").innerHTML = mgmtTables(r);
+  $("addonload").innerHTML = mgmtSummary(r);
   $("vlrhint").textContent = r.drVms > 0 ? `Protected VMs come from the workload groups with Protect to set: ${nf(r.drVms)}.` : "";
   $("vlrVms").disabled = !S.vlrOn || r.drVms > 0;
   if (r.drVms > 0) $("vlrVms").value = r.drVms;
@@ -2627,7 +2635,7 @@ ${RPT ? recCard(RPT.rankOptions(size, HOSTS, S, groups, offeredHere)) : ""}
   <section class="card">
     <div class="row"><button type="button" id="xls">Export to Excel</button><button type="button" id="rptdocx">Report (Word)</button><button type="button" id="rptpdf">Report (PDF)</button><span class="hint" id="xlsmsg"></span></div>
     <p class="hint" style="margin:6px 0 0">The report: summary and deciding factor, workload, assumptions, environments and clusters, options compared, management and add-ons, checks and sources. PDF opens your browser's print dialog: choose Save as PDF.</p>
-  </section>` + disclaimerCard();
+  </section>` + mgmtDetails(r) + disclaimerCard();
   $("xls").addEventListener("click", exportXlsx);
   $("rptdocx").addEventListener("click", () => exportReport("docx"));
   $("rptpdf").addEventListener("click", () => exportReport("pdf"));
@@ -2803,7 +2811,7 @@ function recalcHosts() {
   renderLayout(r);
   $("storneed").innerHTML = ""; $("vlrhint").textContent = "";
   const ml = r.sddcs[0].mgmt;
-  $("addonload").innerHTML = mgmtTables(r);
+  $("addonload").innerHTML = mgmtSummary(r);
   renderTierSel(r); renderAzSel(r);
   const h = r.host, a = r.avg, fin = (v) => isFinite(v) ? nf(v) : "no limit";
   const mx = Math.max(1, ...Object.values(r.by).filter(isFinite));
@@ -2853,7 +2861,7 @@ function recalcHosts() {
 
   <section class="card">
     <div class="row"><button type="button" id="xls">Export to Excel</button><button type="button" id="rptdocx">Report (Word)</button><button type="button" id="rptpdf">Report (PDF)</button><span class="hint" id="xlsmsg"></span></div>
-  </section>` + disclaimerCard();
+  </section>` + mgmtDetails(r) + disclaimerCard();
   $("xls").addEventListener("click", exportXlsx);
   $("rptdocx").addEventListener("click", () => exportReport("docx"));
   $("rptpdf").addEventListener("click", () => exportReport("pdf"));
@@ -3289,7 +3297,7 @@ function diagramSvg(r, width, opts = {}) {
       keep.forEach((q, n) => {
         const cx = DX + 12 + (n % perRow) * (TW + GAP), cy = top + 42 + Math.floor(n / perRow) * (TH + GAP);
         if (q.edge !== undefined) {
-          body.push(box(cx, cy, TW, 62, { fill: C.panel, stroke: C.muted, dash: "4 3" }), txt(cx + 8, cy + 16, `edge-${q.edge + 1}`, { mono: true, bold: true, size: 11 }),
+          body.push(box(cx, cy, TW, 62, { fill: C.panel, stroke: C.muted, dash: "4 3" }), txt(cx + 8, cy + 16, `${nm.pre}-ec-${String.fromCharCode(97 + q.edge)}`, { mono: true, bold: true, size: 11 }),
             txt(cx + 8, cy + 32, `NSX Edge · 2 × ${EDGE_NAME[e.size].toLowerCase()}${x.rtep ? " · RTEP" : ""}`, { size: 9.5, fill: C.muted }), txt(cx + 8, cy + 46, `active/standby · on ${nm.pre}-cl01`, { size: 9.5, fill: C.muted }));
           return;
         }
@@ -3595,7 +3603,7 @@ function networkSvg(r, width, opts = {}) {
     for (let k = 0; k < pairs; k++) { const py = ey + 36 + k * 30;
       out.push(rect(ex, py, 62, 22, { fill: C.panel, stroke: C.accent }), t(ex + 31, py + 9, "Edge (A)", { size: 8.5, anchor: "middle" }), t(ex + 31, py + 19, EDGE_NAME[e.size], { size: 8, anchor: "middle", fill: C.muted }),
         rect(ex + 66, py, 62, 22, { fill: C.bg, stroke: C.line, dash: "3 2" }), t(ex + 97, py + 9, "Edge (S)", { size: 8.5, anchor: "middle", fill: C.muted }), t(ex + 97, py + 19, "standby", { size: 8, anchor: "middle", fill: C.muted }),
-        rect(ex + 134, py + 2, 50, 18, { fill: C.soft, stroke: C.accent }), t(ex + 159, py + 14, `Tier-0 ${k + 1}`, { size: 8.5, anchor: "middle" }),
+        rect(ex + 134, py + 2, 50, 18, { fill: C.soft, stroke: C.accent }), t(ex + 159, py + 14, `Tier-0 ${String.fromCharCode(65 + k)}`, { size: 8.5, anchor: "middle" }),
         ln(ex + 184, py + 11, ex + ew - 117, ey + 22, { stroke: C.warn, dash: "2 2", sw: 0.9 }), ln(ex + 184, py + 11, ex + ew - 45, ey + 22, { stroke: C.warn, dash: "2 2", sw: 0.9 })); }
     const oy = ey + 36 + Math.max(1, pairs) * 30;
     out.push(rect(ex, oy, Math.min(ew, 200), 22, { fill: C.panel, stroke: C.good }), t(ex + 6, oy + 14, pairs ? "NSX overlay segments (workloads)" : "No Edge pair: no Tier-0 to the VPC", { size: 9, fill: pairs ? C.ink : C.crit }),

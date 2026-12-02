@@ -23,7 +23,7 @@
    }
   ],
   "warnings": [
-   "info: Management domain Auto: consolidated. Fleet 1 · Management is one small environment with no workload domains, so management and workloads share mgmt-cl01 (6 hosts instead of 9 with a dedicated management cluster). Broadcom recommends a dedicated management cluster (the standard architecture) for production; choose Management only to keep it.",
+   "info: Management domain Auto: consolidated. Fleet 1 · Management is one small environment with no workload domains, so management and workloads share f1-mgmt-cl01 (6 hosts instead of 9 with a dedicated management cluster). Broadcom recommends a dedicated management cluster (the standard architecture) for production; choose Management only to keep it.",
    "info: EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request 6 hosts per environment, and enough EC2 On-Demand vCPU quota for the hosts (576 vCPU).",
    "info: Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count.",
    "info: NSX Edges are active/standby: only the active node forwards, so add pairs (up to 10 per environment) for more north-south throughput. Workloads run on NSX overlay networks only (EVS VLAN subnets carry VCF underlay traffic), so there's no distributed, Edge-less NSX connectivity. Each VPC Route Server installs at most 100 routes: summarize overlay prefixes.",

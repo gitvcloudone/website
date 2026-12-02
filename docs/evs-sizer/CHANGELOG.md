@@ -6,6 +6,23 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: names with fleet prefixes, Edge clusters, Tier-0 letters, Edge size
+
+**Changed**
+- Every fleet's names carry its prefix, fleet 1 too: f1-mgmt-cl01, f1-wld01-cl01, f2-mgmt-cl01.
+- NSX Edge pairs are named as Edge clusters of their domain (f1-mgmt-ec-a, f1-wld01-ec-a) in the topology; the network diagram labels
+  each Edge pair's gateway Tier-0 A, Tier-0 B.
+- Edge size is Auto (Large, AWS's recommendation) or a size you choose; the North-south Gbps and Edge services fields are gone (a saved
+  design that set them still sizes as before).
+- The profile card shows the management load in one line per environment; every appliance is in a collapsed "Management load
+  details" section under the results, and in the report and Excel.
+
+**Fixed**
+- Log Management on a profile whose workers are already Large (HA Large) showed "0 vCPU · 0 GB"; it now says the workers are already
+  Large and only the replicas' disk is added.
+
+**Results**: unchanged.
+
 ## 1 Dec 2026: fleet names, EVS environment numbers, colours by role
 
 **Changed**
