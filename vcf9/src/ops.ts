@@ -14,8 +14,8 @@
 import { fixHw } from "../../engine/src/hardware.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import type { StorageProtocol } from "../../engine/src/knowledge.ts";
-import type { Design, PolicyAssign, HostTypeD } from "./design.ts";
-import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites } from "./design.ts";
+import type { Design, PolicyAssign, HostTypeD, SiteD } from "./design.ts";
+import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites, rackOf } from "./design.ts";
 import { parseCidr, ipNum } from "./ipv4.ts";
 import { idOf, IDENTITY, STARTER_ROLES, scopes } from "./identity.ts";
 
@@ -172,13 +172,15 @@ function one(d: Design, o: Op, added: string[]): string | null {
       if (list.length) site[k] = list.join(", "); else delete site[k];
     }
     if ("torAsn" in v) { if (v.torAsn === "" || v.torAsn === null || v.torAsn === undefined) delete site.torAsn; else { const x = asnOk(v.torAsn); if (x === null) return "ToR ASN: an AS number from 1 to 4294967294."; site.torAsn = x; } }
+    const e = siteRacks(site, v); if (e) return e;
     if (hostSites(d).length === 0) return "A design needs at least one site for hosts.";
     return null;
   }
   if (o.id === "network") {
     const N = d.network;
-    if ("topology" in v) { if (!["auto", "single", "l3", "l2", "threetier"].includes(String(v.topology))) return "topology: auto, single, l3, l2 or threetier."; N.topology = v.topology as "auto"; }
-    if ("hostsPerRack" in v) { const x = int(v.hostsPerRack, 2, 64); if (x === null) return "hostsPerRack: not a number."; N.hostsPerRack = x; }
+    // topology and hosts per rack are per site: here they set every site with hosts
+    const pick: Record<string, unknown> = {}; for (const k of ["topology", "hostsPerRack"]) if (k in v) pick[k] = v[k];
+    if (Object.keys(pick).length) for (const st of d.sites.filter(x => !x.witness)) { const e = siteRacks(st, pick); if (e) return e; }
     if ("edgeRacks" in v) N.edgeRacks = !!v.edgeRacks;
     return null;
   }
@@ -199,7 +201,10 @@ function one(d: Design, o: Op, added: string[]): string | null {
   if (h) {
     const nx: Record<string, unknown> = { ...h };
     for (const k of ["name", "vendor", "sockets", "cores", "ramGB", "ht", "nvme", "nvmeTB"]) if (k in v) nx[k] = k === "name" ? str(v.name, 60) : k === "vendor" ? v.vendor : k === "ht" ? !!v.ht : Number(v[k]);
-    const fx = fixHw(nx), out: HostTypeD = { ...fx, id: h.id, nics: h.nics, nicGbps: h.nicGbps, ...(h.template ? { template: h.template } : {}) };
+    const fx = fixHw(nx), out: HostTypeD = { ...fx, id: h.id, nics: h.nics, nicGbps: h.nicGbps, ...(h.template ? { template: h.template } : {}),
+      ...(h.u !== undefined ? { u: h.u } : {}), ...(h.watts !== undefined ? { watts: h.watts } : {}) };
+    if ("u" in v) { const x = int(v.u, 1, 8); if (x === null || Number(v.u) < 1 || Number(v.u) > 8) return "Height: 1U to 8U."; out.u = x; }
+    if ("watts" in v) { if (v.watts === "" || v.watts === null || Number(v.watts) === 0) delete out.watts; else { const x = int(v.watts, 50, 5000); if (x === null || Number(v.watts) < 50 || Number(v.watts) > 5000) return "Power: 50 to 5,000 W, or empty."; out.watts = x; } }
     if ("nics" in v || "nicGbps" in v) {
       const n = Number(v.nics ?? h.nics), g = Number(v.nicGbps ?? h.nicGbps);
       if (!ETHERNET.some(([a, b]) => a === n && b === g)) return `${n} × ${g} GbE isn't one of the Ethernet choices.`;
@@ -303,12 +308,36 @@ export function load(raw: unknown, fresh: () => Design): { design: Design; note:
   out.network = { ...newNetwork(), ...(n.network && typeof n.network === "object" ? n.network : {}) };
   delete (out.network as unknown as Record<string, unknown>).twoSites;
   if (!Array.isArray(out.sites) || !out.sites.some(x => !x.witness)) out.sites = d.sites;
+  rackPerSite(out, n);
   out.plan = { ...newPlan(), ...(n.plan && typeof n.plan === "object" ? n.plan : {}) };
   out.plan.sizes = { ...newPlan().sizes, ...(out.plan.sizes || {}) };
   hostNetsByDomain(out);
   out.identity = idOf(out);
   out.nextId = Math.max(Number(n.nextId) || 1, d.nextId);
   return { design: out, note: "" };
+}
+
+/** A site's fabric and racks: topology (auto clears it), hosts per rack ("" or auto: Auto), rack size, units kept, power per rack. */
+function siteRacks(site: SiteD, v: Record<string, unknown>): string | null {
+  const clear = (x: unknown) => x === "" || x === null || x === undefined || x === "auto";
+  if ("topology" in v) { if (clear(v.topology)) delete site.topology; else if (!["single", "l3", "l2", "threetier"].includes(String(v.topology))) return "topology: auto, single, l3, l2 or threetier."; else site.topology = v.topology as "l3"; }
+  if ("hostsPerRack" in v) { if (clear(v.hostsPerRack)) delete site.hostsPerRack; else { const x = int(v.hostsPerRack, 1, 64); if (x === null || Number(v.hostsPerRack) < 1 || Number(v.hostsPerRack) > 64) return "Hosts per rack: Auto, or 1 to 64."; site.hostsPerRack = x; } }
+  if ("rackU" in v) { if (clear(v.rackU)) delete site.rackU; else { const x = int(v.rackU, 4, 60); if (x === null || Number(v.rackU) < 4 || Number(v.rackU) > 60) return "Rack size: 4U to 60U."; site.rackU = x; } }
+  if ("reservedU" in v) { if (clear(v.reservedU)) delete site.reservedU; else { const x = int(v.reservedU, 0, 20); if (x === null || Number(v.reservedU) < 0 || Number(v.reservedU) > 20) return "Units for switches and cabling: 0U to 20U."; site.reservedU = x; } }
+  if (rackOf(site).kept >= rackOf(site).u) return "The rack has no room left for servers.";
+  if ("powerKw" in v) { if (clear(v.powerKw) || Number(v.powerKw) === 0) delete site.powerKw; else { const x = num(v.powerKw, 1, 100); if (x === null || Number(v.powerKw) < 1 || Number(v.powerKw) > 100) return "Power per rack: 1 to 100 kW, or empty for no limit."; site.powerKw = x; } }
+  return null;
+}
+
+/** Topology and hosts per rack used to be design-wide (network.topology, network.hostsPerRack, 16 by default); each site with hosts
+ *  takes them over, so a saved design's racks don't move. */
+function rackPerSite(d: Design, n: Partial<Design>) {
+  const N = (n.network || {}) as Record<string, unknown>;
+  for (const st of d.sites.filter(x => !x.witness)) {
+    if (typeof N.topology === "string" && N.topology !== "auto" && st.topology === undefined) st.topology = N.topology as "l3";
+    if (typeof N.hostsPerRack === "number" && st.hostsPerRack === undefined) st.hostsPerRack = N.hostsPerRack;
+  }
+  delete d.network.topology; delete d.network.hostsPerRack;
 }
 
 /** Host networks used to be one per cluster (keys "<cluster id>:esx:<site>[:rack]"); they're one per domain now. A value typed or

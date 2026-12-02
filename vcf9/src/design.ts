@@ -14,7 +14,8 @@ export const FORMAT_VERSION = 1;
 export interface PolicyAssign { id: string; name: string; ver: number; tier: "off" | "allowed" | "on"; values: Record<string, number | string | boolean> }
 
 /** A host type: the engine's host fields plus its data NICs. template: the template it started from (S, M, L, MX). */
-export interface HostTypeD extends HostType { template?: string; nics: number; nicGbps: number }
+/** u: the chassis height in rack units (else the template's, else 2); watts: typical draw, for a rack's power budget (optional) */
+export interface HostTypeD extends HostType { template?: string; nics: number; nicGbps: number; u?: number; watts?: number }
 
 /** An external storage system (array): named by the user ("External storage" when not), on one protocol. usableTiB 0: not entered. */
 export interface ArrayD { id: string; name: string; protocol: StorageProtocol; usableTiB: number; reduction: number }
@@ -76,14 +77,19 @@ export const newIdentity = (): IdentityD => ({ mode: "instance", idp: "", provis
   dir: { name: "", dc1: "", dc2: "", port: 636, ldaps: true, attr: "sAMAccountName", baseDn: "", bindUser: "", groupDn: "", userDn: "" },
   roles: [], breakGlass: { holder: "", vault: "", rotationDays: 0, notes: "" } });
 export type Topology = "auto" | "single" | "l3" | "l2" | "threetier";
-export interface NetworkD { topology: Topology; hostsPerRack: number; edgeRacks: boolean }
-export const newNetwork = (): NetworkD => ({ topology: "auto", hostsPerRack: 16, edgeRacks: false });
+/** edgeRacks: dedicated NSX Edge racks. Topology and hosts per rack are per site now (SiteD); a saved design's design-wide values
+ *  (topology, hostsPerRack) move to each site when it loads. */
+export interface NetworkD { edgeRacks: boolean; topology?: Topology; hostsPerRack?: number }
+export const newNetwork = (): NetworkD => ({ edgeRacks: false });
 
 /** A site (data center or location): where fleets, instances, domains and clusters are, with the address block and VLAN range their
  *  networks come from. code: a short DNS code, used only when the naming pattern has {location}. witness: a third site for vSAN
  *  witness appliances only. dns, ntp: the site's own servers (else the design's, in the IP and DNS plan); torAsn: the first
  *  top-of-rack ASN at this site (else the design's, plus 100 for each site after the first). */
-export interface SiteD { id: string; name: string; block: string; vlanStart: number; vlanEnd: number; code: string; witness?: boolean; dns?: string; ntp?: string; torAsn?: number }
+export interface SiteD { id: string; name: string; block: string; vlanStart: number; vlanEnd: number; code: string; witness?: boolean; dns?: string; ntp?: string; torAsn?: number;
+  /** the site's fabric (Auto when unset) and racks: size and the units kept for switches and cabling (42U and 4U when unset), an
+   *  optional power budget per rack, and hosts per rack (Auto when unset: what fits the rack's units and power) */
+  topology?: Topology; rackU?: number; reservedU?: number; powerKw?: number; hostsPerRack?: number }
 export const newSite = (id: string, n: number): SiteD => ({ id, name: `Site ${n}`, block: "", vlanStart: n * 1000, vlanEnd: n * 1000 + 999, code: "" });
 
 /** The IP, VLAN and DNS plan. skip: left for later (outputs list every row, blank). mode "auto": the planner fills what isn't
@@ -123,6 +129,14 @@ export const ETHERNET = designer.tables.ethernet.data as [number, number][];
 export const VSAN_NET = designer.tables.vsanNetwork.data as { esaMinGbps: number; esaRecommendedGbps: number };
 
 export const fromTemplate = (key: string, id: string): HostTypeD => ({ ...TEMPLATES[key], id, template: key });
+/** a host type's height in rack units: its own, its template's, else 2U */
+export const hostU = (h: HostTypeD) => h.u ?? (h.template ? TEMPLATES[h.template]?.u : undefined) ?? 2;
+const RACK = designer.tables.physicalNetwork.data.rack;
+/** a site's racks: size, units kept for switches and cabling, units for servers, the power budget (W, 0: none), hosts per rack (0: Auto) */
+export function rackOf(s: SiteD | undefined) {
+  const u = s?.rackU ?? RACK.u, kept = Math.min(u - 1, s?.reservedU ?? RACK.reservedU);
+  return { u, kept, free: u - kept, powerW: (s?.powerKw || 0) * 1000, hosts: s?.hostsPerRack || 0 };
+}
 
 export function newDesign(): Design {
   const d: Design = {
