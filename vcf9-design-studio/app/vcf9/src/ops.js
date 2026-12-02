@@ -9,6 +9,7 @@
 //   { op: "add", kind: "hostType", template: "S" | "M" | "L" | "MX", from: "<host type id>" (a copy) }
 //   { op: "add", kind: "array", name, protocol }                 an external storage system
 //   { op: "add", kind: "site", name, witness }                    a site (or a witness site for vSAN witnesses)
+//   { op: "add", kind: "role", group, scope, access }             a role in the identity role matrix (starter: true adds the usual three)
 //   { op: "remove", id }                                         a fleet, instance, workload domain, cluster, unused host type or array
 //   { op: "update", id, values }                                 fields of the project, avgVm, policy, settings or anything by id
 import { fixHw } from "../../engine/src/hardware.js";
@@ -17,6 +18,7 @@ import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
                                                                    
 import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites } from "./design.js";
 import { parseCidr, ipNum } from "./ipv4.js";
+import { idOf, IDENTITY, STARTER_ROLES, scopes } from "./identity.js";
 
                 
                                 
@@ -26,6 +28,7 @@ import { parseCidr, ipNum } from "./ipv4.js";
                                                                      
                                                                   
                                                                  
+                                                                                                   
                                 
                                                                   
 
@@ -72,6 +75,15 @@ function one(d        , o    , added          )                {
       const id = uid(d, "s"), x = newSite(id, d.sites.length + 1); if (o.name) x.name = str(o.name, 40); if (o.witness) { x.witness = true; x.name = o.name ? x.name : "Witness site"; }
       d.sites.push(x); added.push(id); return null;
     }
+    if (o.kind === "role") {
+      const I = d.identity = idOf(d);
+      if (o.starter) { for (const x of STARTER_ROLES) { const id = uid(d, "r"); I.roles.push({ id, ...x }); added.push(id); } return null; }
+      const scope = o.scope || "all", access = (o.access || "admin")           ;
+      if (!scopes(d).some(x => x[0] === scope)) return `No scope ${scope}.`;
+      if (!["admin", "operator", "readonly"].includes(access)) return "access: admin, operator or readonly.";
+      if (I.roles.length >= 50) return "Up to 50 roles.";
+      const id = uid(d, "r"); I.roles.push({ id, group: str(o.group, 120), scope, access }); added.push(id); return null;
+    }
     if (o.kind === "array") {
       const pr = (o.protocol || "nfs3")                   ; if (!STORAGE_PROTOCOLS[pr]) return `Unknown storage protocol ${o.protocol}.`;
       const id = uid(d, "a"); d.arrays.push({ id, name: str(o.name, 60), protocol: pr, usableTiB: 0, reduction: 1 }); added.push(id); return null;
@@ -90,6 +102,8 @@ function one(d        , o    , added          )                {
     return "Unknown kind.";
   }
   if (o.op === "remove") {
+    const I = idOf(d), ri = I.roles.findIndex(x => x.id === o.id);
+    if (ri >= 0) { I.roles.splice(ri, 1); d.identity = I; return null; }
     const si = d.sites.findIndex(x => x.id === o.id);
     if (si >= 0) {
       const S = d.sites[si], uses = d.fleets.some(f => f.site === o.id || f.instances.some(i => i.site === o.id || i.domains.some(m => m.site === o.id || m.clusters.some(c => c.site === o.id || c.site2 === o.id))));
@@ -136,6 +150,15 @@ function one(d        , o    , added          )                {
     const p = checkPolicy(v.policy ?? v, d.policy.values); if (!p) return "policy: not a policy."; d.policy = p; return null;
   }
   if (o.id === "plan") return planUpdate(d, v);
+  if (o.id === "identity") return identityUpdate(d, v);
+  const role = idOf(d).roles.find(x => x.id === o.id);
+  if (role) {
+    d.identity = idOf(d); const rr = d.identity.roles.find(x => x.id === o.id) ;
+    if ("group" in v) rr.group = str(v.group, 120);
+    if ("scope" in v) { if (!scopes(d).some(x => x[0] === v.scope)) return `No scope ${v.scope}.`; rr.scope = String(v.scope); }
+    if ("access" in v) { if (!["admin", "operator", "readonly"].includes(String(v.access))) return "access: admin, operator or readonly."; rr.access = v.access           ; }
+    return null;
+  }
   const site = d.sites.find(x => x.id === o.id);
   if (site) {
     if ("name" in v) site.name = str(v.name, 40) || site.name;
@@ -243,6 +266,7 @@ export function load(raw         , fresh              )                         
   delete (out.network                                      ).twoSites;
   if (!Array.isArray(out.sites) || !out.sites.some(x => !x.witness)) out.sites = d.sites;
   out.plan = { ...newPlan(), ...(n.plan && typeof n.plan === "object" ? n.plan : {}) };
+  out.identity = idOf(out);
   out.nextId = Math.max(Number(n.nextId) || 1, d.nextId);
   return { design: out, note: "" };
 }
@@ -253,6 +277,38 @@ function place(d        , x                                   , k               
   if (!id) { delete x[k]; return null; }
   if (!d.sites.some(s => s.id === id && !s.witness)) return `No site ${id} for hosts.`;
   x[k] = id; return null;
+}
+
+/** Identity and access fields: mode, idp, provisioning, url, dir.{...}, breakGlass.{...}. Passwords are never taken. */
+function identityUpdate(d        , v                         )                {
+  const I = d.identity = idOf(d);
+  if ("mode" in v) { if (v.mode !== "instance" && v.mode !== "embedded") return "mode: instance or embedded."; I.mode = v.mode; }
+  if ("idp" in v) {
+    const k = String(v.idp ?? ""); if (k && !IDENTITY.providers[k]) return `Unknown identity provider ${k}.`;
+    const was = I.idp ? IDENTITY.providers[I.idp].kind : ""; I.idp = k;
+    if (!k || IDENTITY.providers[k].kind !== was) I.provisioning = k && IDENTITY.providers[k].kind === "directory" ? "directory" : "";
+  }
+  if ("provisioning" in v) {
+    const k = String(v.provisioning ?? ""), kind = I.idp ? IDENTITY.providers[I.idp].kind : "";
+    if (k && (!IDENTITY.provisioning[k] || IDENTITY.provisioning[k].for !== kind)) return `${k} isn't a provisioning method for this identity provider.`;
+    I.provisioning = k;
+  }
+  if ("url" in v) { const t = str(v.url, 300); if (t && !/^https:\/\/[^\s]+$/i.test(t)) return "The identity provider address starts with https://."; I.url = t; }
+  if (v.dir && typeof v.dir === "object") {
+    const x = v.dir                           , D = I.dir = { ...I.dir };
+    for (const k of ["name", "baseDn", "bindUser", "groupDn", "userDn"]         ) if (k in x) D[k] = str(x[k], 300);
+    for (const k of ["dc1", "dc2"]         ) if (k in x) { const t = str(x[k], 255).toLowerCase(); if (t && ipNum(t) === null && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(t)) return `${t}: not a host name or IP address.`; D[k] = t; }
+    if ("port" in x) { const n = int(x.port, 1, 65535); if (n === null) return "Port: 1 to 65535."; D.port = n; }
+    if ("ldaps" in x) { D.ldaps = !!x.ldaps; if ("port" in x === false) D.port = D.ldaps ? (D.port === 389 ? 636 : D.port) : (D.port === 636 ? 389 : D.port); }
+    if ("attr" in x) { if (x.attr !== "sAMAccountName" && x.attr !== "userPrincipalName") return "Search attribute: sAMAccountName or userPrincipalName."; D.attr = x.attr; }
+  }
+  if (v.breakGlass && typeof v.breakGlass === "object") {
+    const x = v.breakGlass                           , B = I.breakGlass = { ...I.breakGlass };
+    for (const k of ["holder", "vault"]         ) if (k in x) B[k] = str(x[k], 120);
+    if ("notes" in x) B.notes = str(x.notes, 1000);
+    if ("rotationDays" in x) { const n = int(x.rotationDays, 0, 3650); if (n === null) return "Rotation: 0 to 3650 days."; B.rotationDays = n; }
+  }
+  return null;
 }
 
 const asnOk = (n         ) => { const x = Math.round(Number(n)); return Number.isFinite(x) && x >= 1 && x <= 4294967294 ? x : null; };

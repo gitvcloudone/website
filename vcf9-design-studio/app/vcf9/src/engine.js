@@ -13,6 +13,7 @@ export const POLICY_MIN_R6 = POL.esa.r6[2];
                                                                                    
 import { POLICY_DEFAULTS, VSAN_NET, fleetName, instName, domName, clName, hostTypeOf, diskless, storageOf, arrayName } from "./design.js";
 import { osaCapacity } from "../../engine/src/cluster.js";
+import { identityChecks } from "./identity.js";
 
 const FD = designer.tables.faultDomains.data;
 
@@ -212,6 +213,7 @@ export function evaluate(d        , prev       )         {
     return { id: a.id, name: arrayName(a), protocol: STORAGE_PROTOCOLS[a.protocol].label, principalTiB, suppTiB, needTiB, usableTiB: a.usableTiB, clusters: [...new Set([...pc, ...sc].map(c => c.name))] };
   });
   const order = { crit: 0, warn: 1, info: 2 };
+  warnings.push(...identityChecks(d));   // identity and access: no sizing effect (the instance broker runs on the VCF services runtime)
   warnings.sort((a, b) => order[a.lvl] - order[b.lvl]);
   const lim                         = {}; for (const c of clusters) if (c.kind === "wld") lim[c.limiter] = (lim[c.limiter] || 0) + c.hosts;
   const res         = { clusters, warnings, fleets, hosts: clusters.reduce((a, c) => a + c.hosts, 0), cores: lic.physCores,

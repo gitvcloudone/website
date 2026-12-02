@@ -92,6 +92,7 @@ export function plan(d: Design, r: Result, L: NetLayout): PlanOut {
     const count = (net: string, n: number) => { if (net === vmKey) vmIps += n; else vcfIps += n; };
     for (const rule of IPR.records) {
       if (!when(rule.when)) continue;
+      if (rule.key === "idb" && d.identity?.mode === "embedded") continue;   // an embedded broker lives in the management vCenter
       const ips = rule.ips[ha], net = netOf(rule.net), fleetWide = rule.per === "fleet";
       if (fleetWide && ii > 0) continue;
       if (rule.per === "domain") for (const dm of inst.domains) { push({ owner: dm.id, comp: rule.key, label: `${rule.label} for ${domName(f, ii, dm)}`, ips, fqdn: 1, net, env: envOf(dm), loc: locOf(dm), dom: domTok(dm) }); count(net, ips); }

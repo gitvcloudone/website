@@ -12,6 +12,7 @@ import type { Settings, Topology, Domain, Cluster, SizedCluster, Load, Warning, 
 import type { Design, PolicyAssign, FleetD, DomainD, ClusterD } from "./design.ts";
 import { POLICY_DEFAULTS, VSAN_NET, fleetName, instName, domName, clName, hostTypeOf, diskless, storageOf, arrayName } from "./design.ts";
 import { osaCapacity } from "../../engine/src/cluster.ts";
+import { identityChecks } from "./identity.ts";
 
 const FD = designer.tables.faultDomains.data;
 
@@ -211,6 +212,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
     return { id: a.id, name: arrayName(a), protocol: STORAGE_PROTOCOLS[a.protocol].label, principalTiB, suppTiB, needTiB, usableTiB: a.usableTiB, clusters: [...new Set([...pc, ...sc].map(c => c.name))] };
   });
   const order = { crit: 0, warn: 1, info: 2 };
+  warnings.push(...identityChecks(d));   // identity and access: no sizing effect (the instance broker runs on the VCF services runtime)
   warnings.sort((a, b) => order[a.lvl] - order[b.lvl]);
   const lim: Record<string, number> = {}; for (const c of clusters) if (c.kind === "wld") lim[c.limiter] = (lim[c.limiter] || 0) + c.hosts;
   const res: Result = { clusters, warnings, fleets, hosts: clusters.reduce((a, c) => a + c.hosts, 0), cores: lic.physCores,

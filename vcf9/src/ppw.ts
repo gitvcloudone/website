@@ -11,6 +11,7 @@ import type { NetLayout } from "./network.ts";
 import { plan } from "./ipplan.ts";
 import type { PlanNet, PlanOut } from "./ipplan.ts";
 import { objectNames } from "./objects.ts";
+import { idOf, IDENTITY } from "./identity.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import { readZip, itemText, newItem, writeZip } from "../../studio/src/export/zipedit.ts";
 import { xml } from "../../studio/src/export/zip.ts";
@@ -79,6 +80,19 @@ export function ppwFields(d: Design, r: Result, L: NetLayout): { fields: PpwFiel
     const more = f.instances.flatMap(i => i.domains).filter(x => x.kind === "wld").length - 1;
     if (more > 0) notes.push(`${more} more workload domain${more > 1 ? "s" : ""}: the workbook has one; copy its sheet or use the design document's tables.`);
   }
+  // ---------- Deploy Fleet Management Day-N: VCF authentication with a directory (the workbook covers AD and OpenLDAP) ----------
+  const I = idOf(d), Dr = I.dir;
+  if (I.idp === "adldap" || I.idp === "openldap") {
+    put("flt_vidb_chosen", "Include", "Configure VCF authentication");
+    put("flt_vidb_identity_provider_chosen", I.idp === "adldap" ? "AD/LDAP" : "Open LDAP", "Identity provider");
+    put("input_flt_vidb_directory_name", Dr.name, "Directory display name");
+    put("flt_vidb_encrypted_connection_chosen", Dr.ldaps ? "Selected" : "Unselected", "Encrypted connection (LDAPS)");
+    put("input_flt_vidb_primary_domain_controller", Dr.dc1, "Primary domain controller"); if (Dr.dc1) put("input_flt_vidb_primary_domain_controller_port", Dr.port, "Primary domain controller port");
+    put("input_flt_vidb_secondary_domain_controller", Dr.dc2, "Secondary domain controller"); if (Dr.dc2) put("input_flt_vidb_secondary_domain_controller_port", Dr.port, "Secondary domain controller port");
+    put("flt_vidb_directory_search_chosen", Dr.attr, "Directory search attribute");
+    put("input_flt_vidb_base_dn", Dr.baseDn, "Base DN"); put("input_flt_vidb_bind_username", Dr.bindUser, "Bind user");
+    put("input_flt_vidb_group_base_dn", Dr.groupDn, "Group base DN"); put("input_flt_vidb_user_base_dn", Dr.userDn, "User base DN");
+  } else if (I.idp) notes.push(`${IDENTITY.providers[I.idp].label}: the workbook's authentication section covers AD and OpenLDAP only; set up the federation in VCF Operations.`);
   if (d.fleets.length > 1 || f.instances.length > 1) notes.push("Only the first fleet's first instance is filled; the design document has the rest.");
   notes.push("Passwords, certificates, backups and other choices outside this design are left for you.");
   return { fields, notes };

@@ -23,3 +23,12 @@ h1 .by { font: 500 13px var(--body); color: var(--muted); text-transform: none; 
 @media (max-width: 620px) { #netdiagram svg { min-width: 560px; max-width: none !important; } }
 .grid > .span2 { grid-column: span 2; display: grid; }
 @media (max-width: 620px) { .grid > .span2 { grid-column: 1 / -1; } }
+
+/* identity role matrix: one row per role on wide screens; stacked on phones */
+table.roles input, table.roles select { width: 100%; min-width: 0; }
+@media (max-width: 640px) {
+  table.roles thead { display: none; }
+  table.roles tr { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  table.roles td { border: 0; padding: 0; }
+  table.roles td:first-child { grid-column: 1 / -1; }
+}

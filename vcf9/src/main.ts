@@ -168,6 +168,7 @@ function bind() {
     if (b.dataset.remove) { run([{ op: "remove", id: b.dataset.remove }]); return; }
     if (b.dataset.add) {
       const kind = b.dataset.add as "fleet";
+      if (kind === "role" as string) { run([{ op: "add", kind: "role", starter: !!b.dataset.starter }]); return; }
       if (kind === "site" as string) { run([{ op: "add", kind: "site", witness: !!b.dataset.witness }]); return; }
       if (kind === "hostType" as string) { const sel = b.dataset.templateFrom ? ($(b.dataset.templateFrom) as HTMLSelectElement).value : undefined; run([{ op: "add", kind: "hostType", template: sel, from: b.dataset.from }]); return; }
       const a = run([{ op: "add", kind, to: b.dataset.to } as Op]);

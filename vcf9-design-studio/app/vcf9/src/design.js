@@ -50,7 +50,22 @@ export const FORMAT_VERSION = 1;
                     
                  
               
+                                                                               
+                      
  
+/** Identity and access. mode: the Identity Broker in VCF management services (instance) or in the management vCenter (embedded);
+ *  idp and provisioning: keys of engine/knowledge/identity.json ("" = not chosen); dir: a directory's connection (AD over LDAP,
+ *  OpenLDAP), no passwords; roles: the customer's groups, each with a scope ("all", a fleet, instance or domain id) and access. */
+                                                                                                              
+                            
+                                                                                
+                                                                                                                                                                                                 
+                 
+                                                                                     
+ 
+export const newIdentity = ()            => ({ mode: "instance", idp: "", provisioning: "", url: "",
+  dir: { name: "", dc1: "", dc2: "", port: 636, ldaps: true, attr: "sAMAccountName", baseDn: "", bindUser: "", groupDn: "", userDn: "" },
+  roles: [], breakGlass: { holder: "", vault: "", rotationDays: 0, notes: "" } });
                                                                      
                                                                                           
 export const newNetwork = ()           => ({ topology: "auto", hostsPerRack: 16, edgeRacks: false });
@@ -99,7 +114,7 @@ export function newDesign()         {
     format: FORMAT, formatVersion: FORMAT_VERSION, nextId: 1,
     project: { customer: "", notes: "", version: "9.1" },
     policy: generalPolicy(), avgVm: { vcpu: 4, ram: 16, stor: 100 },
-    hostTypes: Object.keys(TEMPLATES).map(k => fromTemplate(k, k)), defaultHost: "M", mgmtRatio: 2, arrays: [], network: newNetwork(), sites: [newSite("s1", 1)], plan: newPlan(),
+    hostTypes: Object.keys(TEMPLATES).map(k => fromTemplate(k, k)), defaultHost: "M", mgmtRatio: 2, arrays: [], network: newNetwork(), sites: [newSite("s1", 1)], plan: newPlan(), identity: newIdentity(),
     fleets: [],
   };
   const f = newFleet(d);

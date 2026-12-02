@@ -118,7 +118,7 @@ test("VCF 9 designer: cards and panels are modules in one list, each rendering i
   const d = newDesign(), r = run(d);
   const lib: PolicyLib = { list: () => [{ id: "general", name: "General purpose", builtin: true, version: 1, tierMode: "allowed", values: { ...POLICY_DEFAULTS } }], assign: () => null };
   const v = { d, r, lib };
-  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "fleet", "network", "ipplan"]);
+  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "fleet", "identity", "network", "ipplan"]);
   assert.equal(new Set(CARDS.map(c => c.id)).size, CARDS.length, "card ids are unique"); assert.equal(new Set(PANELS.map(p => p.id)).size, PANELS.length, "panel ids are unique");
   for (const c of CARDS) assert.match(c.render(v), new RegExp(`<section class="card" id="card-${c.id}" data-card="${c.id}">`));
   for (const p of PANELS) assert.ok(p.render(v).includes(`id="p-${p.id}"`));
@@ -211,7 +211,7 @@ test("VCF 9 designer licensing: the panel shows VCF cores, vSAN included and to 
   const d = newDesign(), r = run(d), lib: PolicyLib = { list: () => [], assign: () => null };
   const html = PANELS.find(p => p.id === "licensing")!.render({ d, r, lib });
   assert.match(html, /VCF cores<\/span><span class="big">512<\/span>/); assert.match(html, /1 TiB per VCF core/); assert.match(html, /KB 313548/);
-  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "fleet", "network", "ipplan"]);
+  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "fleet", "identity", "network", "ipplan"]);
 });
 
 // ---------- part 3: network, design document, workbook ----------
@@ -263,13 +263,13 @@ test("VCF 9 designer network: the drawing follows the topology, in page and prin
 
 test("VCF 9 designer output: the design document (Word, PDF) and the workbook from one model", () => {
   const d = newDesign(), r = run(d), L = layout(d, r), h = buildReport(d, r, L, "2026-12-02");
-  assert.deepStrictEqual(h.sections.map(s => s.id), ["summary", "assumptions", "hardware", "fleet", "storage", "capacity", "network", "ipplan", "licensing", "mgmt", "checks", "sources"]);
+  assert.deepStrictEqual(h.sections.map(s => s.id), ["summary", "assumptions", "hardware", "fleet", "identity", "storage", "capacity", "network", "ipplan", "licensing", "mgmt", "checks", "sources"]);
   assert.equal(h.tool, "VCF Design Studio"); assert.equal(h.version, "VCF 9.1"); assert.match(h.summary, /8 hosts in 1 fleet and 2 clusters hold \d+ VMs/);
   assert.ok(h.sections.find(s => s.id === "network")!.blocks.some(b => b.t === "diagram" && b.id === "network"));
   assert.ok(JSON.stringify(h).includes("KB 313548")); assert.ok(JSON.stringify(h).includes("not affiliated with, endorsed by or supported by Broadcom"));
   const docx = hldDocx(h, {}); assert.ok(docx.length > 5000 && docx[0] === 0x50 && docx[1] === 0x4b, "a zip (docx)");
   assert.match(hldHtml(h, { network: netSvg(L, PRINT) }), /<svg[^>]+aria-label="Physical network/);
-  const sheets = workbookSheets(d, r, L); assert.deepStrictEqual(sheets.map(s => s.name), ["Summary", "Clusters", "Host types", "External storage", "Racks", "Management appliances", "Checks", "Prerequisites", "Networks and VLANs", "IP assignments", "DNS records", "Object names", "Sources"]);
+  const sheets = workbookSheets(d, r, L); assert.deepStrictEqual(sheets.map(s => s.name), ["Summary", "Clusters", "Host types", "External storage", "Racks", "Management appliances", "Checks", "Prerequisites", "Networks and VLANs", "IP assignments", "DNS records", "Object names", "Identity and access", "Roles", "Sources"]);
   assert.equal(sheets[1].rows.length, 2); const x = workbook(sheets); assert.ok(x[0] === 0x50 && x[1] === 0x4b);
   assert.deepStrictEqual(PANELS.map(p => p.id), ["summary", "output", "network", "ipplan", "clusters", "licensing", "checks"]);
   assert.ok(CARDS.some(c => c.id === "network"));
@@ -502,4 +502,48 @@ test("Planning and Preparation Workbook: a local copy of Broadcom's workbook tak
   const d0 = base(), w = walk(d0), d = ok(d0, [{ op: "update", id: w[0].cl.id, values: { edge: true } }, { op: "update", id: w[1].cl.id, values: { edge: true } }, { op: "update", id: w[0].fleet.id, values: { automation: true } }]).design;
   const r = run(d), L = layout(d, r), F = ppwFields(d, r, L), out = await fillPpw(new Uint8Array(readFileSync(process.env.PPW_XLSX!)), F.fields);
   assert.deepStrictEqual(out.skipped, []); assert.equal(out.filled.length, F.fields.length); assert.ok(F.fields.length > 180);
+});
+
+// ---------- identity and access ----------
+import { identityChecks, scopes } from "../../vcf9/src/identity.ts";
+
+test("Identity and access: the broker mode, identity provider and directory, roles and break-glass, with their checks and outputs", async () => {
+  const d0 = base(), w = walk(d0);
+  // a new design: instance mode (Broadcom's recommendation), nothing else chosen, a note to say so
+  assert.equal(d0.identity.mode, "instance"); assert.ok(identityChecks(d0).some(x => x.lvl === "info" && /no identity provider/.test(x.t)));
+  // a directory: provisioning follows the provider; LDAPS on by default; one server and no LDAPS are flagged
+  let d = ok(d0, [{ op: "update", id: "identity", values: { idp: "adldap" } }]).design;
+  assert.equal(d.identity.provisioning, "directory"); assert.ok(d.identity.dir.ldaps && d.identity.dir.port === 636);
+  d = ok(d, [{ op: "update", id: "identity", values: { dir: { dc1: "ad01.acme.com", ldaps: false } } }]).design;
+  assert.equal(d.identity.dir.port, 389, "LDAP's port follows"); const c1 = identityChecks(d).map(x => x.t).join(" | ");
+  assert.match(c1, /only one directory server/); assert.match(c1, /isn't encrypted/);
+  assert.match(apply(d, [{ op: "update", id: "identity", values: { provisioning: "scim" } }]).errors.join(" "), /isn't a provisioning method/);
+  assert.match(apply(d, [{ op: "update", id: "identity", values: { dir: { dc1: "not a host!" } } }]).errors.join(" "), /not a host name/);
+  // roles: a starter set, a scope per domain, a removed domain flagged, and one fleet-wide admin group expected
+  d = ok(d, [{ op: "add", kind: "role", starter: true }]).design; assert.deepStrictEqual(d.identity.roles.map(x => x.access), ["admin", "operator", "readonly"]);
+  assert.ok(!identityChecks(d).some(x => /administrator access to every fleet/.test(x.t)));
+  d = ok(d, [{ op: "update", id: d.identity.roles[0].id, values: { scope: w[1].dom.id } }, { op: "add", kind: "role", group: "wld-ops", scope: w[1].dom.id, access: "operator" }]).design;
+  assert.ok(identityChecks(d).some(x => /administrator access to every fleet/.test(x.t)));
+  assert.ok(scopes(d).some(x => x[0] === w[1].dom.id && x[1] === "WLD-01"));
+  const gone = ok(d, [{ op: "remove", id: w[1].dom.id }]).design; assert.ok(identityChecks(gone).some(x => /part of the design that's gone/.test(x.t)));
+  const rid = d.identity.roles[3].id; assert.equal(ok(d, [{ op: "remove", id: rid }]).design.identity.roles.length, 3);
+  assert.match(apply(d, [{ op: "add", kind: "role", scope: "nope" }]).errors.join(" "), /No scope/);
+  // embedded: lab use; the broker's own address leaves the IP plan
+  const em = ok(d, [{ op: "update", id: "identity", values: { mode: "embedded" } }]).design;
+  assert.ok(identityChecks(em).some(x => /labs and proofs of concept/.test(x.t)));
+  assert.ok(planOf(d).addrs.some(a => a.comp === "idb")); assert.ok(!planOf(em).addrs.some(a => a.comp === "idb"));
+  // the checks reach the design's checks; the document and workbook carry the section, never a password
+  d = ok(d, [{ op: "update", id: "identity", values: { breakGlass: { holder: "On-call lead", rotationDays: 90 }, dir: { baseDn: "DC=acme,DC=com", bindUser: "CN=svc,DC=acme,DC=com", ldaps: true } } }]).design;
+  const r = run(d), L = layout(d, r); assert.ok(r.warnings.some(x => /Identity and access/.test(x.t)));
+  const h = buildReport(d, r, L, "2026-12-02"), s = h.sections.find(x => x.id === "identity")!;
+  assert.match(JSON.stringify(s), /Active Directory over LDAP/); assert.match(JSON.stringify(s), /LDAPS, port 636/); assert.match(JSON.stringify(s), /every 90 days/);
+  const sheets = workbookSheets(d, r, L); assert.equal(sheets.find(x => x.name === "Roles")!.rows.length, 4);
+  // the workbook: the directory goes to Deploy Fleet Management Day-N
+  const F = ppwFields(d, r, L), v = (n: string) => F.fields.find(f => f.name === n)?.value;
+  assert.deepStrictEqual([v("flt_vidb_chosen"), v("flt_vidb_identity_provider_chosen"), v("input_flt_vidb_primary_domain_controller"), v("input_flt_vidb_primary_domain_controller_port"), v("flt_vidb_encrypted_connection_chosen"), v("input_flt_vidb_base_dn")],
+    ["Include", "AD/LDAP", "ad01.acme.com", 636, "Selected", "DC=acme,DC=com"]);
+  const okta = ok(d, [{ op: "update", id: "identity", values: { idp: "okta" } }]).design, Fo = ppwFields(okta, r, L);
+  assert.equal(okta.identity.provisioning, ""); assert.ok(!Fo.fields.some(f => f.name.startsWith("input_flt_vidb_primary"))); assert.ok(Fo.notes.some(t => /AD and OpenLDAP only/.test(t)));
+  // an older design file without identity loads with the defaults
+  const old = JSON.parse(JSON.stringify(d0)); delete old.identity; assert.equal(load(old, newDesign).design.identity.mode, "instance");
 });

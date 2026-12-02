@@ -73,6 +73,7 @@ VCF engine (`engine/src`) and knowledge files with the guided app and adds its o
 | Add, remove or reorder a card or results panel | `vcf9/src/cards/index.ts` (one entry each; a card is a file in `vcf9/src/cards/`) |
 | Sites, the IP / VLAN / DNS plan, naming and BGP | `vcf9/src/ipplan.ts` (component list and reserved ranges: `engine/knowledge/ipplan.json`); card `vcf9/src/cards/ipplan.ts` |
 | Components with a name and address, address ranges, default MTUs, the Broadcom naming preset | `engine/knowledge/designer.json` (`ipRecords`, `mtu`, `namingPresets`) |
+| Identity and access (broker mode, identity provider, directory, roles, break-glass, their checks) | `vcf9/src/identity.ts`, card `vcf9/src/cards/identity.ts`; modes and providers in `engine/knowledge/identity.json` |
 | Object names (domain, datacenter, cluster, datastores, switches, port groups, Edge, Tier-0) | `vcf9/src/objects.ts` |
 | Which design values go into Broadcom's Planning and Preparation Workbook | `vcf9/src/ppw.ts` (`ppwFields`: one `put` per workbook cell name; zip handling in `studio/src/export/zipedit.ts`). Check a new release locally: `PPW_XLSX=path/to/workbook.xlsx npm test` |
 | Network topologies, MTU and latency rules | `engine/knowledge/designer.json` (`physicalNetwork`); racks, checks and the drawing in `vcf9/src/network.ts` |

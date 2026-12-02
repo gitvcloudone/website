@@ -378,6 +378,16 @@ Compared against the official workbook (David's copy; never committed, the repo 
   formula cells and passwords are left alone; Excel recalculates on open. Reads and rewrites the zip in the browser
   (`studio/src/export/zipedit.ts`). A test runs against a local copy when `PPW_XLSX` names one.
 
+### Step 6, part 6: Identity and access (built 2 Dec)
+
+`vcf9/src/identity.ts`, card `vcf9/src/cards/identity.ts`, knowledge `engine/knowledge/identity.json` (VCF 9.1 TechDocs). The Identity
+Broker mode (instance by default, Broadcom's recommendation for production; embedded flagged as lab use and drops the broker's own
+address from the IP plan), the identity provider and how users and groups reach VCF, a directory's connection (domain controllers,
+LDAPS and port, search attribute, base, bind user, group and user DNs; never a password), the role matrix (group, scope: every
+fleet, a fleet, an instance or a domain; access) with a starter set, and break-glass accounts (who, where, rotation). Checks in the
+design's checks; a section in the design document; Identity and access and Roles sheets; the directory fills the workbook's Deploy
+Fleet Management Day-N authentication cells (the workbook covers AD and OpenLDAP only).
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

@@ -13,6 +13,7 @@ import { plan } from "./ipplan.ts";
 import type { PlanOut } from "./ipplan.ts";
 import { newPlan } from "./design.ts";
 import { POLICY_FIELDS } from "./cards/policy.ts";
+import { idOf, kindOf, IDENTITY, scopeLabel, accessLabel } from "./identity.ts";
 
 export const TOOL = "VCF Design Studio";
 export const DISCLAIMER = "VCF Design Studio is an independent tool by vCloudOne. It is not an official Broadcom tool and is not affiliated with, endorsed by or supported by Broadcom. Results are estimates from public Broadcom documentation and the inputs given. Validate every design against current Broadcom documentation and confirm licensing with your Broadcom account team. VMware, VCF and vSAN are trademarks of Broadcom.";
@@ -72,6 +73,7 @@ export function buildReport(d: Design, r: Result, L: NetLayout, today: string): 
       sec("hardware", "Hardware", [table(["Host type", "Specification", "Ethernet", "Hosts"], hw, [3])]),
       sec("fleet", "Fleet, instance and domain design", [p("Each VCF instance's management domain runs its management appliances, and the vCenter and NSX Manager of each of its workload domains. The first instance of a fleet also runs the fleet's management components."),
         table(["Fleet", "Instance", "Domain", "Type", "Clusters", "Hosts", "Sizing policy"], fleets, [4, 5]), table(["Cluster", "Domain", "Host type", "Hosts", "Principal storage", "Protection", "vSAN usable TiB", "Sizing policy"], clRows, [3, 6])]),
+      identitySection(d),
       sec("storage", "Storage design", [
         p("vSAN usable capacity is after the storage policy, the free-space reserve and one host's (or one fault domain's) rebuild reserve, with the policy's space efficiency."),
         ...(arrs.length ? [table(["External storage", "Protocol", "As principal storage", "Clusters", "Usable TiB needed", "Usable TiB"], arrs, [4, 5])] : [p("No external storage systems.")]),
@@ -106,6 +108,28 @@ function planTables(d: Design, P: PlanOut) {
     bgp: P.bgp.map(b => [b.t0, sk ? "" : String(b.asn), sk ? "" : String(b.peerAsn), b.torA, b.torB, b.edges.filter(Boolean).join("; "), b.vlans, ""]),
   };
 }
+/** Identity and access: the broker, the identity provider, a directory's connection, roles and break-glass. Never a password. */
+function identityTables(d: Design) {
+  const I = idOf(d), kind = kindOf(I), D = I.dir, B = I.breakGlass;
+  const main: (string | number)[][] = [["Identity Broker", IDENTITY.modes[I.mode].label], ["Identity provider", I.idp ? IDENTITY.providers[I.idp].label : ""],
+    ["Users and groups", I.provisioning ? IDENTITY.provisioning[I.provisioning].label : ""], ...(kind === "federated" ? [["Identity provider address", I.url]] : []),
+    ...(kind === "directory" ? [["Directory display name", D.name], ["Domain controllers", [D.dc1, D.dc2].filter(Boolean).join(", ")], ["Connection", `${D.ldaps ? "LDAPS" : "LDAP (not encrypted)"}, port ${D.port}`],
+      ["Search attribute", D.attr], ["Base DN", D.baseDn], ["Bind user", D.bindUser], ["Group base DN", D.groupDn], ["User base DN", D.userDn]] : [])];
+  return { main, roles: I.roles.map(x => [x.group, scopeLabel(d, x.scope) || "(choose again)", accessLabel(x.access)]),
+    glass: [["Held by", B.holder], ["Kept in", B.vault], ["Rotation", B.rotationDays ? `every ${B.rotationDays} days` : ""], ["Notes", B.notes]] as (string | number)[][] };
+}
+function identitySection(d: Design): Section {
+  const I = idOf(d), T = identityTables(d);
+  return sec("identity", "Identity and access", [
+    ...(!I.idp ? [{ t: "tbd", text: "To be defined: the identity provider. VCF Single Sign-On is set up in VCF Operations after deployment." } as Block] : []),
+    p(`${IDENTITY.modes[I.mode].label}: ${IDENTITY.modes[I.mode].use} One identity provider per Identity Broker; federated providers use SAML 2.0 or OIDC, directories are read over LDAP.`),
+    table(["Setting", "Value"], T.main),
+    ...(T.roles.length ? [table(["Group", "Scope", "Access"], T.roles)] : [{ t: "tbd", text: "To be defined: the role matrix (which group gets which access, and where)." } as Block]),
+    table(["Break-glass accounts", "Value"], T.glass),
+    p("Break-glass accounts are local administrator accounts that work when the identity provider is down. Their passwords are never part of this document."),
+  ]);
+}
+
 function planSection(d: Design, P: PlanOut): Section {
   const T = planTables(d, P);
   return sec("ipplan", "IP, VLAN and DNS plan", [
@@ -142,6 +166,8 @@ export function workbookSheets(d: Design, r: Result, L: NetLayout): Sheet[] {
       { name: "Object names", head: ["Domain", "Object", "Name", "Note"], rows: T.objs },
       ...(T.bgp.length ? [{ name: "BGP", head: ["Tier-0", "NSX ASN", "Peer ASN", "ToR A", "ToR B", "Edge uplinks", "VLANs", "BGP password"], rows: T.bgp }] : []),
     ]; })(plan(d, r, L))),
+    ...((T => [{ name: "Identity and access", head: ["Setting", "Value"], rows: [...T.main, ...T.glass.map(([k, v]) => [`Break-glass: ${k}`, v])] },
+      { name: "Roles", head: ["Group", "Scope", "Access"], rows: T.roles }])(identityTables(d))),
     { name: "Sources", head: ["Source"], rows: sources().map(s => [s]) },
   ];
 }
