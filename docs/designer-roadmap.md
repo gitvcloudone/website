@@ -94,6 +94,21 @@ management domain choice on small single-environment sizings; list them.
 
 ## Step 2b: fleet card, second pass (agreed 1 Dec evening)
 
+**Status (1 Dec, 19:30):** done: item 2 (f1- prefixes), 3 (Edge clusters f1-mgmt-ec-a, Tier-0 A/B in the network diagram; table names
+f1-wld01-t0-a come with the network redraw), 6 (32 per environment), 7 (automatic re-layout), 8 (Edge size Auto or chosen), 9
+(management load summary, Log Management fix) and the "EVS environment n · VPC n" headers (#76, #77). Next, in this order: item 1
+(environment 1 holds Management + WLD-01 under Management only; saved designs keep their layout), 4 and 5 (simpler card, storage and
+tiering moved in, role dropdowns and additional instance removed), 10 (Federation in the diagrams), 11 (network diagram redraw).
+
+**11. Network diagram redraw** (mock-up approved 1 Dec): per VPC, no addresses or ASNs until the IP plan exists (step 4). VLANs as one
+line (NSX uplink, Edge VTEP, RTEP when federated named). Per domain: Edge cluster, active and standby nodes, Tier-0 A (B, C), Tier-1,
+a note that overlay segments are advertised as one summary route. Service access subnet: RS endpoint 1 and 2 as a redundant pair
+(full mesh, persistent routes 1 to 5 min, BGP keepalive, no BFD) and the NAT gateway. BGP: every Edge node to both endpoints, the active
+node's sessions solid, the standby's dotted, "n of 20 sessions used". "Routing out of VPC n": Route Server propagation, default route to
+the NAT gateway, on-premises and other VPCs through the Transit Gateway, static routes for overlay summaries on the Transit Gateway.
+Workload-domain VPCs compact (one row). Scaling: 1 to 3 Edge pairs drawn in full, 4 or more as one summary row with a bundled BGP line
+(detail in a table); above about 8 VPCs, compact boxes two per row; fleets grouped; downloads and the report paginate; phone stacks.
+
 David's decisions, to build in small pull requests (each tested, browser-checked, merged):
 
 1. **EVS environment rules.** One EVS environment holds one domain, up to 32 hosts (hard EVS limit) across all its clusters. The only
