@@ -18,7 +18,7 @@ every change, and merge only when David says so.
 | 3 | Sizing policies (shared engine) | EVS, VMC, VCF | Part 1 done 1 Dec: built-ins, library, import/export, global policy. Part 2 (EVS) done 1 Dec: policies per fleet, domain and cluster. Next: per-cluster vSAN override, VMC (SDDC, cluster) |
 | 4 | Deployment workbook (IP plan, DNS, routing) | EVS | Planned |
 | 5 | Disaster recovery | EVS | Later; step 2 must leave room for it |
-| 6 | VCF Design Studio on the shared pieces | VCF | After steps 2 and 3 |
+| 6 | VCF Design Studio (VCF 9.1) from the EVS components | VCF | Planned 2 Dec, branch vcf9-design-studio |
 
 Each step: its own pull request, tests (saved sizings keep their numbers), a browser check at desktop and phone width,
 Excel, Word and PDF export checks, change logs and docs updated, screenshots to David before merging.
@@ -273,17 +273,41 @@ Two patterns: on-premises to EVS, and EVS to EVS in another region. To research 
 full failover, likely as DR policies); the cross-region network (Transit Gateway peering, Direct Connect); recovery groups
 in the report. Step 2 leaves room (roles, outside sites, "Protect to" by name), so DR adds on without rework.
 
-## Step 6: VCF Design Studio
+## Step 6: VCF Design Studio (VCF 9.1), plan agreed 2 Dec 2026
 
-Update VCF Design Studio (don't recreate it) to use the shared fleet card, policies and later the workbook, with a VCF
-(on-premises) platform profile:
+Changed on 2 Dec (David): instead of updating the guided app, build a new designer from the EVS Advanced Designer's components,
+without the EVS boundaries. The guided app (`/vcf-design-studio/`, `/vcf-design-studio-ai/`) and `/vcf-sizing/` stay as they are.
+Once this one is solid, David ports it to the AI edition.
 
-| | EVS profile | VCF profile |
-|---|---|---|
-| Limits | 32 hosts per environment, one AZ, 10 VLAN subnets | VCF and vSphere limits from the knowledge files |
-| Hardware | Fixed EVS host types | Defined by the user (CPU, cores, clock, RAM, drives, NICs, arrays): Design Studio's Hardware step |
-| Network | VPC, Route Server, Transit Gateway | VDS, VLANs, BGP to the customer's routers |
-| Storage | vSAN ESA, FSx for NetApp ONTAP, Everpure | vSAN ESA or OSA, any array, stretched clusters and fault domains |
+- **Where:** branch `vcf9-design-studio`, page `/vcf9-design-studio/`, unlinked and noindex. Named "VCF Design Studio" on the page.
+  (Not `/vcf-design-studio/`: the AI edition loads its app from there.)
+- **One design path, from hardware.** No workload input and no VMs-to-hosts sizing. The user picks host types, lays out fleets,
+  domains and clusters by host count, and the page shows what that design holds (cores, memory, storage after HA and the storage
+  policy, VMs at an average size), its limits, licensing and network.
+- **Boundaries:** Broadcom's VCF 9.1 design guidance and configuration maximums, kept in the knowledge files
+  (`engine/knowledge/*.json`), each value with its source and the date it was checked. No EVS limits (32 hosts, one AZ, fixed host
+  types, VPC).
+- **Hardware:** four templates, S, M, L and M without local storage, each editable, and users can add their own host types.
+  Ethernet per host type: 2 × 10, 2 × 25, 4 × 25, 2 × 100 or 4 × 100 GbE; vSAN ESA needs 25 GbE or faster.
+- **Storage, every option:** vSAN ESA, vSAN OSA, and external storage (called "External storage" or a name the user types) by
+  protocol: NFS v3, NFS v4.1, VMFS on FC, iSCSI, NVMe/TCP, NVMe/FC. Principal or supplemental; protocols VCF can't deploy
+  greenfield are marked as converge (management) or import (workload). Stretched clusters with a witness, and fault domains.
+  External storage per cluster is ticked on each cluster, as in EVS.
+- **Licensing:** VCF cores at 16 per CPU minimum; vSAN raw TiB against the included 1 TiB per VCF core, and any extra vSAN TiB
+  needed (Broadcom KB 313548).
+- **Network diagram:** leaf/spine, a pair of top-of-rack switches per rack, hosts by rack with their uplinks, on the page and in
+  the report.
+- **Cards are modules.** Each card (Project, Hardware, Fleet design, Storage, Licensing, Network, Report, later Identity & access,
+  NSX, IP plan) is one entry in a card list: its part of the design file, its form, its checks, its report section and its Excel
+  sheet. Adding or removing a card is adding or removing that entry. No placeholders on the page.
+- **Design file:** one versioned JSON (`formatVersion` from the start), each card owning its section.
+- **Reuse:** the EVS fleet card, sizing policies, storage card, memory tiering, report, Word, PDF and Excel come over as modules in
+  the new page. EVS itself isn't changed in this step, so its numbers can't move; pieces move to shared files once both settle.
+
+Pull requests, each with tests, light and dark and phone checks, and screenshots before merging:
+1. Page, card list, design file, Hardware and Fleet design with capacity and limits.
+2. Storage (all options, stretched, fault domains) and Licensing.
+3. Network diagram (leaf/spine), report and exports.
 
 ## Proposed, not yet decided
 
