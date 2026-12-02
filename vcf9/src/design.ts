@@ -90,6 +90,8 @@ export interface PlanD {
   pattern: string; sep: string; digits: number; customer: string; names: Record<string, string>;
   /** {location} for fleet-wide components (VCF Operations, License Server…), e.g. flt; objPattern: the prefix of object names */
   fleetCode: string; objPattern: string;
+  /** the workload domain the Planning and Preparation Workbook's workload domain sheets hold ("" or missing: the first) */
+  ppwWld?: string;
   vlanPerRack: "same" | "unique"; nets: Record<string, NetEntry>; kept: Record<string, NetEntry>;
   asn: { nsx: number; tor: number; perRack: boolean }; bgp: Record<string, { asn?: number; peerAsn?: number }>;
 }

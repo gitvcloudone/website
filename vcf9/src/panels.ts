@@ -3,6 +3,7 @@ import type { Panel } from "./ui.ts";
 import { esc, nf } from "./ui.ts";
 import { layout, svg, PAGE } from "./network.ts";
 import { plan } from "./ipplan.ts";
+import { walk, domName } from "./design.ts";
 
 export const summary: Panel = {
   id: "summary",
@@ -83,9 +84,10 @@ export const networkPanel: Panel = {
 // Design output: the design document (Word, PDF), the workbook and the design file.
 export const outputPanel: Panel = {
   id: "output",
-  render: ({ r }) => `<section class="card" id="p-output"><header><h3>Design output</h3><span class="hint" id="outmsg" role="status"></span></header>
+  render: ({ d, r }) => `<section class="card" id="p-output"><header><h3>Design output</h3><span class="hint" id="outmsg" role="status"></span></header>
     <div class="row" style="gap:8px;flex-wrap:wrap"><button type="button" data-act="out:docx">Design document (Word)</button><button type="button" data-act="out:pdf">Design document (PDF)</button><button type="button" class="ghost" data-act="out:xlsx">Excel workbook</button><button type="button" class="ghost" data-act="project:save">Design file</button></div>
     <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><button type="button" class="ghost" data-act="out:ppw" title="Pick your copy of Broadcom's VCF Planning and Preparation Workbook (9.1.x). The design's names, addresses, VLANs and BGP go into its input cells; a filled copy downloads. The file stays on this computer.">Fill my Planning and Preparation Workbook</button><input type="file" id="ppwfile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+      ${(() => { const w = walk(d).filter(x => x.ci === 0 && x.dom.kind === "wld"); return w.length > 1 ? `<label class="cc"><span class="hint">Workload domain sheets</span><select data-id="plan" data-key="ppwWld" data-t="str" aria-label="Workload domain for the workbook">${w.map(x => `<option value="${esc(x.dom.id)}"${(d.plan?.ppwWld || w[0].dom.id) === x.dom.id ? " selected" : ""}>${esc(domName(x.fleet, x.ii, x.dom))}</option>`).join("")}</select></label>` : ""; })()}
       <span class="hint">Your own copy from Broadcom; it never leaves this computer.</span></div>
     <div id="ppwlog"></div>
     ${r.warnings.some(w => w.lvl === "crit") ? `<p class="hint" style="margin:0">The document lists the checks still to fix.</p>` : ""}</section>`,

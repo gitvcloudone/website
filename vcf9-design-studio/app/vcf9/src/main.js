@@ -186,7 +186,9 @@ function bind() {
     if (act === "project:new") { history.push(d); d = newDesign(); r = evaluate(d); store(); renderForm(); renderResults(); status("Started a new design. Undo brings the last one back."); }
   });
   $("results").addEventListener("change", (e) => {
-    const el = e.target                    ; if (el.id !== "ppwfile" || !el.files || !el.files[0]) return;
+    const el = e.target                    ;
+    if (el.dataset.id) { const op = opFor(el); if (op) run([op]); return; }   // a choice in a panel (the workbook's workload domain)
+    if (el.id !== "ppwfile" || !el.files || !el.files[0]) return;
     const file = el.files[0]; el.value = ""; fillWorkbook(file);
   });
   $("results").addEventListener("click", (e) => {

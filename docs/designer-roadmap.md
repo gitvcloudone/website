@@ -399,6 +399,14 @@ cluster's management load (two medium Edges: 8 vCPU, 16 GB), so an Edge cluster 
 sizes Edge addresses, TEP pools and uplinks per Edge cluster, and adds the transit gateway's external /24 for distributed domains.
 Outputs: a design document section, NSX sheets, object names for the IP blocks, and the workbook's connectivity, Edge and VPC cells.
 
+### Step 6, part 8: the workbook fill, finished (built 2 Dec)
+
+`vcf9/src/ppw.ts` now also fills a stretched cluster's second site (AZ2: networks in the workbook's network, mask and gateway layout,
+hosts, new network pool and TEP pool) and its vSAN witness (name, address, DNS and NTP, the witness site's network), for the
+management and the chosen workload domain; hosts in more racks with Layer 3 at the leaf go to the Additional Racks sheet (workload
+domains, racks 2 to 8). Design output has a choice of which workload domain the workload domain sheets hold (`plan.ppwWld`). The
+management domain's extra racks are reported, since the workbook's Additional Racks sheet covers workload domains only.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

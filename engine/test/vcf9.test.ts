@@ -587,3 +587,24 @@ test("NSX: connectivity per domain, Edge clusters' nodes, size and Tier-0, their
   const re = run(four), Fe = ppwFields(four, re, layout(four, re)), ve = (n: string) => Fe.fields.find(f => f.name === n)?.value;
   assert.deepStrictEqual([ve("wld_ec_formfactor_chosen"), ve("wld_tier0_ha_chosen")], ["Medium", "Active Active"]); assert.ok(Fe.notes.some(t => /4 Edge nodes/.test(t)));
 });
+
+test("Planning and Preparation Workbook: a stretched cluster's second site and witness, more racks, and the workload domain to fill", () => {
+  let d = base(); d = ok(d, [{ op: "add", kind: "site", name: "B" }, { op: "add", kind: "site", witness: true }]).design;
+  const s2 = d.sites[1].id, ws = d.sites[2].id, w = walk(d);
+  d = ok(d, [{ op: "update", id: s2, values: { block: "10.20.0.0/16" } }, { op: "update", id: ws, values: { block: "10.30.0.0/24" } },
+    { op: "update", id: w[0].cl.id, values: { stretched: true, hosts: 8 } }, { op: "add", kind: "domain", to: w[0].inst.id, hosts: 30 }, { op: "update", id: "network", values: { topology: "l3", hostsPerRack: 12 } }]).design;
+  const W = walk(d), r = run(d), L = layout(d, r), F = ppwFields(d, r, L), v = (n: string) => F.fields.find(f => f.name === n)?.value;
+  // AZ2: the second site's networks in the workbook's split layout, its hosts, the witness
+  assert.equal(v("mgmt_stretched_cluster_chosen"), "Include"); assert.match(String(v("input_mgmt_az2_mgmt_cidr")), /^10\.20\./); assert.match(String(v("input_mgmt_az2_vsan_network")), /^10\.20\.\d+\.\d+$/);
+  assert.match(String(v("input_mgmt_az2_vsan_mask")), /^255\.255\.255\.\d+$/); assert.ok(v("input_mgmt_az2_host4_fqdn") && !v("input_mgmt_az2_host5_fqdn"), "four hosts at each site");
+  assert.match(String(v("input_mgmt_witnessaz_mgmt_cidr")), /^10\.30\.0\./); assert.ok(v("input_mgmt_witness_fqdn") && v("input_mgmt_witness_ip"));
+  // the first workload domain by default; a chosen one with 30 hosts over several racks: rack 1 in the domain's sheet, the rest in Additional Racks
+  assert.equal(v("input_wld_sddc_domain"), "acme-nyc-w01"); assert.ok(F.notes.some(t => /hold WLD-01\. For WLD-02/.test(t)));
+  const W2 = W.find(x => x.dom.kind === "wld" && x.dom !== W[1].dom)!.dom.id;
+  const d2 = ok(d, [{ op: "update", id: "plan", values: { ppwWld: W2 } }]).design, F2 = ppwFields(d2, run(d2), layout(d2, run(d2))), v2 = (n: string) => F2.fields.find(f => f.name === n)?.value;
+  const nr = planOf(d2).nets.filter(n => n.kind === "esx" && n.key.startsWith(W.find(x => x.dom.id === W2)!.cl.id + ":")).length; assert.ok(nr >= 3);
+  assert.equal(v2("input_wld_sddc_domain"), "acme-nyc-w02"); assert.ok(v2("input_wld_az1_rack2_mgmt_cidr") && v2(`input_wld_az1_rack${nr}_host1_fqdn`) && !v2(`input_wld_az1_rack${nr + 1}_mgmt_vlan`));
+  assert.equal(v2("input_wld_az1_rack2_mgmt_mtu"), 1500); assert.equal(v2("wld_az1_rack2_reuse_vcf_networkpool_chosen"), "Create a new VCF Network Pool");
+  assert.match(apply(d, [{ op: "update", id: "plan", values: { ppwWld: W[0].dom.id } }]).errors.join(" "), /No workload domain/);
+  assert.equal(new Set(F2.fields.map(f => f.name)).size, F2.fields.length, "each cell once");
+});

@@ -6,7 +6,7 @@
 // Configure Workload Domain). Passwords are never filled. Cells holding a formula are left alone. Everything runs in the browser:
 // the workbook never leaves the user's machine. The workbook itself isn't part of this site (it's Broadcom's).
                                                              
-import { newPlan, storageOf, hostTypeOf, instName, siteAt, siteName } from "./design.js";
+import { newPlan, storageOf, hostTypeOf, instName, siteAt, site2At, siteName, find, domName } from "./design.js";
                                           
                                               
 import { plan } from "./ipplan.js";
@@ -69,7 +69,7 @@ export function ppwFields(d        , r        , L           )                   
   connectivity("mgmt", mg);
 
   // ---------- Deploy Workload Domain: the first workload domain ----------
-  const wd = f.instances.flatMap(i => i.domains).find(x => x.kind === "wld");
+  const wlds = f.instances.flatMap(i => i.domains).filter(x => x.kind === "wld"), wd = wlds.find(x => x.id === Q.ppwWld) || wlds[0];
   if (wd) {
     const wc = wd.clusters[0];
     put("input_wld_sddc_domain", O.byCluster.get(wc.id)?.domain, "Workload domain name");
@@ -81,8 +81,9 @@ export function ppwFields(d        , r        , L           )                   
     cluster("wld", wd, wc, false);
     const wEdge = wd.clusters.find(c => c.edge); if (wEdge) edge("wld", wEdge);
     connectivity("wld", wd);
-    const more = f.instances.flatMap(i => i.domains).filter(x => x.kind === "wld").length - 1;
-    if (more > 0) notes.push(`${more} more workload domain${more > 1 ? "s" : ""}: the workbook has one; copy its sheet or use the design document's tables.`);
+    const more = wlds.length - 1;
+    const dn = (x         ) => domName(f, f.instances.findIndex(i => i.domains.includes(x)), x);
+    if (more > 0) notes.push(`The workload domain sheets hold ${dn(wd)}. For ${wlds.filter(x => x !== wd).map(dn).join(", ")}, choose it under Design output and fill another copy.`);
   }
   // ---------- Deploy Fleet Management Day-N: VCF authentication with a directory (the workbook covers AD and OpenLDAP) ----------
   const I = idOf(d), Dr = I.dir;
@@ -104,19 +105,60 @@ export function ppwFields(d        , r        , L           )                   
   /** A cluster's networks, hosts, storage, switches and port groups: the management domain's first cluster (Deploy Management
    *  Domain) or a workload domain's (Deploy Workload Domain); the two sheets name some cells differently. */
   function cluster(k                , dm         , cl          , isMgmt         ) {
-    const C = O.byCluster.get(cl.id), esx = net("esx", cl.id), vmo = net("vmotion", cl.id), vsan = net("vsan", cl.id), ipst = net("ipstor", cl.id), tep = net("tep", cl.id);
-    const pr = storageOf(d, cl), arr = d.arrays.find(a => a.id === pr), proto = arr ? arr.protocol : "";
-    const hosts = P.addrs.filter(a => a.comp === "esx" && a.owner === cl.id && a.net === esx?.key), all = P.addrs.filter(a => a.comp === "esx" && a.owner === cl.id).length;
-    if (all > hosts.length) notes.push(`${C?.cluster || "A cluster"}: ${all - hosts.length} hosts on another rack's or site's network aren't filled (the workbook's Additional Racks and stretched cluster sections take them).`);
-    if (hosts.length > 16) notes.push(`${C?.cluster || "A cluster"}: the workbook lists 16 hosts; the other ${hosts.length - 16} aren't filled.`);
-    hosts.slice(0, 16).forEach((h, i) => { put(`input_${k}_az1_host${i + 1}_fqdn`, h.fqdn, `Host ${i + 1} FQDN`); put(`input_${k}_az1_host${i + 1}_mgmt_ip`, isIp(h.ip) ? h.ip : "", `Host ${i + 1} management IP`); });
+    // the cluster's networks by site and rack: the first rack of its first site is "AZ1"; a stretched cluster's second site is "AZ2";
+    // more racks with Layer 3 at the leaf go to the workbook's Additional Racks sheet (workload domains only)
+    const W = find(d, cl.id) , s1 = siteAt(d, f, W.inst , dm, cl), s2 = cl.stretched ? site2At(d, s1, cl) : "";
+    const at = (kind                 , site        ) => P.nets.filter(n => n.kind === kind && n.key.startsWith(cl.id + ":") && n.site === site);
+    const C = O.byCluster.get(cl.id), esx = at("esx", s1)[0], vmo = at("vmotion", s1)[0], vsan = at("vsan", s1)[0], ipst = at("ipstor", s1)[0], tep = at("tep", s1)[0];
+    const pr = storageOf(d, cl), arr = d.arrays.find(a => a.id === pr), proto = arr ? arr.protocol : "", nfsPr = !!proto && STORAGE_PROTOCOLS[proto].kind === "nfs";
+    const hostsOn = (n          ) => n ? P.addrs.filter(a => a.comp === "esx" && a.owner === cl.id && a.net === n.key) : [];
+    const putHosts = (pre        , n                     , where        ) => {
+      const hs = hostsOn(n); if (hs.length > 16) notes.push(`${C?.cluster || "A cluster"}${where}: the workbook lists 16 hosts; the other ${hs.length - 16} aren't filled.`);
+      hs.slice(0, 16).forEach((h, i) => { put(`${pre}_host${i + 1}_fqdn`, h.fqdn, `Host ${i + 1} FQDN${where}`); put(`${pre}_host${i + 1}_mgmt_ip`, isIp(h.ip) ? h.ip : "", `Host ${i + 1} management IP${where}`); });
+    };
+    putHosts(`input_${k}_az1`, esx, "");
+    // the split layout the AZ2 and rack sections use: network, mask, gateway, range
+    const split = (pre        , n                     , what        , pools = true, cidrKey = "") => {
+      if (!n) return; put(`${pre}_vlan`, n.vlan || "", `${what} VLAN`); put(`${pre}_mtu`, n.mtu, `${what} MTU`); put(`${pre}_gateway_ip`, n.gw, `${what} gateway`);
+      if (n.cidr) { if (cidrKey) put(`${pre}_${cidrKey}`, n.cidr, `${what} subnet`); else { put(`${pre}_network`, n.cidr.split("/")[0], `${what} network`); put(`${pre}_mask`, mask(+n.cidr.split("/")[1]), `${what} mask`); } }
+      if (pools) { const [a, b] = pool(n); put(`${pre}_pool_start_ip`, a, `${what} range start`); put(`${pre}_pool_end_ip`, b, `${what} range end`); }
+    };
+    if (s2) {
+      const z = (kind                 ) => at(kind, s2)[0];
+      put(`${k}_stretched_cluster_chosen`, "Include", "vSAN stretched cluster");
+      split(`input_${k}_az2_mgmt`, z("esx"), "AZ2 ESX management", false, "cidr");
+      putHosts(`input_${k}_az2`, z("esx"), " (AZ2)");
+      put(`${k}_az2_reuse_vcf_networkpool_chosen`, "Create a new VCF Network Pool", "AZ2 network pool");
+      split(`input_${k}_az2_vmotion`, z("vmotion"), "AZ2 vMotion");
+      if (isMgmt) split("input_mgmt_az2_vsan", z("vsan"), "AZ2 vSAN"); else split("input_wld_az2_principal_storage", z("vsan"), "AZ2 vSAN");
+      put(`${k}_az2_host_overlay_new_pool_chosen`, "Create New Static IP Pool", "AZ2 host TEP pool");
+      split(`input_${k}_az2_host_overlay`, z("tep"), "AZ2 host TEP", true, "cidr");
+      // the witness: its name and address, and the witness site's network
+      const wa = P.addrs.find(a => a.comp === "witness" && a.owner === cl.id), wn = P.nets.find(n => n.kind === "witness");
+      if (wa) { put(`input_${k}_witness_fqdn`, wa.fqdn, "Witness FQDN"); put(`input_${k}_witness_hostname`, wa.fqdn.split(".")[0], "Witness host name"); put(`input_${k}_witness_ip`, isIp(wa.ip) ? wa.ip : "", "Witness IP"); }
+      servers(Q.dns).slice(0, 2).forEach((x, i) => put(`input_${k}_witness_dns${i + 1}_ip`, x, `Witness DNS server ${i + 1}`));
+      servers(Q.ntp).slice(0, 2).forEach((x, i) => put(`input_${k}_witness_ntp${i + 1}_server`, x, `Witness NTP server ${i + 1}`));
+      if (wn) split(`input_${k}_witnessaz_mgmt`, wn, "Witness network", false, "cidr");
+    }
+    const racks = at("esx", s1).slice(1);
+    if (racks.length && isMgmt) notes.push(`${C?.cluster || "The management cluster"}: hosts in ${racks.length} more rack${racks.length > 1 ? "s" : ""} aren't filled; the workbook's Additional Racks sheet covers workload domains only.`);
+    else if (racks.length) {
+      if (racks.length > 7) notes.push(`${C?.cluster || "A cluster"}: the workbook takes 8 racks; racks after the eighth aren't filled.`);
+      racks.slice(0, 7).forEach((rn, j) => {
+        const pre = `input_wld_az1_rack${j + 2}`, rk = (kind                 ) => at(kind, s1).find(n => n.rack === rn.rack), where = ` (${rn.rack})`;
+        split(`${pre}_mgmt`, rn, `ESX management${where}`, false, "cidr"); putHosts(pre, rn, where);
+        put(`wld_az1_rack${j + 2}_reuse_vcf_networkpool_chosen`, "Create a new VCF Network Pool", `Network pool${where}`);
+        split(`${pre}_vmotion`, rk("vmotion"), `vMotion${where}`); split(`${pre}_principal_storage`, rk("vsan") || rk("ipstor"), `Principal storage${where}`);
+        put(`wld_az1_rack${j + 2}_host_overlay_new_pool_chosen`, "Create New Static IP Pool", `Host TEP pool${where}`); split(`${pre}_host_overlay`, rk("tep"), `Host TEP${where}`);
+      });
+    }
     const nw = (pre        , n                     , what        , pools = true) => {
       if (!n) return; put(`${pre}_vlan`, n.vlan || "", `${what} VLAN`); put(`${pre}_mtu`, n.mtu, `${what} MTU`); put(`${pre}_gateway_cidr`, gwCidr(n), `${what} gateway`);
       if (pools) { const [a, b] = pool(n); put(`${pre}_pool_start_ip`, a, `${what} range start`); put(`${pre}_pool_end_ip`, b, `${what} range end`); }
     };
     nw(`input_${k}_az1_mgmt`, esx, "ESX management", false);
     nw(`input_${k}_az1_vmotion`, vmo, "vMotion");
-    if (isMgmt) { nw("input_mgmt_az1_vsan", vsan, "vSAN"); if (proto && STORAGE_PROTOCOLS[proto].kind === "nfs") nw("input_mgmt_az1_secondary_storage", ipst, "NFS storage"); }
+    if (isMgmt) { nw("input_mgmt_az1_vsan", vsan, "vSAN"); if (nfsPr) nw("input_mgmt_az1_secondary_storage", ipst, "NFS storage"); }
     else nw("input_wld_az1_principal_storage", vsan || ipst, "Principal storage");
     if (tep) {
       put(`input_${k}_az1_host_overlay_vlan`, tep.vlan || "", "Host TEP VLAN"); put(`input_${k}_az1_host_overlay_mtu`, tep.mtu, "Host TEP MTU");

@@ -346,6 +346,7 @@ function planUpdate(d: Design, v: Record<string, unknown>): string | null {
   if ("digits" in v) { const x = int(v.digits, 1, 3); if (x !== null) P.digits = x; }
   if ("vcfNet" in v) { if (v.vcfNet !== "separate" && v.vcfNet !== "vm") return "vcfNet: separate or vm."; P.vcfNet = v.vcfNet; }
   if ("fleetCode" in v) P.fleetCode = String(v.fleetCode ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 12);
+  if ("ppwWld" in v) { const id = String(v.ppwWld ?? ""); if (id && !walk(d).some(x => x.dom.id === id && x.dom.kind === "wld")) return `No workload domain ${id}.`; if (id) P.ppwWld = id; else delete P.ppwWld; }
   if ("objPattern" in v) { const t = String(v.objPattern ?? "").trim().slice(0, 80), bad = [...t.matchAll(/\{([a-z]+)\}/g)].map(m => m[1]).filter(k => !["customer", "env", "location", "domain"].includes(k));
     if (bad.length) return `Object name prefix: {${bad[0]}} isn't one of {customer} {env} {location} {domain}.`; P.objPattern = t; }
   if ("customer" in v) P.customer = String(v.customer ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 20);
