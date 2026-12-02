@@ -10,7 +10,8 @@ import { storage } from "./storage.js";
 import { network } from "./network.js";
 import { ipplan } from "./ipplan.js";
 import { identity } from "./identity.js";
+import { nsx } from "./nsx.js";
 import { summary, clusterTable, licensing, checksPanel, networkPanel, outputPanel, planPanel } from "../panels.js";
 
-export const CARDS         = [project, hardware, storage, policy, fleetCard, identity, network, ipplan];
+export const CARDS         = [project, hardware, storage, policy, fleetCard, identity, network, nsx, ipplan];
 export const PANELS          = [summary, outputPanel, networkPanel, planPanel, clusterTable, licensing, checksPanel];

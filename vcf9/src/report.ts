@@ -6,7 +6,8 @@ import designer from "../../engine/knowledge/designer.json" with { type: "json" 
 import type { Hld, Block, Section } from "../../studio/src/hld.ts";
 import type { Sheet } from "../../studio/src/export/xlsx.ts";
 import type { Design } from "./design.ts";
-import { fleetName, instName, domName, arrayName } from "./design.ts";
+import { fleetName, instName, domName, arrayName, clName } from "./design.ts";
+import { connOf, edgeOf, connLabel, haLabel, EDGE_SIZES } from "./nsx.ts";
 import type { Result } from "./engine.ts";
 import type { NetLayout } from "./network.ts";
 import { plan } from "./ipplan.ts";
@@ -85,6 +86,7 @@ export function buildReport(d: Design, r: Result, L: NetLayout, today: string): 
       sec("network", "Physical network", [{ t: "diagram", id: "network", caption: `${L.label}: ${L.racks} racks, ${L.hostsPerRack} hosts per rack at most.` }, p(`${L.label}: ${L.short}. ${L.tradeoff}`),
         table(["Site", "Rack", "Hosts", "Clusters"], racks, [2]),
         p(`Ports on each top-of-rack switch at the busiest rack: ${L.torPorts.map(x => `${x.ports} × ${x.gbps} GbE`).join(", ") || "none"}, plus uplinks.`)]),
+      nsxSection(d),
       planSection(d, plan(d, r, L)),
       sec("licensing", "Licensing", [p("VCF is licensed per core, with at least 16 cores counted for each CPU. Each VCF core includes 1 TiB of vSAN raw capacity; raw capacity past that is licensed as vSAN capacity (Broadcom KB 313548)."),
         table(["Fleet", "Hosts", "Physical cores", "VCF cores", "vSAN raw TiB"], lic, [1, 2, 3, 4])]),
@@ -130,6 +132,26 @@ function identitySection(d: Design): Section {
   ]);
 }
 
+/** NSX: each domain's connectivity and VPC blocks, each Edge cluster's nodes, size and Tier-0. */
+function nsxTables(d: Design) {
+  const doms: (string | number)[][] = [], edges: (string | number)[][] = [], many = d.fleets.length > 1;
+  d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => {
+    const C = connOf(f, dm), nm = `${many ? fleetName(f, fi) + " · " : ""}${domName(f, ii, dm)}`;
+    doms.push([nm, connLabel(C.conn), C.conn === "centralized" ? haLabel(C.tgwHa) : C.conn ? "Distributed" : "", C.ext, C.priv]);
+    dm.clusters.forEach((cl, ci) => { if (!cl.edge) return; const E = edgeOf(f, cl), sz = EDGE_SIZES.find(x => x[0] === E.size)![1];
+      edges.push([clName(f, fi, ii, dm, ci), nm, E.nodes, sz, haLabel(E.t0)]); });
+  })));
+  return { doms, edges };
+}
+function nsxSection(d: Design): Section {
+  const T = nsxTables(d);
+  return sec("nsx", "NSX", [
+    p("Centralized connectivity reaches the physical network through an NSX Edge cluster's Tier-0 gateway (eBGP with BFD to both top-of-rack switches); distributed connectivity runs the transit gateway on the hosts over a routable VLAN, without Edges, and needs Edges only for stateful north/south services. VCF 9.1 workload connectivity design."),
+    table(["Domain", "Connectivity", "Transit gateway", "External IP block", "Private transit gateway block"], T.doms),
+    ...(T.edges.length ? [table(["Edge cluster", "Domain", "Edge nodes", "Size", "Tier-0"], T.edges, [2]), p("Each Edge node runs on its own host; the Edge VMs are counted in their cluster's management load.")] : [p("No NSX Edge clusters.")]),
+  ]);
+}
+
 function planSection(d: Design, P: PlanOut): Section {
   const T = planTables(d, P);
   return sec("ipplan", "IP, VLAN and DNS plan", [
@@ -166,6 +188,8 @@ export function workbookSheets(d: Design, r: Result, L: NetLayout): Sheet[] {
       { name: "Object names", head: ["Domain", "Object", "Name", "Note"], rows: T.objs },
       ...(T.bgp.length ? [{ name: "BGP", head: ["Tier-0", "NSX ASN", "Peer ASN", "ToR A", "ToR B", "Edge uplinks", "VLANs", "BGP password"], rows: T.bgp }] : []),
     ]; })(plan(d, r, L))),
+    ...((T => [{ name: "NSX connectivity", head: ["Domain", "Connectivity", "Transit gateway", "External IP block", "Private transit gateway block"], rows: T.doms },
+      ...(T.edges.length ? [{ name: "NSX Edge clusters", head: ["Edge cluster", "Domain", "Edge nodes", "Size", "Tier-0"], rows: T.edges }] : [])])(nsxTables(d))),
     ...((T => [{ name: "Identity and access", head: ["Setting", "Value"], rows: [...T.main, ...T.glass.map(([k, v]) => [`Break-glass: ${k}`, v])] },
       { name: "Roles", head: ["Group", "Scope", "Access"], rows: T.roles }])(identityTables(d))),
     { name: "Sources", head: ["Source"], rows: sources().map(s => [s]) },

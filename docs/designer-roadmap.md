@@ -388,6 +388,17 @@ fleet, a fleet, an instance or a domain; access) with a starter set, and break-g
 design's checks; a section in the design document; Identity and access and Roles sheets; the directory fills the workbook's Deploy
 Fleet Management Day-N authentication cells (the workbook covers AD and OpenLDAP only).
 
+### Step 6, part 7: NSX (built 2 Dec)
+
+`vcf9/src/nsx.ts`, card `vcf9/src/cards/nsx.ts`, knowledge `engine/knowledge/nsx.json` (VCF 9.1 workload connectivity design).
+Per domain: connectivity (centralized through an Edge cluster, the default where there is one; distributed without Edges; not planned
+until chosen otherwise), transit gateway mode (active/standby by default where VCF Automation runs), VPC external and private transit
+gateway blocks. Per Edge cluster: nodes (2 to 8), size (large by default where VCF Automation runs, RCMD-CFG-022; medium otherwise),
+Tier-0 (active/active, RCMD-CFG-001; active/standby stops at two nodes). **Changed results:** Edge VMs now count against their
+cluster's management load (two medium Edges: 8 vCPU, 16 GB), so an Edge cluster holds slightly fewer VMs than before. The IP plan
+sizes Edge addresses, TEP pools and uplinks per Edge cluster, and adds the transit gateway's external /24 for distributed domains.
+Outputs: a design document section, NSX sheets, object names for the IP blocks, and the workbook's connectivity, Edge and VPC cells.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

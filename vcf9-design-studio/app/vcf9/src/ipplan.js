@@ -17,18 +17,18 @@ import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
 import { nsxDedicated } from "./engine.js";
                                               
 import { nameFrom, objectNames } from "./objects.js";
+import { edgeOf, connOf } from "./nsx.js";
                                            
 import { parseCidr, ipNum, ipText, sizeOf, overlaps, cidrText, prefixFor } from "./ipv4.js";
 
-                                                                                                                                
+                                                                                                                                         
 export const NET_LABEL                          = { vmmgmt: "VM management", vcfmgmt: "VCF management", esx: "ESX management", vmotion: "vMotion", vsan: "vSAN", tep: "Host TEP", ipstor: "IP storage",
-  etep: "Edge TEP", up1: "Edge uplink 1 (ToR A)", up2: "Edge uplink 2 (ToR B)", witness: "Witness management" };
+  etep: "Edge TEP", up1: "Edge uplink 1 (ToR A)", up2: "Edge uplink 2 (ToR B)", witness: "Witness management", dtgw: "Transit gateway external" };
 /** VLAN ID offsets within a cluster's block of ten */
-const VOFF                          = { vmmgmt: 0, vcfmgmt: 0, esx: 0, vmotion: 1, vsan: 2, tep: 3, ipstor: 4, etep: 5, up1: 6, up2: 7, witness: 0 };
+const VOFF                          = { vmmgmt: 0, vcfmgmt: 0, esx: 0, vmotion: 1, vsan: 2, tep: 3, ipstor: 4, etep: 5, up1: 6, up2: 7, witness: 0, dtgw: 0 };
 /** addresses kept at the start of a subnet: .1 gateway (VRRP address), .2 and .3 the top-of-rack pair */
 const RESERVED = 3;
 /** NSX Edge nodes per Edge cluster (an active/standby or active/active pair) */
-export const EDGE_NODES = 2;
 /** an Edge uplink's top-of-rack BGP peer address (the workbook's sample: .10) */
 const TOR_PEER = 10;
 /** short names for DNS, by component */
@@ -111,7 +111,7 @@ export function plan(d        , r        , L           )          {
       const net = netOf(rg.net); push({ comp: rg.key, label: `${rg.label} (${rg.size} addresses, at least ${rg.min})`, ips: rg.size, fqdn: 0, net, dom: "", range: rg.size }); count(net, rg.size);
     }
     // Edge nodes' management addresses are on the VM management network
-    for (const dm of inst.domains) for (const c of dm.clusters.filter(x => x.edge)) for (let i = 0; i < EDGE_NODES; i++) { push({ owner: c.id, comp: "edge", node: i, label: `NSX Edge node ${i + 1} (${rOf.get(c.id)?.name || ""})`, ips: 1, fqdn: 1, net: vmKey, env: envOf(dm), loc: code(siteAt(d, f, inst, dm, c)), dom: domTok(dm) }); count(vmKey, 1); }
+    for (const dm of inst.domains) for (const c of dm.clusters.filter(x => x.edge)) for (let i = 0; i < edgeOf(f, c).nodes; i++) { push({ owner: c.id, comp: "edge", node: i, label: `NSX Edge node ${i + 1} (${rOf.get(c.id)?.name || ""})`, ips: 1, fqdn: 1, net: vmKey, env: envOf(dm), loc: code(siteAt(d, f, inst, dm, c)), dom: domTok(dm) }); count(vmKey, 1); }
     add({ key: vmKey, kind: "vmmgmt", name: NET_LABEL.vmmgmt, scope: `${tag}${domName(f, ii, mg)}`, site: mgSite, rack: "", stretched: !!mgCl?.stretched, chunk: `${mg.id}@${mgSite}`, need: vmIps });
     if (vcfSep) add({ key: vcfKey, kind: "vcfmgmt", name: NET_LABEL.vcfmgmt, scope: `${tag}${domName(f, ii, mg)}`, site: mgSite, rack: "", stretched: !!mgCl?.stretched, chunk: `${mg.id}@${mgSite}`, need: vcfIps });
     // each cluster's host networks: one set per site (a stretched cluster's are unique per site), per rack with Layer 3 at the leaf
@@ -136,13 +136,20 @@ export function plan(d        , r        , L           )          {
       // an Edge cluster's Edge TEP and two uplinks, shared across sites when the cluster is stretched (so Edges can run in either)
       if (cl.edge) {
         const base = { scope: `${tag}${domName(f, ii, dm)} · ${o.name}`, site: s1, rack: "", stretched: o.stretched, chunk: `${dm.id}@${s1}` };
-        add({ ...base, key: `${cl.id}:etep`, kind: "etep", name: NET_LABEL.etep, need: EDGE_NODES * 2 });
-        add({ ...base, key: `${cl.id}:up1`, kind: "up1", name: NET_LABEL.up1, need: EDGE_NODES + 1, prefix: 28 });
-        add({ ...base, key: `${cl.id}:up2`, kind: "up2", name: NET_LABEL.up2, need: EDGE_NODES + 1, prefix: 28 });
+        const en = edgeOf(f, cl).nodes;   // two TEPs per Edge node; uplinks: the Edges from .2, the ToR at .10 (a /28 holds 8 Edges)
+        add({ ...base, key: `${cl.id}:etep`, kind: "etep", name: NET_LABEL.etep, need: en * 2 });
+        add({ ...base, key: `${cl.id}:up1`, kind: "up1", name: NET_LABEL.up1, need: en + 1, prefix: 28 });
+        add({ ...base, key: `${cl.id}:up2`, kind: "up2", name: NET_LABEL.up2, need: en + 1, prefix: 28 });
       }
       if (o.stretched) witnessCount++;
       void ci;
     }));
+    // distributed connectivity: the transit gateway's external VLAN, routable; the VPC external IP block comes from it (VCF 9.1
+    // Distributed VLAN Connectivity Model, REQD-CFG-004). A /24, as the Planning and Preparation Workbook lays it out.
+    for (const dm of inst.domains) if (connOf(f, dm).conn === "distributed") {
+      const sd = siteAt(d, f, inst, dm, dm.clusters[0]);
+      add({ key: `${dm.id}:dtgw`, kind: "dtgw", name: NET_LABEL.dtgw, scope: `${tag}${domName(f, ii, dm)}`, site: sd, rack: "", stretched: false, chunk: `${dm.id}@${sd}`, need: 1, prefix: 24 });
+    }
   }));
   // vSAN witness appliances at a witness site (both sites' management networks route to it)
   const ws = d.sites.find(s => s.witness);
@@ -188,11 +195,11 @@ export function plan(d        , r        , L           )          {
       const bkOf = (n         ) => { const cl = n.key.split(":")[0]; return P.vlanPerRack === "unique" ? `${cl}:${n.site}:${n.rack}` : `${cl}:${n.site}`; };
       // VLANs already fixed (typed or kept) anchor their cluster's block, so a network planned later lands in the same block
       for (const n of here) { const v = P.nets[n.key]?.vlan ?? P.kept[n.key]?.vlan; if (!v) continue;
-        if (n.kind === "vmmgmt" || n.kind === "vcfmgmt" || n.kind === "witness") { next = Math.max(next, v + 1); continue; }
+        if (n.kind === "vmmgmt" || n.kind === "vcfmgmt" || n.kind === "witness" || n.kind === "dtgw") { next = Math.max(next, v + 1); continue; }
         const bk = bkOf(n); if (!blockOf.has(bk)) blockOf.set(bk, v - VOFF[n.kind]); next = Math.max(next, blockOf.get(bk)  + 10); }
       for (const n of here) {
         if (P.nets[n.key]?.vlan || P.kept[n.key]?.vlan) continue;
-        if (n.kind === "vmmgmt" || n.kind === "vcfmgmt" || n.kind === "witness") { const v = take(next); if (v) { (planned[n.key] = planned[n.key] || {}).vlan = v; next = v + 1; } continue; }
+        if (n.kind === "vmmgmt" || n.kind === "vcfmgmt" || n.kind === "witness" || n.kind === "dtgw") { const v = take(next); if (v) { (planned[n.key] = planned[n.key] || {}).vlan = v; next = v + 1; } continue; }
         const cl = n.key.split(":")[0], bk = bkOf(n);
         if (!blockOf.has(bk)) { const b = Math.ceil(next / 10) * 10; blockOf.set(bk, b); next = b + 10; }
         const want = blockOf.get(bk)  + VOFF[n.kind];
@@ -265,7 +272,7 @@ export function plan(d        , r        , L           )          {
     const o = rOf.get(w.cl.id); if (!o) continue;
     const u1 = netByKey.get(`${w.cl.id}:up1`), u2 = netByKey.get(`${w.cl.id}:up2`), c1 = u1?.cidr ? parseCidr(u1.cidr) : null, c2 = u2?.cidr ? parseCidr(u2.cidr) : null;
     const rk = L.sites.flatMap(s => s.racks).find(k => k.segs.some(g => g.cluster === o.name)), ov = P.bgp[w.cl.id] || {};
-    const edges           = []; for (let i = 0; i < EDGE_NODES; i++) edges.push(c1 && c2 && !skipped ? `${ipText(c1.net + 2 + i)}, ${ipText(c2.net + 2 + i)}` : "");
+    const edges           = []; for (let i = 0; i < edgeOf(w.fleet, w.cl).nodes; i++) edges.push(c1 && c2 && !skipped ? `${ipText(c1.net + 2 + i)}, ${ipText(c2.net + 2 + i)}` : "");
     bgp.push({ cluster: o.name, clusterId: w.cl.id, t0: OBJ.byCluster.get(w.cl.id)?.t0 || `t0-${o.name}`, asn: ov.asn ?? P.asn.nsx + ei, peerAsn: ov.peerAsn ?? (P.asn.perRack && l3 && rk ? P.asn.tor + (rackNo.get(rk.name) || 0) : P.asn.tor),
       // as the Planning and Preparation Workbook lays an uplink out: .1 the VLAN's gateway, .2 and up the Edge nodes, .10 the ToR peer
       torA: c1 && !skipped ? ipText(c1.net + TOR_PEER) : "", torB: c2 && !skipped ? ipText(c2.net + TOR_PEER) : "", edges, vlans: [u1?.vlan, u2?.vlan].filter(Boolean).join(", ") });

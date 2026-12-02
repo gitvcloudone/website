@@ -7,6 +7,7 @@
 import type { Design, FleetD, InstanceD, DomainD, ClusterD } from "./design.ts";
 import { siteAt, site2At, domName, newPlan, storageOf, hostTypeOf, domToken, siteName } from "./design.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
+import { connOf } from "./nsx.ts";
 
 export interface ObjRow { domain: string; kind: string; name: string; note: string; clusterId?: string }
 export interface ClusterObjs { cluster: string; datacenter: string; domain: string; datastore: string; vds: string[]; pg: Record<string, string>; ec?: string; t0?: string }
@@ -47,6 +48,7 @@ function domainObjects(d: Design, P: ReturnType<typeof newPlan>, f: FleetD, inst
   const dn = domName(f, ii, dm), add = (kind: string, name: string, note = "", clusterId?: string) => rows.push({ domain: dn, kind, name, note, ...(clusterId ? { clusterId } : {}) });
   add(dm.kind === "mgmt" ? "Management domain" : "Workload domain", pre, `${siteName(d, site)}`);
   add("Datacenter", `${pre}-dc01`);
+  if (connOf(f, dm).conn) { add("VPC external IP block", `${pre}-vpc01-ext-ip-block`, "IP block name"); add("Private transit gateway IP block", `${pre}-vpc01-priv-ip-block`, "IP block name"); }
   let ec = 0;
   dm.clusters.forEach((cl: ClusterD, ci) => {
     const c = `${pre}-cl${n2(ci + 1)}`, id = cl.id, pr = storageOf(d, cl), k = pr ? dsKind(d, pr) : "";

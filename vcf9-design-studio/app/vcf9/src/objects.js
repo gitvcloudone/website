@@ -8,6 +8,7 @@
                                                                                 
 import { siteAt, site2At, domName, newPlan, storageOf, hostTypeOf, domToken, siteName } from "./design.js";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
+import { connOf } from "./nsx.js";
 
                                                                                                         
                                                                                                                                                                             
@@ -48,6 +49,7 @@ function domainObjects(d        , P                            , f        , inst
   const dn = domName(f, ii, dm), add = (kind        , name        , note = "", clusterId         ) => rows.push({ domain: dn, kind, name, note, ...(clusterId ? { clusterId } : {}) });
   add(dm.kind === "mgmt" ? "Management domain" : "Workload domain", pre, `${siteName(d, site)}`);
   add("Datacenter", `${pre}-dc01`);
+  if (connOf(f, dm).conn) { add("VPC external IP block", `${pre}-vpc01-ext-ip-block`, "IP block name"); add("Private transit gateway IP block", `${pre}-vpc01-priv-ip-block`, "IP block name"); }
   let ec = 0;
   dm.clusters.forEach((cl          , ci) => {
     const c = `${pre}-cl${n2(ci + 1)}`, id = cl.id, pr = storageOf(d, cl), k = pr ? dsKind(d, pr) : "";

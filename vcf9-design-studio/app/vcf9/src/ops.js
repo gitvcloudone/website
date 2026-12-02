@@ -208,6 +208,13 @@ function one(d        , o    , added          )                {
     if ("hostType" in v) { if (v.hostType && !d.hostTypes.some(x => x.id === v.hostType)) return `No host type ${v.hostType}.`; if (v.hostType) w.cl.hostType = String(v.hostType); else delete w.cl.hostType; }
     if ("tier" in v) { if (v.tier) w.cl.tier = true; else delete w.cl.tier; }
     if ("edge" in v) { if (v.edge) w.cl.edge = true; else delete w.cl.edge; }
+    if (v.edgeCfg && typeof v.edgeCfg === "object") {
+      const x = v.edgeCfg                           , c = { ...(w.cl.edgeCfg || {}) };
+      if ("nodes" in x) { if (x.nodes === "" || x.nodes === null) delete c.nodes; else { const n = int(x.nodes, 2, 8); if (n === null || Number(x.nodes) < 2 || Number(x.nodes) > 8) return "Edge nodes: 2 to 8 (an active/active Tier-0 scales to 8)."; c.nodes = n; } }
+      if ("size" in x) { if (!x.size || x.size === "auto") delete c.size; else if (!["medium", "large", "xlarge"].includes(String(x.size))) return "Edge size: medium, large or xlarge."; else c.size = x.size           ; }
+      if ("t0" in x) { if (x.t0 !== "aa" && x.t0 !== "as") return "Tier-0: aa or as."; if (x.t0 === "aa") delete c.t0; else c.t0 = "as"; }
+      if (Object.keys(c).length) w.cl.edgeCfg = c; else delete w.cl.edgeCfg;
+    }
     if ("site2" in v) { const e = place(d, w.cl, "site2", v.site2); if (e) return e; }
     if ("site" in v) { const e = place(d, w.cl, "site", v.site); if (e) return e; }
     if ("storage" in v) {
@@ -233,6 +240,16 @@ function one(d        , o    , added          )                {
   if (w.dom) {
     if ("env" in v) { const e = String(v.env ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 12); if (e) w.dom.env = e; else delete w.dom.env; }
     if ("name" in v) { const s = str(v.name, 40); if (s) w.dom.name = s; else delete w.dom.name; }
+    if (v.nsxCfg && typeof v.nsxCfg === "object") {
+      const x = v.nsxCfg                           , c = { ...(w.dom.nsxCfg || {}) };
+      if ("conn" in x) { if (!x.conn || x.conn === "auto") delete c.conn; else if (x.conn !== "centralized" && x.conn !== "distributed") return "conn: centralized or distributed."; else c.conn = x.conn; }
+      if ("tgwHa" in x) { if (!x.tgwHa || x.tgwHa === "auto") delete c.tgwHa; else if (x.tgwHa !== "aa" && x.tgwHa !== "as") return "tgwHa: aa or as."; else c.tgwHa = x.tgwHa; }
+      for (const k of ["ext", "priv"]         ) if (k in x) {
+        const t = str(x[k], 20); if (!t) { delete c[k]; continue; }
+        const p = parseCidr(t); if (!p) return `"${t}" isn't an address block (a.b.c.d/nn).`; if (p.hostBits) return `${t} has host bits set.`; c[k] = t;
+      }
+      if (Object.keys(c).length) w.dom.nsxCfg = c; else delete w.dom.nsxCfg;
+    }
     const p = pol("policy"); if (p !== undefined) { if (p) w.dom.policy = p; else delete w.dom.policy; }
     return null;
   }

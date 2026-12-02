@@ -118,7 +118,7 @@ test("VCF 9 designer: cards and panels are modules in one list, each rendering i
   const d = newDesign(), r = run(d);
   const lib: PolicyLib = { list: () => [{ id: "general", name: "General purpose", builtin: true, version: 1, tierMode: "allowed", values: { ...POLICY_DEFAULTS } }], assign: () => null };
   const v = { d, r, lib };
-  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "fleet", "identity", "network", "ipplan"]);
+  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "fleet", "identity", "network", "nsx", "ipplan"]);
   assert.equal(new Set(CARDS.map(c => c.id)).size, CARDS.length, "card ids are unique"); assert.equal(new Set(PANELS.map(p => p.id)).size, PANELS.length, "panel ids are unique");
   for (const c of CARDS) assert.match(c.render(v), new RegExp(`<section class="card" id="card-${c.id}" data-card="${c.id}">`));
   for (const p of PANELS) assert.ok(p.render(v).includes(`id="p-${p.id}"`));
@@ -211,7 +211,7 @@ test("VCF 9 designer licensing: the panel shows VCF cores, vSAN included and to 
   const d = newDesign(), r = run(d), lib: PolicyLib = { list: () => [], assign: () => null };
   const html = PANELS.find(p => p.id === "licensing")!.render({ d, r, lib });
   assert.match(html, /VCF cores<\/span><span class="big">512<\/span>/); assert.match(html, /1 TiB per VCF core/); assert.match(html, /KB 313548/);
-  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "fleet", "identity", "network", "ipplan"]);
+  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "fleet", "identity", "network", "nsx", "ipplan"]);
 });
 
 // ---------- part 3: network, design document, workbook ----------
@@ -263,13 +263,13 @@ test("VCF 9 designer network: the drawing follows the topology, in page and prin
 
 test("VCF 9 designer output: the design document (Word, PDF) and the workbook from one model", () => {
   const d = newDesign(), r = run(d), L = layout(d, r), h = buildReport(d, r, L, "2026-12-02");
-  assert.deepStrictEqual(h.sections.map(s => s.id), ["summary", "assumptions", "hardware", "fleet", "identity", "storage", "capacity", "network", "ipplan", "licensing", "mgmt", "checks", "sources"]);
+  assert.deepStrictEqual(h.sections.map(s => s.id), ["summary", "assumptions", "hardware", "fleet", "identity", "storage", "capacity", "network", "nsx", "ipplan", "licensing", "mgmt", "checks", "sources"]);
   assert.equal(h.tool, "VCF Design Studio"); assert.equal(h.version, "VCF 9.1"); assert.match(h.summary, /8 hosts in 1 fleet and 2 clusters hold \d+ VMs/);
   assert.ok(h.sections.find(s => s.id === "network")!.blocks.some(b => b.t === "diagram" && b.id === "network"));
   assert.ok(JSON.stringify(h).includes("KB 313548")); assert.ok(JSON.stringify(h).includes("not affiliated with, endorsed by or supported by Broadcom"));
   const docx = hldDocx(h, {}); assert.ok(docx.length > 5000 && docx[0] === 0x50 && docx[1] === 0x4b, "a zip (docx)");
   assert.match(hldHtml(h, { network: netSvg(L, PRINT) }), /<svg[^>]+aria-label="Physical network/);
-  const sheets = workbookSheets(d, r, L); assert.deepStrictEqual(sheets.map(s => s.name), ["Summary", "Clusters", "Host types", "External storage", "Racks", "Management appliances", "Checks", "Prerequisites", "Networks and VLANs", "IP assignments", "DNS records", "Object names", "Identity and access", "Roles", "Sources"]);
+  const sheets = workbookSheets(d, r, L); assert.deepStrictEqual(sheets.map(s => s.name), ["Summary", "Clusters", "Host types", "External storage", "Racks", "Management appliances", "Checks", "Prerequisites", "Networks and VLANs", "IP assignments", "DNS records", "Object names", "NSX connectivity", "Identity and access", "Roles", "Sources"]);
   assert.equal(sheets[1].rows.length, 2); const x = workbook(sheets); assert.ok(x[0] === 0x50 && x[1] === 0x4b);
   assert.deepStrictEqual(PANELS.map(p => p.id), ["summary", "output", "network", "ipplan", "clusters", "licensing", "checks"]);
   assert.ok(CARDS.some(c => c.id === "network"));
@@ -546,4 +546,44 @@ test("Identity and access: the broker mode, identity provider and directory, rol
   assert.equal(okta.identity.provisioning, ""); assert.ok(!Fo.fields.some(f => f.name.startsWith("input_flt_vidb_primary"))); assert.ok(Fo.notes.some(t => /AD and OpenLDAP only/.test(t)));
   // an older design file without identity loads with the defaults
   const old = JSON.parse(JSON.stringify(d0)); delete old.identity; assert.equal(load(old, newDesign).design.identity.mode, "instance");
+});
+
+// ---------- NSX ----------
+import { nsxChecks, edgeOf, connOf } from "../../vcf9/src/nsx.ts";
+
+test("NSX: connectivity per domain, Edge clusters' nodes, size and Tier-0, their checks, sizing, IP plan and outputs", () => {
+  const d0 = base(), w = walk(d0), wd = w[1].dom.id, wc = w[1].cl.id;
+  // no Edge cluster: connectivity isn't planned and nothing is flagged; an Edge cluster makes the domain centralized
+  assert.equal(connOf(w[1].fleet, w[1].dom).conn, ""); assert.ok(!nsxChecks(d0).length);
+  let d = ok(d0, [{ op: "update", id: wc, values: { edge: true } }]).design; const W = walk(d)[1];
+  assert.equal(connOf(W.fleet, W.dom).conn, "centralized"); assert.deepStrictEqual(edgeOf(W.fleet, W.cl), { nodes: 2, size: "medium", t0: "aa", sizeAuto: true, sizeWhy: "medium" });
+  // the Edge VMs count against their cluster: two medium Edges are 8 vCPU of management load
+  const before = run(d0).clusters.find(c => c.id === wc)!, after = run(d).clusters.find(c => c.id === wc)!;
+  assert.equal(Math.round(after.mgmt.vcpu - before.mgmt.vcpu), 8); assert.ok(after.vms <= before.vms);
+  // VCF Automation: large Edges and an active/standby transit gateway by default; medium Edges then flagged
+  const auto = ok(d, [{ op: "update", id: W.fleet.id, values: { automation: true } }]).design, A = walk(auto)[1];
+  assert.equal(edgeOf(A.fleet, A.cl).size, "large"); assert.equal(connOf(A.fleet, A.dom).tgwHa, "as");
+  assert.ok(nsxChecks(ok(auto, [{ op: "update", id: wc, values: { edgeCfg: { size: "medium" } } }]).design).some(x => /RCMD-CFG-022/.test(x.t)));
+  assert.ok(nsxChecks(ok(auto, [{ op: "update", id: wd, values: { nsxCfg: { tgwHa: "aa" } } }]).design).some(x => x.lvl === "crit" && /active\/standby/.test(x.t)));
+  // more Edge nodes: more addresses, a bigger Edge TEP pool, the BGP rows list each; active/standby stops at two
+  const four = ok(d, [{ op: "update", id: wc, values: { edgeCfg: { nodes: 4 } } }]).design, P4 = planOf(four);
+  assert.equal(P4.addrs.filter(a => a.comp === "edge").length, 4); assert.equal(P4.nets.find(n => n.key === `${wc}:etep`)!.need, 8); assert.equal(P4.bgp[0].edges.length, 4);
+  assert.ok(nsxChecks(ok(four, [{ op: "update", id: wc, values: { edgeCfg: { t0: "as" } } }]).design).some(x => x.lvl === "crit" && /runs on 2 Edge nodes, not 4/.test(x.t)));
+  assert.match(apply(d, [{ op: "update", id: wc, values: { edgeCfg: { nodes: 9 } } }]).errors.join(" "), /2 to 8/);
+  // centralized without an Edge cluster is a must-fix; distributed adds the transit gateway's external VLAN to the IP plan
+  assert.ok(nsxChecks(ok(d0, [{ op: "update", id: wd, values: { nsxCfg: { conn: "centralized" } } }]).design).some(x => x.lvl === "crit" && /needs an NSX Edge cluster/.test(x.t)));
+  const dist = ok(d0, [{ op: "update", id: wd, values: { nsxCfg: { conn: "distributed", ext: "10.50.0.0/25", priv: "172.16.0.0/16" } } }]).design, PD = planOf(dist);
+  const g = PD.nets.find(n => n.kind === "dtgw")!; assert.ok(g && g.cidr.endsWith("/24") && g.vlan, "a planned /24 with a VLAN");
+  assert.ok(nsxChecks(dist).some(x => /smaller than the \/24/.test(x.t)));
+  assert.match(apply(d0, [{ op: "update", id: wd, values: { nsxCfg: { ext: "10.50.0.1/24" } } }]).errors.join(" "), /host bits/);
+  // the default plan is unchanged by the NSX card: no transit gateway network until distributed is chosen
+  assert.ok(!planOf(d0).nets.some(n => n.kind === "dtgw"));
+  // outputs: a section, sheets, workbook cells, object names for the IP blocks
+  const r = run(dist), L = layout(dist, r), h = buildReport(dist, r, L, "2026-12-02");
+  assert.match(JSON.stringify(h.sections.find(s => s.id === "nsx")), /Distributed \(no Edges\)/);
+  assert.ok(planOf(dist).objects.some(o => o.kind === "VPC external IP block"));
+  const F = ppwFields(dist, r, L), v = (n: string) => F.fields.find(f => f.name === n)?.value;
+  assert.deepStrictEqual([v("wld_bgp_chosen"), v("input_wld_vpc_ext_ip_blocks_cidr"), v("input_wld_vpc_transit_gateway_ip_blocks_cidr"), v("input_wld_az1_dtgw_vlan")], ["Distributed Connectivity", "10.50.0.0/25", "172.16.0.0/16", g.vlan]);
+  const re = run(four), Fe = ppwFields(four, re, layout(four, re)), ve = (n: string) => Fe.fields.find(f => f.name === n)?.value;
+  assert.deepStrictEqual([ve("wld_ec_formfactor_chosen"), ve("wld_tier0_ha_chosen")], ["Medium", "Active Active"]); assert.ok(Fe.notes.some(t => /4 Edge nodes/.test(t)));
 });

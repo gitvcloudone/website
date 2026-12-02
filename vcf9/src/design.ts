@@ -23,12 +23,16 @@ export interface ArrayD { id: string; name: string; protocol: StorageProtocol; u
 export interface ClusterD {
   id: string; hosts: number; hostType?: string; policy?: PolicyAssign | null; tier?: boolean;
   storage?: string; stretched?: boolean; local?: "auto" | "none" | "r1" | "r5" | "r6"; fd?: number; supp?: { array: string; pct: number };
+  /** an Edge cluster's choices (the NSX card): Edge nodes, size, Tier-0 mode; missing ones follow vcf9/src/nsx.ts */
+  edgeCfg?: { nodes?: number; size?: "medium" | "large" | "xlarge"; t0?: "aa" | "as" };
   /** runs NSX Edge nodes (an Edge cluster): with dedicated Edge racks, it gets racks of its own */
   edge?: boolean;
   /** its site (else its domain's), and a stretched cluster's second site */
   site?: string; site2?: string;
 }
-export interface DomainD { id: string; kind: "mgmt" | "wld"; name?: string; policy?: PolicyAssign | null; clusters: ClusterD[]; site?: string; /** environment for DNS names ({env}), e.g. prod */ env?: string }
+export interface DomainD { id: string; kind: "mgmt" | "wld"; name?: string; policy?: PolicyAssign | null; clusters: ClusterD[]; site?: string; /** environment for DNS names ({env}), e.g. prod */ env?: string;
+  /** NSX workload connectivity (the NSX card): model, transit gateway mode, VPC external and private transit gateway blocks */
+  nsxCfg?: { conn?: "centralized" | "distributed"; tgwHa?: "aa" | "as"; ext?: string; priv?: string } }
 export interface InstanceD { id: string; name?: string; profile?: string; domains: DomainD[]; site?: string }
 export interface FleetD { id: string; name?: string; profile: string; logs: boolean; automation: boolean; policy?: PolicyAssign | null; instances: InstanceD[]; site?: string }
 

@@ -14,6 +14,7 @@ export const POLICY_MIN_R6 = POL.esa.r6[2];
 import { POLICY_DEFAULTS, VSAN_NET, fleetName, instName, domName, clName, hostTypeOf, diskless, storageOf, arrayName } from "./design.js";
 import { osaCapacity } from "../../engine/src/cluster.js";
 import { identityChecks } from "./identity.js";
+import { edgeOf, nsxChecks } from "./nsx.js";
 
 const FD = designer.tables.faultDomains.data;
 
@@ -138,7 +139,9 @@ export function evaluate(d        , prev       )         {
       const mkDom = (dom         )         => {
         const hosts = dom.clusters.reduce((a, c) => a + c.hosts, 0), vms = (prev && prev.vms[dom.id]) || 0;
         return { id: dom.id, name: `${fname} · ${domName(f, ii, dom)}`, kind: dom.kind, vcSize: vcSizeFor(hosts, vms),
-          nsx: nsxDedicated(inst, dom) ? "dedicated" : "shared", nsxSize: hosts > 128 ? "large" : "medium", nsxNodes: 3, edges: [],
+          nsx: nsxDedicated(inst, dom) ? "dedicated" : "shared", nsxSize: hosts > 128 ? "large" : "medium", nsxNodes: 3,
+          // each Edge cluster's Edge VMs run on it (the NSX card: nodes and size)
+          edges: dom.clusters.filter(c => c.edge).map((c, k) => { const E = edgeOf(f, c); return { id: `${c.id}:ec`, name: `ec${String(k + 1).padStart(2, "0")}`, nodes: E.nodes, size: E.size, on: c.id, bmCores: 0 }; }),
           clusters: dom.clusters.map((cl, ci) => {
             const at = policyAt(d, f, dom, cl), v = vals(at.pol), h = hostTypeOf(d, cl), pr = storageOf(d, cl);
             const arr = d.arrays.find(a => a.id === pr), vs = pr === "esa" || pr === "osa", st = vs && !!cl.stretched, fd = vs && !st && (cl.fd || 0) >= 3 ? cl.fd  : 0;
@@ -213,7 +216,7 @@ export function evaluate(d        , prev       )         {
     return { id: a.id, name: arrayName(a), protocol: STORAGE_PROTOCOLS[a.protocol].label, principalTiB, suppTiB, needTiB, usableTiB: a.usableTiB, clusters: [...new Set([...pc, ...sc].map(c => c.name))] };
   });
   const order = { crit: 0, warn: 1, info: 2 };
-  warnings.push(...identityChecks(d));   // identity and access: no sizing effect (the instance broker runs on the VCF services runtime)
+  warnings.push(...identityChecks(d), ...nsxChecks(d));   // identity and access: no sizing effect (the instance broker runs on the VCF services runtime)
   warnings.sort((a, b) => order[a.lvl] - order[b.lvl]);
   const lim                         = {}; for (const c of clusters) if (c.kind === "wld") lim[c.limiter] = (lim[c.limiter] || 0) + c.hosts;
   const res         = { clusters, warnings, fleets, hosts: clusters.reduce((a, c) => a + c.hosts, 0), cores: lic.physCores,

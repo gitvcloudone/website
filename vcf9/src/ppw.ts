@@ -12,6 +12,7 @@ import { plan } from "./ipplan.ts";
 import type { PlanNet, PlanOut } from "./ipplan.ts";
 import { objectNames } from "./objects.ts";
 import { idOf, IDENTITY } from "./identity.ts";
+import { connOf, edgeOf } from "./nsx.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import { readZip, itemText, newItem, writeZip } from "../../studio/src/export/zipedit.ts";
 import { xml } from "../../studio/src/export/zip.ts";
@@ -64,6 +65,7 @@ export function ppwFields(d: Design, r: Result, L: NetLayout): { fields: PpwFiel
   ["a", "b", "c"].forEach((x, i) => { put(`input_mgmt_nsxt_mgr${x}_fqdn`, fq("nsxNode", mg.id, i), `Management NSX Manager ${x.toUpperCase()} FQDN`); put(`input_mgmt_nsxt_mgr${x}_ip`, ip("nsxNode", mg.id, i), `Management NSX Manager ${x.toUpperCase()} IP`); });
   cluster("mgmt", mg, mc, true);
   const mEdge = mg.clusters.find(c => c.edge); if (mEdge) edge("mgmt", mEdge);
+  connectivity("mgmt", mg);
 
   // ---------- Deploy Workload Domain: the first workload domain ----------
   const wd = f.instances.flatMap(i => i.domains).find(x => x.kind === "wld");
@@ -77,6 +79,7 @@ export function ppwFields(d: Design, r: Result, L: NetLayout): { fields: PpwFiel
     } else notes.push("The first workload domain shares an NSX Manager: its NSX fields stay as they are.");
     cluster("wld", wd, wc, false);
     const wEdge = wd.clusters.find(c => c.edge); if (wEdge) edge("wld", wEdge);
+    connectivity("wld", wd);
     const more = f.instances.flatMap(i => i.domains).filter(x => x.kind === "wld").length - 1;
     if (more > 0) notes.push(`${more} more workload domain${more > 1 ? "s" : ""}: the workbook has one; copy its sheet or use the design document's tables.`);
   }
@@ -147,10 +150,28 @@ export function ppwFields(d: Design, r: Result, L: NetLayout): { fields: PpwFiel
     else put("input_wld_cl01_az1_principal_storage_pg", pg.vsan || pg.nfs || pg["ip-storage"], "Principal storage port group");
   }
 
+  /** A domain's NSX connectivity: the model, the transit gateway's external VLAN (distributed), the VPC IP blocks. */
+  function connectivity(k: "mgmt" | "wld", dm: DomainD) {
+    const C = connOf(f, dm); if (!C.conn) return;
+    const pre = O.byCluster.get(dm.clusters[0].id)?.domain || "";
+    put(k === "mgmt" ? "mgmt_vns_chosen" : "wld_bgp_chosen", C.conn === "centralized" ? "Centralized Connectivity" : "Distributed Connectivity", "NSX network connectivity");
+    if (k === "mgmt") put("mgmt_nsx_overlay_transit_gateway_chosen", C.conn === "centralized" ? "Centralized connectivity" : "Distributed connectivity", "VPC gateway connectivity");
+    else put("wld_centralized_connectivity_chosen", C.conn === "centralized" ? "Centralized Connectivity" : "Distributed Connectivity", "Network connectivity");
+    const g = P.nets.find(n => n.key === `${dm.id}:dtgw`);
+    if (g) { put(`input_${k}_az1_dtgw_vlan`, g.vlan || "", "Transit gateway external VLAN"); put(`input_${k}_az1_dtgw_gateway_cidr`, gwCidr(g), "Transit gateway external gateway"); }
+    if (pre) { put(`input_${k}_vpc_ext_ip_blocks_name`, `${pre}-vpc01-ext-ip-block`, "VPC external IP block name"); put(`input_${k}_vpc_priv_ip_blocks_name`, `${pre}-vpc01-priv-ip-block`, "Private transit gateway IP block name"); }
+    put(`input_${k}_vpc_ext_ip_blocks_cidr`, C.ext, "VPC external IP block"); put(`input_${k}_vpc_transit_gateway_ip_blocks_cidr`, C.priv, "Private transit gateway IP block");
+  }
+
   /** An Edge cluster: its nodes, Edge TEPs, Tier-0, BGP and uplinks (Configure Management or Workload Domain). */
   function edge(k: "mgmt" | "wld", cl: ClusterD) {
     const C = O.byCluster.get(cl.id), et = net("etep", cl.id), u1 = net("up1", cl.id), u2 = net("up2", cl.id), b = P.bgp.find(x => x.clusterId === cl.id), pre = vm?.cidr.split("/")[1];
     put(`input_${k}_ec_name`, C?.ec, "Edge cluster name"); put(`input_${k}_tier0_name`, C?.t0, "Tier-0 gateway name");
+    const E = edgeOf(f, cl), ff: Record<string, string> = { medium: "Medium", large: "Large", xlarge: "Extra Large" };
+    if (k === "mgmt" && E.size === "xlarge") notes.push("Management domain Edges are extra large: the workbook's management Edge form factor stops at Large; set it at deployment.");
+    else put(`${k}_ec_formfactor_chosen`, ff[E.size], "Edge form factor");
+    put(`${k}_tier0_ha_chosen`, E.t0 === "as" ? "Active Standby" : "Active Active", "Tier-0 high availability");
+    if (E.nodes > 2) notes.push(`${C?.ec || "An Edge cluster"} has ${E.nodes} Edge nodes; the workbook lists two, so add the others at deployment.`);
     if (et) put(`input_${k}_ec_mtu`, et.mtu, "Edge tunnel endpoint MTU");
     [0, 1].forEach(i => { const a = addr("edge", cl.id, i); put(`input_${k}_az1_en${i + 1}_fqdn`, a?.fqdn, `Edge node ${i + 1} FQDN`); put(`input_${k}_az1_en${i + 1}_mgmt_cidr`, a && isIp(a.ip) && pre ? `${a.ip}/${pre}` : "", `Edge node ${i + 1} management IP`); });
     if (et) {
