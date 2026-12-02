@@ -147,3 +147,16 @@ test("Topology: fleets, domains, clusters and Edge clusters link to their place 
   assert.match(page, /if \(e\.key !== "Enter" && e\.key !== " "\) return;/);
   assert.match(page, /scroll-margin-top: 84px;/, "lands clear of the site banner");
 });
+
+test("External storage on diskless hosts (r7i): the cluster rows show 100%, the service and the protocol; None can't apply", () => {
+  // 2 Dec (David): with Chosen clusters, a diskless cluster showed only "all (diskless)", hiding its service and protocol
+  assert.doesNotMatch(page, /<span class="hint">all \(diskless\)<\/span>/);
+  assert.match(page, /const share = dl \? `<input type="text" class="sth" value="100%" disabled/);
+  assert.match(page, /const mgmtNfs = dl && c === 1 && roleOf\(S, k\) !== "wld";/);
+  assert.match(page, /pr = mgmtNfs \? pr0\.filter\(q => q === "nfs3"\) : pr0;/, "a diskless management Cluster-1 offers NFS v3 only");
+  // the engine keeps NFS v3 there whatever was saved before
+  assert.match(page, /const want = mgmtDiskless && protos\.includes\("nfs3"\) \? "nfs3" : o\.proto \|\| s\.extProto/);
+  // the Storage card: None disabled with a diskless host type, Service and Protocol stay in use, a line says why
+  assert.match(page, /nOpt\.disabled = disk0;/); assert.match(page, /const mode = extModeOf\(S\), none = mode === "none" && !disk0;/);
+  assert.match(page, /<p class="hint" id="extDl" hidden/);
+});
