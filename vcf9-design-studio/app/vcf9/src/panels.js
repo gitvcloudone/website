@@ -2,6 +2,7 @@
 // Results panels on the right: what the design holds, cluster by cluster, and every check. Each panel reads the result only.
                                      
 import { esc, nf } from "./ui.js";
+import { layout, svg, PAGE } from "./network.js";
 
 export const summary        = {
   id: "summary",
@@ -65,4 +66,24 @@ export const licensing        = {
       <p class="hint" style="margin:0">Raw vSAN TiB is every vSAN capacity drive in every vSAN host (vSAN OSA cache devices aren't counted here). Broadcom's License Counting tool gives the figure to order. Source: Broadcom KB 313548.</p>
     </section>`;
   },
+};
+
+// Network: the drawing (page colours follow the theme), the racks and switch ports, downloads.
+export const networkPanel        = {
+  id: "network",
+  render: ({ d, r }) => {
+    const L = layout(d, r);
+    return `<section class="card" id="p-network"><header><h3>Physical network</h3><span class="row" style="gap:6px"><button type="button" class="ghost" data-act="net:svg">Download SVG</button><button type="button" class="ghost" data-act="net:png">Download PNG</button></span></header>
+      <div id="netdiagram">${svg(L, PAGE, "Physical network", 640)}</div>
+      <p class="hint" style="margin:0">${esc(L.label)} · ${L.racks} rack${L.racks === 1 ? "" : "s"}${L.sites.length > 1 ? " over two sites" : ""} · each ToR switch at the busiest rack: ${L.torPorts.map(x => `${x.ports} × ${x.gbps} GbE host ports`).join(", ") || "none"}, plus uplinks.</p>
+      <ul class="warns">${L.warnings.map(w => `<li class="${w.lvl}">${esc(w.t)}</li>`).join("")}</ul></section>`;
+  },
+};
+
+// Design output: the design document (Word, PDF), the workbook and the design file.
+export const outputPanel        = {
+  id: "output",
+  render: ({ r }) => `<section class="card" id="p-output"><header><h3>Design output</h3><span class="hint" id="outmsg" role="status"></span></header>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><button type="button" data-act="out:docx">Design document (Word)</button><button type="button" data-act="out:pdf">Design document (PDF)</button><button type="button" class="ghost" data-act="out:xlsx">Excel workbook</button><button type="button" class="ghost" data-act="project:save">Design file</button></div>
+    ${r.warnings.some(w => w.lvl === "crit") ? `<p class="hint" style="margin:0">The document lists the checks still to fix.</p>` : ""}</section>`,
 };

@@ -24,6 +24,8 @@ export const FORMAT_VERSION = 1;
                            
                                                                                              
                                                                                                                                           
+                                                                                                   
+                 
  
                                                                                                                                 
                                                                                               
@@ -42,7 +44,13 @@ export const FORMAT_VERSION = 1;
                                                       
                     
                    
+                                                                                            
+                    
  
+                                                                     
+/** twoSites "auto": on when a cluster is stretched */
+                                                                                                                           
+export const newNetwork = ()           => ({ topology: "auto", hostsPerRack: 16, edgeRacks: false, twoSites: "auto" });
 
 /** Sizing values a policy carries, with this designer's defaults (General purpose). Same keys and meaning as assets/policies.js. */
 export const POLICY_DEFAULTS = {
@@ -64,7 +72,7 @@ export function newDesign()         {
     format: FORMAT, formatVersion: FORMAT_VERSION, nextId: 1,
     project: { customer: "", notes: "", version: "9.1" },
     policy: generalPolicy(), avgVm: { vcpu: 4, ram: 16, stor: 100 },
-    hostTypes: Object.keys(TEMPLATES).map(k => fromTemplate(k, k)), defaultHost: "M", mgmtRatio: 2, arrays: [],
+    hostTypes: Object.keys(TEMPLATES).map(k => fromTemplate(k, k)), defaultHost: "M", mgmtRatio: 2, arrays: [], network: newNetwork(),
     fleets: [],
   };
   const f = newFleet(d);

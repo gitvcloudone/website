@@ -118,8 +118,8 @@ test("VCF 9 designer: cards and panels are modules in one list, each rendering i
   const d = newDesign(), r = run(d);
   const lib: PolicyLib = { list: () => [{ id: "general", name: "General purpose", builtin: true, version: 1, tierMode: "allowed", values: { ...POLICY_DEFAULTS } }], assign: () => null };
   const v = { d, r, lib };
-  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "fleet"]);
-  assert.equal(new Set([...CARDS.map(c => c.id), ...PANELS.map(p => p.id)]).size, CARDS.length + PANELS.length, "ids are unique");
+  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "fleet", "network"]);
+  assert.equal(new Set(CARDS.map(c => c.id)).size, CARDS.length, "card ids are unique"); assert.equal(new Set(PANELS.map(p => p.id)).size, PANELS.length, "panel ids are unique");
   for (const c of CARDS) assert.match(c.render(v), new RegExp(`<section class="card" id="card-${c.id}" data-card="${c.id}">`));
   for (const p of PANELS) assert.ok(p.render(v).includes(`id="p-${p.id}"`));
   // every control names an operation: an id and a key, or add / remove
@@ -211,5 +211,63 @@ test("VCF 9 designer licensing: the panel shows VCF cores, vSAN included and to 
   const d = newDesign(), r = run(d), lib: PolicyLib = { list: () => [], assign: () => null };
   const html = PANELS.find(p => p.id === "licensing")!.render({ d, r, lib });
   assert.match(html, /VCF cores<\/span><span class="big">512<\/span>/); assert.match(html, /1 TiB per VCF core/); assert.match(html, /KB 313548/);
-  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "fleet"]);
+  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "fleet", "network"]);
+});
+
+// ---------- part 3: network, design document, workbook ----------
+import { layout, svg as netSvg, PRINT, PAGE } from "../../vcf9/src/network.ts";
+import { buildReport, workbookSheets } from "../../vcf9/src/report.ts";
+import { hldDocx } from "../../studio/src/export/docx.ts";
+import { hldHtml } from "../../studio/src/export/html.ts";
+import { workbook } from "../../studio/src/export/xlsx.ts";
+
+test("VCF 9 designer network: racks from the clusters, Auto topology, fault-domain racks, two sites and Edge racks", () => {
+  const d = newDesign(), L0 = layout(d, run(d));
+  assert.equal(L0.topology, "single"); assert.ok(L0.auto); assert.equal(L0.racks, 1); assert.equal(L0.spines, 0);
+  const w = d.fleets[0].instances[0].domains[1];
+  const a = ok(d, [{ op: "update", id: w.clusters[0].id, values: { hosts: 24, fd: 4 } }, { op: "add", kind: "cluster", to: w.id, hosts: 16 }, { op: "add", kind: "cluster", to: w.id, hosts: 4, hostType: "L" }]);
+  const [, st, ed] = walk(a.design).slice(1).map(x => x.cl.id);
+  const b = ok(a.design, [{ op: "update", id: st, values: { stretched: true } }, { op: "update", id: ed, values: { edge: true } }, { op: "update", id: "network", values: { edgeRacks: true } }]).design;
+  const L = layout(b, run(b));
+  assert.equal(L.topology, "l3", "more than one rack: leaf/spine, Layer 3 at the leaf"); assert.equal(L.spines, 2);
+  assert.deepStrictEqual(L.sites.map(s => s.name), ["Site A", "Site B"], "a stretched cluster: two sites");
+  assert.deepStrictEqual(L.sites[0].racks.map(k => [k.name, k.hosts]), [["A-Rack 1", 4], ["A-Rack 2", 6], ["A-Rack 3", 6], ["A-Rack 4", 6], ["A-Rack 5", 6], ["A-Rack 6", 8], ["A-Edge rack 1", 4]]);
+  assert.deepStrictEqual(L.sites[1].racks.map(k => [k.name, k.hosts, k.segs[0].cluster]), [["B-Rack 1", 8, "f1-wld01-cl02"]]);
+  assert.ok(L.sites[0].racks.slice(1, 5).every((k, i) => k.segs.length === 1 && k.segs[0].fd === i + 1), "each fault domain has its own rack");
+  assert.ok(L.sites[0].racks[6].edge && L.sites[0].racks[6].segs[0].kind === "edge");
+  const ws = L.warnings.map(x => x.t).join("\n");
+  assert.match(ws, /f1-wld01-cl01 spans 4 racks.*own VLANs and routable subnets/); assert.doesNotMatch(ws, /f1-wld01-cl02 spans/, "a stretched cluster across two sites isn't a multi-rack warning");
+  assert.match(ws, /Two sites: .*within 5 ms.*witness within 150 ms/); assert.match(ws, /Edge TEP switch ports need an MTU of at least 1700/);
+  assert.deepStrictEqual(L.torPorts, [{ gbps: 25, ports: 8 }, { gbps: 100, ports: 4 }]);
+  // hosts per rack and the single-rack check
+  const one = ok(b, [{ op: "update", id: "network", values: { topology: "single" } }]).design;
+  assert.ok(layout(one, run(one)).warnings.some(x => x.lvl === "crit" && /don't fit one rack of 16/.test(x.t)));
+  const per = ok(d, [{ op: "update", id: "network", values: { hostsPerRack: 3 } }]).design; assert.equal(layout(per, run(per)).racks, 3);
+  assert.match(apply(d, [{ op: "update", id: "network", values: { topology: "mesh" } }]).errors[0], /topology/);
+  const e = ok(d, [{ op: "update", id: "network", values: { edgeRacks: true } }]).design;
+  assert.ok(layout(e, run(e)).warnings.some(x => x.lvl === "warn" && /no cluster runs NSX Edges/.test(x.t)));
+});
+
+test("VCF 9 designer network: the drawing follows the topology, in page and print colours", () => {
+  const d = ok(newDesign(), [{ op: "update", id: walk(newDesign())[1].cl.id, values: { hosts: 30 } }]).design, r = run(d);
+  const draw = (t: string, C = PRINT) => netSvg(layout(ok(d, [{ op: "update", id: "network", values: { topology: t } }]).design, r), C);
+  assert.match(draw("l3"), />Spine 1</); assert.match(draw("l3"), /eBGP to the spine/);
+  assert.match(draw("threetier"), />Core 1</); assert.match(draw("threetier"), />Aggregation 2</);
+  assert.match(draw("l2"), /BGP-EVPN/); assert.doesNotMatch(draw("single"), /Spine/);
+  assert.match(draw("l3", PAGE), /var\(--wld\)/); assert.doesNotMatch(draw("l3"), /var\(--/, "downloads and the report use fixed colours");
+  assert.match(draw("l3"), /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 1000 \d+"/);
+});
+
+test("VCF 9 designer output: the design document (Word, PDF) and the workbook from one model", () => {
+  const d = newDesign(), r = run(d), L = layout(d, r), h = buildReport(d, r, L, "2026-12-02");
+  assert.deepStrictEqual(h.sections.map(s => s.id), ["summary", "assumptions", "hardware", "fleet", "storage", "capacity", "network", "licensing", "mgmt", "checks", "sources"]);
+  assert.equal(h.tool, "VCF Design Studio"); assert.equal(h.version, "VCF 9.1"); assert.match(h.summary, /8 hosts in 1 fleet and 2 clusters hold \d+ VMs/);
+  assert.ok(h.sections.find(s => s.id === "network")!.blocks.some(b => b.t === "diagram" && b.id === "network"));
+  assert.ok(JSON.stringify(h).includes("KB 313548")); assert.ok(JSON.stringify(h).includes("not affiliated with, endorsed by or supported by Broadcom"));
+  const docx = hldDocx(h, {}); assert.ok(docx.length > 5000 && docx[0] === 0x50 && docx[1] === 0x4b, "a zip (docx)");
+  assert.match(hldHtml(h, { network: netSvg(L, PRINT) }), /<svg[^>]+aria-label="Physical network/);
+  const sheets = workbookSheets(d, r, L); assert.deepStrictEqual(sheets.map(s => s.name), ["Summary", "Clusters", "Host types", "External storage", "Racks", "Management appliances", "Checks", "Sources"]);
+  assert.equal(sheets[1].rows.length, 2); const x = workbook(sheets); assert.ok(x[0] === 0x50 && x[1] === 0x4b);
+  assert.deepStrictEqual(PANELS.map(p => p.id), ["summary", "output", "network", "clusters", "licensing", "checks"]);
+  assert.ok(CARDS.some(c => c.id === "network"));
 });

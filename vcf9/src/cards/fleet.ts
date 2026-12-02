@@ -23,6 +23,7 @@ function clusters(v: View, f: FleetD, fi: number, inst: InstanceD, ii: number, d
         <label class="cc"><span>Host type</span>${selectIn("", cl.id, "hostType", cl.hostType || "", [["", `Default (${d.hostTypes.find(x => x.id === d.defaultHost)?.name || h.name})`], ...d.hostTypes.map(x => [x.id, x.name] as [string, string])], { aria: `${nm} host type`, cls: cl.hostType ? "ovr" : "" })}</label>
         <label class="cc"><span>Sizing policy</span>${policySelect(v, cl.id, cl.policy, `${inh.pol.name}, ${FROM[inh.from]}`, `${nm} sizing policy`)}</label>
         ${storageCells(v, cl, nm, diskless(h))}
+        <span class="cc"><span>&nbsp;</span>${checkIn("Runs NSX Edges", cl.id, "edge", !!cl.edge, { title: "This cluster runs NSX Edge nodes (an Edge cluster); with dedicated Edge racks it gets racks of its own" })}</span>
         ${dom.clusters.length > 1 ? `<span class="cc" style="align-self:end">${button("Remove", { "data-remove": cl.id, "aria-label": `Remove ${nm}` }, "link")}</span>` : ""}
       </div></div>`;
   }).join("");

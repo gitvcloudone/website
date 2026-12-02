@@ -1,0 +1,109 @@
+// Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
+// The design document: one content model (the shape the guided app's HLD uses), rendered as Word, PDF (print) and on screen by the
+// shared exporters in studio/src/export, and the same figures as an Excel workbook. Pure functions; the page adds the diagram pictures.
+import { SOURCES, STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
+import { hwText } from "../../engine/src/hardware.js";
+import designer from "../../engine/knowledge/designer.json" with { type: "json" };
+                                                                   
+                                                             
+                                          
+import { fleetName, instName, domName, arrayName } from "./design.js";
+                                          
+                                              
+import { POLICY_FIELDS } from "./cards/policy.js";
+
+export const TOOL = "VCF Design Studio";
+export const DISCLAIMER = "VCF Design Studio is an independent tool by vCloudOne. It is not an official Broadcom tool and is not affiliated with, endorsed by or supported by Broadcom. Results are estimates from public Broadcom documentation and the inputs given. Validate every design against current Broadcom documentation and confirm licensing with your Broadcom account team. VMware, VCF and vSAN are trademarks of Broadcom.";
+export const BRAND = {
+  mark: [{ text: "vCloud", color: "#0f1923" }, { text: "One", color: "#ff9900" }],
+  credit: "Created with VCF Design Studio on",
+  link: { text: "vCloudOne.com", url: "https://vcloudone.com/" },
+  cover: `Created with VCF Design Studio on vCloudOne.com. ${DISCLAIMER}`,
+};
+
+const nf = (x        , dp = 0) => isFinite(x) ? x.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp }) : "no limit";
+const p = (text        )        => ({ t: "p", text });
+const list = (items          )        => ({ t: "list", items });
+const table = (head          , rows                       , num           = [])        => ({ t: "table", head, rows: rows.map(r => r.map(c => typeof c === "number" ? nf(c) : String(c))), num });
+const sec = (id        , title        , blocks         )          => ({ id, title, blocks });
+const PROT                         = { auto: "Auto", raid1: "RAID-1", raid5: "RAID-5", raid6: "RAID-6" };
+
+/** Every source the design rests on: the knowledge tables with their check dates, plus the policy library. */
+export function sources()           {
+  const des = Object.entries(designer.tables                                                                        ).filter(([, t]) => t.source).map(([, t]) => `${t.source}${t.url ? ` (${t.url})` : ""}, checked ${t.verified}`);
+  return [...SOURCES.map(s => `${s.source}${s.url ? ` (${s.url})` : ""}, checked ${s.verified}`), ...des, "Sizing policies: assets/policies.js (built-ins with their sources), checked 2026-12-01"];
+}
+
+export function buildReport(d        , r        , L           , today        )      {
+  const cl = r.clusters, a = r.avgVm, wl = cl.filter(c => c.kind === "wld");
+  const summary = `${nf(r.hosts)} hosts in ${r.fleets.length} fleet${r.fleets.length === 1 ? "" : "s"} and ${cl.length} clusters hold ${nf(r.vmsWld)} VMs of ${a.vcpu} vCPU, ${nf(a.ram)} GiB RAM and ${nf(a.stor)} GiB storage in workload domains, after VCF management, HA spares and the storage policy. ${r.limiter !== "–" ? `Most workload hosts are limited by ${r.limiter === "Storage" ? "storage" : r.limiter}.` : ""} The design needs ${nf(r.lic.licCores)} VCF cores.`;
+  const crit = r.warnings.filter(w => w.lvl === "crit"), warn = r.warnings.filter(w => w.lvl === "warn");
+  const P = d.policy;
+  const pol = POLICY_FIELDS.map(f => [f.label, String(P.values[f.k])]).concat([["vSAN storage policy", PROT[String(P.values.protection)] || String(P.values.protection)]]);
+  const pol2             = []; for (let i = 0; i < pol.length; i += 2) pol2.push([...pol[i], ...(pol[i + 1] || ["", ""])]);
+  const fleets = d.fleets.flatMap((f, fi) => f.instances.flatMap((inst, ii) => inst.domains.map((dm, di) => {
+    const cs = cl.filter(c => c.domId === dm.id);
+    return [di === 0 && ii === 0 ? `${fleetName(f, fi)} (${r.fleets[fi].profile})` : "", di === 0 ? instName(inst, ii) : "", domName(f, ii, dm), dm.kind === "mgmt" ? "Management" : "Workload",
+      cs.length, cs.reduce((q, c) => q + c.hosts, 0), dm.policy ? dm.policy.name : f.policy ? `${f.policy.name} (fleet)` : `${P.name} (global)`];
+  })));
+  const clRows = cl.map(c => [c.name, c.domain, c.hostType, c.hosts, c.storage, c.protection + (c.protBelow ? ` (below policy: ${c.protBelow})` : ""), c.vsan ? nf(c.usableTiB, 1) : "–", c.policy.pol.name]);
+  const capRows = cl.map(c => [c.name, c.hosts, c.cores, nf(c.ramGiB), nf(c.mgmt.vcpu), nf(c.mgmt.ram), c.vms, nf(c.by.cpu), nf(c.by.ram), c.vsan ? nf(c.by.stor) : "–", c.limiter]);
+  const hw = d.hostTypes.filter(h => cl.some(c => c.hostTypeId === h.id)).map(h => [h.name, hwText(h), `${h.nics} × ${h.nicGbps} GbE`, cl.filter(c => c.hostTypeId === h.id).reduce((q, c) => q + c.hosts, 0)]);
+  const arrs = r.arrays.map(x => [x.name, x.protocol, STORAGE_PROTOCOLS[(d.arrays.find(y => y.id === x.id) || { protocol: "nfs3" }).protocol          ].vcfCreates ? "VCF builds it" : "Build in vSphere, then converge or import", x.clusters.join(", ") || "–", nf(x.needTiB, 1), x.usableTiB ? nf(x.usableTiB) : "not entered"]);
+  const supp = cl.filter(c => c.supp).map(c => [c.name, arrayName(d.arrays.find(x => x.id === c.supp .array) || { name: "" }), `${c.supp .pct}%`, nf(c.supp .tib, 1)]);
+  const racks = L.sites.flatMap(s => s.racks.map(k => [s.name || "–", k.name, k.hosts, k.segs.map(g => `${g.cluster}${g.fd ? ` (FD ${g.fd})` : ""}: ${g.hosts}`).join("; ")]));
+  const lic = r.fleets.map((f, fi) => { const cs = cl.filter(c => c.fleet === fi); return [f.name, f.hosts, cs.reduce((q, c) => q + c.cores, 0), cs.reduce((q, c) => q + c.licCores, 0), nf(cs.reduce((q, c) => q + (c.vsan ? c.rawTiB : 0), 0), 1)]; });
+  const mgmt = cl.flatMap(c => c.mgmt.items.map((i, j) => [j === 0 ? c.name : "", i.name, nf(i.vcpu), nf(i.ram), nf(i.disk)]));
+  return {
+    tool: TOOL, title: "VCF design", customer: d.project.customer || "Customer", site: "", version: "VCF 9.1", date: today, status: "Draft for review", brand: BRAND, summary,
+    cover: [["VCF version", "9.1"], ["Date", today], ["Status", "Draft for review"], ["Design", `${nf(r.hosts)} hosts · ${r.fleets.length} fleet${r.fleets.length === 1 ? "" : "s"} · ${cl.length} clusters`]],
+    sections: [
+      sec("summary", "Executive summary", [p(summary), list([
+        `Fleets: ${r.fleets.map(f => `${f.name}, ${nf(f.hosts)} hosts, ${f.instances} instance${f.instances === 1 ? "" : "s"}, ${f.domains} domains, deployment profile ${f.profile}`).join("; ")}.`,
+        `Workload domains: ${nf(wl.reduce((q, c) => q + c.hosts, 0))} hosts in ${wl.length} clusters; management domains: ${nf(cl.filter(c => c.kind === "mgmt").reduce((q, c) => q + c.hosts, 0))} hosts, with room for ${nf(r.vmsMgmt)} more average VMs.`,
+        `Licensing: ${nf(r.lic.licCores)} VCF cores (${nf(r.lic.physCores)} physical); vSAN raw ${nf(r.lic.rawVsan, 1)} TiB against ${nf(r.lic.entitled)} TiB included${r.lic.addOnTiB ? `, so ${nf(r.lic.addOnTiB)} TiB of vSAN capacity to add` : ""}.`,
+        `Network: ${L.label}, ${L.racks} rack${L.racks === 1 ? "" : "s"}${L.sites.length > 1 ? " over two sites" : ""}.`,
+        crit.length ? `${crit.length} check${crit.length === 1 ? "" : "s"} to fix before this design is complete (see Checks).` : `No blocking checks${warn.length ? `; ${warn.length} to review` : ""}.`,
+      ]), ...(d.project.notes ? [p(`Notes: ${d.project.notes}`)] : [])]),
+      sec("assumptions", "Sizing policy and assumptions", [p(`Global sizing policy: ${P.name}. Fleets, domains and clusters can use their own; the cluster table names each cluster's. Capacity is counted in average VMs of ${a.vcpu} vCPU, ${nf(a.ram)} GiB RAM and ${nf(a.stor)} GiB storage.`),
+        table(["Setting", "Value", "Setting", "Value"], pol2)]),
+      sec("hardware", "Hardware", [table(["Host type", "Specification", "Ethernet", "Hosts"], hw, [3])]),
+      sec("fleet", "Fleet, instance and domain design", [p("Each VCF instance's management domain runs its management appliances, and the vCenter and NSX Manager of each of its workload domains. The first instance of a fleet also runs the fleet's management components."),
+        table(["Fleet", "Instance", "Domain", "Type", "Clusters", "Hosts", "Sizing policy"], fleets, [4, 5]), table(["Cluster", "Domain", "Host type", "Hosts", "Principal storage", "Protection", "vSAN usable TiB", "Sizing policy"], clRows, [3, 6])]),
+      sec("storage", "Storage design", [
+        p("vSAN usable capacity is after the storage policy, the free-space reserve and one host's (or one fault domain's) rebuild reserve, with the policy's space efficiency."),
+        ...(arrs.length ? [table(["External storage", "Protocol", "As principal storage", "Clusters", "Usable TiB needed", "Usable TiB"], arrs, [4, 5])] : [p("No external storage systems.")]),
+        ...(supp.length ? [table(["Cluster", "Supplemental datastore on", "Share of VM storage", "TiB"], supp, [3])] : []),
+        ...(r.witnesses.length ? [p(`vSAN witness appliances at a third site: ${r.witnesses.map(w => `${w.cluster} (${w.size})`).join(", ")}.`)] : []),
+      ]),
+      sec("capacity", "Capacity", [p("What each cluster holds after its share of VCF management and its HA spares. Each resource on its own would allow the VMs shown; the smallest sets the count."),
+        table(["Cluster", "Hosts", "Cores", "Usable RAM GiB", "Mgmt vCPU", "Mgmt RAM GB", "VMs", "CPU allows", "RAM allows", "Storage allows", "Limited by"], capRows, [1, 2, 3, 4, 5, 6, 7, 8, 9])]),
+      sec("network", "Physical network", [{ t: "diagram", id: "network", caption: `${L.label}: ${L.racks} racks, ${L.hostsPerRack} hosts per rack at most.` }, p(`${L.label}: ${L.short}. ${L.tradeoff}`),
+        table(["Site", "Rack", "Hosts", "Clusters"], racks, [2]),
+        p(`Ports on each top-of-rack switch at the busiest rack: ${L.torPorts.map(x => `${x.ports} × ${x.gbps} GbE`).join(", ") || "none"}, plus uplinks.`)]),
+      sec("licensing", "Licensing", [p("VCF is licensed per core, with at least 16 cores counted for each CPU. Each VCF core includes 1 TiB of vSAN raw capacity; raw capacity past that is licensed as vSAN capacity (Broadcom KB 313548)."),
+        table(["Fleet", "Hosts", "Physical cores", "VCF cores", "vSAN raw TiB"], lic, [1, 2, 3, 4])]),
+      sec("mgmt", "Management appliances", [table(["Cluster", "Appliance", "vCPU", "RAM GB", "Disk GB"], mgmt, [2, 3, 4])]),
+      sec("checks", "Checks", r.warnings.length || L.warnings.length ? [list([...r.warnings, ...L.warnings].map(w => `${w.lvl === "crit" ? "Must fix" : w.lvl === "warn" ? "Review" : "Note"}: ${w.t}`))] : [p("No issues found.")]),
+      sec("sources", "Sources", [list(sources()), p(DISCLAIMER)]),
+    ],
+  };
+}
+
+/** The same design as an Excel workbook: one sheet per table. */
+export function workbookSheets(d        , r        , L           )          {
+  const cl = r.clusters;
+  return [
+    { name: "Summary", head: ["Item", "Value"], rows: [["Customer", d.project.customer], ["VCF version", "9.1"], ["Hosts", r.hosts], ["Clusters", cl.length], ["VMs in workload domains", r.vmsWld], ["Average VM", `${r.avgVm.vcpu} vCPU, ${r.avgVm.ram} GiB, ${r.avgVm.stor} GiB`],
+      ["Physical cores", r.lic.physCores], ["VCF cores", r.lic.licCores], ["vSAN raw TiB", +r.lic.rawVsan.toFixed(1)], ["vSAN TiB included", r.lic.entitled], ["vSAN TiB to add", r.lic.addOnTiB], ["Network", L.label], ["Racks", L.racks], ["Sizing policy", d.policy.name]] },
+    { name: "Clusters", head: ["Fleet", "Domain", "Cluster", "Host type", "Hosts", "Principal storage", "Protection", "vSAN raw TiB", "vSAN usable TiB", "Cores", "VCF cores", "Usable RAM GiB", "Mgmt vCPU", "Mgmt RAM GB", "VMs", "CPU allows", "RAM allows", "Storage allows", "Limited by", "Sizing policy"],
+      rows: cl.map(c => [r.fleets[c.fleet].name, c.domain, c.name, c.hostType, c.hosts, c.storage, c.protection, +c.rawTiB.toFixed(1), +c.usableTiB.toFixed(1), c.cores, c.licCores, Math.round(c.ramGiB), Math.round(c.mgmt.vcpu), Math.round(c.mgmt.ram), c.vms,
+        isFinite(c.by.cpu) ? c.by.cpu : "no limit", isFinite(c.by.ram) ? c.by.ram : "no limit", c.vsan && isFinite(c.by.stor) ? c.by.stor : "–", c.limiter, c.policy.pol.name]) },
+    { name: "Host types", head: ["Host type", "Specification", "NICs", "GbE", "Hosts"], rows: d.hostTypes.map(h => [h.name, hwText(h), h.nics, h.nicGbps, cl.filter(c => c.hostTypeId === h.id).reduce((q, c) => q + c.hosts, 0)]) },
+    { name: "External storage", head: ["Name", "Protocol", "Clusters", "Principal TiB", "Supplemental TiB", "Usable TiB needed", "Usable TiB"], rows: r.arrays.map(x => [x.name, x.protocol, x.clusters.join(", "), +x.principalTiB.toFixed(1), +x.suppTiB.toFixed(1), +x.needTiB.toFixed(1), x.usableTiB]) },
+    { name: "Racks", head: ["Site", "Rack", "Hosts", "Cluster", "Cluster hosts", "Fault domain", "NICs", "GbE"], rows: L.sites.flatMap(s => s.racks.flatMap(k => k.segs.map(g => [s.name, k.name, k.hosts, g.cluster, g.hosts, g.fd || "", g.nics, g.gbps]))) },
+    { name: "Management appliances", head: ["Cluster", "Appliance", "vCPU", "RAM GB", "Disk GB"], rows: cl.flatMap(c => c.mgmt.items.map(i => [c.name, i.name, i.vcpu, i.ram, i.disk])) },
+    { name: "Checks", head: ["Level", "Check"], rows: [...r.warnings, ...L.warnings].map(w => [w.lvl === "crit" ? "Must fix" : w.lvl === "warn" ? "Review" : "Note", w.t]) },
+    { name: "Sources", head: ["Source"], rows: sources().map(s => [s]) },
+  ];
+}

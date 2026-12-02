@@ -7,7 +7,8 @@ import { policy } from "./policy.js";
 import { hardware } from "./hardware.js";
 import { fleetCard } from "./fleet.js";
 import { storage } from "./storage.js";
-import { summary, clusterTable, licensing, checksPanel } from "../panels.js";
+import { network } from "./network.js";
+import { summary, clusterTable, licensing, checksPanel, networkPanel, outputPanel } from "../panels.js";
 
-export const CARDS         = [project, hardware, storage, policy, fleetCard];
-export const PANELS          = [summary, clusterTable, licensing, checksPanel];
+export const CARDS         = [project, hardware, storage, policy, fleetCard, network];
+export const PANELS          = [summary, outputPanel, networkPanel, clusterTable, licensing, checksPanel];

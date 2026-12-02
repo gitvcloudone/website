@@ -71,6 +71,8 @@ VCF engine (`engine/src`) and knowledge files with the guided app and adds its o
 | What can change in a design, and its rules | `vcf9/src/ops.ts` (every change is an operation: cards, files and the AI assistant later all use them) |
 | Capacity, management load, licensing, checks | `vcf9/src/engine.ts` (VCF math stays in `engine/src`) |
 | Add, remove or reorder a card or results panel | `vcf9/src/cards/index.ts` (one entry each; a card is a file in `vcf9/src/cards/`) |
+| Network topologies, MTU and latency rules | `engine/knowledge/designer.json` (`physicalNetwork`); racks, checks and the drawing in `vcf9/src/network.ts` |
+| The design document and workbook | `vcf9/src/report.ts` (one model; Word and PDF from `studio/src/export`, print page in `vcf9/src/print.ts`) |
 | Styles | `vcf9-design-studio/vcf9.css` (`designer.css` is the EVS designer's, copied) |
 
 After any change: `npm run build` (writes `vcf9-design-studio/app/`, committed), `npm test`, `npm run typecheck`.

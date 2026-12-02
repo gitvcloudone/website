@@ -8,6 +8,9 @@ import { design as evaluate } from "./engine.ts";
 import type { Result } from "./engine.ts";
 import { CARDS, PANELS } from "./cards/index.ts";
 import type { View, PolicyLib, PolicyOption } from "./ui.ts";
+import { layout, svg as netSvg, PRINT } from "./network.ts";
+import { buildReport, workbookSheets } from "./report.ts";
+import { reportPage } from "./print.ts";
 
 declare global { interface Window { VC_POLICIES?: { builtins(tool: string, base: Record<string, unknown>, keys: string[]): PolicyOption[]; load(): PolicyOption[] } } }
 
@@ -76,9 +79,42 @@ function opFor(el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): 
   return { op: "update", id, values };
 }
 
-function download(name: string, text: string) {
-  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = name; a.click();
+function download(name: string, data: string | Uint8Array | Blob, type = "application/json") {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(data instanceof Blob ? data : new Blob([data as BlobPart], { type })); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+/** an SVG as PNG bytes, drawn at twice its size */
+function svgToPng(s: string): Promise<{ png: Uint8Array; w: number; h: number; blob: Blob }> {
+  return new Promise((res, rej) => {
+    const m = s.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/), w = m ? +m[1] : 800, h = m ? +m[2] : 600, img = new Image();
+    img.onload = () => { const c = document.createElement("canvas"); c.width = w * 2; c.height = h * 2; const x = c.getContext("2d")!; x.scale(2, 2); x.drawImage(img, 0, 0, w, h);
+      c.toBlob(b => { if (!b) { rej(new Error("no PNG")); return; } b.arrayBuffer().then(ab => res({ png: new Uint8Array(ab), w, h, blob: b })); }, "image/png"); };
+    img.onerror = () => rej(new Error("the diagram couldn't be drawn"));
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(s);
+  });
+}
+const today = () => new Date().toISOString().slice(0, 10);
+const base = () => `VCF_Design_${(d.project.customer || "design").replace(/[^\w-]+/g, "_").slice(0, 40)}_${today()}`;
+async function output(act: string) {
+  const msg = document.getElementById("outmsg"), say = (t: string) => { if (msg) msg.textContent = t; };
+  try {
+    const L = layout(d, r), pic = netSvg(L, PRINT);
+    if (act === "net:svg") download(`${base()}_network.svg`, pic, "image/svg+xml");
+    if (act === "net:png") download(`${base()}_network.png`, (await svgToPng(pic)).blob);
+    if (act === "out:xlsx") { const { workbook } = await import("../../studio/src/export/xlsx.ts"); download(`${base()}.xlsx`, workbook(workbookSheets(d, r, L)), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"); say("Workbook saved."); }
+    if (act === "out:docx") {
+      const { hldDocx } = await import("../../studio/src/export/docx.ts"), images: Record<string, { png: Uint8Array; w: number; h: number }> = {};
+      try { const p = await svgToPng(pic); images.network = { png: p.png, w: p.w, h: p.h }; } catch { /* the document says the diagram downloads separately */ }
+      download(`${base()}.docx`, hldDocx(buildReport(d, r, L, today()), images), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"); say("Design document saved.");
+    }
+    if (act === "out:pdf") {
+      const { hldHtml } = await import("../../studio/src/export/html.ts"), h = buildReport(d, r, L, today());
+      const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; document.body.appendChild(f);
+      const doc = f.contentDocument!; doc.open(); doc.write(reportPage(hldHtml(h, { network: pic }), `${h.customer}: ${h.title}`, { brand: h.brand, footer: `${h.customer}: ${h.title}` })); doc.close(); doc.title = base();
+      setTimeout(() => { f.contentWindow!.focus(); f.contentWindow!.print(); setTimeout(() => f.remove(), 60000); }, 300);
+      say("Opening the print dialog: choose Save as PDF.");
+    }
+  } catch (e) { say(`Couldn't make it: ${e instanceof Error ? e.message : String(e)}`); }
 }
 const fileName = () => `VCF_Design_${(d.project.customer || "design").replace(/[^\w-]+/g, "_").slice(0, 40)}.json`;
 
@@ -118,6 +154,11 @@ function bind() {
     if (act === "project:save") { download(fileName(), JSON.stringify(d, null, 2)); status("Saved the design file."); }
     if (act === "project:open") ($("openfile") as HTMLInputElement).click();
     if (act === "project:new") { history.push(d); d = newDesign(); r = evaluate(d); store(); renderForm(); renderResults(); status("Started a new design. Undo brings the last one back."); }
+  });
+  $("results").addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-act]"); if (!b) return;
+    if (b.dataset.act === "project:save") { download(fileName(), JSON.stringify(d, null, 2)); status("Saved the design file."); return; }
+    output(b.dataset.act!);
   });
   $("undo").addEventListener("click", () => { const p = history.pop(); if (!p) return; d = p; r = evaluate(d); store(); renderForm(); renderResults(); ($("undo") as HTMLButtonElement).disabled = !history.length; status("Undone."); });
   // tooltips: the i buttons

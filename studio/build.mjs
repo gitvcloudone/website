@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const APPS = {
   studio: { sources: ["engine/src", "engine/knowledge", "studio/src"], out: "vcf-design-studio/app" },
-  vcf9: { sources: ["engine/src", "engine/knowledge", "vcf9/src"], out: "vcf9-design-studio/app" },
+  vcf9: { sources: ["engine/src", "engine/knowledge", "studio/src/export", "vcf9/src"], out: "vcf9-design-studio/app" },
 };
 const BANNER = "// Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.\n";
 

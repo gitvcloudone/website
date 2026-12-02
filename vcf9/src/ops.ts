@@ -13,7 +13,7 @@ import { fixHw } from "../../engine/src/hardware.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import type { StorageProtocol } from "../../engine/src/knowledge.ts";
 import type { Design, PolicyAssign, HostTypeD } from "./design.ts";
-import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName } from "./design.ts";
+import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork } from "./design.ts";
 
 export type Op =
   | { op: "add"; kind: "fleet" }
@@ -120,6 +120,14 @@ function one(d: Design, o: Op, added: string[]): string | null {
     }
     const p = checkPolicy(v.policy ?? v, d.policy.values); if (!p) return "policy: not a policy."; d.policy = p; return null;
   }
+  if (o.id === "network") {
+    const N = d.network;
+    if ("topology" in v) { if (!["auto", "single", "l3", "l2", "threetier"].includes(String(v.topology))) return "topology: auto, single, l3, l2 or threetier."; N.topology = v.topology as "auto"; }
+    if ("hostsPerRack" in v) { const x = int(v.hostsPerRack, 2, 64); if (x === null) return "hostsPerRack: not a number."; N.hostsPerRack = x; }
+    if ("edgeRacks" in v) N.edgeRacks = !!v.edgeRacks;
+    if ("twoSites" in v) { if (!["auto", "on", "off"].includes(String(v.twoSites))) return "twoSites: auto, on or off."; N.twoSites = v.twoSites as "auto"; }
+    return null;
+  }
   if (o.id === "settings") {
     if ("defaultHost" in v) { if (!d.hostTypes.some(h => h.id === v.defaultHost)) return `No host type ${v.defaultHost}.`; d.defaultHost = String(v.defaultHost); }
     if ("mgmtRatio" in v) { const x = num(v.mgmtRatio, 1, 8); if (x !== null) d.mgmtRatio = x; }
@@ -150,6 +158,7 @@ function one(d: Design, o: Op, added: string[]): string | null {
     if ("hosts" in v) { const x = int(v.hosts, 1, HOSTS_MAX); if (x === null) return "hosts: not a number."; w.cl.hosts = x; }
     if ("hostType" in v) { if (v.hostType && !d.hostTypes.some(x => x.id === v.hostType)) return `No host type ${v.hostType}.`; if (v.hostType) w.cl.hostType = String(v.hostType); else delete w.cl.hostType; }
     if ("tier" in v) { if (v.tier) w.cl.tier = true; else delete w.cl.tier; }
+    if ("edge" in v) { if (v.edge) w.cl.edge = true; else delete w.cl.edge; }
     if ("storage" in v) {
       const s = String(v.storage ?? "");
       if (s && s !== "esa" && s !== "osa" && !d.arrays.some(a => a.id === s)) return `No storage ${s}.`;
@@ -199,6 +208,7 @@ export function load(raw: unknown, fresh: () => Design): { design: Design; note:
   if (!Array.isArray(out.hostTypes) || !out.hostTypes.length) out.hostTypes = d.hostTypes;
   if (!Array.isArray(out.fleets) || !out.fleets.length) out.fleets = d.fleets;
   if (!Array.isArray(out.arrays)) out.arrays = [];
+  out.network = { ...newNetwork(), ...(n.network && typeof n.network === "object" ? n.network : {}) };
   out.nextId = Math.max(Number(n.nextId) || 1, d.nextId);
   return { design: out, note: "" };
 }

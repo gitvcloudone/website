@@ -23,6 +23,8 @@ export interface ArrayD { id: string; name: string; protocol: StorageProtocol; u
 export interface ClusterD {
   id: string; hosts: number; hostType?: string; policy?: PolicyAssign | null; tier?: boolean;
   storage?: string; stretched?: boolean; local?: "auto" | "none" | "r1" | "r5" | "r6"; fd?: number; supp?: { array: string; pct: number };
+  /** runs NSX Edge nodes (an Edge cluster): with dedicated Edge racks, it gets racks of its own */
+  edge?: boolean;
 }
 export interface DomainD { id: string; kind: "mgmt" | "wld"; name?: string; policy?: PolicyAssign | null; clusters: ClusterD[] }
 export interface InstanceD { id: string; name?: string; profile?: string; domains: DomainD[] }
@@ -41,7 +43,13 @@ export interface Design {
   /** management appliances' vCPU per physical core */
   mgmtRatio: number;
   fleets: FleetD[];
+  /** the physical network: topology, hosts per rack, dedicated NSX Edge racks, two sites */
+  network: NetworkD;
 }
+export type Topology = "auto" | "single" | "l3" | "l2" | "threetier";
+/** twoSites "auto": on when a cluster is stretched */
+export interface NetworkD { topology: Topology; hostsPerRack: number; edgeRacks: boolean; twoSites: "auto" | "on" | "off" }
+export const newNetwork = (): NetworkD => ({ topology: "auto", hostsPerRack: 16, edgeRacks: false, twoSites: "auto" });
 
 /** Sizing values a policy carries, with this designer's defaults (General purpose). Same keys and meaning as assets/policies.js. */
 export const POLICY_DEFAULTS = {
@@ -63,7 +71,7 @@ export function newDesign(): Design {
     format: FORMAT, formatVersion: FORMAT_VERSION, nextId: 1,
     project: { customer: "", notes: "", version: "9.1" },
     policy: generalPolicy(), avgVm: { vcpu: 4, ram: 16, stor: 100 },
-    hostTypes: Object.keys(TEMPLATES).map(k => fromTemplate(k, k)), defaultHost: "M", mgmtRatio: 2, arrays: [],
+    hostTypes: Object.keys(TEMPLATES).map(k => fromTemplate(k, k)), defaultHost: "M", mgmtRatio: 2, arrays: [], network: newNetwork(),
     fleets: [],
   };
   const f = newFleet(d);

@@ -136,6 +136,49 @@
         "recommendedExtra": 1,
         "hostsPerDomain": 3
       }
+    },
+    "physicalNetwork": {
+      "source": "Broadcom TechDocs, VCF 9.1: Physical Data Center Network Design (fabric types; VCF-NET-REQD-TOR-001, VCF-NET-RCMD-TOR-001, VCF-NET-REQD-SWT-001/002, VCF-NET-REQD-LAG-001, VCF-NET-REQD-LAT-001 to 006)",
+      "url": "https://techdocs.broadcom.com/us/en/vmware-cis/vcf/vcf-9-0-and-later/9-1/design/design-library/datacenter-network-requirements/physical-datacenter-design-9-x.html",
+      "verified": "2026-12-02",
+      "notes": "VCF 9.1 describes Layer 2 (campus core-aggregation-access: the same VLANs in every rack), Layer 3 CLOS leaf-spine (VLANs unique per rack) and Layer 3 with hardware SDN (BGP-EVPN presenting VLANs across racks). It doesn't name one as recommended. Each host connects to two or more ToR switches, ports match the NIC speed, host uplinks are independent (no LACP by default).",
+      "data": {
+        "topologies": {
+          "single": {
+            "label": "Single rack",
+            "short": "One pair of top-of-rack switches, no spine",
+            "tradeoff": "Simplest; every host in one rack, so the rack is one failure domain and the design stops at what one rack holds."
+          },
+          "l3": {
+            "label": "Leaf/spine, Layer 3 at the leaf",
+            "short": "Routing at each rack's top-of-rack pair, BGP to the spine",
+            "tradeoff": "Scales rack by rack and keeps each broadcast domain in one rack; a cluster that spans racks needs its own VLANs and routable subnets in each rack."
+          },
+          "l2": {
+            "label": "Leaf/spine, VLANs across racks",
+            "short": "The same VLANs in every rack (Layer 2 to the spine, or BGP-EVPN)",
+            "tradeoff": "Clusters spread over racks keep one set of networks; the broadcast domain (or the EVPN fabric) spans racks."
+          },
+          "threetier": {
+            "label": "Three-tier (core, aggregation, access)",
+            "short": "Campus design: access switches per rack, aggregation and core above",
+            "tradeoff": "Fits many existing data centers; VLANs reach every rack, and uplinks through aggregation are more oversubscribed than a leaf/spine."
+          }
+        },
+        "mtu": {
+          "hostTep": 1700,
+          "tepMin": 1600,
+          "recommended": 9000,
+          "witness": 1500
+        },
+        "latencyMs": {
+          "cluster": 5,
+          "edgeCluster": 10,
+          "witness": 150,
+          "workloadDomain": 100,
+          "instances": 300
+        }
+      }
     }
   }
 }

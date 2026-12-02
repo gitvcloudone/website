@@ -18,7 +18,7 @@ every change, and merge only when David says so.
 | 3 | Sizing policies (shared engine) | EVS, VMC, VCF | Part 1 done 1 Dec: built-ins, library, import/export, global policy. Part 2 (EVS) done 1 Dec: policies per fleet, domain and cluster. Next: per-cluster vSAN override, VMC (SDDC, cluster) |
 | 4 | Deployment workbook (IP plan, DNS, routing) | EVS | Planned |
 | 5 | Disaster recovery | EVS | Later; step 2 must leave room for it |
-| 6 | VCF Design Studio (VCF 9.1) from the EVS components | VCF | Parts 1 and 2 built 2 Dec on branch vcf9-design-studio (page, cards, design file, operations, Hardware, Sizing policy, Fleet design; Storage, Licensing); part 3 next |
+| 6 | VCF Design Studio (VCF 9.1) from the EVS components | VCF | Parts 1 to 3 built 2 Dec on branch vcf9-design-studio (page, cards, design file, operations, Hardware, Sizing policy, Fleet design; Storage, Licensing; Network, design document, workbook). Next: identity and access, NSX, IP plan, then the AI-assist card |
 
 Each step: its own pull request, tests (saved sizings keep their numbers), a browser check at desktop and phone width,
 Excel, Word and PDF export checks, change logs and docs updated, screenshots to David before merging.
@@ -327,6 +327,15 @@ the shared engine (`engine/src/cluster.ts`) without changing any existing result
 are in `engine/knowledge/designer.json` with sources. Licensing panel: VCF cores (16 per CPU minimum), vSAN included (1 TiB per core)
 and to add, by fleet and host type (KB 313548). Raw vSAN TiB counts capacity devices; OSA cache devices aren't counted (the KB doesn't
 say), and the panel points to Broadcom's License Counting tool.
+
+Part 3 (2 Dec): Network card (topology: Auto, single rack, leaf/spine with Layer 3 at the leaf, leaf/spine with VLANs across racks
+(Layer 2 or BGP-EVPN), three-tier; hosts per rack; sites; dedicated NSX Edge racks) and a "Runs NSX Edges" tick per cluster.
+`vcf9/src/network.ts` places hosts in racks (a fault domain gets racks of its own, a stretched cluster splits over two sites, Edge
+clusters go to Edge racks) and draws it: the page in theme colours at the panel's width, downloads and the report in print colours.
+Checks come from Broadcom's VCF 9.1 Physical Data Center Network Design (knowledge: `physicalNetwork` in designer.json). Correction
+to the plan: VCF 9.1 describes Layer 2 campus, Layer 3 leaf/spine and BGP-EVPN fabrics without naming one as recommended (the 5.2
+guide did). Design output: one content model (`vcf9/src/report.ts`) rendered as Word and PDF by the guided app's exporters
+(`studio/src/export`, now also built into this app), and an Excel workbook; SVG and PNG of the network.
 
 ## Proposed, not yet decided
 
