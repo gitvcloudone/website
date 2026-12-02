@@ -6,6 +6,16 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: cluster rows in the fleet card fit the card
+
+**Fixed**
+- With external storage set per cluster (Chosen clusters), the cluster table's five columns squeezed the cluster name to nothing
+  and the headers overlapped. Each cluster is now its name line (hosts, limiter, groups, Below policy) and then its settings, each
+  labelled (Host type, Sizing policy, External storage, Hosts, NVMe memory tiering), wrapping to the card's width; on a phone they
+  stack.
+
+**Results**: unchanged.
+
 ## 1 Dec 2026: Storage hint no longer names FSx for OpenZFS
 
 **Fixed**

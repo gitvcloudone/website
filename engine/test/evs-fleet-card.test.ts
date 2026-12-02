@@ -103,3 +103,11 @@ test("Fleet card pass (host-based): a fleet grows and shrinks at its tail; edite
   assert.match(page, /if \(v > mx - others\) \{ const fit = Math\.max\(1, mx - others\); L\[i\]\[j\] = fit; setLayout\(L\); fleetGrow\(fleetOf\(S, i \+ 1\), v - fit\); return true; \}/);
   assert.match(page, /if \(hbEmpty\(\) \|\| !cur\) setFleetHosts\(f, v, fleetSplitOf\(f\)\); else fleetGrow\(f, v - cur\);/);
 });
+
+test("Fleet card: each cluster row is its name line, then labelled settings that wrap (the name never shares a grid with five columns)", () => {
+  // 1 Dec: with external storage per cluster, a five-column grid squeezed the cluster name column to 0 px in the 668 px card
+  assert.doesNotMatch(page, /grid-template-columns: minmax\(0, 1fr\) 150px 170px minmax\(150px, 260px\) 74px/);
+  assert.match(page, /\.advr \.cs \{ display: flex; flex-wrap: wrap;/);
+  assert.match(page, /<div class="advr"><div class="cn"><b>\$\{CN\(k, c\)\}<\/b>/);
+  assert.match(page, /cc\("Host type", hostSel\(c\)\)\}\$\{cc\("Sizing policy", polCell\(c, cl\)\)\}\$\{exC \? cc\("External storage", extCell\(c\)\) : ""\}/);
+});
