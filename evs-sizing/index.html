@@ -68,12 +68,13 @@ input[type=number], input[type=text], select, textarea {
   font: 14px var(--mono); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; width: 100%; }
 input[type=text], textarea { font-family: var(--body); }
 .advl { display: grid; gap: 0; }
-.advh, .advr { display: grid; grid-template-columns: minmax(0, 1fr) 190px 74px; gap: 4px 10px; align-items: center; padding: 5px 0; }
+.advh, .advr { display: grid; grid-template-columns: minmax(0, 1fr) 170px 190px 74px; gap: 4px 10px; align-items: center; padding: 5px 0; }
 .advh { color: var(--muted); font-size: 11.5px; font-weight: 500; border-bottom: 1px solid var(--line); }
 .advr { border-bottom: 1px solid var(--line); font-size: 13px; }
 .advr select { width: 100%; font-family: var(--body); }
 .advr input[type=number] { width: 70px; }
-.advx .advh, .advx .advr { grid-template-columns: minmax(0, 1fr) 170px minmax(150px, 260px) 74px; }
+.advx .advh, .advx .advr { grid-template-columns: minmax(0, 1fr) 150px 170px minmax(150px, 260px) 74px; }
+select.polsel { max-width: 100%; min-width: 0; }
 .advr select[data-exsvc], .advr select[data-exproto] { width: auto; flex: 1 1 0; min-width: 0; }
 .excell { flex-wrap: nowrap; min-width: 0; }
 @media (max-width: 620px) { .vcarry { display: none; } }
@@ -870,9 +871,44 @@ const CLASSIC = { cpuRatio: 3, cpuUtil: 100, memUtil: 100, memReserve: 8, memFil
   mgmtCpuRatio: 0, maxVmsHost: 0, clBalance: false };
 // Every host type at 1.00: the CPU performance factor's neutral setting.
 const PERF_NEUTRAL = Object.fromEntries(HOSTS.map(h => [h.id, 1]));
+// ---------- Sizing policies by fleet, domain and cluster (roadmap step 3, part 2, Dec 2026) ----------
+// An assignment holds the policy's full values: { id, name, ver, tier: "off" | "allowed" | "on", values }. The lowest level wins: a
+// cluster (s.policyCl["<env>"]["<cluster number>"], or "g:<group>" for a group's own clusters), its domain (s.policyEnv["<env>"]), the
+// domain's fleet (s.policyFleet["<fleet>"]), else the global values (the Sizing policy card). Workload placed automatically (no Place in)
+// always keeps the global values. An assigned policy's RAID-6 never forces 6 hosts: a smaller cluster uses RAID-5 and is flagged.
+const POLICY_FIELDS = [...new Set([...Object.keys(CLASSIC), "growth", "protection"])];
+const POL_FROM = { cluster: "this cluster", domain: "domain", fleet: "fleet" };
+const polVal = (p) => p && typeof p === "object" && p.values && typeof p.values === "object" ? p : null;
+function polAt(s, k, c) {   // { pol, from } for environment k (and cluster key c), or null: the global values
+  const cl = c != null ? polVal(((s.policyCl || {})[String(k)] || {})[String(c)]) : null;
+  if (cl) return { pol: cl, from: "cluster" };
+  const e = polVal((s.policyEnv || {})[String(k)]); if (e) return { pol: e, from: "domain" };
+  const f = polVal((s.policyFleet || {})[String(fleetOf(s, k))]); if (f) return { pol: f, from: "fleet" };
+  return null;
+}
+const POL_KEY = new WeakMap(), POL_S = new WeakMap();
+function polKey(p) {
+  if (!p) return "";
+  let k = POL_KEY.get(p);
+  if (k === undefined) { k = JSON.stringify([p.tier || "allowed", POLICY_FIELDS.map(f => (f in p.values ? p.values[f] : null))]); POL_KEY.set(p, k); }
+  return k;
+}
+// the settings with a policy's values in place (one object per settings object and policy, so configurations cache by it)
+function sWith(s, p) {
+  if (!p) return s;
+  let m = POL_S.get(s); if (!m) POL_S.set(s, m = new Map());
+  const key = polKey(p); let v = m.get(key);
+  if (!v) { v = { ...s }; for (const f of POLICY_FIELDS) if (f in p.values) v[f] = p.values[f]; v._pol = p; m.set(key, v); }
+  return v;
+}
+const polTierOff = (p) => !!(p && p.pol && p.pol.tier === "off");
+// two sizings size alike: the same values and tiering rule (a policy with the global values, such as General purpose, matches no policy)
+const polSame = (s, a, b) => { const k = (p) => JSON.stringify([p ? p.tier || "allowed" : s.policyTier || "allowed", POLICY_FIELDS.map(f => sWith(s, p)[f])]); return a === b || k(a) === k(b); };
+// what a result records about a cluster's or domain's policy
+const polRec = (p, from) => ({ name: String(p.name || "Policy"), id: p.id || "", from, ...(!(Number(p.values.haSpare) > 0) ? { n0: true } : {}) });
 // VCF management load of the first environment (fleet) or an additional one, by profile
 // smallest cluster: VCF topology (HA: 4, NSX Manager anti-affinity; Simple: 3 on vSAN, 2 on external storage) and the vSAN policy
-function storMinOf(cfg, s) { return cfg.host.diskless ? 2 : (s.protection === "raid6" ? 6 : 3); }
+function storMinOf(cfg, s) { return cfg.host.diskless ? 2 : (s.protection === "raid6" && !s._pol ? 6 : 3); }   // an assigned policy's RAID-6 doesn't force 6 hosts
 function c1MinOf(cfg, s, j = 1) { return Math.max(profileOf(s, j).ha ? 4 : (cfg.host.diskless ? 2 : 3), storMinOf(cfg, s)); }
 const memOvOf = (s, arch) => Math.max(0, Number(s[arch === "osa" ? "memOvOsa" : "memOvEsa"]) || 0);
 const vsanOvOf = (s, arch) => Math.min(90, Math.max(0, Number(s[arch === "osa" ? "vsanOvOsa" : "vsanOvEsa"]) || 0)) / 100;
@@ -957,6 +993,9 @@ function hostConfig(h, s, tierOn, arch) {
 // 6 hosts and 4+1 at 6+; auto is RAID-5 2+1 at 3-5 hosts and RAID-6 4+2 at 6+ (both 1.5 × the data).
 function policy(arch, stretched, n, s) {
   const pr = (s && s.protection) || "auto";
+  // an assigned policy asking for more than the cluster's hosts allow: the best it can hold, flagged (below: the policy's choice)
+  if (s && s._pol && pr === "raid6" && n < 6) return { ...(n <= 2 ? { f: 2, label: "RAID-1 (FTT=1)" } : { f: 1.5, label: "RAID-5 2+1 (FTT=1)" }), below: "RAID-6 4+2 (FTT=2)", needs: 6 };
+  if (s && s._pol && pr === "raid5" && n <= 2) return { f: 2, label: "RAID-1 (FTT=1)", below: "RAID-5 (FTT=1)", needs: 3 };
   if (pr === "raid1" || n <= 2) return { f: 2, label: "RAID-1 (FTT=1)" };
   if (pr === "raid6") return { f: 1.5, label: "RAID-6 4+2 (FTT=2)" };
   if (pr === "raid5") return n >= 6 ? { f: 1.25, label: "RAID-5 4+1 (FTT=1)" } : { f: 1.5, label: "RAID-5 2+1 (FTT=1)" };
@@ -1146,9 +1185,11 @@ function sizeCluster(d, ctx, s, floor) {
   if (storOK && (storH > crTotal || storUp)) limiter = "Storage";
   const atMin = floor > crTotal && floor > (storOK ? storH : 0);
   if (atMin) limiter = "Minimum";
+  const pz = cfg.rawVsanTiB > 0 ? policy(cfg.arch, st, total, s) : null;
   return {
     d, cpuH, ramH, compute, crTotal, storH: storOK ? storH : null, storOK, total, floor, atMin, limiter, ha: total - compute,
-    capCR: perHost(crTotal - sS) * (crTotal - sS), vsanUsable: cfg.rawVsanTiB > 0 ? perHost(total - sS) * (total - sS) : 0, prot: cfg.rawVsanTiB > 0 ? policy(cfg.arch, st, total, s).label : "External",
+    capCR: perHost(crTotal - sS) * (crTotal - sS), vsanUsable: cfg.rawVsanTiB > 0 ? perHost(total - sS) * (total - sS) : 0, prot: pz ? pz.label : "External",
+    ...(pz && pz.below ? { protBelow: pz.below, protNeeds: pz.needs } : {}),
     stretched: st, coresOpt: ctx.coresOpt, hostCores: ctx.hostCores, tier: cfg.tiering, tierGiB: cfg.tierGiB, effRamGiB: cfg.effRamGiB,
     ...(vmH ? { vmH } : {}),
   };
@@ -1158,40 +1199,52 @@ function sizeCluster(d, ctx, s, floor) {
 // Pool flags: own (group gets its own clusters), pin (Environment number), dr (replica load). Memory tiering belongs to cluster positions, not pools.
 // maxPin: highest environment number a pin may name (0 = pins ignored, groups placed automatically; DR left out).
 function buildPools(s, groups, h, cfgs, maxPin) {
-  const st = !!s.stOn, g = 1 + s.growth / 100;
+  const st = !!s.stOn;
   const pools = new Map(), miss = [];
+  // a pool's policy (pol, from): set for workload placed in a domain or its own clusters; the key carries it, so pools on different
+  // policies never share a cluster (with no policy assigned the keys are as before)
   const get = (f) => {
-    const key = `${f.stretched ? "S" : "A"}|${f.own || ""}|${f.pin || 0}|${f.dr ? "R" : ""}`;
+    const key = `${f.stretched ? "S" : "A"}|${f.own || ""}|${f.pin || 0}|${f.dr ? "R" : ""}${f.pol ? "|" + polKey(f.pol) : ""}`;
     if (!pools.has(key)) pools.set(key, { key, stretched: f.stretched, own: f.own || "", pin: f.pin || 0, dr: !!f.dr, coresOpt: 0,
-      main: !f.own && !f.pin && !f.dr, cores: 0, ram: 0, ramT: 0, vram: 0, stor: 0, vms: 0, vcpu: 0, groups: [], ...(s.maxVmsHost > 0 ? { vmCap: true } : {}) });
+      main: !f.own && !f.pin && !f.dr, cores: 0, ram: 0, ramT: 0, vram: 0, stor: 0, vms: 0, vcpu: 0, groups: [], ...(s.maxVmsHost > 0 ? { vmCap: true } : {}),
+      ...(f.pol ? { pol: f.pol, polFrom: f.from } : {}) });
     return pools.get(key);
   };
   get({ stretched: st });                                   // the main pool always exists (Cluster-1); with stretched clusters on, single-AZ groups get a second main pool
   const pinOf = (v) => { const m = /^(?:sddc|own):(\d+)$/.exec(v || ""); return m ? +m[1] : 0; };   // own:N = own clusters in environment N
-  const ramRatio = Math.max(1, s.ramRatio), cpuU = pctOf(s.cpuUtil, 100), memU = pctOf(s.memUtil, 100), pf = perfOf(s, h);
+  const pf = perfOf(s, h);
+  // a group's demand with the sizing values sp (the global ones, or its domain's or cluster's policy)
+  const demand = (sp, v, o) => {
+    const g = 1 + sp.growth / 100, ramRatio = Math.max(1, sp.ramRatio), cpuU = pctOf(sp.cpuUtil, 100), memU = pctOf(sp.memUtil, 100);
+    const vcpu = (Number(v.vcpu) || 0) * g, vram = (Number(v.vramGiB) || 0) * (1 + sp.vmOverhead / 100) * g;
+    // CPU and memory utilization (policy) scale the demand; a group's measured peak replaces them
+    // a faster host core does more of the work: workload vCPU per core is the CPU ratio × the host's performance factor
+    const cores = (o.cpuPeak > 0 ? vcpu * (o.cpuPeak / 100) / CPU_PEAK_TARGET : vcpu * cpuU / sp.cpuRatio) / pf;
+    const ram = o.ramPeak > 0 ? vram * (o.ramPeak / 100) : vram * memU / ramRatio;
+    const ramT = o.ramPeak > 0 ? vram * (o.ramPeak / 100) : vram * memU;          // on tiered clusters memory isn't overcommitted
+    const stor = storBasis(s, Number(v.usedTiB) || 0, Number(v.allocTiB) || 0) * g + (Number(v.templTiB) || 0);
+    const vms = (Number(v.vms) || 0) * g;
+    return { vcpu, vram, cores, ram, ramT, stor, vms };
+  };
   for (const gr of groups) {
     if (!gr.include) continue;
     const v = gr.values, o = gr.opts || {};
     const stretched = st && o.stretch !== false;
     let pin = pinOf(o.place), own = o.place === "own" || /^own:\d+$/.test(o.place || "") ? gr.name : "";
     if (pin && (!maxPin || pin > maxPin)) { if (maxPin) miss.push({ group: gr.name, kind: "place", n: pin }); pin = 0; }
-    const p = get({ stretched, own, pin });
-    const vcpu = (Number(v.vcpu) || 0) * g, vram = (Number(v.vramGiB) || 0) * (1 + s.vmOverhead / 100) * g;
-    // CPU and memory utilization (policy) scale the demand; a group's measured peak replaces them
-    // a faster host core does more of the work: workload vCPU per core is the CPU ratio × the host's performance factor
-    const cores = (o.cpuPeak > 0 ? vcpu * (o.cpuPeak / 100) / CPU_PEAK_TARGET : vcpu * cpuU / s.cpuRatio) / pf;
-    const ram = o.ramPeak > 0 ? vram * (o.ramPeak / 100) : vram * memU / ramRatio;
-    const ramT = o.ramPeak > 0 ? vram * (o.ramPeak / 100) : vram * memU;          // on tiered clusters memory isn't overcommitted
-    const stor = storBasis(s, Number(v.usedTiB) || 0, Number(v.allocTiB) || 0) * g + (Number(v.templTiB) || 0);
-    const vms = (Number(v.vms) || 0) * g;
+    const at = pin ? polAt(s, pin, own ? "g:" + own : null) : null, sp = sWith(s, at && at.pol);
+    const p = get({ stretched, own, pin, pol: at && at.pol, from: at && at.from });
+    const dm = demand(sp, v, o), { vcpu, vram, cores, ram, ramT, stor, vms } = dm;
     p.cores += cores; p.ram += ram; p.ramT += ramT; p.vram += vram; p.stor += stor; p.vms += vms; p.vcpu += vcpu; p.groups.push(gr.name);
     const dr = pinOf(o.drTo);
     if (dr && maxPin) {
       if (dr > maxPin) { miss.push({ group: gr.name, kind: "dr", n: dr }); continue; }
       const full = o.drMode === "full";
-      const q = get({ stretched: st, pin: dr, dr: true });
-      q.stor += stor; q.drVms = (q.drVms || 0) + vms;
-      if (full) { q.cores += cores; q.ram += ram; q.ramT += ramT; q.vram += vram; q.vcpu += vcpu; q.vms += vms; }
+      // replicas run in the target domain: its policy sizes them
+      const dat = polAt(s, dr, null), dsp = sWith(s, dat && dat.pol), d2 = dsp === sp ? dm : demand(dsp, v, o);
+      const q = get({ stretched: st, pin: dr, dr: true, pol: dat && dat.pol, from: dat && dat.from });
+      q.stor += d2.stor; q.drVms = (q.drVms || 0) + d2.vms;
+      if (full) { q.cores += d2.cores; q.ram += d2.ram; q.ramT += d2.ramT; q.vram += d2.vram; q.vcpu += d2.vcpu; q.vms += d2.vms; }
       q.groups.push(`${gr.name} (${full ? "replica + failover" : "replica"})`);
     }
   }
@@ -1209,10 +1262,11 @@ const addD = (a, b) => ({ cores: a.cores + b.cores, vcpu: a.vcpu + b.vcpu, ram: 
 const demandOf = (p, x, ext, tier, adj = 1) => ({ cores: p.cores * x * adj, vcpu: p.vcpu * x, ram: (tier ? p.ramT : p.ram) * x, vram: p.vram * x, vsan: p.stor * x * (1 - ext), ...(p.vmCap ? { vms: p.vms * x } : {}) });
 // cfgs: the host configs for this environment's vSAN architecture; stS: the environment is stretched (a cluster is stretched when its groups need it and the environment is)
 function ctxOf(p, cfgs, tier, stS, s, here) {
-  const cfg = tier ? cfgs.T : cfgs.B;
+  // a pool on a policy: the host configuration (memory fill and reserve) and effective cores with that policy's values
+  const cs = p.pol && cfgs.pol ? cfgs.pol(p.pol) : cfgs, cfg = tier ? cs.T : cs.B;
   const hc = p.coresOpt || cfg.host.cores;
   // adj: workload pool cores are per the sizing's default host; a cluster on another host type scales them by the two hosts' CPU performance
-  return { cfg, stretched: !!((p.stretched || here) && stS), coresOpt: p.coresOpt, hostCores: hc, perHostCores: Math.max(1, (hc - cfg.afwCores) * coreEff(s)), adj: cfgs.adj || 1 };
+  return { cfg, stretched: !!((p.stretched || here) && stS), coresOpt: p.coresOpt, hostCores: hc, perHostCores: Math.max(1, (hc - cfg.afwCores) * coreEff(sWith(s, p.pol))), adj: cfgs.adj || 1 };
 }
 // compute hosts (per AZ for stretched) a demand needs, before HA and rounding
 const realHosts = (d, ctx) => Math.max(d.cores / ctx.perHostCores, d.ram / ctx.cfg.memUsable);
@@ -1300,6 +1354,11 @@ function fillSddc(rem, cfg, s0, appliance, lim, allowOver, idx, relax) {
     const v = Math.round(+sgMap[k] || 0); return v > 0 ? Math.min(SDDC_MAX_CLUSTER, s.maxCluster, Math.max(2, v)) : 0;
   };
   const cx0 = (p, tier, k = 0) => ctxOf(p, k > 0 ? csAt(k) : cs, tier, stS, s, k > 0 && stAt(k));
+  // sizing policies: a pool's own (workload placed in a domain or its own clusters), else the global values. Cluster-1 runs under its
+  // cluster's, its domain's or its fleet's policy, so it takes only workload on that same policy (auto-spread workload only when none is set).
+  const sAt = (p) => sWith(s, p && p.pol), c1At = polAt(s0, idx + 1, 1), c1Pol = c1At ? c1At.pol : null, sC1 = sWith(s, c1Pol);
+  const c1p = (p) => polKey(p.pol) === polKey(c1Pol) ? p : { ...p, pol: c1Pol || undefined };
+  const sameC1 = (p) => polSame(s, p.pol || null, c1Pol);
   const N = s.wlClusters > 0 ? Math.round(s.wlClusters) : 0;
   const slots = N ? Math.max(N, s.mgmtCluster === "dedicated" ? 2 : 1) : s.maxClusters;
   // diskless hosts (r7i): every datastore is external principal storage, management included
@@ -1307,17 +1366,17 @@ function fillSddc(rem, cfg, s0, appliance, lim, allowOver, idx, relax) {
   // otherwise the global share, or with extScope "cluster" (and no comparison forcing it) the cluster's own (extCl[env][cluster].pct)
   const extAt = (k) => extShareAt(s, cfg, csAt(k), idx + 1, k), ext = extAt(1);
   const m = mgmtLoad(s0, appliance, idx + 1);
-  const mD = { cores: mgmtCores(s, m.vcpu), vcpu: m.vcpu, ram: m.ram, vram: 0, vsan: cs0.B.host.diskless ? 0 : m.stor };   // VCF management vCPU at the workload ratio (mgmtCpuRatio 0); RAM 1:1
+  const mD = { cores: mgmtCores(sC1, m.vcpu), vcpu: m.vcpu, ram: m.ram, vram: 0, vsan: cs0.B.host.diskless ? 0 : m.stor };   // VCF management vCPU at the workload ratio (mgmtCpuRatio 0); RAM 1:1
   // Cluster-1 minimum: the profile's for a management domain; a workload domain's vSAN or external-storage minimum (2 for an Edge pair)
-  const c1Min = wldEnv ? Math.max(storMinOf(cs0.B, s), m.edges.pairs > 0 ? 2 : 0) : c1MinOf(cs0.B, s, ownerOf(s0, idx + 1));
+  const c1Min = wldEnv ? Math.max(storMinOf(cs0.B, sC1), m.edges.pairs > 0 ? 2 : 0) : c1MinOf(cs0.B, sC1, ownerOf(s0, idx + 1));
   const sel = (s.tierOn && s.tierSel && s.tierSel[String(idx + 1)]) || [];
-  const tierAt = (k) => sel.includes(k);                     // k: 1-based cluster number in this environment
+  const tierAt = (k, p) => sel.includes(k) && !polTierOff(p);   // k: 1-based cluster number in this environment; p: the pool (a policy may turn tiering off)
   const take = rem.map(r => ({ p: r.p, pin: r.pin, x: 0, avail: !eligAt(s, r.p, r.pin, idx + 1, relax) ? 0 : r.pin ? r.x : Math.max(0, Math.min(r.x, r.lim != null ? r.lim : (lim ? lim : r.x))) }));
   // Management + workloads: Cluster-1 carries workload whenever this environment has any it can run. It takes the main pool, or
   // when that has nothing here, a group pinned here, then a replica set; groups on their own clusters and single-AZ groups
   // in a stretched environment can't share it.
   // In a stretched environment, Cluster-1 is stretched, so only groups that need AZ resilience can share it.
-  const okC1 = (t) => t.avail > 1e-7 && !t.p.own && (!stS || t.p.stretched);
+  const okC1 = (t) => t.avail > 1e-7 && !t.p.own && (!stS || t.p.stretched) && sameC1(t.p);
   // Management + workloads in a stretched environment: Cluster-1 is a stretched workload cluster that also runs management. It fills up to the
   // max hosts per cluster (or its set size) with workload, which runs stretched there (each AZ holds all of it).
   const okSpare = (t) => stS && t.avail > 1e-7 && !t.p.own && !t.p.stretched && !t.p.dr;
@@ -1328,14 +1387,14 @@ function fillSddc(rem, cfg, s0, appliance, lim, allowOver, idx, relax) {
   const capLeft = () => Math.min(s.maxCluster, envMax(s) - hosts);
   const push = (cl) => { clusters.push(cl); hosts += cl.total; };
   // Cluster-1
-  const mctx = cx0(main.p, tierAt(1), 1), c1Set = setAt(1);
+  const c1P = c1p(main.p), mctx = cx0(c1P, tierAt(1, c1P), 1), c1Set = setAt(1);
   const spare = s.mgmtCluster !== "dedicated" && !okC1(main) ? (take.find(t => t.p.main && okSpare(t)) || take.find(okSpare)) : null;
   let spareX = 0;
   if (spare) {
     const floor = Math.max(c1Min, c1Set), room = Math.min(c1Set ? floor : s.maxCluster, capLeft());
-    spareX = maxShare(spare.p, spare.avail, mD, mctx, s, floor, room, extAt(1));
+    spareX = maxShare(spare.p, spare.avail, mD, mctx, sC1, floor, room, extAt(1));
     if (spareX > 1e-9) {
-      push({ role: "shared", pool: spare.p.key, share: spareX, spare: true, ...(c1Set ? { setHosts: c1Set } : {}), ...sizeCluster(addD(mD, demandOf(spare.p, spareX, extAt(1), mctx.cfg.tiering, mctx.adj)), mctx, s, floor) });
+      push({ role: "shared", pool: spare.p.key, share: spareX, spare: true, ...(c1Set ? { setHosts: c1Set } : {}), ...sizeCluster(addD(mD, demandOf(spare.p, spareX, extAt(1), mctx.cfg.tiering, mctx.adj)), mctx, sC1, floor) });
       spare.avail -= spareX; spare.x += spareX;
     }
   }
@@ -1345,11 +1404,11 @@ function fillSddc(rem, cfg, s0, appliance, lim, allowOver, idx, relax) {
     // number typed by the user counts as set (Auto is not a set size)
     const set = c1Set || (s.mgmtCluster === "dedicated" ? (Math.round(Number(s.mgmtHosts)) > 0 ? Math.max(2, Math.round(s.mgmtHosts)) : c1Min) : 2);
     if (s.mgmtCluster !== "dedicated") c1Why = take.some(t => t.avail > 1e-7) ? (take.some(t => t.avail > 1e-7 && t.p.own) ? "own" : "az") : "empty";
-    push({ role: "mgmt", pool: main.p.key, share: 0, setHosts: c1Set || (s.mgmtCluster === "dedicated" && Math.round(Number(s.mgmtHosts)) > 0) ? set : null, ...sizeCluster(mD, mctx, s, Math.max(c1Min, set)) });
+    push({ role: "mgmt", pool: main.p.key, share: 0, setHosts: c1Set || (s.mgmtCluster === "dedicated" && Math.round(Number(s.mgmtHosts)) > 0) ? set : null, ...sizeCluster(mD, mctx, sC1, Math.max(c1Min, set)) });
   } else {
     const floor = Math.max(c1Min, c1Set);
-    const x = maxShare(main.p, main.avail, mD, mctx, s, floor, c1Set ? Math.min(floor, capLeft()) : capLeft(), extAt(1));
-    push({ role: "shared", pool: main.p.key, share: x, ...(c1Set ? { setHosts: c1Set } : {}), ...sizeCluster(addD(mD, demandOf(main.p, x, extAt(1), mctx.cfg.tiering, mctx.adj)), mctx, s, floor) });
+    const x = maxShare(main.p, main.avail, mD, mctx, sC1, floor, c1Set ? Math.min(floor, capLeft()) : capLeft(), extAt(1));
+    push({ role: "shared", pool: main.p.key, share: x, ...(c1Set ? { setHosts: c1Set } : {}), ...sizeCluster(addD(mD, demandOf(main.p, x, extAt(1), mctx.cfg.tiering, mctx.adj)), mctx, sC1, floor) });
     main.avail -= x; main.x += x;
   }
   // Workload clusters, filled in order up to the host maximum. Groups pinned to this environment (and DR replicas) go first: they can't go anywhere else.
@@ -1359,13 +1418,13 @@ function fillSddc(rem, cfg, s0, appliance, lim, allowOver, idx, relax) {
         if (!(allowOver && !forced && t.x === 0)) break;
         forced = true;                       // one cluster past the set count so this group can be placed (reported)
       }
-      const k = clusters.length + 1, ctx = cx0(t.p, tierAt(k), k), set = setAt(k);
-      const floor = Math.max(minHostsFor(t.p, csAt(k), false, c1Min, stS, ctx.stretched, s), set);
+      const k = clusters.length + 1, ctx = cx0(t.p, tierAt(k, t.p), k), set = setAt(k), sp = sAt(t.p);
+      const floor = Math.max(minHostsFor(t.p, csAt(k), false, c1Min, stS, ctx.stretched, sp), set);
       const cap = set ? Math.min(floor, capLeft()) : capLeft();
       if (cap < floor) break;
-      const x = maxShare(t.p, t.avail, ZERO_D, ctx, s, floor, cap, extAt(k));
+      const x = maxShare(t.p, t.avail, ZERO_D, ctx, sp, floor, cap, extAt(k));
       if (x <= 1e-9) break;
-      push({ role: "work", pool: t.p.key, share: x, ...(set ? { setHosts: set } : {}), ...sizeCluster(demandOf(t.p, x, extAt(k), ctx.cfg.tiering, ctx.adj), ctx, s, floor) });
+      push({ role: "work", pool: t.p.key, share: x, ...(set ? { setHosts: set } : {}), ...sizeCluster(demandOf(t.p, x, extAt(k), ctx.cfg.tiering, ctx.adj), ctx, sp, floor) });
       t.avail -= x; t.x += x;
     }
   }
@@ -1380,12 +1439,12 @@ function fillSddc(rem, cfg, s0, appliance, lim, allowOver, idx, relax) {
       if (b.total >= a.total - 1 || a.stretched !== b.stretched || a.setHosts || b.setHosts) continue;
       if (csAt(clusters.indexOf(a) + 1).host !== csAt(clusters.indexOf(b) + 1).host) continue;   // different host types: kept as sized
       const ka = clusters.indexOf(a) + 1, kb = clusters.indexOf(b) + 1;
-      const ca = cx0(t.p, tierAt(ka), ka), cb = cx0(t.p, tierAt(kb), kb);
-      const floor = minHostsFor(t.p, cs, false, c1Min, stS, ca.stretched, s), xs = a.share + b.share;
+      const ca = cx0(t.p, tierAt(ka, t.p), ka), cb = cx0(t.p, tierAt(kb, t.p), kb), sp = sAt(t.p);
+      const floor = minHostsFor(t.p, cs, false, c1Min, stS, ca.stretched, sp), xs = a.share + b.share;
       let best = null;
       for (let i = 1; i < 40; i++) {               // try splits from even towards the current one; keep the most even that adds no hosts
         const f = 0.5 + (i - 1) * 0.0125, x1 = xs * f, x2 = xs - x1;
-        const c1 = sizeCluster(demandOf(t.p, x1, extAt(ka), ca.cfg.tiering, ca.adj), ca, s, floor), c2 = sizeCluster(demandOf(t.p, x2, extAt(kb), cb.cfg.tiering, cb.adj), cb, s, floor);
+        const c1 = sizeCluster(demandOf(t.p, x1, extAt(ka), ca.cfg.tiering, ca.adj), ca, sp, floor), c2 = sizeCluster(demandOf(t.p, x2, extAt(kb), cb.cfg.tiering, cb.adj), cb, sp, floor);
         if (c1.total <= s.maxCluster && c2.total <= s.maxCluster && c1.total + c2.total <= a.total + b.total) { best = [{ ...a, share: x1, ...c1 }, { ...b, share: x2, ...c2 }]; break; }
       }
       if (best) { clusters[clusters.indexOf(a)] = best[0]; clusters[clusters.indexOf(b)] = best[1]; hosts += best[0].total + best[1].total - a.total - b.total; }
@@ -1394,9 +1453,9 @@ function fillSddc(rem, cfg, s0, appliance, lim, allowOver, idx, relax) {
   else if (!N) {
     const resize = (cl, x) => {
       const k = clusters.indexOf(cl) + 1, p = take.find(q => q.p.key === cl.pool).p;
-      if (cl.role === "shared") return sizeCluster(addD(mD, demandOf(p, x, extAt(1), mctx.cfg.tiering, mctx.adj)), mctx, s, Math.max(c1Min, c1Set));
-      const ctx = cx0(p, tierAt(k), k);
-      return sizeCluster(demandOf(p, x, extAt(k), ctx.cfg.tiering, ctx.adj), ctx, s, minHostsFor(p, csAt(k), false, c1Min, stS, ctx.stretched, s));
+      if (cl.role === "shared") return sizeCluster(addD(mD, demandOf(p, x, extAt(1), mctx.cfg.tiering, mctx.adj)), mctx, sC1, Math.max(c1Min, c1Set));
+      const ctx = cx0(p, tierAt(k, p), k), sp = sAt(p);
+      return sizeCluster(demandOf(p, x, extAt(k), ctx.cfg.tiering, ctx.adj), ctx, sp, minHostsFor(p, csAt(k), false, c1Min, stS, ctx.stretched, sp));
     };
     for (const t of take) {
       const grp = clusters.filter(c => c.pool === t.p.key && (c.role === "work" || (c.role === "shared" && !c.spare)) && c.share > 1e-9 && !c.setHosts);
@@ -1422,7 +1481,7 @@ function fillSddc(rem, cfg, s0, appliance, lim, allowOver, idx, relax) {
       // larger clusters first (15 + 15 + 14, not 14 + 15 + 15): swap sizes between neighbours where a later one is larger
       for (let pass = 0; pass < grp.length; pass++) for (let i = 0; i + 1 < grp.length; i++) {
         const x = grp[i], y = grp[i + 1]; if (x.total >= y.total) continue;
-        if (x.role === "work" && y.role === "work" && tierAt(clusters.indexOf(x) + 1) === tierAt(clusters.indexOf(y) + 1)) {   // same kind: swap outright
+        if (x.role === "work" && y.role === "work" && tierAt(clusters.indexOf(x) + 1, t.p) === tierAt(clusters.indexOf(y) + 1, t.p)) {   // same kind: swap outright
           const nx = { ...y, pool: x.pool }, ny = { ...x, pool: y.pool };
           clusters[clusters.indexOf(x)] = nx; clusters[clusters.indexOf(y)] = ny; grp[i] = nx; grp[i + 1] = ny; continue;
         }
@@ -1456,16 +1515,16 @@ function fillSddc(rem, cfg, s0, appliance, lim, allowOver, idx, relax) {
       const sw = wts.reduce((a, b) => a + b, 0) || 1;
       const mg = clusters.filter(cl => cl.role === "mgmt");
       const rebuilt = c.map((ci, i) => {
-        const x = main.x * wts[i] / sw, isShared = shared && i === 0, cx = cx0(main.p, tierAt(mg.length + i + 1));
+        const x = main.x * wts[i] / sw, isShared = shared && i === 0, cx = cx0(main.p, tierAt(mg.length + i + 1, main.p)), sp = sAt(main.p);
         const d = addD(isShared ? mD : ZERO_D, demandOf(main.p, x, extAt(mg.length + i + 1), cx.cfg.tiering, cx.adj));
-        return { role: isShared ? "shared" : "work", pool: main.p.key, share: x, ...sizeCluster(d, cx, s, minHostsFor(main.p, cs, isShared, c1Min, stS, undefined, s)) };
+        return { role: isShared ? "shared" : "work", pool: main.p.key, share: x, ...sizeCluster(d, cx, sp, minHostsFor(main.p, cs, isShared, c1Min, stS, undefined, sp)) };
       });
       // the other groups' clusters move to new positions: resize those whose tiering changes with the move
       const rest = clusters.filter(cl => cl.role === "work" && cl.pool !== main.p.key).map((cl, j) => {
-        const pos = mg.length + rebuilt.length + j + 1, tr = tierAt(pos);
+        const t = take.find(q => q.p.key === cl.pool), pos = mg.length + rebuilt.length + j + 1, tr = tierAt(pos, t.p);
         if (tr === !!cl.tier) return cl;
-        const t = take.find(q => q.p.key === cl.pool), cx = cx0(t.p, tr);
-        return { ...cl, ...sizeCluster(demandOf(t.p, cl.share, extAt(pos), tr, cx.adj), cx, s, cl.floor) };
+        const cx = cx0(t.p, tr);
+        return { ...cl, ...sizeCluster(demandOf(t.p, cl.share, extAt(pos), tr, cx.adj), cx, sAt(t.p), cl.floor) };
       });
       const newHosts = [...mg, ...rebuilt, ...rest].reduce((a, cl) => a + cl.total, 0);
       if (ctot <= k * capC && [...rebuilt, ...rest].every(cl => cl.total <= s.maxCluster) && newHosts <= envMax(s)) {
@@ -1479,6 +1538,9 @@ function fillSddc(rem, cfg, s0, appliance, lim, allowOver, idx, relax) {
   clusters.forEach((c, i) => { const k = i + 1, e = extAt(k), t = take.find(q => q.p.key === c.pool), sv = extSvcAt(s, idx + 1, k, k === 1 && appliance !== "wld" && csAt(1).B.host.diskless);
     c.ext = e; c.extSvc = e > 0 ? sv.svc : ""; c.extProto = e > 0 ? sv.proto : "";
     c.extTiB = (t && c.share > 1e-9 ? t.p.stor * c.share * e : 0) + (k === 1 && csAt(1).B.host.diskless ? m.stor : 0); });
+  // each cluster's sizing policy (when one is assigned): Cluster-1's own, a workload cluster's pool's; tiering picks a policy turns off
+  clusters.forEach((c, i) => { const t = take.find(q => q.p.key === c.pool), p = i === 0 ? c1P : t && t.p;
+    if (p && p.pol) { c.policy = polRec(p.pol, i === 0 ? c1At.from : p.polFrom); if (sel.includes(i + 1) && polTierOff(p)) c.tierOff = true; } });
   const total = clusters.reduce((a, c) => a + c.total, 0);
   return {
     clusters, total, appliance, mgmt: m, forced, take, c1Why, stretched: stS, arch: cs0.B.arch,
@@ -1552,7 +1614,10 @@ function size(s, groups, opts = {}) {
   const drVms = Math.round(drVmsOf(s, groups));
   if (drVms > 0) s = { ...s, vlrVms: drVms };
   const pf0 = perfOf(s, h);
-  const mk = (arch, hh = h) => ({ B: { ...hostConfig(hh, s, false, arch), extOn, extPct: extOn ? s.extPct : 0 }, T: { ...hostConfig(hh, s, true, arch), extOn, extPct: extOn ? s.extPct : 0 }, host: hh, ...(hh !== h ? { adj: pf0 / perfOf(s, hh) } : {}) });
+  // pol(p): the same host configuration with policy p's values (memory fill and reserve, overheads), made once per policy
+  const mk = (arch, hh = h, ss = s) => { const o = { B: { ...hostConfig(hh, ss, false, arch), extOn, extPct: extOn ? s.extPct : 0 }, T: { ...hostConfig(hh, ss, true, arch), extOn, extPct: extOn ? s.extPct : 0 }, host: hh, ...(hh !== h ? { adj: pf0 / perfOf(s, hh) } : {}) };
+    if (!ss._pol) { const m = new Map(); o.pol = (p) => { const k = polKey(p); if (!m.has(k)) m.set(k, mk(arch, hh, sWith(ss, p))); return m.get(k); }; }
+    return o; };
   const byHost = {};
   const cfgOf = (hh) => byHost[hh.id] || (byHost[hh.id] = { esa: mk("esa", hh), osa: mk("osa", hh) });
   const cfg = { esa: mk("esa"), osa: mk("osa"), host: h, extOn, extPct: extOn ? s.extPct : 0, extForced: opts.extOn !== undefined,
@@ -1612,6 +1677,7 @@ function size(s, groups, opts = {}) {
   if (N) { const a = planSddcs(pools, cfg, { ...s, wlClusters: 0 }, want > need ? want : 0); autoHosts = a.sd.reduce((x, y) => x + y.total, 0); nNoN = a.sd.length; }
   for (const x of sd) x.cidr = cidrFor(x.total, x.stretched);
   fleetMark(s, sd);
+  sd.forEach((x, i) => { const at = polAt(s, i + 1, null); if (at) x.policy = polRec(at.pol, at.from); });
   // VCF subscription cores: per host, 16 cores minimum per CPU (Broadcom VCF licensing)
   const licOf = (hh) => hh.sockets * Math.max(16, hh.cores / hh.sockets);
   for (const [i, x] of sd.entries()) x.licCores = x.clusters.reduce((a, c, j) => a + c.total * licOf(hostAt(s, i + 1, j + 1, h)), 0);
@@ -1718,20 +1784,24 @@ function hostCapacity(s, opts = {}) {
   const h = hostById(opts.hostId || s.hostType);
   const a = s.avg || {}, vcpu = Math.max(0, +a.vcpu || 0), ramG = Math.max(0, +a.ram || 0), storG = Math.max(0, +a.stor || 0);
   const extOn = !!s.extOn || !!h.diskless, ext = h.diskless ? 1 : extOn ? s.extPct / 100 : 0;   // diskless (r7i): all storage external
-  const mk = (arch, hh = h) => ({ B: { ...hostConfig(hh, s, false, arch), extOn, extPct: extOn ? s.extPct : 0 }, T: { ...hostConfig(hh, s, true, arch), extOn, extPct: extOn ? s.extPct : 0 }, host: hh, ...(hh !== h ? { adj: perfOf(s, h) / perfOf(s, hh) } : {}) });
+  const mk = (arch, hh = h, ss = s) => { const o = { B: { ...hostConfig(hh, ss, false, arch), extOn, extPct: extOn ? s.extPct : 0 }, T: { ...hostConfig(hh, ss, true, arch), extOn, extPct: extOn ? s.extPct : 0 }, host: hh, ...(hh !== h ? { adj: perfOf(s, h) / perfOf(s, hh) } : {}) };
+    if (!ss._pol) { const m = new Map(); o.pol = (p) => { const k = polKey(p); if (!m.has(k)) m.set(k, mk(arch, hh, sWith(ss, p))); return m.get(k); }; }
+    return o; };
   const cfg = { esa: mk("esa"), osa: mk("osa"), extOn: !!s.extOn, extPct: s.extOn ? s.extPct : 0 }, byHost = {};
   const cfgOf = (hh) => hh === h ? cfg : (byHost[hh.id] || (byHost[hh.id] = { esa: mk("esa", hh), osa: mk("osa", hh) }));
   // growth over the term: each VM needs that much more (vCPU, RAM, storage), so fewer fit; opts.noGrowth sizes for today
   const g = opts.noGrowth ? 1 : 1 + (Number(s.growth) || 0) / 100;
-  const vram = ramG * (1 + s.vmOverhead / 100) * g, ramRatio = Math.max(1, s.ramRatio), cpuU = pctOf(s.cpuUtil, 100), memU = pctOf(s.memUtil, 100), pf = perfOf(s, h);
-  const per = (tier, part, adj = 1, e = ext) => ({ cores: part.c ? vcpu * g * cpuU / s.cpuRatio / pf * adj : 0, vcpu: part.c ? vcpu * g : 0, ram: part.r ? (tier ? vram * memU : vram * memU / ramRatio) : 0, vram: part.r ? vram : 0, vsan: part.s ? storG * g / 1024 * (1 - e) : 0,
-    ...(part.v && s.maxVmsHost > 0 ? { vms: 1 } : {}) });
+  const vram = ramG * (1 + s.vmOverhead / 100) * g, pf = perfOf(s, h);
+  // one average VM's demand with the sizing values sc (the global ones, or a cluster's, domain's or fleet's policy)
+  const perOf = (sc) => { const g = opts.noGrowth ? 1 : 1 + (Number(sc.growth) || 0) / 100, vram = ramG * (1 + sc.vmOverhead / 100) * g, ramRatio = Math.max(1, sc.ramRatio), cpuU = pctOf(sc.cpuUtil, 100), memU = pctOf(sc.memUtil, 100);
+    return { g, per: (tier, part, adj = 1, e = ext) => ({ cores: part.c ? vcpu * g * cpuU / sc.cpuRatio / pf * adj : 0, vcpu: part.c ? vcpu * g : 0, ram: part.r ? (tier ? vram * memU : vram * memU / ramRatio) : 0, vram: part.r ? vram : 0, vsan: part.s ? storG * g / 1024 * (1 - e) : 0,
+      ...(part.v && sc.maxVmsHost > 0 ? { vms: 1 } : {}) }) }; };
   const ALL = { c: 1, r: 1, s: 1, v: 1 }, PARTS = { cpu: { c: 1 }, ram: { r: 1 }, stor: { s: 1 } };
   const scale = (d, x) => ({ cores: d.cores * x, vcpu: d.vcpu * x, ram: d.ram * x, vram: d.vram * x, vsan: d.vsan * x, ...(d.vms ? { vms: d.vms * x } : {}) });
   const BIG = 1e7;
   // largest whole number of VMs that fits, with base demand, in exactly T hosts (Infinity when the part asks for nothing)
-  const fit = (d1, base, ctx, floor, T) => {
-    const tot = (x) => sizeCluster(addD(base, scale(d1, x)), ctx, s, floor).total;
+  const fit = (d1, base, ctx, floor, T, sc = s) => {
+    const tot = (x) => sizeCluster(addD(base, scale(d1, x)), ctx, sc, floor).total;
     if (T < floor || tot(0) > T) return 0;
     if (!(d1.cores || d1.ram || d1.vsan || d1.vms)) return Infinity;
     let hi = 1; while (tot(hi) <= T && hi < BIG) hi *= 2;
@@ -1744,22 +1814,27 @@ function hostCapacity(s, opts = {}) {
   const plan = (k, list, appliance) => {
     const stS = sddcStretched(s, k), cs = (stS ? cfgOf(defaultHostAt(s, k, h)).osa : cfgOf(defaultHostAt(s, k, h)).esa), m = mgmtLoad(s, appliance, k), wldEnv = appliance === "wld";
     const dl = cs.B.host.diskless;
-    const mD = { cores: mgmtCores(s, m.vcpu), vcpu: m.vcpu, ram: m.ram, vram: 0, vsan: dl ? 0 : m.stor };
-    const c1Min = wldEnv ? Math.max(storMinOf(cs.B, s), m.edges.pairs > 0 ? 2 : 0) : c1MinOf(cs.B, s, ownerOf(s, k));
+    // the hosts are set, so every cluster is sized with its own policy: the cluster's, its domain's or its fleet's, else the global values
+    const at1 = polAt(s, k, 1), s1 = sWith(s, at1 && at1.pol);
+    const mD = { cores: mgmtCores(s1, m.vcpu), vcpu: m.vcpu, ram: m.ram, vram: 0, vsan: dl ? 0 : m.stor };
+    const c1Min = wldEnv ? Math.max(storMinOf(cs.B, s1), m.edges.pairs > 0 ? 2 : 0) : c1MinOf(cs.B, s1, ownerOf(s, k));
     const sel = (s.tierOn && s.tierSel && s.tierSel[String(k)]) || [], stSel = (stS && s.stSel && s.stSel[String(k)]) || [];
     const clusters = list.map((T, i) => {
-      const n = i + 1, here = stS && (n === 1 || stSel.includes(n)), tier = sel.includes(n);
+      const n = i + 1, here = stS && (n === 1 || stSel.includes(n));
+      const at = polAt(s, k, n), Pn = at ? { ...P, pol: at.pol } : P, sc = sWith(s, at && at.pol), { g: gN, per } = perOf(sc);
+      const tier = sel.includes(n) && !polTierOff(Pn);
       const hh = hostAt(s, k, n, h), csN = stS ? cfgOf(hh).osa : cfgOf(hh).esa;   // this cluster's host type (Advanced)
-      const ctx = ctxOf(P, csN, tier, stS, s, here);
+      const ctx = ctxOf(Pn, csN, tier, stS, s, here);
       const c1 = n === 1, work = !c1 || wldEnv || s.mgmtCluster !== "dedicated";
-      const floor = c1 ? c1Min : minHostsFor(P, csN, false, c1Min, stS, ctx.stretched, s);
+      const floor = c1 ? c1Min : minHostsFor(P, csN, false, c1Min, stS, ctx.stretched, sc);
       const base = c1 ? mD : ZERO_D, e = extShareAt(s, cfg, csN, k, n), sv = extSvcAt(s, k, n, c1 && !wldEnv && !!hh.diskless);
-      const vms = work ? fit(per(tier, ALL, ctx.adj, e), base, ctx, floor, T) : 0;
-      const by = Object.fromEntries(Object.entries(PARTS).map(([r, part]) => [r, work ? fit(per(tier, part, ctx.adj, e), base, ctx, floor, T) : 0]));
+      const vms = work ? fit(per(tier, ALL, ctx.adj, e), base, ctx, floor, T, sc) : 0;
+      const by = Object.fromEntries(Object.entries(PARTS).map(([r, part]) => [r, work ? fit(per(tier, part, ctx.adj, e), base, ctx, floor, T, sc) : 0]));
       const x = isFinite(vms) ? vms : 0;
-      const c = sizeCluster(addD(base, scale(per(tier, ALL, ctx.adj, e), x)), ctx, s, Math.max(floor, T));
-      const extTiB = x * storG * g / 1024 * e + (c1 && csN.B.host.diskless ? m.stor : 0);
-      return { ext: e, extSvc: e > 0 ? sv.svc : "", extProto: e > 0 ? sv.proto : "", extTiB, ...(hh !== h ? { hostId: hh.id } : {}), role: c1 ? (work ? "shared" : "mgmt") : "work", pool: "", share: 0, groups: [], vms: x, by, set: T, okSize: T >= floor && T <= s.maxCluster && (!ctx.stretched || T % 2 === 0), floor, ...c };
+      const c = sizeCluster(addD(base, scale(per(tier, ALL, ctx.adj, e), x)), ctx, sc, Math.max(floor, T));
+      const extTiB = x * storG * gN / 1024 * e + (c1 && csN.B.host.diskless ? m.stor : 0);
+      const pol = at ? { policy: polRec(at.pol, at.from), eff: coreEff(sc), ...(sel.includes(n) && !tier ? { tierOff: true } : {}) } : {};
+      return { ext: e, extSvc: e > 0 ? sv.svc : "", extProto: e > 0 ? sv.proto : "", extTiB, ...(hh !== h ? { hostId: hh.id } : {}), role: c1 ? (work ? "shared" : "mgmt") : "work", pool: "", share: 0, groups: [], vms: x, by, set: T, okSize: T >= floor && T <= s.maxCluster && (!ctx.stretched || T % 2 === 0), floor, ...pol, ...c };
     });
     const total = clusters.reduce((q, c) => q + c.total, 0);
     return { clusters, total, appliance, mgmt: m, stretched: stS, arch: cs.B.arch, vms: clusters.reduce((q, c) => q + c.vms, 0), cidr: cidrFor(total, stS),
@@ -1771,6 +1846,7 @@ function hostCapacity(s, opts = {}) {
   let sddcs = planAll();
   for (let pass = 0; pass < 6; pass++) { const hint = fleetHint(s, sddcs); if (hintKey(hint) === hintKey(s._fleet)) break; s = { ...s, _fleet: hint }; sddcs = planAll(); }
   advMark(s, sddcs); fleetMark(s, sddcs);
+  sddcs.forEach((x, i) => { const at = polAt(s, i + 1, null); if (at) x.policy = polRec(at.pol, at.from); });
   const all = sddcs.flatMap(x => x.clusters);
   for (const [i, x] of sddcs.entries()) x.clusters.forEach((c, j) => {
     if (!c.okSize) issues.push({ sddc: i + 1, cl: j + 1, set: c.set, floor: c.floor, stretched: c.stretched });
@@ -1788,7 +1864,7 @@ function hostCapacity(s, opts = {}) {
     issues, tooBig, stAny: sddcs.some(x => x.stretched), fsxTiB: sddcs.reduce((q, x) => q + x.fsx, 0), extBy: extByOf(sddcs),
     vsanDemand: sddcs.reduce((q, x) => q + x.vsanDemand, 0), vsanUsable: sddcs.reduce((q, x) => q + x.vsanUsableTiB, 0) };
   advSum(s, sddcs, h, res);
-  res.adv = advNotes(res, s);
+  res.adv = [...advNotes(res, s), ...policyNotes(res, s)];
   return res;
 }
 
@@ -1867,7 +1943,21 @@ function warnings(r, s, groups) { NAMES_S = s;
   const maxH = Math.max(...r.sddcs.map(x => x.total));
   if (maxH > 5 || r.n > 3) w.push({ lvl: "info", t: `EVS service quotas: the defaults are 5 hosts per environment and 3 environments per account in each Region. Request ${maxH} hosts per environment${r.n > 3 ? ` and ${r.n} environments` : ""}, and enough EC2 On-Demand vCPU quota for the hosts (${fmtN(r.hosts * r.host.threads)} vCPU).` });
   w.push({ lvl: "info", t: "Confirm the host type is offered in the target Region (aws evs get-versions) and reserve EC2 capacity for the host count." });
-  for (const q of [...fleetWarnings(r, s), ...storageWarnings(r, s)]) { if (q.lvl === "crit") w.unshift(q); else w.push(q); }
+  for (const q of [...fleetWarnings(r, s), ...storageWarnings(r, s), ...policyNotes(r, s)]) { if (q.lvl === "crit") w.unshift(q); else w.push(q); }
+  return w;
+}
+// Sizing policies by fleet, domain and cluster: which clusters use which, and where a policy can't be met (both sizing modes)
+function policyNotes(r, s) { NAMES_S = s;
+  const w = [], sd = r.sddcs || [], hostMode = r.mode === "hosts", glob = s.policyName || "the Sizing policy card's";
+  const used = new Map();
+  sd.forEach((x, i) => x.clusters.forEach((c, j) => { const nm = CN(i + 1, j + 1);
+    if (c.policy) { const u = used.get(c.policy.name) || used.set(c.policy.name, []).get(c.policy.name); u.push(nm); }
+    if (c.protBelow) w.push({ lvl: "warn", t: `${nm}: Below policy. The ${c.policy ? c.policy.name : glob} policy asks for ${c.protBelow}, which needs ${c.protNeeds} or more hosts; with ${c.total} it uses ${c.prot}. Add hosts to meet the policy, or record the lower protection as a design decision.` });
+    if (c.tierOff) w.push({ lvl: "info", t: `${nm} is picked for memory tiering, but memory tiering is off in the ${c.policy.name} policy, so it isn't tiered.` });
+    if (c.policy && c.policy.n0 && Number(s.haSpare) > 0)
+      w.push({ lvl: "warn", t: `${nm}: the ${c.policy.name} policy has no spare host (N+0), so a host failure leaves vSphere HA nowhere to restart its VMs.` });
+  }));
+  if (used.size) w.push({ lvl: "info", t: `Sizing policies: ${[...used].map(([n, cl]) => `${n} on ${cl.join(", ")}`).join("; ")}. ${hostMode ? "Every other cluster" : "Every other cluster, and workload placed automatically (no Place in),"} uses the global ${glob} policy.` });
   return w;
 }
 // The fleet design in words: what each environment is
@@ -2332,6 +2422,54 @@ const POLBAR = window.VC_POLICIES ? VC_POLICIES.mount({ tool: "evs", el: $("polb
   apply: (v) => { if (v) for (const k of POL_KEYS) if (k in v) S[k] = v[k]; S.tierOn = S.policyTier === "on" ? true : S.policyTier === "off" ? false : S.tierOn; refreshForm(); recalc(); },
   download: (n, t) => saveFile(n, t, "application/json", { set textContent(x) {} }) }) : null;
 window.__POLBAR = POLBAR;
+// ---- Policies by fleet, domain and cluster (roadmap step 3, part 2) ----
+// An assignment stores the policy's full values ({ id, name, ver, tier, values }), so the design sizes the same in any browser and a
+// later change to a built-in or to the library never moves it. "Inherit" (no assignment) takes the next level up: cluster, domain,
+// fleet, then the global values on the Sizing policy card.
+function polList() { return window.VC_POLICIES ? [...VC_POLICIES.builtins("evs", Object.fromEntries(POL_KEYS.map(k => [k, DEFAULTS[k]])), POL_KEYS), ...VC_POLICIES.load().map(p => ({ ...p, builtin: false }))] : []; }
+const polAssign = (p) => ({ id: p.id, name: p.name, ver: p.builtin ? p.version : 0, tier: p.tierMode || "allowed", values: { ...p.values } });
+function polGlobalName() { const c = POLBAR && POLBAR.current(); return c ? (POLBAR.edited() ? `${c.name}, edited` : c.name) : "custom values"; }
+// what a cluster (of environment k), a domain (k) or a fleet (k null) inherits: { name, from }
+function polInherit(k, level) {
+  const at = level === "cluster" ? polAt(S, k, null) : level === "domain" ? polAt({ ...S, policyEnv: {} }, k, null) : null;
+  return at ? { name: at.pol.name, from: at.from } : { name: polGlobalName(), from: "global" };
+}
+const polLabel = (q) => `${q.name}, ${q.from === "global" ? "global" : POL_FROM[q.from]}`;
+function polSelect(attr, cur, inherit, label) {
+  const list = polList(), c = polVal(cur), inList = c && list.some(p => p.id === c.id);
+  const opt = (p) => `<option value="${esc(p.id)}" ${c && c.id === p.id ? "selected" : ""}>${esc(p.name)}</option>`;
+  return `<select ${attr} class="polsel${c ? " ovr" : ""}" aria-label="${esc(label)}"><option value="" ${c ? "" : "selected"}>Inherit (${esc(polLabel(inherit))})</option>${c && !inList ? `<option value="${esc(c.id)}" selected>${esc(c.name)} (saved in this design)</option>` : ""}<optgroup label="Built-in">${list.filter(p => p.builtin).map(opt).join("")}</optgroup>${list.some(p => !p.builtin) ? `<optgroup label="Your policies">${list.filter(p => !p.builtin).map(opt).join("")}</optgroup>` : ""}</select>`;
+}
+// a saved assignment as loaded: a full one is cleaned; an id alone (never written by this page) is looked up
+function polIn(v) {
+  if (typeof v === "string" && v) { const p = polList().find(q => q.id === v); return p ? polAssign(p) : null; }
+  const c = v && typeof v === "object" && window.VC_POLICIES ? VC_POLICIES.clean({ name: v.name, values: v.values, tierMode: v.tier }) : null;
+  return c ? { id: typeof v.id === "string" && v.id ? v.id.slice(0, 60) : c.id, name: c.name, ver: +v.ver > 0 ? Math.round(+v.ver) : 0, tier: c.tierMode, values: c.values } : null;
+}
+// a policy select changed: data-polfleet="<fleet>", data-poldom="<env>" or data-polcl="<env>:<cluster number | g:group>"
+function polChange(t) {
+  const a = t.dataset; if (a.polfleet === undefined && a.poldom === undefined && a.polcl === undefined) return false;
+  const p = t.value ? polList().find(q => q.id === t.value) : null;
+  if (t.value && !p) return false;   // the assignment saved in the design, chosen again: nothing changes
+  if (a.polcl !== undefined) {
+    const i = a.polcl.indexOf(":"), k = a.polcl.slice(0, i), c = a.polcl.slice(i + 1), m = JSON.parse(JSON.stringify(S.policyCl || {})), e = m[k] || (m[k] = {});
+    if (p) e[c] = polAssign(p); else delete e[c]; if (!Object.keys(e).length) delete m[k]; S.policyCl = m; return true;
+  }
+  const map = a.poldom !== undefined ? "policyEnv" : "policyFleet", key = a.poldom !== undefined ? a.poldom : a.polfleet, m = { ...(S[map] || {}) };
+  if (p) m[key] = polAssign(p); else delete m[key]; S[map] = m; return true;
+}
+// a design's assigned policies: where each applies and its main values (report and Excel)
+function polSummary(r) {
+  const by = new Map(), add = (p, where) => { const k = polKey(p); if (!by.has(k)) by.set(k, { p, where: [] }); by.get(k).where.push(where); };
+  for (const [f, p] of Object.entries(S.policyFleet || {})) if (polVal(p)) add(p, `${fleetLabel(S, +f)} (fleet)`);
+  for (const [k, p] of Object.entries(S.policyEnv || {})) if (polVal(p) && (!r || r.sddcs[+k - 1])) add(p, `${EN(+k)} (domain)`);
+  for (const [k, m] of Object.entries(S.policyCl || {})) for (const [c, p] of Object.entries(m || {})) if (polVal(p) && (!r || r.sddcs[+k - 1]))
+    add(p, /^g:/.test(c) ? `${c.slice(2)}'s own clusters in ${EN(+k)} (cluster)` : `${CN(+k, +c)} (cluster)`);
+  return [...by.values()].map(({ p, where }) => { const v = { ...DEFAULTS, ...p.values };
+    return { name: p.name, where: where.join("; "), cpu: `${v.cpuRatio}:1${+v.cpuUtil < 100 ? ` at ${v.cpuUtil}% use` : ""}${+v.htWeight ? `, ${v.htWeight}% hyper-threading` : ""}${+v.cpuHeadroom ? `, ${v.cpuHeadroom}% headroom` : ""}`,
+      mem: `${v.ramRatio}:1, ${v.memFill}% fill${+v.memReserve ? `, ${v.memReserve}% reserve` : ""}`, ha: `N+${v.haSpare}`, vsan: { auto: "Auto", raid1: "RAID-1", raid5: "RAID-5", raid6: "RAID-6" }[v.protection] || v.protection,
+      tier: { off: "off", allowed: "allowed", on: "on" }[p.tier] || "allowed", growth: `${v.growth || 0}%` }; });
+}
 // an older design without a policy: the built-in its values match, if any
 function policyDetect() {
   if (!window.VC_POLICIES || S.policyId) return;
@@ -3024,19 +3162,22 @@ function renderAzSel(r) {
   const el = $("azsel"), hb = S.sizeBy === "hosts";
   if (!hb && (!r || !r.sddcs)) { el.innerHTML = `<p class="hint" style="margin:6px 0 0">Add a workload to see its fleets, domains and clusters here.</p>`; return; }
   const L = hb ? hbLayout() : null, n = hb ? L.length : r.sddcs.length;
-  const kept = [...new Set([S.azSel, S.sddcRegion, S.hostSel, S.envRole, S.envEdges, S.envName].flatMap(o => Object.keys(o || {}).map(Number)))].filter(k => k > n).sort((a, b) => a - b);
+  const kept = [...new Set([S.azSel, S.sddcRegion, S.hostSel, S.envRole, S.envEdges, S.envName, S.policyEnv, S.policyCl].flatMap(o => Object.keys(o || {}).map(Number)))].filter(k => k > n).sort((a, b) => a - b);
   const budget = { n: 24 }, h0 = hostById(S.hostType), max = envMax(S);
   const envHosts = (k) => hb ? (L[k - 1] || []).reduce((a, v) => a + (+v || 0), 0) : ((r.sddcs[k - 1] || {}).total || 0);
   const envBlock = (k) => {
     const x = r && r.sddcs ? r.sddcs[k - 1] : null, reg = (S.sddcRegion || {})[String(k)] || "", nm = nameAt(k), own = (S.envName || {})[String(k)] || "";
     const na = x ? x.clusters.length : hb ? (L[k - 1] || []).length : 0;
     const info = x ? `${nf(x.total)} hosts · ${na} cluster${na === 1 ? "" : "s"}${hb ? ` · ${nf(x.vms)} VMs` : ""}` : hb ? `${nf(envHosts(k))} hosts` : "";
-    const pol = `Sizing policy: ${esc(((S.policyEnv || {})[String(k)]) || ((S.policyFleet || {})[String(nm.fleet)]) || "global (Sizing policy card)")}`;
+    // the domain's sizing policy: what it sizes (host-based: every cluster here; workload-based: workload placed here and Cluster-1)
+    const dpol = polVal((S.policyEnv || {})[String(k)]), din = polInherit(k, "domain"), eff = dpol ? { name: dpol.name, from: "domain" } : din;
+    const pol = `Sizing policy: ${esc(polLabel(eff))}${eff.from !== "global" && !hb ? " (workload placed here; workload placed automatically keeps the global policy)" : ""}`;
     const dh = defaultHostAt(S, k, h0), roleV = (S.envRole || {})[String(k)] || "";
     const dn = { wld: "workload domain", instance: "additional instance", fleet: "new fleet" }[S.envRoleDefault] || "workload domain";
     const head = `<div class="tsel envh"><div class="nm"><span class="row" style="gap:6px;align-items:baseline"><b>${esc(nm.fleetName)} ·</b><input type="text" class="ename${own ? " ovr" : ""}" data-ename="${k}" value="${esc(own)}" placeholder="${esc(nm.auto)}" maxlength="40" aria-label="${esc(nm.full)} name"><span class="tag">EVS environment ${k} · VPC ${k}</span></span><span>${info}${info ? " · " : ""}${pol}</span></div>
       <div class="row" style="gap:8px">
       <select data-reg="${k}" class="${reg ? "ovr" : ""}" aria-label="${esc(nm.full)} region">${regionOpts(reg)}</select>
+      <label class="hint row" style="gap:6px;align-items:center">Sizing policy ${polSelect(`data-poldom="${k}"`, dpol, din, `${nm.full} sizing policy`)}</label>
       ${k > 1 ? `<select data-role="${k}" class="${roleV ? "ovr" : ""}" aria-label="${esc(nm.full)} role"><option value="" ${!roleV ? "selected" : ""}>Default (${dn})</option><option value="wld" ${roleV === "wld" ? "selected" : ""}>Workload domain</option><option value="instance" ${roleV === "instance" ? "selected" : ""}>Additional instance</option><option value="fleet" ${roleV === "fleet" ? "selected" : ""}>New fleet</option></select>` : ""}
       ${(() => { const o = (S.envEdges || {})[String(k)] || {};
         return `<label class="hint">Edge pairs <input type="number" data-epairs="${k}" class="sth${o.pairs !== undefined && o.pairs !== "" ? " ovr" : ""}" min="0" max="10" step="1" value="${o.pairs !== undefined ? o.pairs : ""}" placeholder="${nf(+S.edgePairs || 0)}" style="width:52px" aria-label="${esc(nm.full)} NSX Edge pairs"></label>
@@ -3056,6 +3197,7 @@ function renderAzSel(r) {
       ...(full.length ? [`${full.map(k => esc(nameAt(k).name)).join(", ")} ${full.length > 1 ? "are" : "is"} at ${max} hosts, the EVS maximum: no room to grow. Add a workload domain to leave headroom.`] : [])];
     return `<details class="fleetb" open data-fleet="${f}"><summary><b>${esc(fleetLabel(S, f))}</b> <span class="hint">· ${nf(tot)} hosts · ${ks.length} EVS environment${ks.length === 1 ? "" : "s"}${ks.length > 1 ? ` · ${sizes.map(v => nf(v)).join(" / ")}` : ""}</span></summary>
       <div class="row fleetctl" style="gap:12px;align-items:end"><label class="f">Fleet name<input type="text" data-fname="${f}" value="${esc(((S.fleetName || {})[String(f)]) || "")}" placeholder="Fleet ${f}" maxlength="40" style="width:14em"></label>
+      <label class="f">Sizing policy${polSelect(`data-polfleet="${f}"`, (S.policyFleet || {})[String(f)], polInherit(null, "fleet"), `${fleetLabel(S, f)} sizing policy`)}</label>
       ${hb ? `<label class="f">Hosts in fleet ${f}<input type="number" min="1" max="2048" step="1" data-fhosts="${f}" value="${tot || ""}" placeholder="8" style="width:90px"></label>
         <label class="f">Split<select data-fsplit="${f}"><option value="fill" ${split === "fill" ? "selected" : ""}>Fill to ${max}</option><option value="even" ${split === "even" ? "selected" : ""}>Even</option></select></label></div>` : ""}
       ${ks.map(envBlock).join("")}
@@ -3151,13 +3293,23 @@ function advClusters(r, k, x, budget, dh) {
     return `<span class="row excell" style="gap:4px"><input type="number" class="sth${+o.pct > 0 ? " ovr" : ""}" data-expct="${k}:${c}" min="0" max="100" step="5" placeholder="0%" value="${+o.pct > 0 ? +o.pct : ""}" style="width:56px" aria-label="${EN(k)} Cluster-${c} share on external storage (%)">
       <select data-exsvc="${k}:${c}" class="${sv ? "ovr" : ""}" aria-label="${EN(k)} Cluster-${c} external storage service" style="min-width:0"><option value="">${esc(EXT_SVC[S.extSvc] ? EXT_SVC[S.extSvc].short : "NetApp")}</option>${Object.entries(EXT_SVC).filter(([id]) => id !== S.extSvc).map(([id, v]) => `<option value="${id}" ${sv === id ? "selected" : ""}>${esc(v.short)}</option>`).join("")}</select>
       ${pr.length > 1 ? `<select data-exproto="${k}:${c}" class="${o.proto ? "ovr" : ""}" aria-label="${EN(k)} Cluster-${c} protocol" style="min-width:0"><option value="">${EXT_PROTO[pr.includes(S.extProto) ? S.extProto : pr[0]].replace(" (VMFS)", "")}</option>${pr.map(q => `<option value="${q}" ${o.proto === q ? "selected" : ""}>${EXT_PROTO[q].replace(" (VMFS)", "")}</option>`).join("")}</select>` : ""}</span>`; };
-  return `<div class="strun advl${exC ? " advx" : ""}"><div class="advh"><span>Cluster</span><span>Host type</span>${exC ? "<span>External storage</span>" : ""}<span>Hosts</span></div>` + nums.map(c => {
+  // a cluster's sizing policy: host-based, every cluster; workload-based, Cluster-1 and a group's own clusters (keyed by the group, as
+  // the planner numbers clusters); other clusters show theirs (their domain's for workload placed there, else the global)
+  const pcl = (S.policyCl || {})[String(k)] || {};
+  const polCell = (c, cl) => {
+    const key = hb || c === 1 ? String(c) : cl && cl.own ? "g:" + cl.own : "";
+    if (key) return polSelect(`data-polcl="${k}:${esc(key)}"`, pcl[key], polInherit(k, "cluster"), `${CN(k, c)} sizing policy`);
+    if (!cl) return "<span></span>";
+    return `<span class="hint">${cl.policy ? esc(polLabel(cl.policy)) : cl.share > 1e-9 && !cl.pin ? `${esc(polGlobalName())}, global (placed automatically)` : `${esc(polGlobalName())}, global`}</span>`;
+  };
+  return `<div class="strun advl${exC ? " advx" : ""}"><div class="advh"><span>Cluster</span><span>Host type</span><span>Sizing policy</span>${exC ? "<span>External storage</span>" : ""}<span>Hosts</span></div>` + nums.map(c => {
     const cl = x.clusters[c - 1];
-    if (!cl) return `<div class="advr"><span><b>${CN(k, c)}</b><br><span class="hint" style="color:var(--warn)">not in the current plan</span></span>${hostSel(c)}${exC ? "<span></span>" : ""}<button type="button" class="link" data-stclr="${k}:${c}">Clear</button></div>`;
+    if (!cl) return `<div class="advr"><span><b>${CN(k, c)}</b><br><span class="hint" style="color:var(--warn)">not in the current plan</span></span>${hostSel(c)}${polCell(c, null)}${exC ? "<span></span>" : ""}<button type="button" class="link" data-stclr="${k}:${c}">Clear</button></div>`;
     const c1 = c === 1, on = c1 && x.stretched || cl.stretched, pick = sel.includes(c);
     const what = hb ? `${nf(cl.vms)} VMs` : c1 ? (x.appliance === "wld" ? "workloads + NSX Edges" : cl.role === "mgmt" ? "management" : "management + workloads") : esc(cl.groups.join(", ") || "workload");
     const sz = `${nf(cl.total)} hosts${cl.stretched ? ` (${nf(cl.total / 2)} | ${nf(cl.total / 2)})` : ""}${cl.setHosts ? (cl.total > cl.setHosts ? `, set ${cl.setHosts}, needs ${cl.total}` : ", set") : ""} · ${cl.atMin ? "minimum" : (cl.limiter === "RAM" ? "memory" : cl.limiter === "VMs" ? "VMs per host" : (cl.limiter || "").toLowerCase())}`;
-    return `<div class="advr"><span><b>${CN(k, c)}</b> · ${sz}<br><span class="hint">${what}</span></span>${hostSel(c)}${extCell(c)}${hb ? `<span class="hint">${nf(cl.set)} (layout)</span>` : sgField(c)}</div>`;
+    const below = cl.protBelow ? `<br><span class="pill warn" title="The policy asks for ${esc(cl.protBelow)}, which needs ${cl.protNeeds} or more hosts">Below policy: ${esc(cl.prot)}</span>` : "";
+    return `<div class="advr"><span><b>${CN(k, c)}</b> · ${sz}<br><span class="hint">${what}</span>${below}</span>${hostSel(c)}${polCell(c, cl)}${extCell(c)}${hb ? `<span class="hint">${nf(cl.set)} (layout)</span>` : sgField(c)}</div>`;
   }).join("") + `</div>`;
 }
 // Stretched clusters, picked per environment from the clusters this sizing builds. Cluster-1 is always stretched in a stretched environment.
@@ -3215,6 +3367,7 @@ function stretchPicks(r, k, x, budget) {
 }
 $("azsel").addEventListener("change", e => {
   if (fleetChange(e.target)) { hbMsg = hbMsg || ""; refreshForm(); recalc(); return; }
+  if (polChange(e.target)) { refreshForm(); recalc(); return; }
   const hs = e.target.closest("[data-hsel]");
   if (hs) { const [k, c] = hs.dataset.hsel.split(":"); const t = JSON.parse(JSON.stringify(S.hostSel || {})); if (hs.value) (t[k] || (t[k] = {}))[c] = hs.value; else if (t[k]) { delete t[k][c]; if (!Object.keys(t[k]).length) delete t[k]; } S.hostSel = t; recalc(); return; }
   const xp = e.target.closest("[data-expct]"), xs = e.target.closest("[data-exsvc]"), xr = e.target.closest("[data-exproto]");
@@ -3244,7 +3397,7 @@ $("azsel").addEventListener("click", e => {
   { const b = e.target.closest("button"); if (b && fleetAction(b)) { refreshForm(); recalc(); return; } }
   if (e.target.closest("[data-advreset]")) { const was = !!S.stOn; S.stOn = false; S.azSel = {}; S.stSel = {}; S.stHosts = {}; S.sgHosts = {}; S.hostSel = {}; S.sddcRegion = {}; S.envRole = {}; S.envEdges = {}; if (was) renderGroups(); recalc(); return; }
   const z = e.target.closest("[data-azclear]");
-  if (z) { const k = z.dataset.azclear; for (const f of ["azSel", "sddcRegion", "hostSel", "stSel", "stHosts", "sgHosts"]) { const t = { ...(S[f] || {}) }; delete t[k]; S[f] = t; } recalc(); return; }
+  if (z) { const k = z.dataset.azclear; for (const f of ["azSel", "sddcRegion", "hostSel", "stSel", "stHosts", "sgHosts", "policyEnv", "policyCl"]) { const t = { ...(S[f] || {}) }; delete t[k]; S[f] = t; } recalc(); return; }
   const x = e.target.closest("[data-stclr]");
   if (x) { const [k, c] = x.dataset.stclr.split(":").map(Number); setPick(k, c, false); const t = JSON.parse(JSON.stringify(S.hostSel || {})); if (t[k]) { delete t[k][c]; if (!Object.keys(t[k]).length) delete t[k]; } S.hostSel = t; setSgHosts(k, c, 0); recalc(); return; }
 });
@@ -3474,7 +3627,8 @@ function designData(r) {
     names: names.map(q => ({ full: q.full, name: q.name, pre: q.pre })),
     domains: r.sddcs.map((x, i) => { const ap = domainApps(r, i), e = (x.mgmt && x.mgmt.edges) || { pairs: 0, size: "large" };
       return { k: i + 1, vpc: `VPC ${i + 1}`, fleet: x.fleet || 1, fleetName: names[i].fleetName, name: names[i].full, role: x.appliance === "wld" ? "wld" : x.appliance, owner: x.owner, profile: x.mgmt && x.mgmt.profile, vc: ap.vc, nsx: ap.nsx + (ap.where ? ` (${ap.where})` : ""),
-        hosts: x.total, clusters: x.clusters.length, edges: e.pairs ? `${e.pairs} × ${EDGE_NAME[e.size]}` : "none", region: sddcRegName(x) }; }),
+        hosts: x.total, clusters: x.clusters.length, edges: e.pairs ? `${e.pairs} × ${EDGE_NAME[e.size]}` : "none", region: sddcRegName(x), policy: domPolicyText(r, i) }; }),
+    policies: polSummary(r), globalPolicy: polGlobalName(), hostMode: r.mode === "hosts",
     mgmt: r.sddcs.map((x, i) => ({ k: i + 1, label: envRole(x), items: ((x.mgmt && x.mgmt.items) || []).map(q => ({ name: q.name, vcpu: q.vcpu, ram: q.ram, disk: q.disk !== undefined ? q.disk : Math.round(q.stor * 1024) })) })).filter(m => m.items.length),
     ext: (r.extBy || []).map(q => ({ label: extLabel(q), tib: q.tib, clusters: q.clusters.map(c => { const [e, k] = c.split("."); return `${names[+e - 1].pre}-cl${String(k).padStart(2, "0")}`; }) })),
     vlans: VLANS.map(v => ({ name: vlanName(v), use: vlanUse(v), mtu: mtuOf(v) })),
@@ -3485,11 +3639,22 @@ function designData(r) {
     netChecks: [],   // network checks are in the report's checks
   };
 }
+// a domain's sizing policy in words: its own or inherited one, and clusters here on another (report and Excel)
+function domPolicyText(r, i) {
+  const x = r.sddcs[i], own = x.policy ? polLabel(x.policy) : `${polGlobalName()}, global`;
+  const cl = x.clusters.map((c, j) => c.policy && c.policy.from === "cluster" ? `${CN(i + 1, j + 1)}: ${c.policy.name}` : "").filter(Boolean);
+  return own + (x.policy && r.mode !== "hosts" ? " (workload placed here)" : "") + (cl.length ? `; ${cl.join(", ")}` : "");
+}
+// a cluster's sizing policy in words, and its vSAN policy with a "below policy" note
+const clPolicyText = (c) => c.policy ? polLabel(c.policy) : `${polGlobalName()}, global`;
+const clProtText = (c) => c.prot + (c.protBelow ? ` (below policy: ${c.protBelow} needs ${c.protNeeds}+ hosts)` : "");
 // Excel: the fleet design (domains and every management appliance) and the EVS network (VLAN subnets per environment)
 function designSheets(wb, r) {
   const d = designData(r);
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Fleet", "Domain (EVS environment)", "VPC", "Role", "Profile", "vCenter", "NSX Manager", "Hosts", "Clusters", "NSX Edges", "Region"],
-    ...d.domains.map(x => [x.fleetName, x.name, x.vpc, x.role === "wld" ? `workload domain of ${EN(x.owner)}` : x.role === "first" ? "fleet and instance management" : "additional instance", x.profile || "", x.vc, x.nsx, x.hosts, x.clusters, x.edges, x.region]),
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Fleet", "Domain (EVS environment)", "VPC", "Role", "Profile", "vCenter", "NSX Manager", "Hosts", "Clusters", "NSX Edges", "Region", "Sizing policy"],
+    ...d.domains.map(x => [x.fleetName, x.name, x.vpc, x.role === "wld" ? `workload domain of ${EN(x.owner)}` : x.role === "first" ? "fleet and instance management" : "additional instance", x.profile || "", x.vc, x.nsx, x.hosts, x.clusters, x.edges, x.region, x.policy]),
+    ...(d.policies.length ? [[], ["Sizing policy", "Applied to", "CPU", "Memory", "HA", "vSAN ESA", "Memory tiering", "Growth"], ...d.policies.map(q => [q.name, q.where, q.cpu, q.mem, q.ha, q.vsan, q.tier, q.growth]),
+      ["", `Everything else${d.hostMode ? "" : ", and workload placed automatically,"} uses the global ${d.globalPolicy} policy.`]] : []),
     [], ["Domain", "Runs in Cluster-1", "Component", "vCPU", "RAM GB", "Disk GB"],
     ...d.mgmt.flatMap(m => m.items.map(i => [EN(m.k), m.label, i.name, i.vcpu, i.ram, i.disk]))]), "Fleet design");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Domain", "VLAN subnet", "Carries", "MTU", "IPs needed", "Fits in", "AWS recommends"],
@@ -3749,11 +3914,11 @@ async function exportHostXlsx(r, msg) {
     ["Host type", r.host.id + (r.host.future ? " (not yet offered on EVS: estimate)" : "")], ["VMs that fit today (before growth)", r.vmsToday !== null ? r.vmsToday : r.vms], ["Growth over the term %", S.growth], ["Hosts", r.hosts], ["Environments", r.n], ["After management and overheads", hostDeducted(r)], ["Clusters", r.clusters], ["Physical cores", r.cores], ["Sizing assumptions", assumptionSet()],
     ["VCF deployment profile", S.profile], ["VCF licensed cores", r.licCores || 0],
     ["VCF fleet design", fleetCounts(r).text], ["External storage TiB", +r.fsxTiB.toFixed(1)], ...(r.extBy || []).map(q => ["  " + extLabel(q), +q.tib.toFixed(1)]), [], ["Checks", ""], ...hostNotes(r).map(n => ["", n])]), "Summary");
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Domain", "Region", "VCF management", "Cluster", "Host type", "Hosts", "VMs", "CPU %", "RAM %", "vSAN %", "Limited by", "VMs CPU allows", "VMs RAM allows", "VMs storage allows", "vSAN usable TiB", "vSAN policy", "External storage", "External TiB"],
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Domain", "Region", "VCF management", "Cluster", "Host type", "Hosts", "VMs", "CPU %", "RAM %", "vSAN %", "Limited by", "VMs CPU allows", "VMs RAM allows", "VMs storage allows", "vSAN usable TiB", "vSAN policy", "External storage", "External TiB", "Sizing policy"],
     ...r.sddcs.flatMap((x, ii) => x.clusters.map((c, ci) => [EN(ii + 1), ci === 0 ? sddcRegName(x) : "", ci === 0 ? envRole(x) : "", `${domainNames(r)[ii].pre}-cl${String(ci + 1).padStart(2, "0")}` + (ci === 0 ? (c.role === "mgmt" ? " (management only)" : x.appliance === "wld" ? " (workloads + Edges)" : " (management + workloads)") : ""), c.hostId || r.host.id,
       c.total, c.vms,
-      +(c.d.cores / (c.total * c.hostCores * coreEff(S)) * 100).toFixed(1), +(c.d.ram / (c.total * c.effRamGiB) * 100).toFixed(1), c.vsanUsable ? +(c.d.vsan / c.vsanUsable * 100).toFixed(1) : "",
-      c.role === "mgmt" ? "" : LIM[Object.entries(c.by).sort((p, q) => p[1] - q[1])[0][0]], fin(c.by.cpu), fin(c.by.ram), fin(c.by.stor), +c.vsanUsable.toFixed(1), c.prot, c.ext > 0 ? extLabel({ svc: c.extSvc, proto: c.extProto }) : "", +(c.extTiB || 0).toFixed(1)]))]), "Environments & clusters");
+      +(c.d.cores / (c.total * c.hostCores * (c.eff || coreEff(S))) * 100).toFixed(1), +(c.d.ram / (c.total * c.effRamGiB) * 100).toFixed(1), c.vsanUsable ? +(c.d.vsan / c.vsanUsable * 100).toFixed(1) : "",
+      c.role === "mgmt" ? "" : LIM[Object.entries(c.by).sort((p, q) => p[1] - q[1])[0][0]], fin(c.by.cpu), fin(c.by.ram), fin(c.by.stor), +c.vsanUsable.toFixed(1), clProtText(c), c.ext > 0 ? extLabel({ svc: c.extSvc, proto: c.extProto }) : "", +(c.extTiB || 0).toFixed(1), clPolicyText(c)]))]), "Environments & clusters");
   designSheets(wb, r);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Setting", "Value"], ...Object.entries(S).filter(([k]) => !["customer", "region", "notes"].includes(k)).map(([k, v]) => [k, typeof v === "object" ? JSON.stringify(v) : v]),
     [], ["Settings (paste into Load settings)", settingsJSON()]]), "Inputs");
@@ -3781,8 +3946,8 @@ async function exportXlsx() {
     crow.push([xnames[ii].fleetName, xnames[ii].full, ci === 0 ? sddcRegName(x) : "", c.hostId || r.host.id, ci === 0 ? envRole(x) : "", `${xnames[ii].pre}-cl${String(ci + 1).padStart(2, "0")}` + (c.setHosts ? " (set hosts)" : "") + "" + (c.role === "mgmt" ? " (management only)" : c.role === "shared" ? " (management + workloads)" : "") + (c.dr ? " (DR replica)" : ""), c.total,
       c.total * c.hostCores, c.total * (hostById(c.hostId) || r.host).ramGiB, c.tier ? "yes (VCF 9.x)" : "no", Math.round(c.total * tg), +c.vsanUsable.toFixed(1), Math.round(c.d.vcpu), Math.round(c.d.ram), +c.d.vsan.toFixed(1),
       +(c.d.vcpu / (c.total * c.hostCores)).toFixed(2), +(c.d.ram / (c.total * c.effRamGiB) * 100).toFixed(1), c.vsanUsable ? +(c.d.vsan / c.vsanUsable * 100).toFixed(1) : "",
-      c.atMin ? "Minimum (" + c.floor + ")" : c.limiter, c.prot, c.ext > 0 ? extLabel({ svc: c.extSvc, proto: c.extProto }) : "", c.ext > 0 ? Math.round(c.ext * 100) : 0, +(c.extTiB || 0).toFixed(1), c.groups.join(", ")]); }); });
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Fleet", "Domain", "Region", "Host type", "VCF management", "Cluster", "Hosts", "Cores", "DRAM GiB", "Memory tiering", "Memory tier GiB", "vSAN usable TiB", "Demand vCPU", "Demand RAM GiB", "Demand vSAN TiB", "vCPU per core", "RAM used %", "vSAN used %", "Limited by", "vSAN policy", "External storage", "External %", "External TiB", "Groups"], ...crow]), "Environments & clusters");
+      c.atMin ? "Minimum (" + c.floor + ")" : c.limiter, clProtText(c), c.ext > 0 ? extLabel({ svc: c.extSvc, proto: c.extProto }) : "", c.ext > 0 ? Math.round(c.ext * 100) : 0, +(c.extTiB || 0).toFixed(1), c.groups.join(", "), clPolicyText(c)]); }); });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Fleet", "Domain", "Region", "Host type", "VCF management", "Cluster", "Hosts", "Cores", "DRAM GiB", "Memory tiering", "Memory tier GiB", "vSAN usable TiB", "Demand vCPU", "Demand RAM GiB", "Demand vSAN TiB", "vCPU per core", "RAM used %", "vSAN used %", "Limited by", "vSAN policy", "External storage", "External %", "External TiB", "Groups", "Sizing policy"], ...crow]), "Environments & clusters");
   designSheets(wb, r);
   const pc = (x) => x === null || x === undefined ? "" : +(x * 100).toFixed(1);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Group", "Source", "Included", "VMs", "vCPU", "vRAM GiB", "Used TiB", "Allocated TiB", "Templates TiB", "Overridden fields",
@@ -3844,7 +4009,7 @@ async function saveFile(name, data, type, msg) {
 async function exportReport(kind) {
   const r = last, msg = $("xlsmsg"); if (!r) return;
   try {
-    if (!RPT) RPT = await import("./report.js?v=2080e11b");
+    if (!RPT) RPT = await import("./report.js?v=7b46c833");
     const today = new Date().toISOString().slice(0, 10);
     const sources = [...document.querySelectorAll("#sources li")].map(li => li.textContent);   // every source, open or closed
     const rep = r.mode === "hosts" ? RPT.hostReport({ S, r, sources, today, tool: "Amazon EVS Advanced Designer", set: assumptionSet(), region: regionLabel(S.region), notes: hostNotes(r), deducted: hostDeducted(r), cap: capBreakAll(r), topo: topoParts(r), design: designData(r) }) : RPT.vmcReport({ S, groups, r: { ...r, warnings: [...r.warnings, ...networkWarnings(r)] }, ranked: RPT.rankOptions(size, HOSTS, S, groups), scope, files: files.filter(f => f.status === "ok" && f.include !== false), sources, today, tool: "Amazon EVS Advanced Designer", set: assumptionSet(), region: regionLabel(S.region), cap: capBreakAll(r), topo: topoParts(r) , design: designData(r)});
@@ -3865,7 +4030,7 @@ async function exportReport(kind) {
     }
   } catch (e) { msg.textContent = "Couldn't make the report: " + (e && e.message ? e.message : e); }
 }
-import("./report.js?v=2080e11b").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
+import("./report.js?v=7b46c833").then(m => { RPT = m; if (last) recalc(); }).catch(() => { /* the recommendation card waits; the report loads it on demand */ });
 
 // ---------- settings copy / load ----------
 function settingsJSON() {
@@ -3904,9 +4069,10 @@ function applySettings(o) {
   S.fleetName = Object.fromEntries(Object.entries(src.fleetName && typeof src.fleetName === "object" ? src.fleetName : {}).filter(([k, v]) => +k > 0 && typeof v === "string" && v.trim()).map(([k, v]) => [k, v.trim().slice(0, 40)]));
   S.envName = Object.fromEntries(Object.entries(src.envName && typeof src.envName === "object" ? src.envName : {}).filter(([k, v]) => +k > 0 && typeof v === "string" && v.trim()).map(([k, v]) => [k, v.trim().slice(0, 40)]));
   S.envEdges = objOf(src.envEdges, x => x && typeof x === "object");
-  { const str = (o) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k, v]) => +k > 0 && typeof v === "string" && v).map(([k, v]) => [k, v.slice(0, 80)]));
-    S.policyFleet = str(src.policyFleet); S.policyEnv = str(src.policyEnv);
-    S.policyCl = Object.fromEntries(Object.entries(src.policyCl && typeof src.policyCl === "object" ? src.policyCl : {}).filter(([k]) => +k > 0).map(([k, v]) => [k, str(v)]).filter(([, v]) => Object.keys(v).length));
+  { // policy assignments: full values (or, from before they were built, an id looked up); clusters by number or "g:<group>"
+    const pmap = (o, ok) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k]) => ok(k)).map(([k, v]) => [k, polIn(v)]).filter(([, v]) => v));
+    S.policyFleet = pmap(src.policyFleet, k => +k > 0); S.policyEnv = pmap(src.policyEnv, k => +k > 0);
+    S.policyCl = Object.fromEntries(Object.entries(src.policyCl && typeof src.policyCl === "object" ? src.policyCl : {}).filter(([k]) => +k > 0).map(([k, v]) => [k, pmap(v, c => +c > 0 || /^g:.{1,80}$/.test(c))]).filter(([, v]) => Object.keys(v).length));
     S.sites = (Array.isArray(src.sites) ? src.sites : []).filter(x => x && typeof x.name === "string").slice(0, 20).map(x => ({ name: x.name.slice(0, 60), kind: ["onprem", "region", "other"].includes(x.kind) ? x.kind : "other" })); }
   S.extCl = Object.fromEntries(Object.entries(src.extCl && typeof src.extCl === "object" ? src.extCl : {}).filter(([k, v]) => +k > 0 && v && typeof v === "object")
     .map(([k, v]) => [k, Object.fromEntries(Object.entries(v).filter(([c, o]) => +c > 0 && o && typeof o === "object"))]).filter(([, v]) => Object.keys(v).length));
