@@ -6,6 +6,20 @@ that fit) move. Dates are when the change went live on vcloudone.com.
 How to add an entry: under the date, one line per change in plain language, grouped as **Added**, **Changed**, **Fixed** or
 **Docs**, and a **Results** line. Give before and after numbers when results move.
 
+## 1 Dec 2026: fleet hosts lead each fleet; domain settings aligned
+
+**Changed**
+- Host-based sizing: each fleet starts with its hosts, in a highlighted band ("Hosts in Production A", a large box, Split beside it),
+  with what they give spelled out ("→ 5 EVS environments · 28 / 28 / 28 / 28 / 28"). Before, the box sat at the end of the fleet's
+  settings and named the fleet by number.
+
+**Fixed**
+- A domain's settings mixed labels beside and above their controls, so the controls sat at different heights. Every setting (Region,
+  Sizing policy, Role, Edge pairs, Edge size) is now labelled above its control, and number boxes and selects share one height in the
+  domain and cluster rows.
+
+**Results**: unchanged.
+
 ## 1 Dec 2026: cluster rows in the fleet card fit the card
 
 **Fixed**

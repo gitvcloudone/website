@@ -111,3 +111,18 @@ test("Fleet card: each cluster row is its name line, then labelled settings that
   assert.match(page, /<div class="advr"><div class="cn"><b>\$\{CN\(k, c\)\}<\/b>/);
   assert.match(page, /cc\("Host type", hostSel\(c\)\)\}\$\{cc\("Sizing policy", polCell\(c, cl\)\)\}\$\{exC \? cc\("External storage", extCell\(c\)\) : ""\}/);
 });
+
+test("Fleet card: domain settings are labelled above their controls; host-based fleets lead with their hosts", () => {
+  // 1 Dec (David): the domain row mixed labels beside and above controls, so they sat at different heights
+  assert.match(page, /<div class="dc">\s*<label class="cc"><span>Region<\/span><select data-reg=/);
+  assert.match(page, /<label class="cc"><span>Sizing policy<\/span>\$\{polSelect\(`data-poldom=/);
+  assert.match(page, /<label class="cc"><span>Edge pairs<\/span><input type="number" data-epairs=/);
+  assert.match(page, /<label class="cc"><span>Edge size<\/span><select data-esize=/);
+  assert.match(page, /\.envh \.dc \.cc > select, \.envh \.dc \.cc > input, \.advr \.cc > select, \.advr \.cc > input[^{]*\{ height: 34px;/);
+  // the fleet's hosts decide its environments, so they come first, named after the fleet, with the layout they give
+  const i = page.indexOf('<div class="fhosts">'), j = page.indexOf('<div class="row fleetctl"');
+  assert.ok(i > 0 && i < j, "hosts band before the fleet's name, policy and profile");
+  assert.match(page, /<span>Hosts in \$\{esc\(fleetLabel\(S, f\)\)\}<\/span><input type="number"[^>]*data-fhosts=/);
+  assert.match(page, /→ \$\{ks\.length\} EVS environment/);
+  assert.doesNotMatch(page, /Hosts in fleet \$\{f\}/);
+});
