@@ -507,6 +507,29 @@ part of ESX names, can change in multi-rack designs.
   move; typed values stay. The VLAN block is now per domain (its first Edge cluster's networks in the same block).
 - **Drawing**: each rack's ToR pair has two lines to its first cluster only.
 
+### Step 6, part 13: rack units, per-site fabric, racks as fault domains (built 2 Dec, from David's review)
+
+- **Per site** (Sites and network, `SiteD`): topology (Auto: one rack single, more leaf/spine Layer 3), rack size (42U), units kept for
+  the ToR pair, out-of-band switch and patch panel (4U), optional power per rack (kW), hosts per rack (Auto: what fits). Dedicated
+  Edge racks and one ToR ASN per rack stay design-wide. A saved design's design-wide topology and hosts per rack (16) move to each
+  site on load, so its racks don't move.
+- **Host heights** (`HostTypeD.u`, `hostU`): S 1U, M 2U, L 2U, M without local storage 1U (NVMe fits 1U chassis such as Dell's R660;
+  2U leaves bays and cooling for vSAN); optional power per host (W) for the rack's power budget. Racks fill by rack units (and power
+  when set): 38U holds 19 2U or 38 1U hosts.
+- **Racks as fault domains** (`SiteD.fdRacks`, `vcf9/src/racks.ts`): on (Auto) for new designs and new sites, off for sites saved
+  before. Each cluster at the site that isn't stretched, pinned or given fault domains of its own spreads evenly over the same racks
+  (rack 1 is fault domain 1 of every cluster). Auto takes what the site's vSAN clusters need with one fault domain to spare: 4 for
+  RAID-1 or RAID-5 2+1, 7 for RAID-5 4+1 or RAID-6 (`faultDomains` in designer.json); a number (2 to 16) or Off can be picked. A
+  cluster with at least as many hosts as racks gets that many vSAN fault domains in sizing; one with fewer has a host per rack and none.
+  **Results change** for new designs: 4 racks instead of 1 for 4 + 4 hosts (same protection and capacity); larger clusters keep one
+  fault domain's capacity free to rebuild (less usable than one host's), and an ESA Auto cluster of 6 or more hosts sizes as RAID-6.
+- **Networks**: a cluster over fault-domain racks keeps a set of host networks in each rack (Broadcom's Additional Racks; the workbook
+  fill uses it again); other clusters keep one set across racks.
+- **Drawing**: the management domain at the top left (first in each rack), a dashed box around each set of fault-domain racks named
+  for its clusters, and each rack's units in use and fault domain ("4 of 38U · FD 1"); a set starts a new row rather than break.
+- **Outputs**: the document's network section has a table per site (topology, racks, rack size, power, hosts per rack, fault-domain
+  racks) and rack units per rack; the Racks sheet adds topology, units and units per host.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

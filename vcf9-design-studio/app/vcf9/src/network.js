@@ -166,7 +166,7 @@ export function layout(d        , r        )            {
   for (const s of sites) if (s.topology === "single" && s.racks.length > 1) w.push({ lvl: "crit", t: `Single rack${s.name ? ` at ${s.name}` : ""}: the hosts need ${s.racks.length} racks${s.fdRacks ? ` (${s.fdRacks} fault-domain racks)` : ""}. Pick a leaf/spine or three-tier topology for the site${s.fdRacks ? ", or turn racks as fault domains off" : ", or give racks more room"}.` });
   for (const s of sites) if (s.topology === "l3") for (const x of spans) { const n = s.racks.filter(k => k.segs.some(g => g.cluster === x.cluster)); if (n.length > 1 && !n.some(k => k.fdSet !== undefined)) w.push({ lvl: "info", t: `${x.cluster} spans ${n.length} racks (${n.map(k => k.name).join(", ")}): with Layer 3 at the leaf, the spine links carry its vSAN and vMotion traffic (${src}).` }); }
   for (const s of sites) if ((s.topology === "l2" || s.topology === "threetier") && s.racks.length > 1) w.push({ lvl: "info", t: `${s.name ? s.name + ": " : ""}${s.label}: the same VLANs reach every rack, so each network's broadcast domain spans racks. Keep the uplinks sized for vSAN and vMotion between racks (${src}).` });
-  for (const s of sites) if (s.fdRacks) w.push({ lvl: "info", t: `${s.name ? s.name + ": " : ""}racks as vSAN fault domains: ${s.fdRacks} racks${FS.get(s.id)?.auto ? " (Auto: one more than the most its vSAN clusters need)" : ""}. Each cluster spreads its hosts over them; vSAN keeps one fault domain's capacity free to rebuild after losing a rack.` });
+  for (const s of sites) if (s.fdRacks) w.push({ lvl: "info", t: `${s.name ? s.name + ": racks" : "Racks"} as vSAN fault domains: ${s.fdRacks} racks${FS.get(s.id)?.auto ? " (Auto: what its vSAN clusters need, with one fault domain to spare)" : ""}. Each cluster spreads its hosts over them; vSAN keeps one fault domain's capacity free to rebuild after losing a rack.` });
   if (N.edgeRacks && !edges.length) w.push({ lvl: "warn", t: "Dedicated NSX Edge racks are on, but no cluster runs NSX Edges. Tick \"Runs NSX Edges\" on the Edge cluster in VCF fleet design." });
   if (edges.length || cs.some(c => edgeOf.get(c.id))) w.push({ lvl: "info", t: `NSX Edge cluster hosts must be within ${PHYS.latencyMs.edgeCluster} ms of each other, and Edge TEP switch ports need an MTU of at least ${PHYS.mtu.hostTep} (${src}).` });
   if (two) w.push({ lvl: "info", t: `Two sites: hosts of one cluster within ${PHYS.latencyMs.cluster} ms round trip, the witness within ${PHYS.latencyMs.witness} ms (MTU ${PHYS.mtu.witness} is enough for witness traffic). Stretched VLANs need a highly available gateway (VRRP or similar) and the same MTU end to end (${src}).` });
@@ -223,7 +223,10 @@ export function svg(L           , C         , title = "Physical network", width 
     const fiOf = (k                         ) => "more" in k ? k.more[0].fi : k.fi;
     // rows: each fleet and instance's racks start a row of their own, under its name
     const rows                                                          = [];
-    for (const k of racksAll) { const g = gOf(k), last = rows[rows.length - 1]; if (last && gOf(last.racks[0]) === g && last.racks.length < per) last.racks.push(k); else rows.push({ racks: [k], label: !last || gOf(last.racks[0]) !== g ? g : "" }); }
+    // a set of fault-domain racks starts a new row when it would otherwise break across two (and fits one row)
+    const setLen = (k                         ) => "more" in k || k.fdSet === undefined || k.fd !== 1 ? 0 : S.racks.filter(x => x.fdSet === k.fdSet).length;
+    for (const k of racksAll) { const g = gOf(k), last = rows[rows.length - 1], n = setLen(k);
+      if (last && gOf(last.racks[0]) === g && last.racks.length < per && !(n && n <= per && last.racks.length + n > per)) last.racks.push(k); else rows.push({ racks: [k], label: !last || gOf(last.racks[0]) !== g ? g : "" }); }
     const segMax = (row                 ) => Math.max(1, ...row.map(k => "more" in k ? 2 : k.segs.length));
     const top0 = y + (multi ? 10 : 0);
     const fab = S.topology === "single" ? 0 : S.topology === "threetier" ? 96 : 48;
@@ -254,7 +257,7 @@ export function svg(L           , C         , title = "Physical network", width 
         const key = fdKey(row[i]); let j = i; while (j + 1 < row.length && key && fdKey(row[j + 1]) === key) j++;
         if (key) {
           const rs = row.slice(i, j + 1)          , cls = [...new Set(rs.flatMap(k => k.segs.filter(g => g.fd).map(g => g.cluster)))], fds = rs.map(k => k.fd ?? k.segs[0]?.fd ?? 0).filter(Boolean);
-          const lab = key.startsWith("c") ? `${cls[0]} · ${rs.length} fault domains` : `vSAN fault domains ${Math.min(...fds)}–${Math.max(...fds)}${cls.length ? `: ${cls.join(", ")}` : ""}`;
+          const lab = key.startsWith("c") ? `${cls[0]} · ${rs.length} fault domains` : `${fds.length > 1 ? `vSAN fault domains ${Math.min(...fds)}–${Math.max(...fds)}` : `vSAN fault domain ${fds[0]}`}${cls.length ? `: ${cls.join(", ")}` : ""}`;
           out.push(rect(xs[i] - 5, ry - 5, xs[j] - xs[i] + RW + 10, h + 26, { fill: "none", stroke: C.mgmt, dash: "5 3", rx: 8 }), t(xs[i] + 3, ry + h + 15, lab, { size: 9.5, w: 600, fill: C.mgmt }));
         }
         i = j + 1;

@@ -324,7 +324,7 @@ function siteRacks(site: SiteD, v: Record<string, unknown>): string | null {
   if ("hostsPerRack" in v) { if (clear(v.hostsPerRack)) delete site.hostsPerRack; else { const x = int(v.hostsPerRack, 1, 64); if (x === null || Number(v.hostsPerRack) < 1 || Number(v.hostsPerRack) > 64) return "Hosts per rack: Auto, or 1 to 64."; site.hostsPerRack = x; } }
   if ("rackU" in v) { if (clear(v.rackU)) delete site.rackU; else { const x = int(v.rackU, 4, 60); if (x === null || Number(v.rackU) < 4 || Number(v.rackU) > 60) return "Rack size: 4U to 60U."; site.rackU = x; } }
   if ("reservedU" in v) { if (clear(v.reservedU)) delete site.reservedU; else { const x = int(v.reservedU, 0, 20); if (x === null || Number(v.reservedU) < 0 || Number(v.reservedU) > 20) return "Units for switches and cabling: 0U to 20U."; site.reservedU = x; } }
-  if (rackOf(site).kept >= rackOf(site).u) return "The rack has no room left for servers.";
+  if ((site.reservedU ?? rackOf(undefined).kept) >= rackOf(site).u) return "The rack has no room left for servers: keep fewer units for switches, or use a bigger rack.";
   if ("fdRacks" in v) { const x = v.fdRacks; if (x === "" || x === null || x === undefined || x === "auto") site.fdRacks = "auto"; else if (x === "off" || Number(x) === 0) site.fdRacks = 0;
     else { const k = int(x, 2, 16); if (k === null || Number(x) < 2 || Number(x) > 16) return "Fault-domain racks: Auto, off, or 2 to 16 racks."; site.fdRacks = k; } }
   if ("powerKw" in v) { if (clear(v.powerKw) || Number(v.powerKw) === 0) delete site.powerKw; else { const x = num(v.powerKw, 1, 100); if (x === null || Number(v.powerKw) < 1 || Number(v.powerKw) > 100) return "Power per rack: 1 to 100 kW, or empty for no limit."; site.powerKw = x; } }
