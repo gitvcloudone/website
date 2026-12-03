@@ -77,6 +77,7 @@ VCF engine (`engine/src`) and knowledge files with the guided app and adds its o
 | NSX Manager per domain (shared, own, joined), connectivity (own Edges, another domain's, distributed), Edge clusters (nodes, size, Tier-0, ASNs), their checks | `vcf9/src/nsx.ts` (`nsxMgrOf`, `connOf`), card `vcf9/src/cards/nsx.ts`; the engine's NSX sets in `engine/src/fleet.ts`; rules in `engine/knowledge/nsx.json`; Edge VM sizes in `management.json` |
 | The VCF Installer deployment spec (JSON) | `vcf9/src/installer.ts` (field names from Broadcom's VCF Installer API SddcSpec; check them against a new release) |
 | Sites and network (per site: topology, rack size, units kept, power, hosts per rack, racks as fault domains; address blocks, VLAN ranges, DNS, NTP, ToR ASN) | card `vcf9/src/cards/sites.ts`; `rackOf`, `hostU`, `siteServers`, `siteTorAsn` in `vcf9/src/design.ts`; fault-domain racks in `vcf9/src/racks.ts`; rack defaults (42U, 4U kept) in `engine/knowledge/designer.json` (`physicalNetwork.rack`), host heights in `hostTemplates` |
+| External storage per site, data interfaces, FC HBA ports, storage prerequisites | card `vcf9/src/cards/storage.ts`; `arraySite`, `arrayPorts` in `vcf9/src/design.ts`; IP storage addresses in `vcf9/src/ipplan.ts`; drawing in `vcf9/src/network.ts`; prerequisites `STORAGE_PREREQ` in `vcf9/src/report.ts` |
 | Rack placement, rack picks, per-site fabrics and the drawing, fleet colours | `vcf9/src/network.ts` (`layout`, `svg`); colours in `FLEET_COLORS` (`vcf9/src/design.ts`) |
 | Object names (domain, datacenter, cluster, datastores, switches, port groups, Edge, Tier-0) | `vcf9/src/objects.ts` |
 | Which design values go into Broadcom's Planning and Preparation Workbook | `vcf9/src/ppw.ts` (`ppwFields`: one `put` per workbook cell name; zip handling in `studio/src/export/zipedit.ts`). Check a new release locally: `PPW_XLSX=path/to/workbook.xlsx npm test` |
@@ -103,4 +104,3 @@ itself is public, so only add files that are fully sanitized. `npm run golden:re
 ## Don't touch from here
 
 The blog (`blog/`, see `blog/AGENTS.md`), and the EVS Advanced Designer (`evs-sizing/`) and VCF Sizing pages. VMC Advanced Designer is changed only on request (see the rows above).
-| External storage per site, data interfaces, FC HBA ports, storage prerequisites | card `vcf9/src/cards/storage.ts`; `arraySite`, `arrayPorts` in `vcf9/src/design.ts`; IP storage addresses in `vcf9/src/ipplan.ts`; drawing in `vcf9/src/network.ts`; prerequisites `STORAGE_PREREQ` in `vcf9/src/report.ts` |
