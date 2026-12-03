@@ -144,8 +144,10 @@ Diagrams redraw live from the design and export to SVG, PNG and draw.io.
 - Feature flags and tiers live in `studio/src/flags.ts`; see `MAINTAINING.md` for where each kind of update goes.
 - Every fix comes with a test that would have caught it.
 - No internal jargon in the UI (e.g. "design format N"); that belongs in the design file, not on screen.
-- Static site; no backend, accounts or payments yet (AI calls go from the browser with the user's own key). Mobile-friendly layouts and PWA-ready, so
-  iPhone/Android apps (Capacitor) can follow later. Each page has its own `manifest.webmanifest` and `sw.js` (network first, this
+- Static site; no backend, accounts or payments yet (AI calls go from the browser with the user's own key). The classic pages stay mobile-friendly and PWA-ready
+  (iPhone/Android apps via Capacitor can follow); **VCF Design Studio Pro** (`/vcf-design-studio-pro/`) is a desktop web app with no
+  phone layout (David, 3 Dec), built from registries (themes, tabs, diagrams and detail layers, side menu, rack components, add-ons;
+  see MAINTAINING.md). Each page has its own `manifest.webmanifest` and `sw.js` (network first, this
   site's files only), so it installs and opens offline; icons are in `vcf-design-studio/icons/`.
 - **No third-party scripts.** Every script is served from this site; SheetJS is vendored in `assets/vendor/` at a release
   without known flaws, and CI checks the copy against the official file. A test fails on any outside `<script src>`.
