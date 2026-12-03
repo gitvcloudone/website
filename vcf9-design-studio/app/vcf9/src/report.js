@@ -1,11 +1,14 @@
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The design document: one content model (the shape the guided app's HLD uses), rendered as Word, PDF (print) and on screen by the
 // shared exporters in studio/src/export, and the same figures as an Excel workbook. Pure functions; the page adds the diagram pictures.
+import { kitLines } from "./components/catalog.js";
+                                                       
 import { SOURCES, STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
 import { hwText } from "../../engine/src/hardware.js";
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
                                                                    
                                                              
+import { fmt } from "./ui.js";
                                           
 import { fleetName, instName, domName, arrayName, clName, siteTorAsn, domLabel, arraySite, arrayPorts, storageOf } from "./design.js";
 import { connOf, edgeOf, connLabel, haLabel, EDGE_SIZES, nsxMgrOf } from "./nsx.js";
@@ -28,7 +31,7 @@ export const BRAND = {
   cover: `Created with VCF Design Studio on vCloudOne.com. ${DISCLAIMER}`,
 };
 
-const nf = (x        , dp = 0) => isFinite(x) ? x.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp }) : "no limit";
+const nf = (x        , dp = 0) => isFinite(x) ? fmt(x, dp) : "no limit";
 const p = (text        )        => ({ t: "p", text });
 const list = (items          )        => ({ t: "list", items });
 const table = (head          , rows                       , num           = [])        => ({ t: "table", head, rows: rows.map(r => r.map(c => typeof c === "number" ? nf(c) : String(c))), num });
@@ -61,7 +64,8 @@ export function buildReport(d        , r        , L           , today        )  
   const supp = cl.filter(c => c.supp).map(c => [c.name, arrayName(d.arrays.find(x => x.id === c.supp .array) || { name: "" }), `${c.supp .pct}%`, nf(c.supp .tib, 1)]);
   const racks = L.sites.flatMap(s => s.racks.map(k => [s.name || "–", k.name, k.hosts, `${k.u} of ${k.free}U`, k.segs.map(g => `${g.cluster}${g.fd ? ` (FD ${g.fd})` : ""}: ${g.hosts}`).join("; ")]));
   // each site's fabric and racks
-  const siteRows = L.sites.map(s => [s.name || "–", s.label + (s.auto ? " (Auto)" : ""), s.racks.length, `${s.rack.u}U, ${s.rack.kept}U for switches and cabling`, s.rack.powerW ? `${s.rack.powerW / 1000} kW` : "Not set", s.rack.hosts || "Auto", s.fdRacks ? `${s.fdRacks} racks` : "Off"]);
+  const kitText = (k           ) => kitLines(k).map(x => `${x.count > 1 ? `${x.count} × ` : ""}${x.name.toLowerCase()}${x.u !== 1 ? ` (${x.u}U each)` : ""}`).join(", ") || "nothing";
+  const siteRows = L.sites.map(s => [s.name || "–", s.label + (s.auto ? " (Auto)" : ""), s.racks.length, `${s.rack.u}U, ${s.rack.kept}U for ${kitText(s.kit)}`, s.rack.budgetW ? `${s.rack.budgetW / 1000} kW (${s.rack.kitW.toLocaleString("en-US")} W for the rack kit${s.rack.kitUnknown ? ", a component without a power figure" : ""})` : "Not set", s.rack.hosts || "Auto", s.fdRacks ? `${s.fdRacks} racks` : "Off"]);
   const lic = r.fleets.map((f, fi) => { const cs = cl.filter(c => c.fleet === fi); return [f.name, f.hosts, cs.reduce((q, c) => q + c.cores, 0), cs.reduce((q, c) => q + c.licCores, 0), nf(cs.reduce((q, c) => q + (c.vsan ? c.rawTiB : 0), 0), 1)]; });
   const mgmt = cl.flatMap(c => c.mgmt.items.map((i, j) => [j === 0 ? c.name : "", i.name, nf(i.vcpu), nf(i.ram), nf(i.disk)]));
   return {

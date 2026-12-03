@@ -2,7 +2,7 @@
 // (Fleet 1, Management, WLD-01, fl1-i1-wld01-cl01); fleets, instances and domains can be renamed. Each fleet's hosts are the headline: they
 // decide how the fleet is deployed. Sizing policies can be set per fleet, domain and cluster (the lowest level wins).
 import type { Card, View } from "../ui.ts";
-import { frame, textIn, numIn, selectIn, checkIn, button, esc, nf, policySelect, tip } from "../ui.ts";
+import { frame, textIn, numIn, selectIn, checkIn, button, esc, nf, policySelect, tip, fold } from "../ui.ts";
 import { fleetName, instName, domName, domDefault, clName, hostTypeOf, storageOf, diskless, arrayName, hostSites, siteAt, site2At, siteName, fleetColor, arraySite } from "../design.ts";
 import { layout } from "../network.ts";
 import type { NetLayout } from "../network.ts";
@@ -37,7 +37,7 @@ function clusters(v: View, f: FleetD, fi: number, inst: InstanceD, ii: number, d
     const inh = policyAt(d, f, dom, null);
     const sum = o ? `${nf(o.hosts)} hosts · ${o.limiter === "Not enough hosts" ? `<span style="color:var(--crit)">needs ${nf(o.need)}</span>` : o.limiter === "Management" ? "management" : esc(o.limiter.toLowerCase())} · ${nf(o.vms)} VMs${o.protBelow ? ` <span class="pill warn" title="The policy asks for ${esc(o.protBelow)}">Below policy</span>` : ""}` : "";
     // a node of its own: the header bar (name and summary) folds it; a domain with three or more clusters starts with them folded
-    return `<details class="clb ${dom.kind === "mgmt" ? "cm" : "cw"}" data-cl="${esc(cl.id)}"${dom.clusters.length >= 3 ? "" : " open"}><summary class="clh"><b>${esc(nm)}</b> · <span class="hint">${sum}${cl.edge ? " · Edge cluster" : ""}</span></summary>
+    return fold(`cl:${cl.id}`, `<b>${esc(nm)}</b> · <span class="hint">${sum}${cl.edge ? " · Edge cluster" : ""}</span>`, () => `
       <div class="advr" data-clrow="${esc(cl.id)}"><div class="cs">
         <label class="cc"><span>Hosts</span>${numIn("", cl.id, "hosts", cl.hosts, { min: 1, max: 96, step: 1, t: "int", cls: "sth", aria: `${nm} hosts` })}</label>
         <label class="cc"><span>Host type</span>${selectIn("", cl.id, "hostType", cl.hostType || "", [["", `Default (${d.hostTypes.find(x => x.id === d.defaultHost)?.name || h.name})`], ...d.hostTypes.map(x => [x.id, x.name] as [string, string])], { aria: `${nm} host type`, cls: cl.hostType ? "ovr" : "" })}</label>
@@ -49,7 +49,7 @@ function clusters(v: View, f: FleetD, fi: number, inst: InstanceD, ii: number, d
         ${storageCells(v, cl, nm, diskless(h), siteAt(d, f, inst, dom, cl))}
         <span class="cc"><span>&nbsp;</span>${checkIn("Runs NSX Edges", cl.id, "edge", !!cl.edge, { title: "This cluster runs NSX Edge nodes (an Edge cluster); with dedicated Edge racks it gets racks of its own" })}</span>
         ${dom.clusters.length > 1 ? `<span class="cc" style="align-self:end">${button("Remove", { "data-remove": cl.id, "aria-label": `Remove ${nm}` }, "link")}</span>` : ""}
-      </div></div></details>`;
+      </div></div>`, { cls: `clb ${dom.kind === "mgmt" ? "cm" : "cw"}`, attrs: ` data-cl="${esc(cl.id)}"`, sumCls: "clh", def: dom.clusters.length < 3 });
   }).join("");
 }
 
@@ -88,14 +88,13 @@ function domain(v: View, f: FleetD, fi: number, inst: InstanceD, ii: number, dom
   const head = `<span class="hint">${esc(fleetName(f, fi))} ·${many ? ` ${esc(instName(inst, ii))} ·` : ""}</span> <b class="dn">${esc(domName(f, ii, dom))}</b>
     <span class="tag">${mg ? "Management domain" : "Workload domain"}</span>${!mg && many ? `<span class="tag mgby" title="Its vCenter and NSX Manager run in ${esc(mgName)}">Managed by ${esc(mgName)}</span>` : ""}${remote ? `<span class="tag remote" title="Its vCenter and NSX Manager run in ${esc(mgName)} at ${esc(siteName(d, m))}">remote site · managed from ${esc(siteName(d, m))}</span>` : ""}
     <span class="hint">${nf(hosts)} hosts · ${dom.clusters.length} cluster${dom.clusters.length === 1 ? "" : "s"} · ${nf(vms)} VMs${mg ? " of room after management" : ""}</span>`;
-  return `<details class="envb tnode ${mg ? "dmgmt" : "dwld"}" data-dom="${esc(dom.id)}" open><summary class="dh">${head}</summary>
-    <div class="tbody">
+  return fold(`dom:${dom.id}`, head, () => `<div class="tbody">
     <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">${textIn("", dom.id, "name", dom.name || "", { placeholder: domDefault(f, ii, dom), max: 40, cls: "ename", aria: "Domain name" })}
       <span class="hint">${mg && ii === 0 ? "runs the fleet's management appliances" : mg ? "runs this instance's management appliances" : `its vCenter and NSX Manager run in ${esc(mgName)}`}</span>${mg ? "" : `<span style="margin-left:auto">${button("Remove", { "data-remove": dom.id }, "link")}</span>`}</div>
     <div class="grid"><label class="f">Sizing policy${policySelect(v, dom.id, dom.policy, `${inh.pol.name}, ${FROM[inh.from]}`, `${domName(f, ii, dom)} sizing policy`)}</label>${siteSel(v, dom.id, "site", dom.site, siteAt(v.d, f, inst), `${domName(f, ii, dom)} site`).replace('class="cc"', 'class="f"')}</div>
     <div class="strun advl">${clusters(v, f, fi, inst, ii, dom)}</div>
     <div>${button("+ Cluster", { "data-add": "cluster", "data-to": dom.id })}</div>
-  </div></details>`;
+  </div>`, { cls: `envb tnode ${mg ? "dmgmt" : "dwld"}`, attrs: ` data-dom="${esc(dom.id)}"`, sumCls: "dh", def: true });
 }
 
 function fleet(v: View, f: FleetD, fi: number) {
@@ -103,14 +102,14 @@ function fleet(v: View, f: FleetD, fi: number) {
   // instances: a node each when the fleet has more than one (one instance: its domains sit right under the fleet)
   const insts = f.instances.map((inst, ii) => {
     const ih = v.r.clusters.filter(c => inst.domains.some(x => x.id === c.domId)).reduce((a, c) => a + c.hosts, 0);
-    const body = `${f.instances.length > 1 ? `<div class="row" style="gap:8px;align-items:end;flex-wrap:wrap">
+    const body = () => `${f.instances.length > 1 ? `<div class="row" style="gap:8px;align-items:end;flex-wrap:wrap">
       ${siteSel(v, inst.id, "site", inst.site, siteAt(v.d, f), `${instName(inst, ii)} site`).replace('class="cc"', 'class="f"')}
       ${ii > 0 ? `${selectIn("Deployment profile", inst.id, "profile", inst.profile || "Auto", [["Auto", `As the fleet (${r ? r.profile : f.profile})`], ...PROFILES.slice(1)], { tip: "An additional instance runs its own management appliances: its profile sets their size." })}<span style="margin-left:auto">${button("Remove instance", { "data-remove": inst.id }, "link")}</span>` : `<span class="hint">holds the fleet's management</span>`}</div>` : ""}
     ${inst.domains.map(dom => domain(v, f, fi, inst, ii, dom)).join("")}
     <div class="row" style="gap:10px;align-items:center">${button("+ Workload domain", { "data-add": "domain", "data-to": inst.id })}<span class="hint">its vCenter and NSX Manager run in ${esc(domName(f, ii, inst.domains[0]))}</span></div>`;
     return f.instances.length > 1
-      ? `<details class="instb tnode" data-inst="${esc(inst.id)}" open><summary class="ih"><b>${esc(instName(inst, ii))}</b> <span class="hint">· ${nf(ih)} hosts · ${inst.domains.length} domain${inst.domains.length === 1 ? "" : "s"} · managed by ${esc(domName(f, ii, inst.domains[0]))}</span></summary><div class="tbody">${body}</div></details>`
-      : `<div class="instb" data-inst="${esc(inst.id)}">${body}</div>`;
+      ? fold(`inst:${inst.id}`, `<b>${esc(instName(inst, ii))}</b> <span class="hint">· ${nf(ih)} hosts · ${inst.domains.length} domain${inst.domains.length === 1 ? "" : "s"} · managed by ${esc(domName(f, ii, inst.domains[0]))}</span>`, () => `<div class="tbody">${body()}</div>`, { cls: "instb tnode", attrs: ` data-inst="${esc(inst.id)}"`, sumCls: "ih", def: true })
+      : `<div class="instb" data-inst="${esc(inst.id)}">${body()}</div>`;
   }).join("");
   const sw = v.d.fleets.length > 1 ? `<span class="fsw" style="background:${fleetColor(fi)}" title="${esc(nm)}'s colour in the network drawing"></span>` : "";
   return `<details class="fleetb" open data-fleet="${esc(f.id)}"><summary>${sw}<b>${esc(nm)}</b> · ${nf(r ? r.hosts : 0)} hosts · ${f.instances.length} instance${f.instances.length === 1 ? "" : "s"} · ${r ? r.domains : 0} domains</summary>

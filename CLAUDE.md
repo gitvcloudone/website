@@ -13,6 +13,11 @@ the current VCF Sizing page (`/vcf-sizing/`) into a guided design tool. The blog
 - **Never change a customer's number by accident.** When porting existing logic, outputs must match the
   live page exactly before the old code is removed. Any intended change in results must be called out.
 - One focused task per session. Commit in small, reviewable steps.
+- **Keep performance in mind on every change** (David, 3 Dec). Draw through the patcher (`vcf9/src/patch.ts`), never by replacing a
+  whole card's HTML; build folded content only when open (`fold`) and long tables through a row window (`vbody`); work out the rack
+  layout and IP plan once per change (they're memoized: call `layout` and `plan`, don't copy their logic); no work that grows with the
+  square of the design (index with a Map instead of searching a list inside a loop). The performance test in `engine/test/vcf9.test.ts`
+  must pass; measure a large design before and after anything that touches drawing or sizing.
 
 ## What we're building
 
@@ -139,8 +144,10 @@ Diagrams redraw live from the design and export to SVG, PNG and draw.io.
 - Feature flags and tiers live in `studio/src/flags.ts`; see `MAINTAINING.md` for where each kind of update goes.
 - Every fix comes with a test that would have caught it.
 - No internal jargon in the UI (e.g. "design format N"); that belongs in the design file, not on screen.
-- Static site; no backend, accounts or payments yet (AI calls go from the browser with the user's own key). Mobile-friendly layouts and PWA-ready, so
-  iPhone/Android apps (Capacitor) can follow later. Each page has its own `manifest.webmanifest` and `sw.js` (network first, this
+- Static site; no backend, accounts or payments yet (AI calls go from the browser with the user's own key). The classic pages stay mobile-friendly and PWA-ready
+  (iPhone/Android apps via Capacitor can follow); **VCF Design Studio Pro** (`/vcf-design-studio-pro/`) is a desktop web app with no
+  phone layout (David, 3 Dec), built from registries (themes, tabs, diagrams and detail layers, side menu, rack components, add-ons;
+  see MAINTAINING.md). Each page has its own `manifest.webmanifest` and `sw.js` (network first, this
   site's files only), so it installs and opens offline; icons are in `vcf-design-studio/icons/`.
 - **No third-party scripts.** Every script is served from this site; SheetJS is vendored in `assets/vendor/` at a release
   without known flaws, and CI checks the copy against the official file. A test fails on any outside `<script src>`.

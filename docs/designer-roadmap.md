@@ -559,6 +559,50 @@ part of ESX names, can change in multi-rack designs.
   port binding, NVMe/TCP tagging, zoning with WWPNs, LUN presentation, VMFS up to 64 TB).
 - The drawing shows each system at its own site only.
 
+### Step 6, part 16: performance (built 3 Dec, from David's review)
+
+Measured on a large design (2 sites, 2 fleets, 11 domains, 25 clusters) with the CPU slowed 4×: a dropdown change went from 1,035 ms to
+about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Networks table from 211 to about 95 ms (at full speed:
+192 ms to about 20 ms for a dropdown). How:
+- **Once per change**: the rack layout and IP plan are memoized per change (they were worked out three times); each cluster's fit
+  (a search over VM counts) is remembered across changes; number formatters are made once.
+- **IP plan hot spots**: the same-VLAN-per-rack lookup is a Map (it compared every network with every other), the free-subnet search
+  jumps past taken ranges, cluster lookups are indexed.
+- **Drawing**: cards and panels are patched in place (`patch.ts`), so unchanged ones aren't touched and fields keep focus; off-screen
+  ones are drawn when they come near (and in idle time); folded sections (`fold`) build their content only when opened; long tables
+  (`vbody`: IP plan networks, addresses, object names) hold only the rows near the screen; `content-visibility` lets the browser skip
+  off-screen layout. The first load draws the top cards first.
+- **Not done, on purpose**: a background worker (the calculations now take a few milliseconds) and bundling (a cold load with every
+  module preloaded was no faster; the time is the browser parsing and laying out, and the site is served compressed).
+- Side effects: Ctrl+F in the big IP plan tables finds only the rows on screen (the Excel and document have them all); results panels
+  update a frame after the card being edited.
+- A performance test fails the build if a change to the large design (worked out and drawn as text) takes over 400 ms on CI.
+
+### Step 6, part 17: VCF Design Studio Pro, rack kits, add-ons as modules (built 3 Dec, on branch vcf-design-studio-pro)
+
+- **Pro desktop app** at `/vcf-design-studio-pro/` (unlinked, noindex): VCF Operations console look (Clarity City font, OFL), light
+  theme by default and dark; header, side menu of the sections, one section's form at a time (collapsible, resizable), summary strip,
+  tabs (Physical, Logical, Clusters, Licensing, IP and DNS plan, Checks, Design output) and a zoom and pan canvas with an overview
+  map, full screen and SVG/PNG downloads. Same design (saved in the browser), engine, cards and outputs as the classic page
+  (`vcf9/src/app.ts` holds what both share). Desktop only: no phone layout.
+- **Semantic zoom**: each diagram has detail layers that appear from a zoom level (or stay on with "Detail"); the layout doesn't move
+  as they appear and deep layers are drawn only for what's on screen. Logical: overview, appliances (110%), names and addresses
+  (170%). Physical: rack elevations with every component at its height; servers' names, addresses and switch ports (140%); each
+  server's connections and each rack's networks (240%). Clicking a domain, cluster or server opens it in Fleet design.
+- **Registries**, so things are added without touching the core: themes (token files), tabs, diagrams and their layers, the side
+  menu (cards plus an icon), the engine adapter (local now, a server later), rack components (`components.json` + faces) and add-ons
+  (`engine/src/addons/`).
+- **Rack kit per site** (Sites and network): what each rack holds besides servers. Default: ToR pair, out-of-band management switch,
+  patch panel = 4U, as before. Sites saved with "units kept" keep the same units. **Intended change:** with a power budget per rack,
+  the kit's power (832 W by default: Dell S5248F-ON typical, N3248TE-ON maximum, as examples) now comes off it before servers.
+- **Add-ons as modules**: VCF Operations for Networks, HCX, Live Recovery, Avi, DSM, vDefend SSP and Supervisor moved out of
+  `engine/src/fleet.ts`; golden tests identical.
+- Measured on the large design (144 hosts, 25 clusters, 2 sites) with the CPU slowed 4×: a change redraws in about 150 ms on the
+  Physical tab and 125 ms on Logical; zooming into the detail layers redraws in about 200 ms (most of it the browser laying out the
+  SVG; drawing it as text takes 1 to 5 ms). The overview map draws after the change, in a quiet moment.
+- Later: draw.io export of the Pro diagrams (reuse the classic exporter), Clarity-style tables and banners, the add-on settings as
+  their own Pro section.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

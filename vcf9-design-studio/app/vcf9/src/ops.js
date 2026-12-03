@@ -19,6 +19,8 @@ import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
 import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites, rackOf, arraySite, siteAt } from "./design.js";
 import { parseCidr, ipNum } from "./ipv4.js";
 import { idOf, IDENTITY, STARTER_ROLES, scopes } from "./identity.js";
+import { COMPONENTS, DEFAULT_KIT, kitForUnits, kitTotals } from "./components/catalog.js";
+                                                       
 
                 
                                 
@@ -319,6 +321,7 @@ export function load(raw         , fresh              )                         
   if (!Array.isArray(out.sites) || !out.sites.some(x => !x.witness)) out.sites = d.sites;
   rackPerSite(out, n);
   arraysAtSites(out);
+  kitFromUnits(out);
   out.plan = { ...newPlan(), ...(n.plan && typeof n.plan === "object" ? n.plan : {}) };
   out.plan.sizes = { ...newPlan().sizes, ...(out.plan.sizes || {}) };
   hostNetsByDomain(out);
@@ -333,12 +336,42 @@ function siteRacks(site       , v                         )                {
   if ("topology" in v) { if (clear(v.topology)) delete site.topology; else if (!["single", "l3", "l2", "threetier"].includes(String(v.topology))) return "topology: auto, single, l3, l2 or threetier."; else site.topology = v.topology        ; }
   if ("hostsPerRack" in v) { if (clear(v.hostsPerRack)) delete site.hostsPerRack; else { const x = int(v.hostsPerRack, 1, 64); if (x === null || Number(v.hostsPerRack) < 1 || Number(v.hostsPerRack) > 64) return "Hosts per rack: Auto, or 1 to 64."; site.hostsPerRack = x; } }
   if ("rackU" in v) { if (clear(v.rackU)) delete site.rackU; else { const x = int(v.rackU, 4, 60); if (x === null || Number(v.rackU) < 4 || Number(v.rackU) > 60) return "Rack size: 4U to 60U."; site.rackU = x; } }
-  if ("reservedU" in v) { if (clear(v.reservedU)) delete site.reservedU; else { const x = int(v.reservedU, 0, 20); if (x === null || Number(v.reservedU) < 0 || Number(v.reservedU) > 20) return "Units for switches and cabling: 0U to 20U."; site.reservedU = x; } }
-  if ((site.reservedU ?? rackOf(undefined).kept) >= rackOf(site).u) return "The rack has no room left for servers: keep fewer units for switches, or use a bigger rack.";
+  // units kept, as older designs and copied settings say it: the default kit's components that fit, then spare units
+  if ("reservedU" in v) { if (clear(v.reservedU)) delete site.kit; else { const x = int(v.reservedU, 0, 20); if (x === null || Number(v.reservedU) < 0 || Number(v.reservedU) > 20) return "Units for switches and cabling: 0U to 20U."; site.kit = kitForUnits(x); } delete site.reservedU; }
+  if ("kit" in v) { const e = kitOp(site, v.kit); if (e) return e; }
+  if (kitTotals(site.kit || DEFAULT_KIT).u >= rackOf(site).u) return "The rack has no room left for servers: take components out of the rack kit, or use a bigger rack.";
   if ("fdRacks" in v) { const x = v.fdRacks; if (x === "" || x === null || x === undefined || x === "auto") site.fdRacks = "auto"; else if (x === "off" || Number(x) === 0) site.fdRacks = 0;
     else { const k = int(x, 2, 16); if (k === null || Number(x) < 2 || Number(x) > 16) return "Fault-domain racks: Auto, off, or 2 to 16 racks."; site.fdRacks = k; } }
   if ("powerKw" in v) { if (clear(v.powerKw) || Number(v.powerKw) === 0) delete site.powerKw; else { const x = num(v.powerKw, 1, 100); if (x === null || Number(v.powerKw) < 1 || Number(v.powerKw) > 100) return "Power per rack: 1 to 100 kW, or empty for no limit."; site.powerKw = x; } }
   return null;
+}
+
+/** A change to a site's rack kit: a whole list, { add: kind }, { remove: index }, { reset: true } (back to the default), or changes to
+ *  lines by index ({ 0: { count: 3 } }; an empty u, watts or name goes back to the catalogue's). */
+function kitOp(site       , x         )                {
+  if (x === null || x === "" || (typeof x === "object" && (x                       ).reset)) { delete site.kit; return null; }
+  const kit            = (site.kit || DEFAULT_KIT).map(k => ({ ...k }));
+  const line = (o                         , k         )                => {
+    if ("kind" in o) { if (!COMPONENTS[String(o.kind)]) return `No rack component "${String(o.kind)}".`; k.kind = String(o.kind); delete k.u; delete k.watts; delete k.name; }
+    if ("count" in o) { const n = int(o.count, 0, 20); if (n === null || Number(o.count) < 0 || Number(o.count) > 20) return "Each rack holds 0 to 20 of a component."; k.count = n; }
+    if ("u" in o) { if (o.u === "" || o.u === null) delete k.u; else { const n = int(o.u, 0, 10); if (n === null || Number(o.u) > 10) return "A component's height: 0U to 10U."; k.u = n; } }
+    if ("watts" in o) { if (o.watts === "" || o.watts === null) delete k.watts; else { const n = num(o.watts, 0, 20000); if (n === null || Number(o.watts) > 20000) return "A component's power: 0 to 20,000 W."; k.watts = n; } }
+    if ("name" in o) { const t = String(o.name ?? "").trim().slice(0, 40); if (t) k.name = t; else delete k.name; }
+    return null;
+  };
+  if (Array.isArray(x)) { const out            = []; for (const o of x) { const k          = { kind: "other", count: 1 }; const e = line(o                           , k); if (e) return e; out.push(k); } site.kit = out; return null; }
+  if (typeof x !== "object") return "kit: a list of components, or a change to it.";
+  const o = x                           ;
+  if ("add" in o && !o.add) return null;   // the "+ Add a component" line itself
+  if ("add" in o) { if (!COMPONENTS[String(o.add)]) return `No rack component "${String(o.add)}".`; kit.push({ kind: String(o.add), count: 1 }); }
+  else if ("remove" in o) { const i = Number(o.remove); if (!(i >= 0 && i < kit.length)) return "No such line in the rack kit."; kit.splice(i, 1); }
+  else for (const [i, ch] of Object.entries(o)) { const k = kit[Number(i)]; if (!k || typeof ch !== "object" || !ch) return "No such line in the rack kit."; const e = line(ch                           , k); if (e) return e; }
+  site.kit = kit; return null;
+}
+
+/** Sites saved before rack kits said only how many units each rack kept: that becomes the kit (the default kit when it was 4U). */
+function kitFromUnits(d        ) {
+  for (const s of d.sites) { if (s.reservedU === undefined) continue; if (!s.kit && s.reservedU !== kitTotals(DEFAULT_KIT).u) s.kit = kitForUnits(s.reservedU); delete s.reservedU; }
 }
 
 /** A storage system saved before systems had a site takes the site of the first cluster that uses it (else the first site). */

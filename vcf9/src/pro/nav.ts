@@ -1,0 +1,16 @@
+// The side menu: the design's cards (cards/index.ts, in their order), each with an icon and an optional count beside it. A new card
+// appears here on its own (with the document icon); give it an icon or a count by adding a line to ICON or COUNT.
+import { CARDS } from "../cards/index.ts";
+import type { Card, View } from "../ui.ts";
+import { nf } from "../ui.ts";
+
+const ICON: Record<string, string> = { project: "doc", hardware: "server", policy: "gauge", sites: "site", storage: "storage", fleet: "fleet",
+  identity: "key", nsx: "network", ipplan: "ip" };
+const COUNT: Record<string, (v: View) => { t: string; bad?: boolean } | null> = {
+  hardware: ({ d }) => ({ t: nf(d.hostTypes.length) }),
+  sites: ({ d }) => ({ t: nf(d.sites.filter(s => !s.witness).length) }),
+  storage: ({ d }) => d.arrays.length ? { t: nf(d.arrays.length) } : null,
+  fleet: ({ r }) => ({ t: `${nf(r.hosts)} hosts`, bad: r.clusters.some(c => c.short) }),
+};
+export interface NavItem { card: Card; icon: string; count(v: View): { t: string; bad?: boolean } | null }
+export const NAV: NavItem[] = CARDS.map(card => ({ card, icon: ICON[card.id] || "doc", count: COUNT[card.id] || (() => null) }));

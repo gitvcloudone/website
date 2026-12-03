@@ -1,0 +1,12 @@
+// VCF Operations for Networks: platform and collector nodes in the first instance's management cluster.
+import { OPSNET } from "../knowledge.ts";
+import type { AddOn } from "./types.ts";
+
+export const opsNetworks: AddOn = {
+  id: "opsNetworks", name: "VCF Operations for Networks",
+  firstInstance: ({ s, item, cl }) => {
+    if (s.opsNet === "off") return;
+    item(cl, `VCF Operations for Networks platform (${s.opsNet})`, OPSNET.platform[s.opsNet], Math.max(1, s.opsNetNodes));
+    item(cl, `VCF Operations for Networks collector (${s.opsNet})`, OPSNET.collector[s.opsNet], Math.max(1, s.opsNetCollectors));
+  },
+};

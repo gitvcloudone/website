@@ -1,0 +1,28 @@
+{
+  "about": "What goes in a server rack besides the servers: switches, patch panels, power and the like. Each site's rack kit (Sites and network) lists these per rack; their units come off the rack before servers are placed, and their power off the rack's power budget. Servers are the host types (Hardware). To add a component: an entry here; to give it its own drawing, a face in vcf9/src/components/faces.ts.",
+  "tables": {
+    "rackComponents": {
+      "source": "Dell PowerSwitch S5200-ON series spec sheet (S5248F-ON: 1RU, 48 × 25 GbE SFP28, 4 × 100 GbE QSFP28, 2 × QSFP28-DD; typical power 310 W, maximum 647 W); Dell PowerSwitch N3248TE-ON spec sheet (1RU, 48 × 1 GbE RJ45, 4 × 10 GbE SFP+, 2 × 100 GbE QSFP28; maximum power 212 W, no typical figure given). Examples of their class, not a recommendation; enter your own model's figures.",
+      "url": "https://www.delltechnologies.com/asset/en-in/products/networking/technical-support/dell_emc_networking-s5200_on_spec_sheet.pdf",
+      "verified": "2026-12-03",
+      "notes": "watts null: no figure (the rack's power check warns when a budget is set). face: how the Pro diagram draws its front panel.",
+      "data": {
+        "tor": { "name": "Top-of-rack switch", "short": "ToR", "u": 1, "watts": 310, "ports": "48 × 25 GbE, 4 × 100 GbE uplinks", "face": "switch", "group": "network", "example": "Dell PowerSwitch S5248F-ON (typical power)" },
+        "oob": { "name": "Out-of-band management switch", "short": "OOB", "u": 1, "watts": 212, "ports": "48 × 1 GbE for the servers' BMC ports (iDRAC, iLO, XCC)", "face": "switch", "group": "network", "example": "Dell PowerSwitch N3248TE-ON (maximum power)" },
+        "patch": { "name": "Patch panel", "short": "Patch", "u": 1, "watts": 0, "ports": "fibre and copper to the network rack", "face": "patch", "group": "cabling" },
+        "fcsw": { "name": "Fibre Channel switch", "short": "FC", "u": 1, "watts": null, "ports": "Fibre Channel SAN ports", "face": "switch", "group": "storage" },
+        "fw": { "name": "Firewall", "short": "FW", "u": 1, "watts": null, "face": "box", "group": "network" },
+        "kvm": { "name": "KVM console", "short": "KVM", "u": 1, "watts": null, "face": "box", "group": "other" },
+        "pdu": { "name": "PDU (vertical, 0U)", "short": "PDU", "u": 0, "watts": 0, "face": "pdu", "group": "power" },
+        "blank": { "name": "Spare units (blank panels)", "short": "Spare", "u": 1, "watts": 0, "face": "blank", "group": "other" },
+        "other": { "name": "Other equipment", "short": "Other", "u": 1, "watts": null, "face": "box", "group": "other" }
+      }
+    },
+    "defaultKit": {
+      "source": "VCF Design Studio default: each rack keeps 4U for a top-of-rack pair (VCF needs two or more ToR switches per host: Broadcom TechDocs, VCF 9.1 Physical Data Center Network Design, VCF-NET-REQD-TOR-001), an out-of-band management switch and a patch panel.",
+      "url": "https://techdocs.broadcom.com/us/en/vmware-cis/vcf/vcf-9-0-and-later/9-1/design/design-library/datacenter-network-requirements/physical-datacenter-design-9-x.html",
+      "verified": "2026-12-03",
+      "data": [ { "kind": "tor", "count": 2 }, { "kind": "oob", "count": 1 }, { "kind": "patch", "count": 1 } ]
+    }
+  }
+}

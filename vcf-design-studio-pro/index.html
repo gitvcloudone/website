@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<script>(function(){try{var t=localStorage.getItem('vcloudone.pro.theme');if(t)document.documentElement.setAttribute('data-theme',t)}catch(e){}})();</script>
+<meta name="viewport" content="width=1280">
+<title>VCF Design Studio Pro | vCloudOne</title>
+<meta name="description" content="Desktop VCF Design Studio: design VMware Cloud Foundation 9.1 from your hardware on a large diagram canvas.">
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="/vcloudone_button.png">
+<link rel="preload" href="fonts/ClarityCity-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/vcf9-design-studio/designer.css">
+<link rel="stylesheet" href="/vcf9-design-studio/vcf9.css">
+<link rel="stylesheet" href="themes/light.css">
+<link rel="stylesheet" href="themes/dark.css">
+<link rel="stylesheet" href="pro.css">
+<script src="/assets/policies.js?v=4a764e0d"></script>
+</head>
+<body>
+<header class="hdr">
+  <span class="logo" aria-hidden="true">V</span>
+  <span class="name">VCF Design Studio <b>Pro</b><small>by vCloudOne</small></span>
+  <span class="proj" id="proj" title="The design open in this browser"></span>
+  <span class="sp"></span>
+  <span class="msg" id="status" role="status" aria-live="polite"></span>
+  <span id="hdrbtns"></span>
+</header>
+<div class="body" id="body">
+  <nav class="side" id="side" aria-label="Design sections"></nav>
+  <section class="formpane" id="formpane" aria-label="Section">
+    <div class="paneh"><h1 id="formtitle"></h1><button type="button" class="icon" id="hideform" title="Hide this pane (Ctrl+\)" aria-label="Hide this pane"></button></div>
+    <main id="form"></main>
+    <input type="file" id="openfile" accept=".json,application/json" hidden>
+  </section>
+  <div class="grip" id="grip" role="separator" aria-orientation="vertical" aria-label="Resize" tabindex="0"></div>
+  <section class="right" id="right">
+    <div class="strip" id="strip"></div>
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <div class="view" id="view"></div>
+  </section>
+</div>
+<footer class="foot" id="foot"><span id="saved"></span><span id="took"></span><span class="sp"></span><span>Independent tool, not affiliated with or endorsed by Broadcom. Everything runs in this browser; your design is never uploaded.</span></footer>
+<noscript><p>VCF Design Studio needs JavaScript.</p></noscript>
+<script type="module" src="/vcf9-design-studio/app/vcf9/src/pro/main.js"></script>
+</body>
+</html>

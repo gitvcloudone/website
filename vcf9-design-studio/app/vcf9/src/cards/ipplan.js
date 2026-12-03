@@ -3,7 +3,7 @@
 // network's subnet, VLAN and gateway: planned from each site's block ("Plan it for me") or typed ("I'll enter it"); typed values
 // always stay. It can be skipped: the outputs then list every row blank for the customer to fill in.
                                      
-import { frame, textIn, selectIn, checkIn, button, esc, nf, tip } from "../ui.js";
+import { frame, textIn, selectIn, checkIn, button, esc, nf, tip, fold, vbody } from "../ui.js";
 import { walk, domName, newPlan } from "../design.js";
 import { layout } from "../network.js";
 import { plan, NAME_DEFAULTS } from "../ipplan.js";
@@ -20,7 +20,7 @@ export const ipplan       = {
     const netRow = (n                         ) => {
       const t = P.nets[n.key] || {}, ph = { vlan: n.vlan || undefined, cidr: n.cidr, gw: n.gw, mtu: n.mtu };   // what the plan has: typed, kept or planned
       const inp = (f                                , val        , place        , w        ) => `<input type="${f === "vlan" || f === "mtu" ? "number" : "text"}" data-id="plan" data-key="net" data-t="net" data-net="${esc(n.key)}" data-f="${f}" value="${esc(val)}" placeholder="${esc(place)}" style="width:${w}px"${t[f] !== undefined ? ` class="ovr"` : ""} aria-label="${esc(`${n.name} ${n.scope} ${f}`)}">`;
-      return `<tr><td>${esc(n.siteName)}</td><td><b>${esc(n.name)}</b><br><span class="hint">${esc(n.scope)}${n.rack ? ` · ${esc(n.rack)}` : ""}${n.stretched ? " · stretched" : ""}</span></td><td class="n">${nf(n.need)}<br><span class="hint">/${n.prefix}</span></td>
+      return `<tr data-row="${esc(n.key)}"><td>${esc(n.siteName)}</td><td><b>${esc(n.name)}</b><br><span class="hint">${esc(n.scope)}${n.rack ? ` · ${esc(n.rack)}` : ""}${n.stretched ? " · stretched" : ""}</span></td><td class="n">${nf(n.need)}<br><span class="hint">/${n.prefix}</span></td>
         <td>${inp("vlan", t.vlan ? String(t.vlan) : "", ph.vlan ? String(ph.vlan) : "", 76)}</td><td>${inp("cidr", t.cidr || "", ph.cidr || "a.b.c.d/nn", 130)}</td><td>${inp("gw", t.gw || "", ph.gw || "", 110)}</td><td>${inp("mtu", t.mtu ? String(t.mtu) : "", String(ph.mtu), 70)}</td></tr>`;
     };
     const edges = out.bgp;
@@ -49,14 +49,14 @@ export const ipplan       = {
       <div class="grid"><span class="span2">${textIn("Object name prefix", "plan", "objPattern", P.objPattern, { placeholder: "{location}-{domain}", max: 80, tip: "Starts the names of the objects VCF builds: domain, datacenter, cluster, datastores, distributed switches and port groups, Edge clusters and Tier-0 gateways. Tokens: {customer} {env} {location} {domain}, joined with hyphens." })}</span></div>
       ${(() => { const o = out.objects, pick = (k        ) => o.find(x => x.kind === k)?.name; const ex = [pick("Cluster"), pick("Datastore (principal)"), o.find(x => x.kind === "Port group")?.name].filter(Boolean); return ex.length ? `<p class="hint" style="margin:0">Objects: ${ex.map(x => esc(x )).join(", ")}. The IP and DNS plan panel lists them all.</p>` : ""; })()}
       ${P.pattern.includes("{env}") ? `<div class="grid">${doms.map(x => textIn(`${domName(x.f, x.ii, x.dm)} env`, x.dm.id, "env", x.dm.env || "", { placeholder: x.dm.kind === "mgmt" ? "mgmt" : "prod", max: 12 })).join("")}</div>` : ""}
-      <details class="plannames"><summary class="hint">Component short names</summary><div class="grid" style="margin-top:8px">${Object.entries(NAME_DEFAULTS).map(([k, dflt]) => textIn(k, "plan", `names.${k}`, P.names[k] || "", { placeholder: dflt, max: 20 })).join("")}</div></details>
+      ${fold("ipplan:names", `<span class="hint">Component short names</span>`, () => `<div class="grid" style="margin-top:8px">${Object.entries(NAME_DEFAULTS).map(([k, dflt]) => textIn(k, "plan", `names.${k}`, P.names[k] || "", { placeholder: dflt, max: 20 })).join("")}</div>`, { cls: "plannames" })}
       ${L.topology === "l3" ? `<div class="grid">${selectIn("VLAN IDs per rack", "plan", "vlanPerRack", P.vlanPerRack, [["same", "The same IDs in every rack"], ["unique", "Unique IDs for each rack"]], { tip: "With Layer 3 at the leaf a VLAN only matters inside its rack: the same IDs keep switch configurations alike; unique IDs make a VLAN traceable to its rack." })}</div>` : ""}
       ${edges.length ? `<h3 class="sub" style="margin:0">BGP${tip("Each Edge cluster's Tier-0 peers with both top-of-rack switches over its two uplink VLANs, with BFD. Set the ASNs in the NSX card (NSX side) and Sites and network (top-of-rack side).")}</h3>
         <div class="tablewrap"><table><thead><tr><th>Tier-0</th><th class="n">NSX ASN</th><th class="n">Peer ASN</th><th>Peers</th></tr></thead><tbody>${edges.map(b => `<tr><td>${esc(b.t0)}</td><td class="n">${b.asn}</td><td class="n">${b.peerAsn}</td>
           <td class="hint">${esc([b.torA, b.torB].filter(Boolean).join(", ") || "from the uplink subnets")}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      <details class="plannets"><summary><b>Networks</b> <span class="hint">· ${out.nets.length} · ${out.nets.filter(n => n.cidr).length} with a subnet${Object.keys(P.nets).length ? ` · ${Object.keys(P.nets).length} typed` : ""}${Object.keys(P.kept).length ? " · planned values kept" : ""}</span></summary>
-        <div class="tablewrap"><table><thead><tr><th>Site</th><th>Network</th><th class="n">IPs</th><th>VLAN</th><th>Subnet</th><th>Gateway</th><th>MTU</th></tr></thead><tbody>${out.nets.map(netRow).join("")}</tbody></table></div>
-        <p class="hint" style="margin:4px 0 0">Grey values are planned; type over any of them. The gateway is the first address; the next two are kept for the top-of-rack pair.</p></details>
+      ${fold("ipplan:nets", `<b>Networks</b> <span class="hint">· ${out.nets.length} · ${out.nets.filter(n => n.cidr).length} with a subnet${Object.keys(P.nets).length ? ` · ${Object.keys(P.nets).length} typed` : ""}${Object.keys(P.kept).length ? " · planned values kept" : ""}</span>`, () => `
+        <div class="tablewrap"><table><thead><tr><th>Site</th><th>Network</th><th class="n">IPs</th><th>VLAN</th><th>Subnet</th><th>Gateway</th><th>MTU</th></tr></thead>${vbody("ipplan:nets", out.nets.map(netRow), 7, 62)}</table></div>
+        <p class="hint" style="margin:4px 0 0">Grey values are planned; type over any of them. The gateway is the first address; the next two are kept for the top-of-rack pair.</p>`, { cls: "plannets" })}
       <div class="row" style="gap:8px;flex-wrap:wrap">${P.mode === "auto" ? button(Object.keys(P.kept).length ? "Keep these values (again)" : "Keep these values", { "data-act": "plan:keep", title: "Fix today's planned values, so later design changes don't move them" }) : ""}${Object.keys(P.kept).length ? button("Let the planner update them", { "data-act": "plan:release" }, "link") : ""}
         <span class="hint">Planned values follow the design until you keep them.</span></div>`);
   },

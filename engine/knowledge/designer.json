@@ -142,7 +142,7 @@
       }
     },
     "physicalNetwork": {
-      "source": "Broadcom TechDocs, VCF 9.1: Physical Data Center Network Design (fabric types; VCF-NET-REQD-TOR-001, VCF-NET-RCMD-TOR-001, VCF-NET-REQD-SWT-001/002, VCF-NET-REQD-LAG-001, VCF-NET-REQD-LAT-001 to 006). Rack: a 42U rack with 4U kept for the ToR pair, an out-of-band management switch and a patch panel (VCF Design Studio default; each site can change it).",
+      "source": "Broadcom TechDocs, VCF 9.1: Physical Data Center Network Design (fabric types; VCF-NET-REQD-TOR-001, VCF-NET-RCMD-TOR-001, VCF-NET-REQD-SWT-001/002, VCF-NET-REQD-LAG-001, VCF-NET-REQD-LAT-001 to 006). Rack: 42U by default (each site can change it); what each rack keeps for switches and cabling is its rack kit (components.json).",
       "url": "https://techdocs.broadcom.com/us/en/vmware-cis/vcf/vcf-9-0-and-later/9-1/design/design-library/datacenter-network-requirements/physical-datacenter-design-9-x.html",
       "verified": "2026-12-02",
       "notes": "VCF 9.1 describes Layer 2 (campus core-aggregation-access: the same VLANs in every rack), Layer 3 CLOS leaf-spine (VLANs unique per rack) and Layer 3 with hardware SDN (BGP-EVPN presenting VLANs across racks). It doesn't name one as recommended. Each host connects to two or more ToR switches, ports match the NIC speed, host uplinks are independent (no LACP by default).",
@@ -183,8 +183,7 @@
           "instances": 300
         },
         "rack": {
-          "u": 42,
-          "reservedU": 4
+          "u": 42
         }
       }
     },

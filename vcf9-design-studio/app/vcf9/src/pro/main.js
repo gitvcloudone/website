@@ -1,0 +1,338 @@
+// Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
+// VCF Design Studio Pro: the desktop app. Same design, engine, cards and outputs as the classic page (app.ts, cards/, panels.ts), in a
+// console-style shell: a side menu of sections (nav.ts), one section's form at a time, a summary strip and tabs (views.ts) over a
+// zoom and pan canvas (canvas.ts) for the diagrams (diagrams/). Themes are token files (themes.ts). The engine is reached through an
+// adapter (adapter.ts), so it can move to a server later. The design is the one saved in this browser, shared with the classic page.
+                                           
+import { walk } from "../design.js";
+import { apply } from "../ops.js";
+                                             
+                                           
+                                     
+import { esc, setFold, vwinOf, setVwin, VBUF } from "../ui.js";
+import { drawSections, resetFields } from "../patch.js";
+import { lib, store, start, opFor, output, fillWorkbook, openFile, formClick, tooltips, download, svgToPng, baseName } from "../app.js";
+                                              
+import { local } from "./adapter.js";
+                                                  
+import { NAV } from "./nav.js";
+import { TABS, strip } from "./views.js";
+                                      
+import { Canvas } from "./canvas.js";
+                                                        
+import { icon } from "./icons.js";
+import { THEMES, theme, setTheme, nextTheme } from "./themes.js";
+
+const $ = (id        ) => document.getElementById(id) ;
+const engine                = local;
+
+// ---- layout, remembered in this browser ----
+                                                                                                                       
+const UIKEY = "vcloudone.pro.layout";
+const ui     = { nav: true, form: true, formw: 480, section: NAV[0].card.id, tab: TABS[0].id, pins: {} };
+try { Object.assign(ui, JSON.parse(localStorage.getItem(UIKEY) || "{}")); } catch { /* defaults */ }
+if (!NAV.some(n => n.card.id === ui.section)) ui.section = NAV[0].card.id;
+if (!TABS.some(t => t.id === ui.tab)) ui.tab = TABS[0].id;
+const keepUi = () => { try { localStorage.setItem(UIKEY, JSON.stringify(ui)); } catch { /* not remembered */ } };
+
+// ---- the design ----
+let d        , r        ;
+const back           = [], fwd           = [];
+const view = ()       => ({ d, r, lib });
+let msgTimer = 0;
+function status(t        , bad = false) {
+  const s = $("status"); s.textContent = t; s.className = `msg${bad || !t ? "" : " ok"}`; s.title = t;
+  clearTimeout(msgTimer); if (t && !bad) msgTimer = setTimeout(() => { s.textContent = ""; }, 6000)                     ;
+}
+function evaluate() {
+  const t0 = performance.now(), x = engine.evaluate(d);
+  if (x instanceof Promise) { x.then(res => { r = res; afterEval(performance.now() - t0); }); return; }
+  r = x; afterEval(performance.now() - t0);
+}
+let took = 0;
+function afterEval(ms        ) { took = ms; }
+
+/** Run operations: on success the design changes, is saved, and what shows redraws. */
+function run(ops      , o                                     = {})          {
+  const a = apply(d, ops);
+  if (a.errors.length) { status(a.errors.join(" "), true); if (o.form !== false) { renderForm(); resetFields($("form")); } return a; }
+  if (!o.keep) { back.push(d); if (back.length > 100) back.shift(); fwd.length = 0; }
+  d = a.design; evaluate(); store(d); status("");
+  if (o.form !== false) renderForm(); renderRight();
+  return a;
+}
+function replace(x        , msg        ) { back.push(d); fwd.length = 0; d = x; evaluate(); store(d); renderAll(); status(msg); }
+function undo() { const p = back.pop(); if (!p) return; fwd.push(d); d = p; evaluate(); store(d); renderAll(); status("Undone."); }
+function redo() { const n = fwd.pop(); if (!n) return; back.push(d); d = n; evaluate(); store(d); renderAll(); status("Redone."); }
+
+// ---- the shell ----
+function renderHeader() {
+  const p = d.project.customer.trim();
+  $("proj").innerHTML = `<b>${esc(p || "Untitled design")}</b> · VCF ${esc(d.project.version)}`;
+  const th = nextTheme();
+  $("hdrbtns").innerHTML = [
+    hb("undo", "undo", "Undo", "Take back the last change (Ctrl+Z)", !back.length),
+    hb("redo", "redo", "Redo", "Put it back (Ctrl+Shift+Z)", !fwd.length),
+    hb("new", "plus", "New", "Start a new design (Undo brings this one back)"),
+    hb("open", "open", "Open", "Open a design file"),
+    hb("save", "save", "Save", "Save the design file (Ctrl+S)"),
+    hb("theme", THEMES.find(t => t.id === theme())?.icon || "sun", "", `Switch to the ${th.name.toLowerCase()} theme`),
+    hb("help", "help", "", "Keys and tips"),
+  ].join("");
+}
+const hb = (act        , ic        , label        , title        , off = false) =>
+  `<button type="button" class="hb" data-hb="${act}" title="${esc(title)}" aria-label="${esc(label || title)}"${off ? " disabled" : ""}>${icon(ic)}${label ? `<span>${label}</span>` : ""}</button>`;
+
+function renderNav() {
+  const v = view();
+  $("side").innerHTML = NAV.map(n => { const c = n.count(v);
+    return `<button type="button" class="it${n.card.id === ui.section ? " on" : ""}" data-sec="${n.card.id}" title="${esc(n.card.title)}">${icon(n.icon)}<span>${esc(n.card.title)}</span>${c ? `<em${c.bad ? ` class="bad"` : ""}>${esc(c.t)}</em>` : ""}</button>`; }).join("")
+    + `<div class="grow"></div><div class="ft"><button type="button" class="it" data-ui="nav" title="${ui.nav ? "Collapse the menu" : "Expand the menu"}">${icon(ui.nav ? "left" : "right")}<span>Collapse</span></button>
+      <button type="button" class="it" data-ui="form" title="${ui.form ? "Hide the form pane (Ctrl+\\)" : "Show the form pane (Ctrl+\\)"}">${icon("menu")}<span>${ui.form ? "Hide form" : "Show form"}</span></button></div>`;
+  const b = $("body"); b.classList.toggle("navmin", !ui.nav); b.classList.toggle("formoff", !ui.form);
+  b.style.setProperty("--formw", `${ui.formw}px`);
+}
+
+function renderForm() {
+  const n = NAV.find(x => x.card.id === ui.section) , ae = document.activeElement                      ;
+  const focusKey = ae && ae.dataset && ae.dataset.id ? `[data-id="${ae.dataset.id}"][data-key="${ae.dataset.key}"]` : "";
+  $("formtitle").textContent = n.card.title;
+  drawSections($("form"), [{ id: `card-${n.card.id}`, html: n.card.render(view()) }]);
+  if (focusKey && (!ae || !ae.isConnected)) { const el = document.querySelector             (`#form ${focusKey}`); if (el) el.focus({ preventScroll: true }); }
+}
+
+// the right side: strip, tabs, and the active view (a diagram on the canvas, or a page of panels)
+const canvases = new Map                ();
+let pageEl                        = null;
+const tabOf = () => TABS.find(t => t.id === ui.tab) ;
+function renderTabs() {
+  const v = view(), t = tabOf();
+  $("tabs").innerHTML = TABS.map(x => { const b = x.badge?.(v);
+    return `<button type="button" role="tab" class="tab${x.id === ui.tab ? " on" : ""}" aria-selected="${x.id === ui.tab}" data-tab="${x.id}">${esc(x.title)}${b ? `<em${b.warn ? ` class="warn"` : ""}>${esc(b.t)}</em>` : ""}</button>`; }).join("")
+    + `<span class="tools"><button type="button" data-tool="full" title="Full screen (F)">${icon("full")}</button></span>`;
+  if (t.diagram && toolsEl) toolsEl.innerHTML = diagramTools(t);
+}
+let toolsEl                        = null;
+function diagramTools(t     ) {
+  const dg = t.diagram , c = canvases.get(dg.id), z = c ? c.zoom : 1, pin = ui.pins[dg.id] || 0;
+  return `<button type="button" data-tool="out" title="Zoom out (−)">${icon("minus")}</button><span class="z" id="zread">${Math.round(z * 100)}%</span>
+    <button type="button" data-tool="in" title="Zoom in (+)">${icon("plus")}</button><button type="button" data-tool="fit" title="Fit to the screen (0)">${icon("fit")}</button>
+    <button type="button" data-tool="100" title="Actual size (1)">100%</button><span class="sep"></span>
+    ${dg.layers.length > 1 ? `<label title="Detail: by zoom, or keep a level of detail on at any zoom (and in downloads)">${icon("layers")}<select data-tool="pin" aria-label="Detail">
+      <option value="0"${pin ? "" : " selected"}>Detail by zoom</option>${dg.layers.slice(1).map((l, i) => `<option value="${i + 1}"${pin === i + 1 ? " selected" : ""}>Up to ${esc(l.name)}</option>`).join("")}</select></label><span class="sep"></span>` : ""}
+    <button type="button" data-tool="svg" title="Download as SVG, at the detail shown">SVG</button><button type="button" data-tool="png" title="Download as PNG, at the detail shown">PNG</button>`;
+}
+const layerOn = (t     , zoom        ) => { const pin = ui.pins[t.diagram .id] || 0; return (id        ) => { const i = t.diagram .layers.findIndex(l => l.id === id); return i >= 0 && (i <= pin || zoom >= t.diagram .layers[i].minZoom); }; };
+const ctxFor = (t     , zoom        , viewBox            , print = false)          => ({ on: layerOn(t, zoom), view: viewBox, print });
+function canvasFor(t     )         {
+  let c = canvases.get(t.id); if (c) return c;
+  const dg = t.diagram ;
+  const shown = (zoom        ) => dg.layers.filter((l, i) => i <= (ui.pins[dg.id] || 0) || zoom >= l.minZoom).length;
+  c = new Canvas({
+    draw: (zoom, vb) => dg.draw(view(), ctxFor(t, zoom, vb)),
+    // a new layer shows (or hides), or a deep layer's part on screen moved by a good share of the screen
+    redrawFor: (a, b) => shown(a.zoom) !== shown(b.zoom) || (shown(b.zoom) > 1 && (Math.abs(a.view.x - b.view.x) > b.view.w * 0.4 || Math.abs(a.view.y - b.view.y) > b.view.h * 0.4 || a.zoom > b.zoom * 1.6)),
+    mini: () => dg.draw(view(), { on: (id) => id === dg.layers[0].id, view: null, print: false }).replace(/ width="[\d.]+" height="[\d.]+"/, ` width="170"`),
+    onZoom: (z) => { const zr = document.getElementById("zread"); if (zr) zr.textContent = `${Math.round(z * 100)}%`; layersNote(t, z); },
+    onJump: jump,
+  });
+  canvases.set(t.id, c); return c;
+}
+let layersEl                        = null;
+function layersNote(t     , z        ) {
+  if (!layersEl || !t.diagram || t.diagram.layers.length < 2) { if (layersEl) layersEl.hidden = true; return; }
+  const on = layerOn(t, z), next = t.diagram.layers.find(l => !on(l.id));
+  layersEl.hidden = false;
+  layersEl.innerHTML = `${icon("layers")}${t.diagram.layers.map(l => `<span class="${on(l.id) ? "on" : ""}" title="${esc(l.hint)}${l.minZoom ? ` (from ${Math.round(l.minZoom * 100)}%)` : ""}">${esc(l.name)}</span>`).join(" · ")}${next ? `<span>Zoom to ${Math.round(next.minZoom * 100)}% for ${esc(next.name.toLowerCase())}</span>` : ""}`;
+}
+let shownTab = "", drawnFor                = null;
+function renderView(force = false) {
+  const t = tabOf(), host = $("view"), v = view();
+  if (t.diagram) {
+    const c = canvasFor(t);
+    if (shownTab !== t.id) {
+      layersEl = document.createElement("div"); layersEl.className = "layers";
+      toolsEl = document.createElement("div"); toolsEl.className = "tools ctools"; toolsEl.innerHTML = diagramTools(t);
+      host.replaceChildren(c.el, layersEl, toolsEl); pageEl = null; c.refresh();
+    }
+    else if (force || drawnFor !== r) c.refresh();
+    layersNote(t, c.zoom);
+  } else {
+    if (shownTab !== t.id || !pageEl) { pageEl = document.createElement("div"); pageEl.className = "page"; pageEl.id = "results"; host.replaceChildren(pageEl); }
+    drawSections(pageEl, t.panels .map(p => ({ id: `p-${p.id}`, html: p.render(v) })));
+    const g = document.getElementById("ppwlog"); if (g && g.innerHTML !== ppwLog) g.innerHTML = ppwLog;
+  }
+  shownTab = t.id; drawnFor = r;
+}
+let rightFrame = 0;
+function renderRight(now = false) {
+  if (rightFrame) { cancelAnimationFrame(rightFrame); rightFrame = 0; }
+  const go = () => { $("strip").innerHTML = strip(view()); renderTabs(); renderView(); renderNav(); renderHeader(); footer(); };
+  if (now) go(); else rightFrame = requestAnimationFrame(() => { rightFrame = 0; go(); });
+}
+function footer() {
+  $("saved").innerHTML = `<b>●</b> Saved in this browser`;
+  $("took").textContent = `Worked out in ${took < 10 ? took.toFixed(1) : Math.round(took)} ms (${engine.name})`;
+}
+function renderAll() { renderHeader(); renderNav(); renderForm(); renderRight(true); }
+
+// ---- going from the diagram to the form ----
+function jump(el         ) {
+  const [kind, id] = ((el               ).dataset.el || "").split(":"), sec = (el               ).dataset.jump || "fleet";
+  const w = walk(d).find(x => kind === "cl" ? x.cl.id === id : kind === "dom" ? x.dom.id === id : x.inst.id === id); if (!w) return;
+  setFold(`inst:${w.inst.id}`, true); setFold(`dom:${w.dom.id}`, true); if (kind === "cl") setFold(`cl:${id}`, true);
+  if (!ui.form) { ui.form = true; renderNav(); }
+  section(sec);
+  const target = document.querySelector             (kind === "cl" ? `[data-clrow="${id}"]` : `[data-dom="${id}"]`);
+  if (target) { target.scrollIntoView({ block: "start", behavior: "smooth" }); target.classList.add("flash"); setTimeout(() => target.classList.remove("flash"), 1600); }
+}
+function section(id        ) {
+  if (ui.section !== id) { ui.section = id; keepUi(); $("form").scrollTop = 0; }
+  renderNav(); renderForm();
+}
+
+// ---- outputs ----
+let ppwLog = "";
+const say = (t        ) => { const m = document.getElementById("outmsg"); if (m) m.textContent = t; else status(t); };
+const outCtx = ()         => ({ d, r, say, log: (h) => { ppwLog = h; const g = document.getElementById("ppwlog"); if (g) g.innerHTML = ppwLog; }, pickWorkbook: () => (document.getElementById("ppwfile")                           )?.click() });
+async function diagramOut(kind               ) {
+  const t = tabOf(), c = canvases.get(t.id); if (!t.diagram || !c) return;
+  const pic = t.diagram.draw(view(), ctxFor(t, c.zoom, null, true)), name = `${baseName(d)}_${t.diagram.id}`;
+  if (kind === "svg") download(`${name}.svg`, pic, "image/svg+xml");
+  else try { download(`${name}.png`, (await svgToPng(pic)).blob); } catch (e) { status(`Couldn't make the PNG: ${e instanceof Error ? e.message : String(e)}`, true); }
+}
+
+// ---- events ----
+const host       = { d: () => d, r: () => r, run, status, renderForm, replace, openPicker: () => ($("openfile")                    ).click(),
+  reveal: (el) => el.scrollIntoView({ block: "nearest", behavior: "smooth" }) };
+let foldFrame = 0, foldForm = false, foldRight = false;
+function bind() {
+  const form = $("form");
+  document.addEventListener("toggle", (e) => {
+    const x = e.target                      ; if (!(x instanceof HTMLDetailsElement) || !x.dataset.fold) return;
+    setFold(x.dataset.fold, x.open);
+    if (!x.open || x.children.length > 1) return;
+    if (x.closest("#form")) foldForm = true; else foldRight = true;
+    if (!foldFrame) foldFrame = requestAnimationFrame(() => { foldFrame = 0; if (foldForm) renderForm(); if (foldRight) renderView(true); foldForm = foldRight = false; windowsSoon(); });
+  }, true);
+  document.addEventListener("scroll", windowsSoon, { passive: true, capture: true });
+  addEventListener("resize", windowsSoon, { passive: true });
+  form.addEventListener("input", (e) => { const el = e.target                    ; if (el.type !== "number" || !el.dataset.id) return; const op = opFor(el); if (op) run([op], { form: false, keep: true }); });
+  let snap                = null;
+  form.addEventListener("focusin", (e) => { const el = e.target                    ; snap = el.type === "number" && el.dataset.id ? d : null; });
+  form.addEventListener("change", (e) => {
+    const el = e.target                    ; if (!el.dataset.id) return;
+    if (el.type === "number" && snap) { if (snap !== d) { back.push(snap); fwd.length = 0; } snap = d; }
+    const op = opFor(el); if (op) run([op], { keep: el.type === "number" }); else renderForm();
+  });
+  form.addEventListener("click", (e) => { const b = (e.target               ).closest             ("[data-op],[data-add],[data-remove],[data-act]"); if (b) formClick(b, host); });
+  $("openfile").addEventListener("change", (e) => {
+    const el = e.target                    , f = el.files && el.files[0]; el.value = ""; if (!f) return;
+    openFile(f).then(x => { if (x.note) status(x.note, true); else replace(x.design , "Opened the design file."); });
+  });
+  $("side").addEventListener("click", (e) => {
+    const b = (e.target               ).closest             ("[data-sec],[data-ui]"); if (!b) return;
+    if (b.dataset.sec) { if (!ui.form) { ui.form = true; keepUi(); } section(b.dataset.sec); return; }
+    if (b.dataset.ui === "nav") ui.nav = !ui.nav; else ui.form = !ui.form;
+    keepUi(); renderNav(); afterResize();
+  });
+  $("hideform").innerHTML = icon("left");
+  $("hideform").addEventListener("click", () => { ui.form = false; keepUi(); renderNav(); afterResize(); });
+  $("hdrbtns").addEventListener("click", (e) => {
+    const b = (e.target               ).closest             ("[data-hb]"); if (!b) return;
+    const a = b.dataset.hb;
+    if (a === "undo") undo(); else if (a === "redo") redo();
+    else if (a === "new") act("project:new");
+    else if (a === "open") host.openPicker();
+    else if (a === "save") saveFile();
+    else if (a === "theme") { setTheme(nextTheme().id); renderHeader(); for (const c of canvases.values()) c.refresh(); }
+    else if (a === "help") help();
+  });
+  const onTool = (e       ) => {
+    const b = (e.target               ).closest             ("[data-tab],[data-tool]"); if (!b) return;
+    if (b.dataset.tab) { ui.tab = b.dataset.tab; keepUi(); renderTabs(); renderView(); return; }
+    const t = tabOf(), c = t.diagram ? canvases.get(t.id) : undefined, k = b.dataset.tool;
+    if (k === "full") { const R = $("right"); if (document.fullscreenElement) document.exitFullscreen(); else R.requestFullscreen?.().catch(() => {}); return; }
+    if (!c) return;
+    if (k === "in") c.zoomBy(1.25); else if (k === "out") c.zoomBy(0.8); else if (k === "fit") c.fit(); else if (k === "100") c.zoomTo(1);
+    else if (k === "svg" || k === "png") diagramOut(k);
+  };
+  $("tabs").addEventListener("click", onTool);
+  const onPin = (e       ) => {
+    const s = e.target                     ; if (s.dataset.tool !== "pin") return;
+    const t = tabOf(); ui.pins[t.id] = +s.value; keepUi(); canvases.get(t.id)?.refresh(); layersNote(t, canvases.get(t.id)?.zoom || 1);
+  };
+  $("tabs").addEventListener("change", onPin);
+  $("view").addEventListener("change", (e) => {
+    const el = e.target                    ;
+    if (el.dataset.tool) { onPin(e); return; }
+    if (el.dataset.id) { const op = opFor(el); if (op) run([op]); return; }
+    if (el.id === "ppwfile" && el.files && el.files[0]) { const f = el.files[0]; el.value = ""; fillWorkbook(f, outCtx()); }
+  });
+  $("view").addEventListener("click", (e) => {
+    if ((e.target               ).closest(".ctools")) { onTool(e); return; }
+    const b = (e.target               ).closest             ("[data-act]"); if (!b) return;
+    if (b.dataset.act === "project:save") { saveFile(); return; }
+    output(b.dataset.act , outCtx());
+  });
+  // resizing the form pane
+  const grip = $("grip");
+  grip.addEventListener("pointerdown", (e) => {
+    const x0 = e.clientX, w0 = ui.formw; grip.setPointerCapture(e.pointerId); grip.classList.add("drag");
+    const mv = (ev              ) => { ui.formw = Math.max(340, Math.min(900, w0 + ev.clientX - x0)); $("body").style.setProperty("--formw", `${ui.formw}px`); };
+    const up = () => { grip.classList.remove("drag"); grip.removeEventListener("pointermove", mv); keepUi(); afterResize(); };
+    grip.addEventListener("pointermove", mv); grip.addEventListener("pointerup", up, { once: true });
+  });
+  grip.addEventListener("keydown", (e) => { if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return; ui.formw = Math.max(340, Math.min(900, ui.formw + (e.key === "ArrowLeft" ? -20 : 20))); $("body").style.setProperty("--formw", `${ui.formw}px`); keepUi(); });
+  // keys
+  addEventListener("keydown", (e) => {
+    const mod = e.ctrlKey || e.metaKey, typing = (e.target               ).closest("input,select,textarea");
+    if (mod && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+    else if (mod && e.key.toLowerCase() === "y" && !typing) { e.preventDefault(); redo(); }
+    else if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); saveFile(); }
+    else if (mod && e.key === "\\") { e.preventDefault(); ui.form = !ui.form; keepUi(); renderNav(); afterResize(); }
+    else if (!mod && !typing && e.key.toLowerCase() === "f" && tabOf().diagram) { const R = $("right"); if (document.fullscreenElement) document.exitFullscreen(); else R.requestFullscreen?.().catch(() => {}); }
+  });
+  tooltips();
+}
+function afterResize() { windowsSoon(); }
+/** run a form action (app.ts formClick) without its button */
+function act(name        ) { const b = document.createElement("button"); b.dataset.act = name; formClick(b, host); }
+const saveFile = () => act("project:save");
+function help() {
+  let dl = document.getElementById("helpdlg")                            ;
+  if (!dl) { dl = document.createElement("dialog"); dl.id = "helpdlg"; dl.className = "card helpdlg"; document.body.append(dl); }
+  dl.innerHTML = `<header><h3>VCF Design Studio Pro</h3><button type="button" class="icon" aria-label="Close" onclick="this.closest('dialog').close()">✕</button></header>
+    <p class="hint">The desktop version of VCF Design Studio: the same design, sizing and outputs as the <a href="/vcf9-design-studio/">classic page</a>, with a large diagram canvas. The design is saved in this browser and is the same one on both pages.</p>
+    <table class="tbl"><tbody>
+      <tr><td>Move the diagram</td><td>drag, or the wheel; arrow keys</td></tr><tr><td>Zoom</td><td>Ctrl or ⌘ + wheel, a trackpad pinch, double-click, + and −</td></tr>
+      <tr><td>Fit / 100%</td><td>0 / 1</td></tr><tr><td>More detail</td><td>zoom in: each layer appears at its zoom, or pick "Detail" to keep it on (downloads use the detail shown)</td></tr>
+      <tr><td>Go to a domain or cluster</td><td>click it on the Logical diagram</td></tr><tr><td>Undo / Redo</td><td>Ctrl+Z / Ctrl+Shift+Z</td></tr>
+      <tr><td>Save the design file</td><td>Ctrl+S</td></tr><tr><td>Hide or show the form</td><td>Ctrl+\\</td></tr><tr><td>Full screen</td><td>F</td></tr>
+    </tbody></table>
+    <p class="hint">Independent tool, not affiliated with or endorsed by Broadcom. Clarity City font: SIL Open Font License (<a href="fonts/OFL.txt">licence</a>).</p>`;
+  dl.showModal();
+}
+
+// long tables hold only the rows near the screen (vbody in ui.ts); as a pane scrolls, each table's window follows
+let vtFrame = 0;
+function moveWindows() {
+  vtFrame = 0;
+  const vh = innerHeight; let form = false, right = false;
+  for (const tb of document.querySelectorAll                         ("tbody[data-vt]")) {
+    const key = tb.dataset.vt , n = +tb.dataset.n , s = +tb.dataset.s , e = +tb.dataset.e , q = tb.getBoundingClientRect();
+    if (q.bottom < -vh || q.top > 2 * vh || !(tb.closest("details")                             )?.open) continue;
+    const real = [...tb.rows].filter(x => !x.classList.contains("vsp")), w = vwinOf(key);
+    const h = real.length > 1 ? (real[real.length - 1].getBoundingClientRect().bottom - real[0].getBoundingClientRect().top) / real.length : w?.h || 44;
+    const y0 = Math.max(0, -q.top), st = Math.max(0, Math.floor(y0 / h) - VBUF), en = Math.min(n, Math.ceil((y0 + vh) / h) + VBUF);
+    if (!w || Math.abs(st - s) > VBUF / 2 || Math.abs(en - e) > VBUF / 2 || Math.abs(w.h - h) > 3) { setVwin(key, { start: st, end: en, h }); if (tb.closest("#form")) form = true; else right = true; }
+  }
+  if (form) renderForm(); if (right) renderView(true);
+}
+const windowsSoon = () => { if (!vtFrame) vtFrame = requestAnimationFrame(moveWindows); };
+
+// ---- start ----
+setTheme(theme());
+d = start(); evaluate();
+renderAll(); bind();
+(window                                  ).vcfpro = { run, get design() { return d; }, get result() { return r; }, canvases, ui };

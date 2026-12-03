@@ -1,11 +1,14 @@
 // The whole fleet: management and add-on load per cluster, workload placement (manual and auto),
 // cluster sizing, witnesses, licensing, large-VM fit and checks.
-import { TIB, PROFILES, VCENTER, NSXMGR, EDGE, WITNESS, OPSNET, SUPERVISOR, ADDON, HOST_LCPU_MAX } from "./knowledge.ts";
+import { TIB, PROFILES, VCENTER, NSXMGR, EDGE, WITNESS, HOST_LCPU_MAX } from "./knowledge.ts";
+import { ADDONS } from "./addons/index.ts";
+import type { AddOnCtx, NsxSet } from "./addons/index.ts";
 import { defaultHw } from "./hardware.ts";
 import { isVsan, maxFor, profName, sizeCluster, dedupeAllowed } from "./cluster.ts";
 import type { ClusterSize } from "./cluster.ts";
 import type { Settings, Topology, Group, HostType, Instance, Domain, Cluster, SizedCluster, Load, Spec, Warning, MgmtDefault, Profile } from "./types.ts";
 
+const NF0 = new Intl.NumberFormat("en-US");   // made once: toLocaleString builds a formatter per call
 export const zeroLoad = (): Load => ({ wvcpu: 0, coresFixed: 0, wram: 0, ramFixed: 0, stor: 0, vms: 0, vcpu: 0, vramGiB: 0, activeGiB: 0 });
 export const addLoad = (a: Load, b: Partial<Load>, f = 1): Load => { for (const k of Object.keys(a) as (keyof Load)[]) a[k] += (b[k] || 0) * f; return a; };
 
@@ -40,7 +43,6 @@ export function flatten(topo: Topology): Placed[] {
 interface Item { name: string; vcpu: number; ram: number; disk: number; cat: string; ratio: number }
 interface GroupShare { g: Group; f: number; dr?: boolean; full?: boolean; auto?: boolean }
 interface ClusterLoadRec { fixed: Load; items: Item[]; groups: GroupShare[] }
-interface NsxSet { name: string; size: string; inst: Instance; domains: Domain[] }
 export type ClusterResult = Placed<SizedCluster> & ClusterSize & { load: Load; items: Item[]; groups: GroupShare[]; max: number; maxRaised: number };
 
 export function size(s: Settings, topo: Topology, groups: Group[], hostTypes: HostType[]) {
@@ -61,6 +63,8 @@ export function size(s: Settings, topo: Topology, groups: Group[], hostTypes: Ho
     loads.get(cl.id)!.items.push({ name: n > 1 && !/×/.test(name) ? `${name} × ${n}` : name, vcpu: vc, ram: rm, disk: dk, cat, ratio });
   };
 
+  // add-ons (addons/index.ts) put their appliances on clusters through the same item() as everything else
+  const ctx: AddOnCtx = { s, item, instances: topo.instances, flat, byId, mgmtCl };
   const drVmsPre = groups.filter(g => g.include && g.opts && g.opts.drTo && byId.has(g.opts.drTo)).reduce((a, g) => a + (Number(g.values.vms) || 0), 0);
   const vlrN = drVmsPre > 0 ? drVmsPre : s.vlrVms;
   // fleet + instance management (VCF 9.1 fleet sizing models)
@@ -74,29 +78,14 @@ export function size(s: Settings, topo: Topology, groups: Group[], hostTypes: Ho
         const [w, wv, wr] = prof.workers, [lv, lr] = prof.logW;
         item(cl, `Log Management (Day 2): ${w} management-services workers resized to ${lv} vCPU / ${lr} GB, + 1 worker`, [w * (lv - wv) + lv, w * (lr - wr) + lr, 500 * Math.max(1, s.logReplicas)]);
       }
-      if (s.opsNet !== "off") {
-        item(cl, `VCF Operations for Networks platform (${s.opsNet})`, OPSNET.platform[s.opsNet], Math.max(1, s.opsNetNodes));
-        item(cl, `VCF Operations for Networks collector (${s.opsNet})`, OPSNET.collector[s.opsNet], Math.max(1, s.opsNetCollectors));
-      }
+      for (const a of ADDONS) a.firstInstance?.({ ...ctx, inst, cl });
     } else item(cl, `VCF management, additional instance (${inst._prof})`, profOf(inst).add);
     inst.wlds.forEach(d => {
       const v = VCENTER[d.vcSize] || VCENTER.medium;
       item(cl, `${d.name}: vCenter (${d.vcSize})`, v);
       if (d.nsx === "dedicated") item(cl, `${d.name}: NSX Manager (${d.nsxSize})`, NSXMGR[d.nsxSize] || NSXMGR.large, d.nsxNodes || 3);
     });
-    if (s.hcxOn) {
-      item(cl, "HCX Manager", ADDON.hcxMgr, 1, "addon");
-      item(cl, "HCX Interconnect (IX)", ADDON.hcxIx, 1, "addon");
-      item(cl, `HCX Network Extension${s.hcxNeHa ? " (HA pairs)" : ""}`, ADDON.hcxNe, Math.max(0, Math.round(s.hcxNe)) * (s.hcxNeHa ? 2 : 1), "addon");
-    }
-    if (s.vlrOn) {
-      const n = Math.max(0, vlrN);
-      item(cl, `VMware Live Recovery: Site Recovery (${n >= 1000 ? "standard" : "light"})`, n >= 1000 ? ADDON.srmStd : ADDON.srmLight, 1, "addon");
-      item(cl, "VMware Live Recovery: vSphere Replication", ADDON.vr, 1, "addon");
-      item(cl, "Additional vSphere Replication servers", ADDON.vrServer, Math.min(9, Math.max(0, Math.ceil(n / 400) - 1)), "addon");
-    }
-    if (s.aviOn) item(cl, `Avi Controller (${s.aviCtl})`, ADDON.aviCtl[s.aviCtl] || ADDON.aviCtl.small, 3, "addon");
-    if (s.dsmOn && ii === 0) item(cl, "Data Services Manager provider", ADDON.dsm, 1, "addon");
+    for (const a of ADDONS) a.instance?.({ ...ctx, inst, ii, cl, vlrVms: vlrN });
   });
 
   // NSX instances (for SSP and NSX scale checks): the management NSX of each instance + dedicated ones
@@ -108,16 +97,7 @@ export function size(s: Settings, topo: Topology, groups: Group[], hostTypes: Ho
     nsxSets.push(shared);
     inst.wlds.filter(d => d.nsx === "dedicated").forEach(d => nsxSets.push({ name: `${d.name} NSX`, size: d.nsxSize, inst, domains: [d, ...inst.wlds.filter(x => x.nsx === `join:${d.id}`)] }));
   });
-  if (s.vdefend !== "off" && s.ssp !== "off") {
-    for (const n of nsxSets) {
-      const prot = n.domains.some(d => d.clusters.some(c => c.vdefend));
-      if (!prot) continue;
-      const cl = mgmtCl(n.inst), w = ADDON.ssp[s.ssp] || 4;
-      item(cl, `Security Services Platform for ${n.name} (${s.ssp}: installer)`, ADDON.sspInstaller, 1, "addon");
-      item(cl, `SSP controller nodes`, ADDON.sspCtl, 3, "addon");
-      item(cl, `SSP worker nodes (${w} + 1 reserved)`, ADDON.sspWorker, w + 1, "addon");
-    }
-  }
+  for (const set of nsxSets) for (const a of ADDONS) a.nsx?.({ ...ctx, set });
 
   // NSX Edges
   for (const inst of topo.instances) for (const d of [inst.mgmt, ...inst.wlds]) for (const e of (d.edges || [])) {
@@ -128,12 +108,8 @@ export function size(s: Settings, topo: Topology, groups: Group[], hostTypes: Ho
     item(cl, `${d.name}: NSX Edge ${e.name} (${e.size})`, sz, n, "edge", 1);
     e._cl = cl.id;
   }
-  for (const x of flat) if (x.c.supOn) item(x.c, `Supervisor control plane (${x.c.supSize}) on ${x.c.name}`, SUPERVISOR[x.c.supSize] || SUPERVISOR.small, 3, "addon");
-  if (s.aviOn) {
-    const i0 = topo.instances[0], fallback = i0 ? ((i0.wlds.find(d => d.clusters.length) || {} as Partial<Domain>).clusters || [])[0] || mgmtCl(i0) : null;
-    const cl = byId.has(s.aviSeOn) ? byId.get(s.aviSeOn)!.c : fallback;
-    item(cl, `Avi Service Engines (${s.aviSeSize} vCPU)`, ADDON.aviSe[s.aviSeSize] || ADDON.aviSe[2], Math.max(0, Math.round(s.aviSe)), "addon", 1);
-  }
+  for (const p of flat) for (const a of ADDONS) a.cluster?.({ ...ctx, p });
+  for (const a of ADDONS) a.fleet?.(ctx);
 
   // workload groups: manual placement or the auto pool
   const pool = zeroLoad(); const autoGroups: Group[] = [];
@@ -273,7 +249,7 @@ export function largeVms(clusters: ClusterResult[], groups: Group[]): LargeVm[] 
 }
 
 export function checks(r: SizingResult, s: Settings, topo: Topology): void {
-  const w = r.warnings, nf = (n: number) => Math.round(n).toLocaleString("en-US"), esaSeen = new Set<string>(), lic16 = new Set<string>();
+  const w = r.warnings, nf = (n: number) => NF0.format(Math.round(n)), esaSeen = new Set<string>(), lic16 = new Set<string>();
   for (const c of r.clusters) {
     const nm = `${c.d.name} / ${c.c.name}`;
     if (c.maxRaised && !c.c.clone) w.push({ lvl: "warn", t: `${nm}: max hosts ${c.maxRaised} is below this cluster's minimum of ${c.max} (storage, policy, topology and spares), so ${c.max} is used. Raise the max.` });

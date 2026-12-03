@@ -1,0 +1,100 @@
+// VCF Design Studio Pro (the desktop app): its page, its registries (themes, side menu, tabs, diagrams) and the diagrams' detail layers.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { newDesign, walk } from "../../vcf9/src/design.ts";
+import type { Design } from "../../vcf9/src/design.ts";
+import { apply } from "../../vcf9/src/ops.ts";
+import type { Op } from "../../vcf9/src/ops.ts";
+import { design as run } from "../../vcf9/src/engine.ts";
+import { CARDS } from "../../vcf9/src/cards/index.ts";
+import type { PolicyLib } from "../../vcf9/src/ui.ts";
+import { NAV } from "../../vcf9/src/pro/nav.ts";
+import { TABS, strip } from "../../vcf9/src/pro/views.ts";
+import { THEMES } from "../../vcf9/src/pro/themes.ts";
+import { DIAGRAMS } from "../../vcf9/src/pro/diagrams/index.ts";
+import type { Diagram, DrawCtx } from "../../vcf9/src/pro/diagrams/types.ts";
+import { local } from "../../vcf9/src/pro/adapter.ts";
+
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const lib: PolicyLib = { list: () => [], assign: () => null };
+function big(): Design {
+  let d = newDesign();
+  const A = (ops: Op[]) => { const a = apply(d, ops); assert.deepEqual(a.errors, []); d = a.design; return a; };
+  A([{ op: "add", kind: "site", name: "Boston" }, { op: "update", id: "plan", values: { dns: "10.0.0.10", ntp: "10.0.0.20", domain: "acme.com", customer: "acme" } }]);
+  A([{ op: "update", id: "s1", values: { block: "10.10.0.0/16", code: "nyc" } }, { op: "add", kind: "array", name: "PowerStore", protocol: "nfs3" }]);
+  A([{ op: "add", kind: "instance", to: d.fleets[0].id }, { op: "add", kind: "fleet" }]);
+  for (const inst of d.fleets.flatMap(f => f.instances)) for (let k = 0; k < 2; k++) {
+    const id = A([{ op: "add", kind: "domain", to: inst.id, hosts: 8 }]).added[0];
+    A([{ op: "add", kind: "cluster", to: id, hosts: 6 }]);
+  }
+  return d;
+}
+/** draw a diagram with the layers up to `upto` on, over `view` (null: all) */
+const draw = (dg: Diagram, d: Design, upto: number, view: DrawCtx["view"] = null) =>
+  dg.draw({ d, r: run(d), lib }, { on: (id) => dg.layers.findIndex(l => l.id === id) <= upto, view, print: false });
+const texts = (s: string) => (s.match(/<text /g) || []).length;
+
+test("Pro page: its own address, noindex, the shared build, the font with its licence, a stylesheet for every theme", () => {
+  const page = readFileSync(join(ROOT, "vcf-design-studio-pro/index.html"), "utf8");
+  assert.match(page, /<meta name="robots" content="noindex">/);
+  assert.match(page, /Independent tool, not affiliated with or endorsed by Broadcom/);
+  const src = page.match(/<script type="module" src="([^"]+)"/)![1];
+  assert.equal(src, "/vcf9-design-studio/app/vcf9/src/pro/main.js");
+  assert.ok(existsSync(join(ROOT, src)), "the Pro app is in the committed build");
+  assert.ok(existsSync(join(ROOT, "vcf-design-studio-pro/fonts/OFL.txt")));
+  for (const w of ["Regular", "Medium", "SemiBold", "Bold"]) assert.ok(existsSync(join(ROOT, `vcf-design-studio-pro/fonts/ClarityCity-${w}.woff2`)), w);
+  assert.equal(THEMES[0].id, "light", "light is the default, like the VMware consoles");
+  for (const t of THEMES) {
+    assert.match(page, new RegExp(`<link rel="stylesheet" href="themes/${t.id}\\.css">`), t.id);
+    assert.match(readFileSync(join(ROOT, `vcf-design-studio-pro/themes/${t.id}.css`), "utf8"), new RegExp(`:root\\[data-theme="${t.id}"\\]`), t.id);
+  }
+});
+
+test("Pro registries: every card is in the side menu in order; tabs and diagrams have unique ids; layers go deeper as you zoom in", () => {
+  assert.deepEqual(NAV.map(n => n.card.id), CARDS.map(c => c.id));
+  assert.equal(new Set(TABS.map(t => t.id)).size, TABS.length);
+  for (const t of TABS) assert.ok(!!t.diagram !== !!t.panels, `${t.id}: a diagram or panels`);
+  for (const dg of DIAGRAMS) {
+    assert.ok(TABS.some(t => t.diagram === dg), `${dg.id} has a tab`);
+    assert.equal(dg.layers[0].minZoom, 0, `${dg.id}: the first layer is always on`);
+    for (let i = 1; i < dg.layers.length; i++) assert.ok(dg.layers[i].minZoom > dg.layers[i - 1].minZoom, `${dg.id}: ${dg.layers[i].id}`);
+  }
+  assert.equal(local.evaluate(newDesign()) instanceof Promise, false);
+  const d = newDesign(), v = { d, r: run(d), lib };
+  assert.match(strip(v), /VMs that fit/);
+  for (const n of NAV) n.count(v);
+});
+
+test("Pro diagrams: every one draws a sized SVG for a new and a large design; deeper layers add detail, only where you look", () => {
+  for (const d of [newDesign(), big()]) for (const dg of DIAGRAMS) {
+    const s = draw(dg, d, 0);
+    assert.match(s, /^<svg [^>]*viewBox="0 0 \d+(\.\d+)? \d+(\.\d+)?"/, dg.id);
+    // the layout doesn't move as layers appear: the same size at every level of detail
+    const size = s.match(/viewBox="([^"]+)"/)![1];
+    for (let i = 1; i < dg.layers.length; i++) assert.equal(draw(dg, d, i).match(/viewBox="([^"]+)"/)![1], size, `${dg.id} ${dg.layers[i].id}`);
+  }
+  const d = big(), lg = DIAGRAMS.find(x => x.id === "logical")!;
+  const all = draw(lg, d, 2), over = draw(lg, d, 0), corner = draw(lg, d, 2, { x: 0, y: 0, w: 500, h: 400 });
+  assert.ok(texts(all) > texts(over) * 2, `addresses add text: ${texts(all)} vs ${texts(over)}`);
+  assert.ok(texts(corner) < texts(all) * 0.7, `only what's on screen gets the deep layers: ${texts(corner)} of ${texts(all)}`);
+  // clicking a domain or cluster goes to it in the form
+  for (const w of walk(d)) assert.ok(all.includes(`data-el="cl:${w.cl.id}"`), w.cl.id);
+  // drawing every layer of the large design stays quick
+  const t = performance.now(); for (let i = 0; i < 5; i++) for (const dg of DIAGRAMS) draw(dg, d, dg.layers.length - 1);
+  assert.ok((performance.now() - t) / 5 < 300, "diagrams draw well within budget");
+});
+
+test("Pro physical diagram: rack elevations from the rack kit and the servers, with names and addresses when zoomed in", () => {
+  const d0 = big(), ph = DIAGRAMS.find(x => x.id === "physical")!;
+  const a = apply(d0, [{ op: "update", id: d0.sites[0].id, values: { kit: { add: "fw" } } }]); assert.deepEqual(a.errors, []);
+  const d = a.design, over = draw(ph, d, 0), near = draw(ph, d, 1);
+  for (const s of ["ToR A", "ToR B", "Mgmt switch", "Patch panel", "Firewall"]) assert.ok(over.includes(`>${s}<`), s);
+  // every server is drawn at its height, and zoomed in shows its name and address from the IP plan
+  const r = run(d), hosts = r.clusters.reduce((x, c) => x + c.hosts, 0);
+  assert.ok((near.match(/fill-opacity="\.13"/g) || []).length >= hosts, "a box for every server");
+  assert.ok(/>10\.10\.\d+\.\d+</.test(near), "addresses when zoomed in");
+  assert.ok(!/>10\.10\.\d+\.\d+</.test(over), "not when zoomed out");
+});

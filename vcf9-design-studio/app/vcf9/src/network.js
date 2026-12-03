@@ -9,6 +9,8 @@ import designer from "../../engine/knowledge/designer.json" with { type: "json" 
 import { walk, siteAt, site2At, hostSites, domName, fleetName, instName, fleetColor, rackOf, hostU, domLabel, storageOf, arrayName, arraySite, arrayPorts } from "./design.js";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
 import { fdSites, spreads } from "./racks.js";
+import { DEFAULT_KIT, kitForUnits } from "./components/catalog.js";
+                                                       
                                           
 
 export const PHYS = designer.tables.physicalNetwork.data;
@@ -31,7 +33,7 @@ export const PHYS = designer.tables.physicalNetwork.data;
  *  Network card applies to every site */
                                                                                                                                    
                                                                                                                                          
-                                                                                                                       
+                                                                                        
                                                                                                                                
                                             
                             
@@ -50,7 +52,13 @@ export const PHYS = designer.tables.physicalNetwork.data;
  *  its own, so fleets and instances never share a rack. A cluster stays in one rack whenever it fits one; only a cluster bigger than a
  *  rack spans racks. Fault domains take a rack each (or more), dedicated Edge racks (when chosen) hold Edge clusters, a stretched
  *  cluster puts half its hosts in each site. */
+/** The rack layout for a design and its results, worked out once per change: every card, panel and output shares it (read-only). */
+const layoutMemo = new WeakMap                                     ();
 export function layout(d        , r        )            {
+  const m = layoutMemo.get(r); if (m && m.d === d) return m.L;
+  const L = layoutOf(d, r); layoutMemo.set(r, { d, L }); return L;
+}
+function layoutOf(d        , r        )            {
   const N = d.network, cs = r.clusters, FS = fdSites(d);
   // where each cluster is: its site (inherited from domain, instance, fleet) and a stretched cluster's second site
   const at = new Map(walk(d).map(w => { const s1 = siteAt(d, w.fleet, w.inst, w.dom, w.cl); return [w.cl.id, { s1, s2: w.cl.stretched ? site2At(d, s1, w.cl) || "_2" : "" }]; }));
@@ -58,7 +66,7 @@ export function layout(d        , r        )            {
   const defs = [...hostSites(d).filter(x => used.has(x.id)), ...(used.has("_2") ? [{ id: "_2", name: "Second site (not defined)" }] : [])];
   const multi = defs.length > 1, letter = (i        ) => String.fromCharCode(65 + i);
   const sites         = defs.map(x => { const S = d.sites.find(y => y.id === x.id);
-    return { id: x.id, name: multi ? x.name : "", racks: [], topology: "single", label: "", auto: !S?.topology || S.topology === "auto", rack: rackOf(S), fdRacks: FS.get(x.id)?.racks || 0, arrays: [] }; });
+    return { id: x.id, name: multi ? x.name : "", racks: [], topology: "single", label: "", auto: !S?.topology || S.topology === "auto", rack: rackOf(S), kit: S?.kit || (S?.reservedU !== undefined ? kitForUnits(S.reservedU) : DEFAULT_KIT), fdRacks: FS.get(x.id)?.racks || 0, arrays: [] }; });
   const siteOf = (id        ) => sites.find(x => x.id === id) || sites[0];
   const two = cs.some(c => c.stretched);
   const htOf = (id        ) => d.hostTypes.find(x => x.id === id);
@@ -218,7 +226,8 @@ const MAXR = 24;   // racks drawn per site; the rest are summed in one tile
 
 /** The drawing at a target width: racks wrap into rows (each row hangs off one uplink bus), sites stack, the fabric sits on top.
  *  The page draws it at the panel's width; the report and downloads at 1000. */
-export function svg(L           , C         , title = "Physical network", width = 1000)         {
+/** maxRacks: racks drawn per site before the rest fold into "+ N more racks" (the desktop app draws them all) */
+export function svg(L           , C         , title = "Physical network", width = 1000, maxRacks = MAXR)         {
   const F = "IBM Plex Sans, Segoe UI, Arial, sans-serif";
   const t = (x        , y        , s        , o                                                                = {}) =>
     `<text x="${x}" y="${y}" font-family="${F}" font-size="${o.size || 11}"${o.w ? ` font-weight="${o.w}"` : ""} text-anchor="${o.anchor || "start"}" fill="${o.fill || C.ink}">${esc(s)}</text>`;
@@ -241,7 +250,7 @@ export function svg(L           , C         , title = "Physical network", width 
   y += 26;
   const stubs           = [];
   for (const [si, S] of L.sites.entries()) {
-    const racksAll = S.racks.length > MAXR ? [...S.racks.slice(0, MAXR - 1), { more: S.racks.slice(MAXR - 1) }                    ] : S.racks                               ;
+    const racksAll = S.racks.length > maxRacks ? [...S.racks.slice(0, maxRacks - 1), { more: S.racks.slice(maxRacks - 1) }                    ] : S.racks                               ;
     const gOf = (k                         ) => "more" in k ? k.more[0].group : k.group;
     const fiOf = (k                         ) => "more" in k ? k.more[0].fi : k.fi;
     // rows: each fleet and instance's racks start a row of their own, under its name
