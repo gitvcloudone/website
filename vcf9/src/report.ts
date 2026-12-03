@@ -6,7 +6,7 @@ import designer from "../../engine/knowledge/designer.json" with { type: "json" 
 import type { Hld, Block, Section } from "../../studio/src/hld.ts";
 import type { Sheet } from "../../studio/src/export/xlsx.ts";
 import type { Design } from "./design.ts";
-import { fleetName, instName, domName, arrayName, clName, siteTorAsn } from "./design.ts";
+import { fleetName, instName, domName, arrayName, clName, siteTorAsn, domLabel, arraySite, arrayPorts, storageOf } from "./design.ts";
 import { connOf, edgeOf, connLabel, haLabel, EDGE_SIZES, nsxMgrOf } from "./nsx.ts";
 import { INSTALLER_SOURCE } from "./installer.ts";
 import type { Result } from "./engine.ts";
@@ -55,7 +55,8 @@ export function buildReport(d: Design, r: Result, L: NetLayout, today: string): 
   const clRows = cl.map(c => [c.name, c.domain, c.hostType, c.hosts, c.storage, c.protection + (c.protBelow ? ` (below policy: ${c.protBelow})` : ""), c.vsan ? nf(c.usableTiB, 1) : "–", c.policy.pol.name]);
   const capRows = cl.map(c => [c.name, c.hosts, c.cores, nf(c.ramGiB), nf(c.mgmt.vcpu), nf(c.mgmt.ram), c.vms, nf(c.by.cpu), nf(c.by.ram), c.vsan ? nf(c.by.stor) : "–", c.limiter]);
   const hw = d.hostTypes.filter(h => cl.some(c => c.hostTypeId === h.id)).map(h => [h.name, hwText(h), `${h.nics} × ${h.nicGbps} GbE`, cl.filter(c => c.hostTypeId === h.id).reduce((q, c) => q + c.hosts, 0)]);
-  const arrs = r.arrays.map(x => [x.name, x.protocol, STORAGE_PROTOCOLS[(d.arrays.find(y => y.id === x.id) || { protocol: "nfs3" }).protocol as "nfs3"].vcfCreates ? "VCF builds it" : "Build in vSphere, then converge or import", x.clusters.join(", ") || "–", nf(x.needTiB, 1), x.usableTiB ? nf(x.usableTiB) : "not entered"]);
+  const arrs = r.arrays.map(x => { const a = d.arrays.find(y => y.id === x.id)!, P = STORAGE_PROTOCOLS[a.protocol];
+    return [x.name, d.sites.find(s => s.id === arraySite(d, a))?.name || "", x.protocol, P.ip ? `Ethernet fabric, ${arrayPorts(a)} data interfaces in each IP storage network` : `FC SAN A and B, ${arrayPorts(a)} ports`, P.vcfCreates ? "VCF builds it" : "Build in vSphere, then converge or import", x.clusters.join(", ") || "–", nf(x.needTiB, 1), x.usableTiB ? nf(x.usableTiB) : "not entered"]; });
   const supp = cl.filter(c => c.supp).map(c => [c.name, arrayName(d.arrays.find(x => x.id === c.supp!.array) || { name: "" }), `${c.supp!.pct}%`, nf(c.supp!.tib, 1)]);
   const racks = L.sites.flatMap(s => s.racks.map(k => [s.name || "–", k.name, k.hosts, `${k.u} of ${k.free}U`, k.segs.map(g => `${g.cluster}${g.fd ? ` (FD ${g.fd})` : ""}: ${g.hosts}`).join("; ")]));
   // each site's fabric and racks
@@ -81,7 +82,8 @@ export function buildReport(d: Design, r: Result, L: NetLayout, today: string): 
       identitySection(d),
       sec("storage", "Storage design", [
         p("vSAN usable capacity is after the storage policy, the free-space reserve and one host's (or one fault domain's) rebuild reserve, with the policy's space efficiency."),
-        ...(arrs.length ? [table(["External storage", "Protocol", "As principal storage", "Clusters", "Usable TiB needed", "Usable TiB"], arrs, [4, 5])] : [p("No external storage systems.")]),
+        ...(arrs.length ? [table(["External storage", "Site", "Protocol", "Connection", "As principal storage", "Clusters", "Usable TiB needed", "Usable TiB"], arrs, [6, 7]),
+          p("Each storage system is at one site and serves clusters there. IP storage (NFS, iSCSI, NVMe over TCP) runs over the Ethernet fabric on each domain's IP storage network, with jumbo frames end to end; Fibre Channel storage is on a SAN with two fabrics, A and B, and has no IP networks in this plan.")] : [p("No external storage systems.")]),
         ...(supp.length ? [table(["Cluster", "Supplemental datastore on", "Share of VM storage", "TiB"], supp, [3])] : []),
         ...(r.witnesses.length ? [p(`vSAN witness appliances at a third site: ${r.witnesses.map(w => `${w.cluster} (${w.size})`).join(", ")}.`)] : []),
       ]),
@@ -104,6 +106,16 @@ export function buildReport(d: Design, r: Result, L: NetLayout, today: string): 
   };
 }
 
+/** what the storage team prepares for each kind of storage system (vSphere 9 storage; VMFS volumes up to 64 TB, configuration maximums) */
+const STORAGE_PREREQ: Record<string, string> = {
+  nfs3: "NFS exports read-write to every host's IP storage address (root access); its data interfaces in each IP storage network; jumbo frames end to end. NFS v3 uses one path per datastore.",
+  nfs41: "NFS exports to every host's IP storage address; its data interfaces in each IP storage network; jumbo frames end to end. NFS v4.1 can use several paths (session trunking).",
+  iscsi: "iSCSI targets on its data interfaces in each IP storage network; two VMkernel ports per host on separate uplinks with port binding; LUNs presented to every host in the cluster; VMFS datastores up to 64 TB.",
+  nvmetcp: "NVMe/TCP targets on its data interfaces; two VMkernel ports per host on separate uplinks, tagged for NVMe/TCP; namespaces presented to every host in the cluster.",
+  fc: "Zoning on fabrics A and B (one initiator per zone) with each host's WWPNs; LUNs masked and presented to every host in the cluster; VMFS datastores up to 64 TB.",
+  nvmefc: "Zoning on fabrics A and B with each host's WWPNs; namespaces presented to every host in the cluster.",
+};
+const walkUses = (d: Design, id: string) => d.fleets.some(f => f.instances.some(i => i.domains.some(m => m.clusters.some(c => storageOf(d, c) === id || c.supp?.array === id))));
 const ptr = (ip: string) => /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? `${ip.split(".").reverse().join(".")}.in-addr.arpa` : "";
 /** The IP and DNS plan's tables; a skipped plan keeps every row with blank values for the customer to fill in. */
 function planTables(d: Design, P: PlanOut) {
@@ -112,7 +124,8 @@ function planTables(d: Design, P: PlanOut) {
     prereq: [["DNS servers", sk ? "" : Q.dns], ["NTP servers", sk ? "" : Q.ntp],
       ...d.sites.filter(S => S.dns || S.ntp).flatMap(S => [...(S.dns ? [[`DNS servers (${S.name})`, sk ? "" : S.dns]] : []), ...(S.ntp ? [[`NTP servers (${S.name})`, sk ? "" : S.ntp]] : [])]),
       ...(d.sites.filter(S => !S.witness).length > 1 ? d.sites.filter(S => !S.witness).map(S => [`First ToR ASN (${S.name})`, sk ? "" : String(siteTorAsn(d, S.id))]) : []),
-      ["DNS domain", sk ? "" : Q.domain], ["Naming pattern", sk ? "" : Q.pattern]],
+      ["DNS domain", sk ? "" : Q.domain], ["Naming pattern", sk ? "" : Q.pattern],
+      ...d.arrays.filter(a => walkUses(d, a.id)).map(a => [`${arrayName(a)} (${STORAGE_PROTOCOLS[a.protocol].label}, ${d.sites.find(s => s.id === arraySite(d, a))?.name || ""})`, STORAGE_PREREQ[a.protocol]])],
     nets: P.nets.map(n => [n.siteName, n.name, `${n.scope}${n.rack ? ` · ${n.rack}` : ""}${n.stretched ? " (stretched)" : ""}`, n.need, n.vlan ? String(n.vlan) : "", n.cidr, n.gw, String(n.mtu)]),
     addrs: P.addrs.map(a => [a.component, a.fqdn, a.ip]),
     dns: P.addrs.filter(a => a.fqdn || sk).filter(a => !a.pool).map(a => [a.fqdn, "A", /^\d/.test(a.ip) ? a.ip : "", /^\d/.test(a.ip) ? ptr(a.ip) : ""]),
@@ -146,7 +159,7 @@ function identitySection(d: Design): Section {
 function nsxTables(d: Design) {
   const doms: (string | number)[][] = [], edges: (string | number)[][] = [], many = d.fleets.length > 1;
   d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => {
-    const C = connOf(f, dm), M = nsxMgrOf(f, dm), nm = `${many ? fleetName(f, fi) + " · " : ""}${domName(f, ii, dm)}`, dn = (x: typeof dm) => domName(f, ii, x);
+    const C = connOf(f, dm), M = nsxMgrOf(f, dm), nm = domLabel(d, f, ii, dm), dn = (x: typeof dm) => domName(f, ii, x); void many;
     const mgr = dm.kind === "mgmt" ? "Its own" : M.mode === "own" ? "Its own" : `${dn(M.root)}'s`;
     const conn = C.conn === "centralized" ? (C.via ? `Centralized (${dn(C.via)}'s Edges)` : "Centralized (its own Edges)") : connLabel(C.conn);
     doms.push([nm, mgr, conn, C.conn === "centralized" ? haLabel(C.tgwHa) : C.conn ? "Distributed" : "", C.ext, C.priv]);

@@ -10,7 +10,7 @@ import { sizeCluster, isVsan, maxFor } from "../../engine/src/cluster.ts";
 export const POLICY_MIN_R6 = POL.esa.r6[2];
 import type { Settings, Topology, Domain, Cluster, SizedCluster, Load, Warning, MgmtDefault, HostType } from "../../engine/src/types.ts";
 import type { Design, PolicyAssign, FleetD, DomainD, ClusterD } from "./design.ts";
-import { POLICY_DEFAULTS, VSAN_NET, fleetName, instName, domName, clName, hostTypeOf, diskless, storageOf, arrayName } from "./design.ts";
+import { POLICY_DEFAULTS, VSAN_NET, fleetName, instName, domName, clName, hostTypeOf, diskless, storageOf, arrayName, find, siteAt, arraySite } from "./design.ts";
 import { osaCapacity } from "../../engine/src/cluster.ts";
 import { identityChecks } from "./identity.ts";
 import { edgeOf, nsxChecks, nsxMgrOf } from "./nsx.ts";
@@ -112,6 +112,13 @@ function storageChecks(d: Design, c: SizedCluster, nm: string, T: number, cl: Cl
     else if (!STORAGE_PROTOCOLS[a.protocol].vcfCreates) w.push({ lvl: "info", t: `${nm}: ${STORAGE_PROTOCOLS[a.protocol].label} as principal storage isn't built by VCF directly: build the cluster in vSphere first, then converge it with the VCF Installer (management domain) or import it in VCF Operations (workload domain). Broadcom KB 416270.` });
   }
   if (cl.supp && cl.storage === cl.supp.array) w.push({ lvl: "info", t: `${nm}: the supplemental datastore is on the same storage system as its principal storage.` });
+  // a storage system serves clusters at its own site; a stretched cluster's supplemental datastore lives at one of its two sites
+  const W = find(d, cl.id), here = W ? siteAt(d, W.fleet, W.inst!, W.dom!, cl) : "", sn = (id: string) => d.sites.find(s => s.id === id)?.name || id;
+  for (const [id, what] of [[isVsan(c) ? "" : c.array || "", "principal storage"], [cl.supp?.array || "", "supplemental datastore"]] as [string, string][]) {
+    const a = id && d.arrays.find(x => x.id === id); if (!a) continue;
+    if (cl.stretched && what === "supplemental datastore") { w.push({ lvl: "info", t: `${nm}: its supplemental datastore on ${arrayName(a)} is at ${sn(arraySite(d, a))} only; if that site is down, VMs on it at the other site stop too.` }); continue; }
+    if (arraySite(d, a) !== here) w.push({ lvl: "crit", t: `${nm}: its ${what}, ${arrayName(a)}, is at ${sn(arraySite(d, a))}, and the cluster is at ${sn(here)}. Pick a storage system at ${sn(here)} (Storage: Copy to another site), or move the system.` });
+  }
 }
 
 /** A workload domain's own NSX Manager: one each, except when an instance has two or more workload domains under 16 hosts each,
@@ -136,7 +143,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
     const topo: Topology = { instances: f.instances.map((inst, ii) => {
       const mkDom = (dom: DomainD): Domain => {
         const hosts = dom.clusters.reduce((a, c) => a + c.hosts, 0), vms = (prev && prev.vms[dom.id]) || 0;
-        return { id: dom.id, name: `${fname} · ${domName(f, ii, dom)}`, kind: dom.kind, vcSize: vcSizeFor(hosts, vms),
+        return { id: dom.id, name: `${fname} · ${f.instances.length > 1 ? instName(inst, ii) + " · " : ""}${domName(f, ii, dom)}`, kind: dom.kind, vcSize: vcSizeFor(hosts, vms),
           // NSX Manager: its own (sized for it and the domains that join it), joined to another's, or the management domain's
           nsx: (() => { const M = nsxMgrOf(f, dom); return dom.kind === "mgmt" || M.mode === "mgmt" ? "shared" : M.mode === "own" ? "dedicated" : `join:${M.root.id}`; })(),
           nsxSize: (dom.kind === "wld" && nsxMgrOf(f, dom).mode === "own" ? inst.domains.filter(x => x === dom || (x.kind === "wld" && nsxMgrOf(f, x).root === dom)).reduce((a, x) => a + x.clusters.reduce((b, c) => b + c.hosts, 0), 0) : hosts) > 128 ? "large" : "medium", nsxNodes: 3,
@@ -181,7 +188,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
       const items = c.items.map(i => ({ name: i.name, vcpu: i.vcpu, ram: i.ram, disk: i.disk }));
       const hw = c.c.hw;
       clusters.push({
-        id: c.c.id, name: c.c.name, fleet: fi, inst: m.ii, domId: m.dom.id, domain: domName(f, m.ii, m.dom), kind: m.dom.kind, mgmtCl: !!mg,
+        id: c.c.id, name: c.c.name, fleet: fi, inst: m.ii, domId: m.dom.id, domain: `${f.instances.length > 1 ? instName(f.instances[m.ii], m.ii) + " · " : ""}${domName(f, m.ii, m.dom)}`, kind: m.dom.kind, mgmtCl: !!mg,
         hosts: T, need: c.need, floor: c.floor, short: c.short, hostType: hw.name, hostTypeId: hw.id,
         storage: storLabel(d, c.c), vsan: vs, principal: vs ? c.c.storage : c.c.array || "", stretched: c.c.topo === "stretched", fd: c.c.fd || 0, arch: vs ? c.c.storage as "esa" : "",
         protection: c.pol ? c.pol.label.replace(/ \(auto\)$/, "") + (c.c.policy === "auto" && !c.c.fd ? " (Auto)" : "") : "Array protection",

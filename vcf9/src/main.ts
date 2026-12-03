@@ -53,8 +53,8 @@ export function run(ops: Op[], o: { form?: boolean; keep?: boolean } = {}) {
 
 function renderForm() {
   const ae = document.activeElement as HTMLElement | null, focusKey = ae && ae.dataset && ae.dataset.id ? `[data-id="${ae.dataset.id}"][data-key="${ae.dataset.key}"]` : "";
-  // details keep their open or closed state across redraws (by fleet, host type or class)
-  const dkey = (x: HTMLDetailsElement) => `${x.className}|${x.dataset.fleet || x.dataset.host || ""}`;
+  // details keep their open or closed state across redraws (by class and the fleet, instance, domain, cluster or host type they hold)
+  const dkey = (x: HTMLDetailsElement) => `${x.className}|${x.dataset.fleet || x.dataset.inst || x.dataset.dom || x.dataset.cl || x.dataset.host || ""}`;
   const was = new Map([...document.querySelectorAll<HTMLDetailsElement>("#form details")].map(x => [dkey(x), x.open]));
   $("form").innerHTML = CARDS.map(c => c.render(view())).join("");
   for (const x of document.querySelectorAll<HTMLDetailsElement>("#form details")) { const o = was.get(dkey(x)); if (o !== undefined) x.open = o; }
@@ -177,6 +177,7 @@ function bind() {
       const kind = b.dataset.add as "fleet";
       if (kind === "role" as string) { run([{ op: "add", kind: "role", starter: !!b.dataset.starter }]); return; }
       if (kind === "site" as string) { run([{ op: "add", kind: "site", witness: !!b.dataset.witness }]); return; }
+      if (kind === "array" as string && b.dataset.from) { run([{ op: "add", kind: "array", from: b.dataset.from }]); return; }
       if (kind === "hostType" as string) { const sel = b.dataset.templateFrom ? ($(b.dataset.templateFrom) as HTMLSelectElement).value : undefined; run([{ op: "add", kind: "hostType", template: sel, from: b.dataset.from }]); return; }
       const a = run([{ op: "add", kind, to: b.dataset.to } as Op]);
       const id = a.added[0], el = id && document.querySelector(`[data-clrow="${id}"],[data-dom="${id}"],[data-inst="${id}"],[data-fleet="${id}"]`);
@@ -189,6 +190,8 @@ function bind() {
     if (act === "plan:release") { run([{ op: "update", id: "plan", values: { kept: null } }]); status("The planner updates the values again."); }
     if (act === "project:save") { download(fileName(), JSON.stringify(d, null, 2)); status("Saved the design file."); }
     if (act === "project:open") ($("openfile") as HTMLInputElement).click();
+    // the Fleet design tree: fold every instance, domain and cluster to its header, or open them all
+    if (act === "tree:fold" || act === "tree:open") for (const x of document.querySelectorAll<HTMLDetailsElement>("#card-fleet details.tnode, #card-fleet details.clb")) x.open = act === "tree:open";
     if (act === "project:new") { history.push(d); d = newDesign(); r = evaluate(d); store(); renderForm(); renderResults(); status("Started a new design. Undo brings the last one back."); }
   });
   $("results").addEventListener("change", (e) => {

@@ -16,10 +16,13 @@ export const FORMAT_VERSION = 1;
 
 /** A host type: the engine's host fields plus its data NICs. template: the template it started from (S, M, L, MX). */
 /** u: the chassis height in rack units (else the template's, else 2); watts: typical draw, for a rack's power budget (optional) */
-                                                                                                                            
+/** hba: Fibre Channel HBA ports (2 when unset and its clusters use Fibre Channel storage) */
+                                                                                                                                          
 
 /** An external storage system (array): named by the user ("External storage" when not), on one protocol. usableTiB 0: not entered. */
-                                                                                                                     
+/** site: where it is (its capacity serves clusters there; the first site with hosts when unset); ports: its data interfaces (IP: in each
+ *  IP storage network it serves; Fibre Channel: SAN ports, half on each fabric), 4 when unset */
+                                                                                                                                                    
 /** storage: the cluster's principal storage, "esa", "osa" or an array id (unset: vSAN ESA, or the first array on hosts without drives);
  *  stretched: vSAN across two sites with a witness, local: each site's protection; fd: vSAN fault domains (3 or more, or 0);
  *  supp: a supplemental datastore on an array carrying pct % of the VMs' storage. */
@@ -164,7 +167,7 @@ export const newFleet = (d        )         => ({ id: uid(d, "f"), profile: "Aut
 
 // ---------- names ----------
 // Fleets "Fleet 1"; domains "Management" (the first instance), "Instance 2 management", workload domains "WLD-01" numbered across
-// the fleet; clusters f1-mgmt-cl01, f1-i2-mgmt-cl01, f1-wld01-cl02, so every name is unique across fleets. Any of them can be renamed
+// the fleet; clusters fl1-i1-mgmt-cl01, fl1-i2-mgmt-cl01, fl1-i1-wld01-cl02 (workload domains counted in each instance), so every name is unique. Any of them can be renamed
 // except clusters, whose names follow their domain.
                                                                                                                                            
 export function walk(d        )                    {
@@ -187,15 +190,22 @@ export function find(d        , id        )               {
 }
 export const fleetName = (f        , fi        ) => (f.name || "").trim() || `Fleet ${fi + 1}`;
 export const instName = (i           , ii        ) => (i.name || "").trim() || `Instance ${ii + 1}`;
-/** a workload domain's number in its fleet (1-based), counted across instances */
-export function wldNo(f        , dom         ) { let n = 0; for (const i of f.instances) for (const x of i.domains) { if (x.kind === "wld") n++; if (x === dom) return n; } return 0; }
-/** The domain token in names ({domain}), as in the Planning and Preparation Workbook: m01 for an instance's management domain, w01, w02 for workload domains. */
-export const domToken = (f        , ii        , dom         ) => dom.kind === "mgmt" ? `m${String(ii + 1).padStart(2, "0")}` : `w${String(wldNo(f, dom)).padStart(2, "0")}`;
-export function domPrefix(f        , ii        , dom         ) { return dom.kind === "mgmt" ? (ii === 0 ? "mgmt" : `i${ii + 1}-mgmt`) : `wld${String(wldNo(f, dom)).padStart(2, "0")}`; }
-/** the name a domain has when it isn't renamed */
-export const domDefault = (f        , ii        , dom         ) => dom.kind === "mgmt" ? (ii === 0 ? "Management" : `Instance ${ii + 1} management`) : `WLD-${String(wldNo(f, dom)).padStart(2, "0")}`;
+/** a workload domain's number in its instance (1-based): each instance counts its own from 01 */
+export function wldNo(f        , dom         ) { for (const i of f.instances) { let n = 0; for (const x of i.domains) { if (x.kind === "wld") n++; if (x === dom) return n; } } return 0; }
+const nn = (n        ) => String(n).padStart(2, "0");
+/** The domain token in names ({domain}), as in the Planning and Preparation Workbook: m01 for the management domain, w01, w02 for
+ *  workload domains; an instance after the first adds its number (i2-m01, i2-w01), so names stay apart across instances. */
+export const domToken = (f        , ii        , dom         ) => `${ii > 0 ? `i${ii + 1}-` : ""}${dom.kind === "mgmt" ? "m01" : `w${nn(wldNo(f, dom))}`}`;
+/** a cluster name's domain part: the instance, then mgmt or wld01 (fl1-i1-wld01-cl01) */
+export function domPrefix(f        , ii        , dom         ) { return `i${ii + 1}-${dom.kind === "mgmt" ? "mgmt" : `wld${nn(wldNo(f, dom))}`}`; }
+/** the name a domain has when it isn't renamed: Management (Instance 2 management), WLD-01, WLD-02 counted in each instance */
+export const domDefault = (f        , ii        , dom         ) => dom.kind === "mgmt" ? (ii === 0 ? "Management" : `Instance ${ii + 1} management`) : `WLD-${nn(wldNo(f, dom))}`;
 export const domName = (f        , ii        , dom         ) => (dom.name || "").trim() || domDefault(f, ii, dom);
-export const clName = (f        , fi        , ii        , dom         , ci        ) => `f${fi + 1}-${domPrefix(f, ii, dom)}-cl${String(ci + 1).padStart(2, "0")}`;
+/** a domain named in full wherever it could be mistaken: the fleet when the design has several, the instance when its fleet has several */
+export const domLabel = (d        , f        , ii        , dom         ) =>
+  `${d.fleets.length > 1 ? fleetName(f, d.fleets.indexOf(f)) + " · " : ""}${f.instances.length > 1 ? instName(f.instances[ii], ii) + " · " : ""}${domName(f, ii, dom)}`;
+/** a cluster's name: fleet, instance, domain and cluster numbers, each counted from 01 in its parent (fl1-i2-wld01-cl01) */
+export const clName = (f        , fi        , ii        , dom         , ci        ) => `fl${fi + 1}-${domPrefix(f, ii, dom)}-cl${nn(ci + 1)}`;
 
 export const hostTypeOf = (d        , cl          ) => d.hostTypes.find(h => h.id === cl.hostType) || d.hostTypes.find(h => h.id === d.defaultHost) || d.hostTypes[0];
 export const diskless = (h                        ) => !(h.nvme > 0);
@@ -203,8 +213,16 @@ export const diskless = (h                        ) => !(h.nvme > 0);
  *  there's none yet: the checks ask for one). */
 export function storageOf(d        , cl          )         {
   if (cl.storage && (cl.storage === "esa" || cl.storage === "osa" || d.arrays.some(a => a.id === cl.storage))) return cl.storage;
-  return diskless(hostTypeOf(d, cl)) ? (d.arrays[0] ? d.arrays[0].id : "") : "esa";
+  if (!diskless(hostTypeOf(d, cl))) return "esa";
+  // hosts without drives: the first storage system at the cluster's site (else the first one)
+  const w = find(d, cl.id), s = w ? siteAt(d, w.fleet, w.inst , w.dom , cl) : "";
+  const a = d.arrays.find(x => arraySite(d, x) === s) || d.arrays[0];
+  return a ? a.id : "";
 }
+/** a storage system's site: its own when it's a site with hosts, else the first such site */
+export const arraySite = (d        , a        ) => a.site && d.sites.some(s => s.id === a.site && !s.witness) ? a.site : (d.sites.find(s => !s.witness)?.id || "");
+/** a storage system's data interfaces or SAN ports */
+export const arrayPorts = (a        ) => a.ports ?? 4;
 export const arrayName = (a                      ) => (a.name || "").trim() || "External storage";
 
 // ---------- sites ----------

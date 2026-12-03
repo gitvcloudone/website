@@ -36,3 +36,33 @@ table.roles input, table.roles select { width: 100%; min-width: 0; }
 /* a fleet's colour (the network drawing's rack stripes) */
 .fsw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 .tag.remote { border-color: var(--warn); color: var(--warn); }
+
+/* Fleet design as a tree: fleet, instance (when there are several), domain, cluster; each header folds its node */
+.tree { display: grid; gap: 8px; }
+details.tnode > summary, details.clb > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--ink); font-weight: 400; }
+details.tnode > summary::-webkit-details-marker, details.clb > summary::-webkit-details-marker { display: none; }
+details.tnode > summary::before, details.clb > summary::before { content: "▸"; display: inline-block; width: 12px; color: var(--muted); transition: transform .12s; }
+details.tnode[open] > summary::before, details.clb[open] > summary::before { transform: rotate(90deg); }
+details.tnode > .tbody { display: grid; gap: 8px; margin: 6px 0 0 6px; padding-left: 12px; border-left: 1px dashed var(--line); }
+details.instb.tnode { border-top: 0; padding-top: 0; }
+details.instb.tnode > summary { font-size: 14px; padding: 4px 0; }
+details.instb.tnode > summary b { color: var(--accent); }
+details.envb.tnode { padding: 6px 0 6px 10px; }
+details.envb.tnode > summary .dn { font-size: 15px; }
+details.envb.dmgmt > summary .dn { color: var(--accent); }
+details.envb.dwld > summary .dn { color: var(--wld); }
+.tag.mgby { border-color: var(--accent); color: var(--accent); }
+/* clusters: a coloured stripe and outline in the domain's colour, a tinted header bar, space between them */
+.strun.advl { gap: 10px; }
+details.clb { border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; overflow: hidden; background: var(--bg); }
+details.clb.cw { border-left-color: var(--wld); }
+details.clb > summary.clh { padding: 8px 10px; font-size: 13px; background: color-mix(in srgb, var(--accent) 9%, transparent); }
+details.clb.cw > summary.clh { background: color-mix(in srgb, var(--wld) 10%, transparent); }
+details.clb > summary.clh b { font-family: var(--mono, ui-monospace, monospace); }
+details.clb > .advr { padding: 10px; border-bottom: 0; }
+details.clb:not([open]) > summary.clh { border-bottom: 0; }
+details.clb[open] > summary.clh { border-bottom: 1px solid var(--line); }
+@media (max-width: 620px) { details.tnode > .tbody { margin-left: 2px; padding-left: 8px; } }
+/* external storage in the network drawing */
+:root { --stor: #8a6100; }
+[data-theme="dark"] { --stor: #e0a526; }
