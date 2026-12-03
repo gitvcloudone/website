@@ -63,10 +63,10 @@ function kitEditor(s: SiteD) {
       <td><input type="number" data-id="${esc(s.id)}" data-key="${key}.count" data-t="int" value="${k.count}" min="0" max="20" step="1" aria-label="${esc(c.name)} per rack"></td>
       <td><input type="number" data-id="${esc(s.id)}" data-key="${key}.u" data-t="str" value="${k.u ?? ""}" placeholder="${c.u}" min="0" max="10" step="1" aria-label="${esc(c.name)} height (U)"${k.u !== undefined ? ' class="ovr"' : ""}></td>
       <td><input type="number" data-id="${esc(s.id)}" data-key="${key}.watts" data-t="str" value="${k.watts ?? ""}" placeholder="${c.watts ?? "?"}" min="0" max="20000" step="10" aria-label="${esc(c.name)} power (W)"${k.watts !== undefined ? ' class="ovr"' : ""}></td>
-      <td>${button("Remove", { "data-op": JSON.stringify({ op: "update", id: s.id, values: { kit: { remove: i } } }), title: `Take the ${c.name.toLowerCase()} out of the kit` }, "link")}</td></tr>`; }).join("");
+      <td>${button("✕", { "data-op": JSON.stringify({ op: "update", id: s.id, values: { kit: { remove: i } } }), title: `Take the ${c.name.toLowerCase()} out of the kit`, "aria-label": `Remove the ${c.name.toLowerCase()}` }, "link")}</td></tr>`; }).join("");
   return `<h3 class="sub" style="margin:4px 0 0">Rack kit${tip(`What every rack at this site holds besides its servers. Their units come off the rack before servers are placed, and their power off the rack's power budget. U and W empty: the catalogue's figures (${KIT_SOURCE})`)}</h3>
     <table class="tbl kit"><thead><tr><th>Component</th><th>Per rack</th><th>U</th><th>W</th><th></th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center"><select data-id="${esc(s.id)}" data-key="kit.add" aria-label="${esc(s.name)}: add a rack component" style="width:auto"><option value="" selected disabled>+ Add a component</option>${opts("")}</select>
+    <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center"><select data-id="${esc(s.id)}" data-key="kit.add" aria-label="${esc(s.name)}: add a rack component" style="width:auto"><option value="" selected>+ Add a component</option>${opts("")}</select>
       ${own ? button("Default kit", { "data-op": JSON.stringify({ op: "update", id: s.id, values: { kit: { reset: true } } }), title: "Back to a ToR pair, a management switch and a patch panel" }, "link") : ""}
       <span class="hint">Each rack keeps ${R.kept}U${R.kitW ? ` and ${R.kitW.toLocaleString("en-US")} W` : ""}${R.kitUnknown ? " (a component has no power figure)" : ""}.</span></div>`;
 }

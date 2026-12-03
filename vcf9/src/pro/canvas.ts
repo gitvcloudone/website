@@ -23,7 +23,7 @@ export class Canvas {
   private stage: HTMLDivElement; private miniEl: HTMLDivElement; private miniBox: HTMLElement;
   private z = 1; private x = 0; private y = 0; private w = 0; private h = 0;
   private drawnAt: { zoom: number; view: Box } | null = null;
-  private frame = 0; private settle = 0; private fitted = false;
+  private frame = 0; private settle = 0; private miniT = 0; private fitted = false;
   private o: CanvasOpts;
   constructor(o: CanvasOpts) {
     this.o = o;
@@ -41,7 +41,8 @@ export class Canvas {
   /** Draw again (the design changed): keep the zoom and place, unless this is the first drawing, which fits. */
   refresh() {
     const v = this.view(); this.put(this.o.draw(this.z, v)); this.drawnAt = { zoom: this.z, view: v };
-    this.miniEl.innerHTML = this.o.mini(); this.miniEl.append(this.miniBox);
+    // the overview map is a second drawing: it waits for a quiet moment, so the change itself answers first
+    clearTimeout(this.miniT); this.miniT = setTimeout(() => { this.miniEl.innerHTML = this.o.mini(); this.miniEl.append(this.miniBox); this.moveMini(); }, 250) as unknown as number;
     if (!this.fitted && this.el.clientWidth) { this.fitted = true; this.fit(); } else this.apply();
   }
   private put(svg: string) {

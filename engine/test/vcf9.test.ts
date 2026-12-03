@@ -886,6 +886,7 @@ test("Rack units: each host type's height, each site's rack size, units kept, po
   const back = ok(fw, [{ op: "update", id: "s1", values: { kit: { reset: true } } }]).design; assert.equal(back.sites[0].kit, undefined);
   assert.deepStrictEqual(ok(fw, [{ op: "update", id: "s1", values: { kit: { remove: 3 } } }]).design.sites[0].kit!.length, 3);
   assert.match(apply(d, [{ op: "update", id: "s1", values: { kit: { add: "toaster" } } }]).errors[0], /No rack component/);
+  assert.equal(ok(d, [{ op: "update", id: "s1", values: { kit: { add: "" } } }]).design.sites[0].kit, undefined, "picking the \"+ Add a component\" line changes nothing");
   assert.match(apply(d, [{ op: "update", id: "s1", values: { kit: { 0: { count: 21 } } } }]).errors[0], /0 to 20/);
   assert.match(apply(d, [{ op: "update", id: "s1", values: { rackU: 6, kit: { 0: { count: 6 } } } }]).errors[0], /no room/);
   // a site saved with units kept (before kits) keeps exactly that many units: the default kit's parts that fit, then spare units

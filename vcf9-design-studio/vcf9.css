@@ -71,3 +71,12 @@ details.clb[open] > summary.clh { border-bottom: 1px solid var(--line); }
 @media print { #form > section.card, #results > section.card { content-visibility: visible; } }
 /* a card or panel not drawn yet keeps roughly its place */
 section.card.ph { min-height: 480px; }
+/* the rack kit (Sites and network) */
+table.kit { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.kit th { text-align: left; font-weight: 500; color: var(--muted); padding: 2px 4px; }
+table.kit td { padding: 2px 4px; }
+table.kit td:first-child { width: 52%; }
+table.kit select { width: 100%; }
+table.kit input[type=number] { width: 100%; min-width: 52px; }
+table.kit td:last-child { width: 22px; text-align: center; }
+table.kit button.link { text-decoration: none; font-size: 13px; }

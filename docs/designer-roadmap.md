@@ -597,6 +597,9 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
   the kit's power (832 W by default: Dell S5248F-ON typical, N3248TE-ON maximum, as examples) now comes off it before servers.
 - **Add-ons as modules**: VCF Operations for Networks, HCX, Live Recovery, Avi, DSM, vDefend SSP and Supervisor moved out of
   `engine/src/fleet.ts`; golden tests identical.
+- Measured on the large design (144 hosts, 25 clusters, 2 sites) with the CPU slowed 4×: a change redraws in about 150 ms on the
+  Physical tab and 125 ms on Logical; zooming into the detail layers redraws in about 200 ms (most of it the browser laying out the
+  SVG; drawing it as text takes 1 to 5 ms). The overview map draws after the change, in a quiet moment.
 - Later: draw.io export of the Pro diagrams (reuse the classic exporter), Clarity-style tables and banners, the add-on settings as
   their own Pro section.
 

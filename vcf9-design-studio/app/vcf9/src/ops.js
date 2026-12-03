@@ -362,6 +362,7 @@ function kitOp(site       , x         )                {
   if (Array.isArray(x)) { const out            = []; for (const o of x) { const k          = { kind: "other", count: 1 }; const e = line(o                           , k); if (e) return e; out.push(k); } site.kit = out; return null; }
   if (typeof x !== "object") return "kit: a list of components, or a change to it.";
   const o = x                           ;
+  if ("add" in o && !o.add) return null;   // the "+ Add a component" line itself
   if ("add" in o) { if (!COMPONENTS[String(o.add)]) return `No rack component "${String(o.add)}".`; kit.push({ kind: String(o.add), count: 1 }); }
   else if ("remove" in o) { const i = Number(o.remove); if (!(i >= 0 && i < kit.length)) return "No such line in the rack kit."; kit.splice(i, 1); }
   else for (const [i, ch] of Object.entries(o)) { const k = kit[Number(i)]; if (!k || typeof ch !== "object" || !ch) return "No such line in the rack kit."; const e = line(ch                           , k); if (e) return e; }
