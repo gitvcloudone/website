@@ -1,5 +1,5 @@
 // The diagram canvas: zoom and pan over an SVG, an overview map, and semantic zoom (the diagram is drawn again with more detail as you
-// zoom in, only for the part on screen). Mouse: drag to pan, wheel to scroll, Ctrl or ⌘ + wheel (or a trackpad pinch) to zoom,
+// zoom in, only for the part on screen). Mouse: drag to pan, the wheel zooms around the pointer; trackpad: swipe to pan, pinch to zoom;
 // double-click to zoom in. Keys: + and − zoom, 0 fits, 1 is 100%, arrows pan.
 import type { Box } from "./diagrams/types.ts";
 
@@ -16,6 +16,15 @@ export interface CanvasOpts {
   onJump?(el: Element): void;
 }
 const MIN = 0.1, MAX = 8;
+/** Whether a wheel event zooms: a mouse wheel does (it turns in clicks: whole lines, or steps of 120 in wheelDelta, or a big jump with
+ *  no sideways part), and so does a trackpad pinch (the browser sends it with Ctrl held) or Ctrl/⌘ + wheel; a trackpad's two-finger
+ *  swipe (small, smooth steps) moves the diagram. */
+export function wheelZooms(e: { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; wheelDeltaY?: number }): boolean {
+  if (e.ctrlKey || e.metaKey || e.deltaMode !== 0) return true;
+  if (e.deltaX !== 0) return false;
+  if (e.wheelDeltaY) return e.wheelDeltaY % 120 === 0;
+  return Math.abs(e.deltaY) >= 40;
+}
 const clamp = (z: number) => Math.min(MAX, Math.max(MIN, z));
 
 export class Canvas {
@@ -28,7 +37,7 @@ export class Canvas {
   constructor(o: CanvasOpts) {
     this.o = o;
     this.el = document.createElement("div"); this.el.className = "canvas"; this.el.tabIndex = 0;
-    this.el.setAttribute("aria-label", "Diagram: drag to move, Ctrl and the wheel to zoom");
+    this.el.setAttribute("aria-label", "Diagram: drag to move, the mouse wheel zooms");
     this.stage = document.createElement("div"); this.stage.className = "stage";
     this.miniEl = document.createElement("div"); this.miniEl.className = "mini"; this.miniEl.title = "Overview: click to go there";
     this.miniBox = document.createElement("i");
@@ -94,8 +103,8 @@ export class Canvas {
     el.addEventListener("wheel", (e) => {
       e.preventDefault();
       const q = el.getBoundingClientRect(), px = e.clientX - q.left, py = e.clientY - q.top;
-      if (e.ctrlKey || e.metaKey) this.zoomBy(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0022)), px, py);
-      else this.panBy(-(e.shiftKey ? e.deltaY : e.deltaX), e.shiftKey ? 0 : -e.deltaY);
+      if (wheelZooms(e)) this.zoomBy(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0022)), px, py);
+      else this.panBy(-e.deltaX, -e.deltaY);
     }, { passive: false });
     let drag: { x: number; y: number; id: number; moved: boolean } | null = null;
     el.addEventListener("pointerdown", (e) => {

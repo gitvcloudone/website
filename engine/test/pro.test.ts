@@ -98,3 +98,14 @@ test("Pro physical diagram: rack elevations from the rack kit and the servers, w
   assert.ok(/>10\.10\.\d+\.\d+</.test(near), "addresses when zoomed in");
   assert.ok(!/>10\.10\.\d+\.\d+</.test(over), "not when zoomed out");
 });
+
+import { wheelZooms } from "../../vcf9/src/pro/canvas.ts";
+test("Pro canvas: the mouse wheel zooms; a trackpad swipe moves the diagram, a pinch zooms", () => {
+  const w = (o: Partial<Parameters<typeof wheelZooms>[0]>) => wheelZooms({ deltaX: 0, deltaY: 0, deltaMode: 0, ctrlKey: false, metaKey: false, ...o });
+  assert.equal(w({ deltaY: 100, wheelDeltaY: -120 }), true, "mouse wheel click (Chrome, Edge, Safari)");
+  assert.equal(w({ deltaY: 3, deltaMode: 1 }), true, "mouse wheel in lines (Firefox)");
+  assert.equal(w({ deltaY: 120 }), true, "mouse wheel without wheelDelta");
+  assert.equal(w({ deltaY: 4, wheelDeltaY: -12 }), false, "trackpad swipe");
+  assert.equal(w({ deltaX: 6, deltaY: 2 }), false, "trackpad swipe with a sideways part");
+  assert.equal(w({ deltaY: 2.5, ctrlKey: true }), true, "trackpad pinch");
+});
