@@ -10,7 +10,7 @@ import { IPPLAN, PROFILES } from "../../engine/src/knowledge.ts";
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
 import type { Warning } from "../../engine/src/types.ts";
 import type { Design, FleetD, InstanceD, DomainD, ClusterD, NetEntry } from "./design.ts";
-import { walk, siteAt, site2At, domName, fleetName, instName, newPlan, storageOf, wldNo, domToken, siteServers, siteTorAsn } from "./design.ts";
+import { walk, siteAt, site2At, domName, fleetName, instName, newPlan, storageOf, wldNo, domToken, siteServers, siteTorAsn, arrayName, arrayPorts } from "./design.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import type { Result } from "./engine.ts";
 import { nsxDedicated } from "./engine.ts";
@@ -73,6 +73,9 @@ export function plan(d: Design, r: Result, L: NetLayout): PlanOut {
     return Math.min(today, Math.min(SZ.smallest, Math.max(SZ.largest, want))); };
   const add = (n: Omit<PlanNet, "cidr" | "vlan" | "gw" | "mtu" | "src" | "prefix" | "siteName"> & { prefix?: number }) =>
     nets.push({ ...n, prefix: n.prefix ?? sizeP(n.need), siteName: sName(n.site), cidr: "", vlan: null, gw: "", mtu: MTU[n.kind] || 1500, src: "" });
+  // the IP storage systems a cluster uses (principal or supplemental)
+  const ipArrays = (clId: string) => { const w = walk(d).find(x => x.cl.id === clId); if (!w) return [];
+    return [storageOf(d, w.cl), w.cl.supp?.array || ""].map(id => d.arrays.find(a => a.id === id)).filter((a): a is NonNullable<typeof a> => !!a && STORAGE_PROTOCOLS[a.protocol].ip); };
   const siteTopo = (sid: string) => L.sites.find(s => s.id === sid)?.topology || L.topology;
   const fdSpread = new Set(L.sites.flatMap(s => s.racks.flatMap(k => k.segs.filter(g => g.fd || k.fdSet !== undefined).map(g => g.cluster))));
   // the racks each cluster's hosts are in, by site (from the network layout), for Layer 3 per-rack networks
@@ -160,7 +163,10 @@ export function plan(d: Design, r: Result, L: NetLayout): PlanOut {
           add({ ...base, key: `${dm.id}:vmotion:${sid}${rk}`, kind: "vmotion", name: NET_LABEL.vmotion, need: n });
           if (nv) add({ ...base, key: `${dm.id}:vsan:${sid}${rk}`, kind: "vsan", name: NET_LABEL.vsan, need: nv, parts: base.parts.filter(p => gp.find(q => q.cluster === p.cluster)!.vsan) });
           add({ ...base, key: `${dm.id}:tep:${sid}${rk}`, kind: "tep", name: NET_LABEL.tep, need: n * 2 });
-          if (ns) add({ ...base, key: `${dm.id}:ipstor:${sid}${rk}`, kind: "ipstor", name: NET_LABEL.ipstor, need: ns, parts: base.parts.filter(p => gp.find(q => q.cluster === p.cluster)!.ipStor) });
+          // IP storage: the hosts' VMkernel ports and each IP storage system's data interfaces in this network
+          if (ns) { const arrs = [...new Set(gp.filter(p => p.ipStor).flatMap(p => ipArrays(p.cluster)))], k = `${dm.id}:ipstor:${sid}${rk}`;
+            add({ ...base, key: k, kind: "ipstor", name: NET_LABEL.ipstor, need: ns + arrs.reduce((a, x) => a + arrayPorts(x), 0), parts: base.parts.filter(p => gp.find(q => q.cluster === p.cluster)!.ipStor) });
+            for (const a of arrs) recs.push({ owner: a.id, comp: "stordata", label: `${arrayName(a)} data interfaces (${STORAGE_PROTOCOLS[a.protocol].label})`, ips: arrayPorts(a), fqdn: 0, net: k, env: "", loc: code(sid), dom: "" }); }
           if (racks.length > 1) {
             const span = cls.filter(c => !fdSpread.has(c) && new Set(gp.filter(p => p.name === c).map(p => p.rack)).size > 1);
             if (span.length) warnings.push({ lvl: "warn", t: `${span.join(", ")} span${span.length === 1 ? "s" : ""} ${racks.join(", ")} with Layer 3 at the leaf. A cluster's hosts share one set of networks, so ${tag}${domName(f, ii, dm)}'s host network VLANs must reach each of those racks (VLANs across racks, or BGP-EVPN). Or keep each cluster in one rack: give racks more room in Sites and network, or pick its rack in Fleet design.` });
@@ -303,8 +309,9 @@ export function plan(d: Design, r: Result, L: NetLayout): PlanOut {
   })));
   // address pools VCF fills itself: vMotion, vSAN, host and Edge TEPs, IP storage
   for (const n of nets.filter(z => ["vmotion", "vsan", "tep", "ipstor", "etep"].includes(z.kind))) {
-    const c = n.cidr ? parseCidr(n.cidr) : null, first = c ? c.net + RESERVED + 1 : 0;
-    addrs.push({ net: n.key, component: `${n.name} pool (${n.scope})`, fqdn: "", ip: c && !skipped ? `${ipText(first)} to ${ipText(Math.min(first + n.need - 1, c.net + sizeOf(c.prefix) - 2))}` : "", pool: true, comp: "pool" });
+    // the pool starts after any addresses already given out here (an IP storage system's data interfaces)
+    const taken = (nextIp.get(n.key) ?? RESERVED + 1) - (RESERVED + 1), c = n.cidr ? parseCidr(n.cidr) : null, first = c ? c.net + RESERVED + 1 + taken : 0;
+    addrs.push({ net: n.key, component: `${n.name} pool (${n.scope})`, fqdn: "", ip: c && !skipped ? `${ipText(first)} to ${ipText(Math.min(first + n.need - taken - 1, c.net + sizeOf(c.prefix) - 2))}` : "", pool: true, comp: "pool" });
   }
   // BGP for each Edge cluster: its Tier-0, an ASN for NSX and one for the top-of-rack pair (per rack with Layer 3 at the leaf)
   const bgp: BgpRow[] = [], OBJ = objectNames(d);

@@ -15,7 +15,7 @@ import { fixHw } from "../../engine/src/hardware.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import type { StorageProtocol } from "../../engine/src/knowledge.ts";
 import type { Design, PolicyAssign, HostTypeD, SiteD } from "./design.ts";
-import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites, rackOf } from "./design.ts";
+import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites, rackOf, arraySite, siteAt } from "./design.ts";
 import { parseCidr, ipNum } from "./ipv4.ts";
 import { idOf, IDENTITY, STARTER_ROLES, scopes } from "./identity.ts";
 
@@ -25,7 +25,7 @@ export type Op =
   | { op: "add"; kind: "domain"; to: string; hosts?: number }
   | { op: "add"; kind: "cluster"; to: string; hosts?: number; hostType?: string }
   | { op: "add"; kind: "hostType"; template?: string; from?: string }
-  | { op: "add"; kind: "array"; name?: string; protocol?: string }
+  | { op: "add"; kind: "array"; name?: string; protocol?: string; site?: string; from?: string }
   | { op: "add"; kind: "site"; name?: string; witness?: boolean }
   | { op: "add"; kind: "role"; group?: string; scope?: string; access?: string; starter?: boolean }
   | { op: "remove"; id: string }
@@ -84,8 +84,13 @@ function one(d: Design, o: Op, added: string[]): string | null {
       const id = uid(d, "r"); I.roles.push({ id, group: str(o.group, 120), scope, access }); added.push(id); return null;
     }
     if (o.kind === "array") {
-      const pr = (o.protocol || "nfs3") as StorageProtocol; if (!STORAGE_PROTOCOLS[pr]) return `Unknown storage protocol ${o.protocol}.`;
-      const id = uid(d, "a"); d.arrays.push({ id, name: str(o.name, 60), protocol: pr, usableTiB: 0, reduction: 1 }); added.push(id); return null;
+      // a copy (the same system at another site: the next site with hosts unless one is given), or a new one at the first site
+      const src = o.from ? d.arrays.find(a => a.id === o.from) : undefined; if (o.from && !src) return `No storage system ${o.from}.`;
+      const pr = (src ? src.protocol : o.protocol || "nfs3") as StorageProtocol; if (!STORAGE_PROTOCOLS[pr]) return `Unknown storage protocol ${o.protocol}.`;
+      const hs = d.sites.filter(s => !s.witness), cur = src ? arraySite(d, src) : "";
+      const site = o.site || (src ? (hs[(hs.findIndex(s => s.id === cur) + 1) % hs.length]?.id || cur) : hs[0]?.id || "");
+      if (!hs.some(s => s.id === site)) return `No site ${site} for storage.`;
+      const id = uid(d, "a"); d.arrays.push({ ...(src ? { ...src } : { name: str(o.name, 60), protocol: pr, usableTiB: 0, reduction: 1 }), id, site }); added.push(id); return null;
     }
     const w = find(d, o.to);
     if (o.kind === "instance") { if (!w || w.inst) return `No fleet ${o.to}.`; const i = newInstance(d); w.fleet.instances.push(i); added.push(i.id); return null; }
@@ -195,6 +200,8 @@ function one(d: Design, o: Op, added: string[]): string | null {
     if ("protocol" in v) { if (!STORAGE_PROTOCOLS[v.protocol as StorageProtocol]) return `Unknown storage protocol ${v.protocol}.`; ar.protocol = v.protocol as StorageProtocol; }
     if ("usableTiB" in v) { const x = num(v.usableTiB, 0, 1e6); if (x !== null) ar.usableTiB = x; }
     if ("reduction" in v) { const x = num(v.reduction, 1, 10); if (x !== null) ar.reduction = x; }
+    if ("site" in v) { if (!d.sites.some(s => s.id === v.site && !s.witness)) return `No site ${v.site} for storage.`; ar.site = String(v.site); }
+    if ("ports" in v) { if (v.ports === "" || v.ports === null) delete ar.ports; else { const x = int(v.ports, 1, 32); if (x === null || Number(v.ports) < 1 || Number(v.ports) > 32) return "Data interfaces or ports: 1 to 32."; ar.ports = x; } }
     return null;
   }
   const h = d.hostTypes.find(x => x.id === o.id);
@@ -202,8 +209,9 @@ function one(d: Design, o: Op, added: string[]): string | null {
     const nx: Record<string, unknown> = { ...h };
     for (const k of ["name", "vendor", "sockets", "cores", "ramGB", "ht", "nvme", "nvmeTB"]) if (k in v) nx[k] = k === "name" ? str(v.name, 60) : k === "vendor" ? v.vendor : k === "ht" ? !!v.ht : Number(v[k]);
     const fx = fixHw(nx), out: HostTypeD = { ...fx, id: h.id, nics: h.nics, nicGbps: h.nicGbps, ...(h.template ? { template: h.template } : {}),
-      ...(h.u !== undefined ? { u: h.u } : {}), ...(h.watts !== undefined ? { watts: h.watts } : {}) };
+      ...(h.u !== undefined ? { u: h.u } : {}), ...(h.watts !== undefined ? { watts: h.watts } : {}), ...(h.hba !== undefined ? { hba: h.hba } : {}) };
     if ("u" in v) { const x = int(v.u, 1, 8); if (x === null || Number(v.u) < 1 || Number(v.u) > 8) return "Height: 1U to 8U."; out.u = x; }
+    if ("hba" in v) { if (v.hba === "" || v.hba === null) delete out.hba; else { const x = int(v.hba, 0, 8); if (x === null || Number(v.hba) < 0 || Number(v.hba) > 8) return "FC HBA ports: 0 to 8."; out.hba = x; } }
     if ("watts" in v) { if (v.watts === "" || v.watts === null || Number(v.watts) === 0) delete out.watts; else { const x = int(v.watts, 50, 5000); if (x === null || Number(v.watts) < 50 || Number(v.watts) > 5000) return "Power: 50 to 5,000 W, or empty."; out.watts = x; } }
     if ("nics" in v || "nicGbps" in v) {
       const n = Number(v.nics ?? h.nics), g = Number(v.nicGbps ?? h.nicGbps);
@@ -309,6 +317,7 @@ export function load(raw: unknown, fresh: () => Design): { design: Design; note:
   delete (out.network as unknown as Record<string, unknown>).twoSites;
   if (!Array.isArray(out.sites) || !out.sites.some(x => !x.witness)) out.sites = d.sites;
   rackPerSite(out, n);
+  arraysAtSites(out);
   out.plan = { ...newPlan(), ...(n.plan && typeof n.plan === "object" ? n.plan : {}) };
   out.plan.sizes = { ...newPlan().sizes, ...(out.plan.sizes || {}) };
   hostNetsByDomain(out);
@@ -329,6 +338,15 @@ function siteRacks(site: SiteD, v: Record<string, unknown>): string | null {
     else { const k = int(x, 2, 16); if (k === null || Number(x) < 2 || Number(x) > 16) return "Fault-domain racks: Auto, off, or 2 to 16 racks."; site.fdRacks = k; } }
   if ("powerKw" in v) { if (clear(v.powerKw) || Number(v.powerKw) === 0) delete site.powerKw; else { const x = num(v.powerKw, 1, 100); if (x === null || Number(v.powerKw) < 1 || Number(v.powerKw) > 100) return "Power per rack: 1 to 100 kW, or empty for no limit."; site.powerKw = x; } }
   return null;
+}
+
+/** A storage system saved before systems had a site takes the site of the first cluster that uses it (else the first site). */
+function arraysAtSites(d: Design) {
+  for (const a of d.arrays) {
+    if (a.site && d.sites.some(s => s.id === a.site && !s.witness)) continue;
+    const w = walk(d).find(x => x.cl.storage === a.id || x.cl.supp?.array === a.id);
+    a.site = w ? siteAt(d, w.fleet, w.inst, w.dom, w.cl) : arraySite(d, a);
+  }
 }
 
 /** Topology and hosts per rack used to be design-wide (network.topology, network.hostsPerRack, 16 by default); each site with hosts

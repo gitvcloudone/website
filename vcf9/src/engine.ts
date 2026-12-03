@@ -10,7 +10,7 @@ import { sizeCluster, isVsan, maxFor } from "../../engine/src/cluster.ts";
 export const POLICY_MIN_R6 = POL.esa.r6[2];
 import type { Settings, Topology, Domain, Cluster, SizedCluster, Load, Warning, MgmtDefault, HostType } from "../../engine/src/types.ts";
 import type { Design, PolicyAssign, FleetD, DomainD, ClusterD } from "./design.ts";
-import { POLICY_DEFAULTS, VSAN_NET, fleetName, instName, domName, clName, hostTypeOf, diskless, storageOf, arrayName } from "./design.ts";
+import { POLICY_DEFAULTS, VSAN_NET, fleetName, instName, domName, clName, hostTypeOf, diskless, storageOf, arrayName, find, siteAt, arraySite } from "./design.ts";
 import { osaCapacity } from "../../engine/src/cluster.ts";
 import { identityChecks } from "./identity.ts";
 import { edgeOf, nsxChecks, nsxMgrOf } from "./nsx.ts";
@@ -112,6 +112,13 @@ function storageChecks(d: Design, c: SizedCluster, nm: string, T: number, cl: Cl
     else if (!STORAGE_PROTOCOLS[a.protocol].vcfCreates) w.push({ lvl: "info", t: `${nm}: ${STORAGE_PROTOCOLS[a.protocol].label} as principal storage isn't built by VCF directly: build the cluster in vSphere first, then converge it with the VCF Installer (management domain) or import it in VCF Operations (workload domain). Broadcom KB 416270.` });
   }
   if (cl.supp && cl.storage === cl.supp.array) w.push({ lvl: "info", t: `${nm}: the supplemental datastore is on the same storage system as its principal storage.` });
+  // a storage system serves clusters at its own site; a stretched cluster's supplemental datastore lives at one of its two sites
+  const W = find(d, cl.id), here = W ? siteAt(d, W.fleet, W.inst!, W.dom!, cl) : "", sn = (id: string) => d.sites.find(s => s.id === id)?.name || id;
+  for (const [id, what] of [[isVsan(c) ? "" : c.array || "", "principal storage"], [cl.supp?.array || "", "supplemental datastore"]] as [string, string][]) {
+    const a = id && d.arrays.find(x => x.id === id); if (!a) continue;
+    if (cl.stretched && what === "supplemental datastore") { w.push({ lvl: "info", t: `${nm}: its supplemental datastore on ${arrayName(a)} is at ${sn(arraySite(d, a))} only; if that site is down, VMs on it at the other site stop too.` }); continue; }
+    if (arraySite(d, a) !== here) w.push({ lvl: "crit", t: `${nm}: its ${what}, ${arrayName(a)}, is at ${sn(arraySite(d, a))}, and the cluster is at ${sn(here)}. Pick a storage system at ${sn(here)} (Storage: Copy to another site), or move the system.` });
+  }
 }
 
 /** A workload domain's own NSX Manager: one each, except when an instance has two or more workload domains under 16 hosts each,

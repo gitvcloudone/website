@@ -103,3 +103,4 @@ itself is public, so only add files that are fully sanitized. `npm run golden:re
 ## Don't touch from here
 
 The blog (`blog/`, see `blog/AGENTS.md`), and the EVS Advanced Designer (`evs-sizing/`) and VCF Sizing pages. VMC Advanced Designer is changed only on request (see the rows above).
+| External storage per site, data interfaces, FC HBA ports, storage prerequisites | card `vcf9/src/cards/storage.ts`; `arraySite`, `arrayPorts` in `vcf9/src/design.ts`; IP storage addresses in `vcf9/src/ipplan.ts`; drawing in `vcf9/src/network.ts`; prerequisites `STORAGE_PREREQ` in `vcf9/src/report.ts` |

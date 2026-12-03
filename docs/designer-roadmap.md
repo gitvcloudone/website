@@ -543,6 +543,22 @@ part of ESX names, can change in multi-rack designs.
   object token {domain} adds the instance after the first (i2-m01, i2-w01), so names don't repeat across instances; the first
   instance keeps Broadcom's m01, w01. Names only: no numbers change. Names typed by the user stay.
 
+### Step 6, part 15: external storage per site, IP and Fibre Channel (built 2 Dec, from David's review)
+
+- **Card order**: Project, Hardware, Sizing policy, Sites and network, Storage, Fleet design, Identity, NSX, IP plan: each card after
+  what it depends on (a storage system has a site).
+- **A site per storage system** (`ArrayD.site`, `arraySite`): its usable TiB serves clusters at that site. New systems go to the first
+  site; saved ones take the site of the first cluster that uses them. Fleet design lists the systems at a cluster's site (one picked
+  at another site stays, marked "at Site A", and is a must-fix); a stretched cluster's supplemental datastore at one site gets a note.
+  "Copy to another site" makes the same system at the next site. The Storage card shows TiB needed, of usable, and left or short.
+- **IP storage** (NFS, iSCSI, NVMe/TCP): its data interfaces (`ports`, 4 until set) take addresses in each IP storage network it
+  serves, before the hosts' pool, and the network is sized for them; drawn on the site's Ethernet fabric.
+- **Fibre Channel** (VMFS on FC, NVMe/FC): no IP networks; host types get FC HBA ports (2 until set); the drawing's SAN A / B box
+  counts ports per fabric (hosts' HBAs and the system's ports, half on each).
+- **Document**: the storage table adds site and connection; prerequisites list what the storage team prepares per protocol (exports,
+  port binding, NVMe/TCP tagging, zoning with WWPNs, LUN presentation, VMFS up to 64 TB).
+- The drawing shows each system at its own site only.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

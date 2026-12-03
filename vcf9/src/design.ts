@@ -15,10 +15,13 @@ export interface PolicyAssign { id: string; name: string; ver: number; tier: "of
 
 /** A host type: the engine's host fields plus its data NICs. template: the template it started from (S, M, L, MX). */
 /** u: the chassis height in rack units (else the template's, else 2); watts: typical draw, for a rack's power budget (optional) */
-export interface HostTypeD extends HostType { template?: string; nics: number; nicGbps: number; u?: number; watts?: number }
+/** hba: Fibre Channel HBA ports (2 when unset and its clusters use Fibre Channel storage) */
+export interface HostTypeD extends HostType { template?: string; nics: number; nicGbps: number; u?: number; watts?: number; hba?: number }
 
 /** An external storage system (array): named by the user ("External storage" when not), on one protocol. usableTiB 0: not entered. */
-export interface ArrayD { id: string; name: string; protocol: StorageProtocol; usableTiB: number; reduction: number }
+/** site: where it is (its capacity serves clusters there; the first site with hosts when unset); ports: its data interfaces (IP: in each
+ *  IP storage network it serves; Fibre Channel: SAN ports, half on each fabric), 4 when unset */
+export interface ArrayD { id: string; name: string; protocol: StorageProtocol; usableTiB: number; reduction: number; site?: string; ports?: number }
 /** storage: the cluster's principal storage, "esa", "osa" or an array id (unset: vSAN ESA, or the first array on hosts without drives);
  *  stretched: vSAN across two sites with a witness, local: each site's protection; fd: vSAN fault domains (3 or more, or 0);
  *  supp: a supplemental datastore on an array carrying pct % of the VMs' storage. */
@@ -209,8 +212,16 @@ export const diskless = (h: Pick<HostType, "nvme">) => !(h.nvme > 0);
  *  there's none yet: the checks ask for one). */
 export function storageOf(d: Design, cl: ClusterD): string {
   if (cl.storage && (cl.storage === "esa" || cl.storage === "osa" || d.arrays.some(a => a.id === cl.storage))) return cl.storage;
-  return diskless(hostTypeOf(d, cl)) ? (d.arrays[0] ? d.arrays[0].id : "") : "esa";
+  if (!diskless(hostTypeOf(d, cl))) return "esa";
+  // hosts without drives: the first storage system at the cluster's site (else the first one)
+  const w = find(d, cl.id), s = w ? siteAt(d, w.fleet, w.inst!, w.dom!, cl) : "";
+  const a = d.arrays.find(x => arraySite(d, x) === s) || d.arrays[0];
+  return a ? a.id : "";
 }
+/** a storage system's site: its own when it's a site with hosts, else the first such site */
+export const arraySite = (d: Design, a: ArrayD) => a.site && d.sites.some(s => s.id === a.site && !s.witness) ? a.site : (d.sites.find(s => !s.witness)?.id || "");
+/** a storage system's data interfaces or SAN ports */
+export const arrayPorts = (a: ArrayD) => a.ports ?? 4;
 export const arrayName = (a: Pick<ArrayD, "name">) => (a.name || "").trim() || "External storage";
 
 // ---------- sites ----------

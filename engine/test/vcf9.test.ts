@@ -123,7 +123,7 @@ test("VCF 9 designer: cards and panels are modules in one list, each rendering i
   const d = newDesign(), r = run(d);
   const lib: PolicyLib = { list: () => [{ id: "general", name: "General purpose", builtin: true, version: 1, tierMode: "allowed", values: { ...POLICY_DEFAULTS } }], assign: () => null };
   const v = { d, r, lib };
-  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "sites", "fleet", "identity", "nsx", "ipplan"]);
+  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "policy", "sites", "storage", "fleet", "identity", "nsx", "ipplan"]);
   // Sites and network: the fabric settings sit above the sites
   const sh = CARDS.find(c => c.id === "sites")!.render(v);
   assert.match(sh, /Sites and network/); assert.match(sh, /data-key="edgeRacks"/);
@@ -221,7 +221,7 @@ test("VCF 9 designer licensing: the panel shows VCF cores, vSAN included and to 
   const d = newDesign(), r = run(d), lib: PolicyLib = { list: () => [], assign: () => null };
   const html = PANELS.find(p => p.id === "licensing")!.render({ d, r, lib });
   assert.match(html, /VCF cores<\/span><span class="big">512<\/span>/); assert.match(html, /1 TiB per VCF core/); assert.match(html, /KB 313548/);
-  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "storage", "policy", "sites", "fleet", "identity", "nsx", "ipplan"]);
+  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "policy", "sites", "storage", "fleet", "identity", "nsx", "ipplan"]);
 });
 
 // ---------- part 3: network, design document, workbook ----------
@@ -780,7 +780,7 @@ test("Sites: their own card above Fleet design, with optional DNS, NTP and first
   let d = base(); const w = walk(d);
   d = ok(d, [{ op: "add", kind: "site", name: "Boston" }]).design; const s2 = d.sites[1].id;
   d = ok(d, [{ op: "update", id: s2, values: { block: "10.20.0.0/16", dns: "10.20.0.10", ntp: "ntp.bos.acme.com" } }, { op: "update", id: w[1].dom.id, values: { site: s2 } }, { op: "update", id: w[1].cl.id, values: { edge: true } }]).design;
-  const ids = CARDS.map(c => c.id); assert.ok(ids.indexOf("sites") === ids.indexOf("fleet") - 1, "Sites sits right above Fleet design");
+  const ids = CARDS.map(c => c.id); assert.ok(ids.indexOf("sites") < ids.indexOf("storage") && ids.indexOf("storage") === ids.indexOf("fleet") - 1, "Sites, then Storage (its systems have a site), right above Fleet design");
   const lib: PolicyLib = { list: () => [], assign: () => null }, html = CARDS.find(c => c.id === "sites")!.render({ d, r: run(d), lib });
   assert.ok(html.includes(`data-id="${s2}" data-key="dns"`)); assert.match(html, /placeholder="65100"/, "Boston's ToR ASN defaults to the plan's plus 100");
   assert.match(html, /Sites and network/); assert.match(html, new RegExp(`data-id="${s2}" data-key="topology"`));
@@ -921,4 +921,41 @@ test("Network drawing: external storage at each site its clusters use it, Ethern
   assert.ok(S.racks[0].segs.some(g => g.cluster === "fl1-i1-wld01-cl02" && g.stor === "FC" && !g.fd), "an FC cluster spreads over the racks without vSAN fault domains");
   const pic = netSvg(L, PRINT); assert.match(pic, />FC SAN A · FC SAN B</); assert.match(pic, />PowerStore</); assert.match(pic, />NFS v3 · 200 TiB usable</); assert.match(pic, />External storage</);
   assert.doesNotMatch(netSvg(layout(newDesign(), run(newDesign())), PRINT), /External storage/, "none without storage systems");
+});
+
+test("Storage per site: each system at one site, clusters pick from their own, IP data interfaces in the plan, FC ports per fabric", () => {
+  let d = flat(); const w = walk(d);
+  d = ok(d, [{ op: "add", kind: "site", name: "Boston" }, { op: "add", kind: "array", name: "PowerStore", protocol: "nfs3" }, { op: "add", kind: "array", name: "PureFA", protocol: "fc" }]).design;
+  const s2 = d.sites[1].id, [nfs, fc] = d.arrays.map(a => a.id);
+  assert.deepStrictEqual(d.arrays.map(a => a.site), ["s1", "s1"], "new systems at the first site");
+  // the workload cluster on NFS at Site 1; a second cluster on FC; the checks are quiet
+  d = ok(d, [{ op: "update", id: w[1].cl.id, values: { storage: nfs } }, { op: "add", kind: "cluster", to: w[1].dom.id, hosts: 4, hostType: "MX" }]).design;
+  const c2 = walk(d)[2].cl.id; d = ok(d, [{ op: "update", id: c2, values: { storage: fc } }]).design;
+  assert.ok(!run(d).warnings.some(x => x.lvl === "crit" && /is at/.test(x.t)));
+  // the workload domain moves to Boston: its clusters' storage is at Site 1, a must-fix; Fleet design marks it, Copy makes one there
+  const mv = ok(d, [{ op: "update", id: w[1].dom.id, values: { site: s2 } }]).design;
+  assert.ok(run(mv).warnings.some(x => x.lvl === "crit" && /its principal storage, PowerStore, is at Site 1, and the cluster is at Boston/.test(x.t)));
+  const lib: PolicyLib = { list: () => [], assign: () => null };
+  assert.match(CARDS.find(c => c.id === "fleet")!.render({ d: mv, r: run(mv), lib }), /PowerStore · NFS v3 \(at Site 1\)/);
+  const cp = ok(mv, [{ op: "add", kind: "array", from: nfs }]).design, copy = cp.arrays[cp.arrays.length - 1];
+  assert.deepStrictEqual([copy.name, copy.protocol, copy.site], ["PowerStore", "nfs3", s2]);
+  const fixed = ok(cp, [{ op: "update", id: w[1].cl.id, values: { storage: copy.id } }]).design;
+  assert.ok(!run(fixed).warnings.some(x => x.lvl === "crit" && /PowerStore, is at/.test(x.t)));
+  assert.match(CARDS.find(c => c.id === "storage")!.render({ d: cp, r: run(cp), lib }), /Copy to another site/);
+  // IP storage: the system's 4 data interfaces sit in the IP storage network, before the hosts' pool; the network grows to hold them
+  const bd = ok(d, [{ op: "update", id: "s1", values: { block: "10.10.0.0/16" } }, { op: "update", id: "plan", values: { dns: "10.0.0.10", ntp: "10.0.0.20", domain: "acme.com" } }]).design, P = planOf(bd);
+  const ipn = P.nets.find(n => n.kind === "ipstor")!; assert.equal(ipn.need, 8);
+  const di = P.addrs.filter(a => a.comp === "stordata"); assert.equal(di.length, 4); assert.ok(di.every(a => a.net === ipn.key && /^10\.10\./.test(a.ip)));
+  const pool = P.addrs.find(a => a.pool && a.net === ipn.key)!; assert.ok(ipNum(pool.ip.split(" to ")[0])! > ipNum(di[3].ip)!, "the hosts' pool starts after them");
+  // Fibre Channel: ports per fabric from each host's HBAs (2 by default) and the system's ports (4: 2 per fabric); no IP networks
+  const L = layout(d, run(d)); assert.deepStrictEqual(L.sites[0].san, { hosts: 4, storage: 2 });
+  assert.match(netSvg(L, PRINT), />6 ports per fabric \(hosts 4, storage 2\)</);
+  assert.deepStrictEqual(layout(ok(d, [{ op: "update", id: "MX", values: { hba: 4 } }]).design, run(d)).sites[0].san, { hosts: 8, storage: 2 });
+  // the document: each system's site and connection, and what the storage team prepares
+  const h = JSON.stringify(buildReport(bd, run(bd), layout(bd, run(bd)), "2026-12-02"));
+  assert.match(h, /"PureFA","Site 1","VMFS on Fibre Channel","FC SAN A and B, 4 ports"/); assert.match(h, /Zoning on fabrics A and B/); assert.match(h, /NFS v3 uses one path per datastore/);
+  // a design saved before systems had a site: each takes its first cluster's site
+  const saved = JSON.parse(JSON.stringify(mv)) as Design; saved.arrays.forEach(a => delete a.site);
+  assert.deepStrictEqual(load(saved, newDesign).design.arrays.map(a => a.site), [s2, s2]);
+  assert.match(apply(d, [{ op: "update", id: nfs, values: { site: "s99" } }]).errors[0], /No site/);
 });

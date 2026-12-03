@@ -4,7 +4,7 @@
 // decide how the fleet is deployed. Sizing policies can be set per fleet, domain and cluster (the lowest level wins).
                                            
 import { frame, textIn, numIn, selectIn, checkIn, button, esc, nf, policySelect, tip } from "../ui.js";
-import { fleetName, instName, domName, domDefault, clName, hostTypeOf, storageOf, diskless, arrayName, hostSites, siteAt, site2At, siteName, fleetColor } from "../design.js";
+import { fleetName, instName, domName, domDefault, clName, hostTypeOf, storageOf, diskless, arrayName, hostSites, siteAt, site2At, siteName, fleetColor, arraySite } from "../design.js";
 import { layout } from "../network.js";
                                                
 import { STORAGE_PROTOCOLS } from "../../../engine/src/knowledge.js";
@@ -47,7 +47,7 @@ function clusters(v      , f        , fi        , inst           , ii        , d
         ${cl.stretched ? siteSel(v, cl.id, "site2", cl.site2, site2At(v.d, siteAt(v.d, f, inst, dom, cl), { ...cl, site2: undefined }), `${nm} second site`) : ""}
         ${(cl.fd || 0) >= 3 && !cl.stretched ? "" : rackSel(v, cl, "rack", siteAt(d, f, inst, dom, cl), `${nm} rack`)}
         ${cl.stretched ? rackSel(v, cl, "rack2", site2At(d, siteAt(d, f, inst, dom, cl), cl), `${nm} second site rack`) : ""}
-        ${storageCells(v, cl, nm, diskless(h))}
+        ${storageCells(v, cl, nm, diskless(h), siteAt(d, f, inst, dom, cl))}
         <span class="cc"><span>&nbsp;</span>${checkIn("Runs NSX Edges", cl.id, "edge", !!cl.edge, { title: "This cluster runs NSX Edge nodes (an Edge cluster); with dedicated Edge racks it gets racks of its own" })}</span>
         ${dom.clusters.length > 1 ? `<span class="cc" style="align-self:end">${button("Remove", { "data-remove": cl.id, "aria-label": `Remove ${nm}` }, "link")}</span>` : ""}
       </div></div></details>`;
@@ -56,11 +56,15 @@ function clusters(v      , f        , fi        , inst           , ii        , d
 
 const LOCAL                     = [["auto", "Auto"], ["none", "None"], ["r1", "RAID-1 (FTT=1)"], ["r5", "RAID-5 (FTT=1)"], ["r6", "RAID-6 (FTT=2)"]];
 /** a cluster's storage: principal storage, then for vSAN stretched or fault domains, then a supplemental datastore */
-function storageCells(v      , cl          , nm        , noDrives         ) {
+function storageCells(v      , cl          , nm        , noDrives         , site        ) {
   const d = v.d, pr = storageOf(d, cl), vs = pr === "esa" || pr === "osa", o = v.r.clusters.find(x => x.id === cl.id);
+  // storage systems at the cluster's site; one picked earlier at another site stays listed, marked, and the checks flag it
+  const sn = (id        ) => d.sites.find(x => x.id === id)?.name || "";
+  const here = (keep        ) => d.arrays.filter(a => arraySite(d, a) === site || a.id === keep);
+  const lab = (a                         ) => `${arrayName(a)} · ${STORAGE_PROTOCOLS[a.protocol].label}${arraySite(d, a) !== site ? ` (at ${sn(arraySite(d, a))})` : ""}`;
   const opts                     = [...(pr ? [] : [["", "Choose (no local drives)"]                    ]),
     ["esa", `vSAN ESA${noDrives ? " (needs local drives)" : ""}`], ["osa", `vSAN OSA${noDrives ? " (needs local drives)" : ""}`],
-    ...d.arrays.map(a => [a.id, `${arrayName(a)} · ${STORAGE_PROTOCOLS[a.protocol].label}`]                    )];
+    ...here(pr).map(a => [a.id, lab(a)]                    )];
   const cc = (lab        , html        ) => `<label class="cc"><span>${lab}</span>${html}</label>`;
   let out = cc("Principal storage", selectIn("", cl.id, "storage", pr, opts, { aria: `${nm} principal storage`, cls: cl.storage ? "ovr" : "" }));
   if (vs) {
@@ -70,7 +74,7 @@ function storageCells(v      , cl          , nm        , noDrives         ) {
   }
   if (d.arrays.length) {
     out += `<span class="cc"><span>&nbsp;</span>${checkIn("Supplemental datastore", cl.id, "supp", !!cl.supp, { title: "Put a share of this cluster's VM storage on an external storage system" })}</span>`;
-    if (cl.supp) out += cc("On", selectIn("", cl.id, "supp.array", cl.supp.array, d.arrays.map(a => [a.id, arrayName(a)]), { aria: `${nm} supplemental datastore system` }))
+    if (cl.supp) out += cc("On", selectIn("", cl.id, "supp.array", cl.supp.array, here(cl.supp.array).map(a => [a.id, lab(a)]                    ), { aria: `${nm} supplemental datastore system` }))
       + cc("Share of VM storage", `<span class="row excell" style="gap:4px;align-items:center">${numIn("", cl.id, "supp.pct", cl.supp.pct, { min: 1, max: 100, step: 5, t: "int", cls: "sth", aria: `${nm} share on the supplemental datastore (%)` })}<span class="hint" title="${o && o.supp ? nf(o.supp.tib * 1024) + " GiB" : ""}">% → ${o && o.supp ? nf(o.supp.tib, 1) : "0"} TiB</span></span>`);
   }
   return out;

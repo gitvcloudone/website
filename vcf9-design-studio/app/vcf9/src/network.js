@@ -6,7 +6,7 @@
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
                                                          
                                                     
-import { walk, siteAt, site2At, hostSites, domName, fleetName, instName, fleetColor, rackOf, hostU, domLabel, storageOf, arrayName } from "./design.js";
+import { walk, siteAt, site2At, hostSites, domName, fleetName, instName, fleetColor, rackOf, hostU, domLabel, storageOf, arrayName, arraySite, arrayPorts } from "./design.js";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
 import { fdSites, spreads } from "./racks.js";
                                           
@@ -20,7 +20,7 @@ export const PHYS = designer.tables.physicalNetwork.data;
                                                                                                                     
                  
 /** an external storage system at a site: where any cluster using it is; fc: on a Fibre Channel SAN rather than the Ethernet fabric */
-                                                                                                                                                                                    
+                                                                                                                                                                                                   
 /** group: the fleet and instance the rack belongs to ("" when the design has one of each); edge: a dedicated NSX Edge rack */
                                                                                                               
                                                                                                                       
@@ -31,7 +31,9 @@ export const PHYS = designer.tables.physicalNetwork.data;
  *  Network card applies to every site */
                                                                                                                                    
                                                                                                                                          
-                                                                                                                        
+                                                                                                                       
+                                                                                                                               
+                                            
                             
                                                                                                      
                                                                                       
@@ -77,18 +79,22 @@ export function layout(d        , r        )            {
                                                                                                                                                                                                           
   const parts         = [], edges         = [];
   let noWatts = false;
-  // external storage: a system is at every site where a cluster using it (principal or supplemental) has hosts
+  // external storage: each system at its own site (Storage card), listing every cluster that uses it
   const short = (pr        ) => ({ nfs3: "NFS", nfs41: "NFS", fc: "FC", iscsi: "iSCSI", nvmetcp: "NVMe/TCP", nvmefc: "NVMe/FC" }                          )[pr] || pr;
-  const arrAt = (site      , id        , cluster        , role                              ) => {
+  const arrAt = (_      , id        , cluster        , role                              ) => {
     const a = d.arrays.find(z => z.id === id); if (!a) return;
+    const site = sites.find(x => x.id === arraySite(d, a)); if (!site) return;
     let e = site.arrays.find(z => z.id === id);
-    if (!e) { e = { id, name: arrayName(a), protocol: STORAGE_PROTOCOLS[a.protocol].label, short: short(a.protocol), fc: !STORAGE_PROTOCOLS[a.protocol].ip, tib: a.usableTiB, users: [] }; site.arrays.push(e); }
+    if (!e) { e = { id, name: arrayName(a), protocol: STORAGE_PROTOCOLS[a.protocol].label, short: short(a.protocol), fc: !STORAGE_PROTOCOLS[a.protocol].ip, tib: a.usableTiB, ports: arrayPorts(a), users: [] }; site.arrays.push(e); }
     if (!e.users.some(u => u.cluster === cluster && u.role === role)) e.users.push({ cluster, role });
   };
   for (const c of cs) {
     const x = W.get(c.id) , cl = x.cl, edge = !!cl.edge, ht = htOf(c.hostTypeId), hu = ht ? hostU(ht) : 2, hw = ht?.watts || 0, p = at.get(c.id) ;
     const pr = storageOf(d, cl), prA = d.arrays.find(z => z.id === pr), spA = cl.supp ? d.arrays.find(z => z.id === cl.supp .array) : undefined;
     for (const sid of [p.s1, p.s2].filter(Boolean)) { if (prA) arrAt(siteOf(sid), prA.id, c.name, "principal"); if (spA) arrAt(siteOf(sid), spA.id, c.name, "supplemental"); }
+    // Fibre Channel: each host's HBA ports (2 unless set) go half to each fabric at its site
+    if ([prA, spA].some(z => z && !STORAGE_PROTOCOLS[z.protocol].ip)) for (const [sid, n] of (c.stretched ? [[p.s1, Math.ceil(c.hosts / 2)], [p.s2, Math.floor(c.hosts / 2)]] : [[p.s1, c.hosts]])                      ) {
+      const S = siteOf(sid); S.san = S.san || { hosts: 0, storage: 0 }; S.san.hosts += n * Math.max(1, Math.ceil((ht?.hba ?? 2) / 2)); }
     const stor = [prA, spA].filter(Boolean).map(z => short(z .protocol)).join(" + ");
     const seg = { cluster: c.name, kind: c.kind        , ...(edge ? { edge: true } : {}), ...nicOf(c.hostTypeId), u: hu, ...(stor ? { stor } : {}) };
     if (siteOf(p.s1).rack.powerW && !hw) noWatts = true;
@@ -160,6 +166,7 @@ export function layout(d        , r        )            {
     let left = x.hosts, k = edgeRack(x.site, x.group, x.fi);
     while (left > 0) { if (room(k, x) < 1) k = edgeRack(x.site, x.group, x.fi); const m = Math.min(left, room(k, x)); put(k, x, m); left -= m; }
   }
+  for (const S of sites) if (S.arrays.some(a => a.fc)) { S.san = S.san || { hosts: 0, storage: 0 }; S.san.storage = S.arrays.filter(a => a.fc).reduce((x, a) => x + Math.ceil(a.ports / 2), 0); }
   // the management domain's clusters at the top of every rack they're in
   for (const s of sites) for (const k of s.racks) k.segs.sort((a, b) => (a.kind === "mgmt" ? 0 : 1) - (b.kind === "mgmt" ? 0 : 1));
   if (noWatts) w.push({ lvl: "info", t: "A rack power budget is set, but some host types have no power figure (Hardware, Power per host): those hosts count only against the rack's units." });
@@ -323,7 +330,7 @@ export function svg(L           , C         , title = "Physical network", width 
         if (fcIdx.length && sanI >= 0) out.push(ln(xs[sanI] + SW, by + SH / 2, xs[fcIdx[fcIdx.length - 1]], by + SH / 2, C.stor, "5 3", 1.6));
         row.forEach((z, i) => {
           const x = xs[i];
-          if ("san" in z) { out.push(rect(x, by, SW, SH, { fill: C.bg, stroke: C.stor, dash: "5 3" }), t(x + SW / 2, by + 22, "FC SAN A · FC SAN B", { anchor: "middle", w: 600, fill: C.stor, size: 10.5 }), t(x + SW / 2, by + 40, "each host's HBAs to both fabrics", { anchor: "middle", fill: C.muted, size: 9.5 })); return; }
+          if ("san" in z) { out.push(rect(x, by, SW, SH, { fill: C.bg, stroke: C.stor, dash: "5 3" }), t(x + SW / 2, by + 22, "FC SAN A · FC SAN B", { anchor: "middle", w: 600, fill: C.stor, size: 10.5 }), t(x + SW / 2, by + 38, "each host's HBAs to both fabrics", { anchor: "middle", fill: C.muted, size: 9.5 }), ...(S.san ? [t(x + SW / 2, by + 53, `${S.san.hosts + S.san.storage} ports per fabric (hosts ${S.san.hosts}, storage ${S.san.storage})`, { anchor: "middle", fill: C.muted, size: 9 })] : [])); return; }
           const who = z.users.filter(u => u.role === "principal").map(u => u.cluster), sup = z.users.filter(u => u.role === "supplemental").map(u => u.cluster);
           const line = [who.length ? `principal: ${who.join(", ")}` : "", sup.length ? `supplemental: ${sup.join(", ")}` : ""].filter(Boolean).join(" · ");
           out.push(rect(x, by, SW, SH, { fill: C.stor, fo: 0.08, stroke: C.stor, sw: 1.6 }), t(x + 10, by + 16, z.name, { w: 600, fill: C.stor, size: 10.5 }), t(x + SW - 10, by + 16, z.short, { anchor: "end", w: 600, fill: C.stor, size: 10 }),
