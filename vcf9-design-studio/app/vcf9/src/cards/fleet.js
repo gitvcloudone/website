@@ -1,6 +1,6 @@
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Fleet design: fleets, VCF instances, domains and clusters, each cluster a host count on one host type. Names follow the level
-// (Fleet 1, Management, WLD-01, f1-wld01-cl01); fleets, instances and domains can be renamed. Each fleet's hosts are the headline: they
+// (Fleet 1, Management, WLD-01, fl1-i1-wld01-cl01); fleets, instances and domains can be renamed. Each fleet's hosts are the headline: they
 // decide how the fleet is deployed. Sizing policies can be set per fleet, domain and cluster (the lowest level wins).
                                            
 import { frame, textIn, numIn, selectIn, checkIn, button, esc, nf, policySelect, tip } from "../ui.js";

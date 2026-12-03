@@ -530,6 +530,19 @@ part of ESX names, can change in multi-rack designs.
 - **Outputs**: the document's network section has a table per site (topology, racks, rack size, power, hosts per rack, fault-domain
   racks) and rack units per rack; the Racks sheet adds topology, units and units per host.
 
+### Step 6, part 14: Fleet design as a tree, names per instance (built 2 Dec, from David's review)
+
+- **Tree**: Fleet design folds as fleet, instance (when the fleet has several), domain and cluster, indented under a guide line; each
+  header folds its node, "Fold all" and "Open all" sit in the card's header, and the open state survives redraws. A domain with
+  three or more clusters starts with them folded. Clusters have a stripe and outline in their domain's colour, a tinted header bar
+  (name, hosts, limit, VMs, Edge cluster) and space between them.
+- **Labels**: a workload domain in a fleet with several instances is tagged "Managed by" its management domain; `domLabel` names
+  domains with their fleet and instance (when there are several) in the checks, the NSX card, the cluster table and the document.
+- **Names** (David's convention): fleet, instance, domain and cluster each counted from 01 in its parent: fl1-i1-mgmt-cl01,
+  fl1-i1-wld01-cl01, fl1-i2-wld01-cl01, fl2-i1-wld01-cl02. Workload domains are numbered per instance (WLD-01 in each). The DNS and
+  object token {domain} adds the instance after the first (i2-m01, i2-w01), so names don't repeat across instances; the first
+  instance keeps Broadcom's m01, w01. Names only: no numbers change. Names typed by the user stay.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).
