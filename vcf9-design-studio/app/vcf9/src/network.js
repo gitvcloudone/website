@@ -6,7 +6,8 @@
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
                                                          
                                                     
-import { walk, siteAt, site2At, hostSites, domName, fleetName, instName, fleetColor, rackOf, hostU, domLabel } from "./design.js";
+import { walk, siteAt, site2At, hostSites, domName, fleetName, instName, fleetColor, rackOf, hostU, domLabel, storageOf, arrayName } from "./design.js";
+import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
 import { fdSites, spreads } from "./racks.js";
                                           
 
@@ -15,7 +16,11 @@ export const PHYS = designer.tables.physicalNetwork.data;
 /** a cluster's hosts in one rack; edge: it runs NSX Edges */
 /** a cluster's hosts in one rack; edge: it runs NSX Edges; fd: the fault domain (1, 2, …) when its racks are fault domains; u: rack
  *  units per host */
-                                                                                                                                       
+                                                                                                                                      
+                                                                                                                    
+                 
+/** an external storage system at a site: where any cluster using it is; fc: on a Fibre Channel SAN rather than the Ethernet fabric */
+                                                                                                                                                                                    
 /** group: the fleet and instance the rack belongs to ("" when the design has one of each); edge: a dedicated NSX Edge rack */
                                                                                                               
                                                                                                                       
@@ -26,7 +31,7 @@ export const PHYS = designer.tables.physicalNetwork.data;
  *  Network card applies to every site */
                                                                                                                                    
                                                                                                                                          
-                                                                                                   
+                                                                                                                        
                             
                                                                                                      
                                                                                       
@@ -51,7 +56,7 @@ export function layout(d        , r        )            {
   const defs = [...hostSites(d).filter(x => used.has(x.id)), ...(used.has("_2") ? [{ id: "_2", name: "Second site (not defined)" }] : [])];
   const multi = defs.length > 1, letter = (i        ) => String.fromCharCode(65 + i);
   const sites         = defs.map(x => { const S = d.sites.find(y => y.id === x.id);
-    return { id: x.id, name: multi ? x.name : "", racks: [], topology: "single", label: "", auto: !S?.topology || S.topology === "auto", rack: rackOf(S), fdRacks: FS.get(x.id)?.racks || 0 }; });
+    return { id: x.id, name: multi ? x.name : "", racks: [], topology: "single", label: "", auto: !S?.topology || S.topology === "auto", rack: rackOf(S), fdRacks: FS.get(x.id)?.racks || 0, arrays: [] }; });
   const siteOf = (id        ) => sites.find(x => x.id === id) || sites[0];
   const two = cs.some(c => c.stretched);
   const htOf = (id        ) => d.hostTypes.find(x => x.id === id);
@@ -72,9 +77,20 @@ export function layout(d        , r        )            {
                                                                                                                                                                                                           
   const parts         = [], edges         = [];
   let noWatts = false;
+  // external storage: a system is at every site where a cluster using it (principal or supplemental) has hosts
+  const short = (pr        ) => ({ nfs3: "NFS", nfs41: "NFS", fc: "FC", iscsi: "iSCSI", nvmetcp: "NVMe/TCP", nvmefc: "NVMe/FC" }                          )[pr] || pr;
+  const arrAt = (site      , id        , cluster        , role                              ) => {
+    const a = d.arrays.find(z => z.id === id); if (!a) return;
+    let e = site.arrays.find(z => z.id === id);
+    if (!e) { e = { id, name: arrayName(a), protocol: STORAGE_PROTOCOLS[a.protocol].label, short: short(a.protocol), fc: !STORAGE_PROTOCOLS[a.protocol].ip, tib: a.usableTiB, users: [] }; site.arrays.push(e); }
+    if (!e.users.some(u => u.cluster === cluster && u.role === role)) e.users.push({ cluster, role });
+  };
   for (const c of cs) {
     const x = W.get(c.id) , cl = x.cl, edge = !!cl.edge, ht = htOf(c.hostTypeId), hu = ht ? hostU(ht) : 2, hw = ht?.watts || 0, p = at.get(c.id) ;
-    const seg = { cluster: c.name, kind: c.kind        , ...(edge ? { edge: true } : {}), ...nicOf(c.hostTypeId), u: hu };
+    const pr = storageOf(d, cl), prA = d.arrays.find(z => z.id === pr), spA = cl.supp ? d.arrays.find(z => z.id === cl.supp .array) : undefined;
+    for (const sid of [p.s1, p.s2].filter(Boolean)) { if (prA) arrAt(siteOf(sid), prA.id, c.name, "principal"); if (spA) arrAt(siteOf(sid), spA.id, c.name, "supplemental"); }
+    const stor = [prA, spA].filter(Boolean).map(z => short(z .protocol)).join(" + ");
+    const seg = { cluster: c.name, kind: c.kind        , ...(edge ? { edge: true } : {}), ...nicOf(c.hostTypeId), u: hu, ...(stor ? { stor } : {}) };
     if (siteOf(p.s1).rack.powerW && !hw) noWatts = true;
     const mk = (site        , hosts        , pin                            , sp = false, extra                = {})       => ({ c, site: siteOf(site), hosts, group: groupAt(c.id, site, sp), fi: x.fi, seg, hu, hw, ...(pin !== undefined ? { pin } : {}), ...extra });
     if (edge && N.edgeRacks && cl.rack === undefined) { edges.push(mk(p.s1, c.hosts, undefined)); continue; }
@@ -109,7 +125,7 @@ export function layout(d        , r        )            {
   let setNo = 0;
   const spreadPart = (x      ) => {
     const n = x.spread , key = `${x.site.id}|${x.group}`, sets = fdSets.get(key) || []; fdSets.set(key, sets);
-    const cols = Math.min(n, x.hosts), each = Math.floor(x.hosts / cols), fdOn = x.hosts >= n && n >= 3;
+    const cols = Math.min(n, x.hosts), each = Math.floor(x.hosts / cols), fdOn = x.c.vsan && x.hosts >= n && n >= 3;   // vSAN fault domains only for vSAN clusters
     if (fits(x) < 1) { w.push({ lvl: "crit", t: `${x.c.name}: one host doesn't fit a rack at ${x.site.name || "the site"} (${x.site.rack.free}U for servers${x.site.rack.powerW ? `, ${x.site.rack.powerW / 1000} kW` : ""}).` }); return; }
     for (let i = 0; i < cols; i++) {
       let left = each + (i < x.hosts % cols ? 1 : 0), si = 0;
@@ -187,9 +203,9 @@ export function layout(d        , r        )            {
 
 // ---------- drawing ----------
 /** Colours: the page passes its CSS variables (light and dark follow the theme); downloads and the report pass fixed light colours. */
-                                                                                                                                                      
-export const PRINT          = { ink: "#1a1a2e", muted: "#5b6472", line: "#c9d1db", panel: "#ffffff", bg: "#f4f7fa", mgmt: "#0073bb", wld: "#0f8b8d", edge: "#cc6a00", net: "#7c3aed" };
-export const PAGE          = { ink: "var(--ink)", muted: "var(--muted)", line: "var(--line)", panel: "var(--panel)", bg: "var(--bg)", mgmt: "var(--accent)", wld: "var(--wld)", edge: "var(--seg-mg)", net: "var(--tier)" };
+                                                                                                                                                                    
+export const PRINT          = { ink: "#1a1a2e", muted: "#5b6472", line: "#c9d1db", panel: "#ffffff", bg: "#f4f7fa", mgmt: "#0073bb", wld: "#0f8b8d", edge: "#cc6a00", net: "#7c3aed", stor: "#8a6100" };
+export const PAGE          = { ink: "var(--ink)", muted: "var(--muted)", line: "var(--line)", panel: "var(--panel)", bg: "var(--bg)", mgmt: "var(--accent)", wld: "var(--wld)", edge: "var(--seg-mg)", net: "var(--tier)", stor: "var(--stor)" };
 const esc = (s         ) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] );
 const MAXR = 24;   // racks drawn per site; the rest are summed in one tile
 
@@ -234,7 +250,12 @@ export function svg(L           , C         , title = "Physical network", width 
     const fdKey = (k                         ) => "more" in k ? "" : k.fdSet !== undefined ? `s${k.fdSet}` : k.segs.length === 1 && k.segs[0].fd ? `c${k.segs[0].cluster}` : "";
     const rowFd = (row                 ) => row.some(k => fdKey(k) !== "");
     const bodyH = rows.reduce((a, row) => a + (row.label ? 18 : 0) + 18 + 76 + segMax(row.racks) * (SEGH + 6) + 14 + (rowFd(row.racks) ? 16 : 0), 0);
-    const boxH = (multi ? 26 : 0) + fab + 22 + bodyH;
+    // external storage under the racks: a Fibre Channel SAN pair first when a system needs one, then the systems
+    const SW = 220, SH = 62, sItems                                = [...(S.arrays.some(a => a.fc) ? [{ san: true }         ] : []), ...S.arrays.filter(a => a.fc), ...S.arrays.filter(a => !a.fc)];
+    const sPer = Math.max(1, Math.floor((RIGHT - (multi ? 8 : 0) - X0 + GAP) / (SW + GAP))), sRows                    = [];
+    for (let i = 0; i < sItems.length; i += sPer) sRows.push(sItems.slice(i, i + sPer));
+    const storH = sRows.length ? 18 + sRows.length * (SH + 30) : 0;
+    const boxH = (multi ? 26 : 0) + fab + 22 + bodyH + storH;
     if (multi) out.push(rect(SX, top0 - 4, RIGHT - SX, boxH + 8, { fill: "none", dash: "5 4", rx: 10 }), t(SX + 10, top0 + 13, S.name, { w: 600, fill: C.ink }), t(RIGHT - 10, top0 + 13, S.label, { anchor: "end", size: 10, fill: C.muted }));
     y = top0 + (multi ? 26 : 0);
     // this site's fabric: spines, or core and aggregation; none for one rack (its ToR pair connects up directly)
@@ -286,9 +307,30 @@ export function svg(L           , C         , title = "Physical network", width 
           // an Edge cluster keeps its domain's colour, with an Edge tag and outline
           out.push(rect(x + 8, gy, RW - 16, SEGH, { fill: c, fo: 0.12, stroke: g.edge ? C.edge : c, rx: 4, ...(g.edge ? { sw: 1.8 } : {}) }), t(x + 13, gy + 13, g.cluster + (g.fd && !k.fd ? ` · FD ${g.fd}` : ""), { size: 9.5, w: 600, fill: c }), t(x + 13, gy + 25, `${g.hosts} × ${g.nics} × ${g.gbps} GbE`, { size: 9, fill: C.muted }));
           if (g.edge) out.push(rect(x + RW - 46, gy + 4, 32, 14, { fill: C.edge, fo: 0.15, stroke: C.edge, rx: 3 }), t(x + RW - 30, gy + 14, "Edge", { size: 8.5, w: 600, fill: C.edge, anchor: "middle" }));
+          if (g.stor) out.push(t(x + RW - 13, gy + 25, g.stor, { size: 8.5, w: 600, fill: C.stor, anchor: "end" }));
         });
       });
       y = ry + h + 14 + (rowFd(row) ? 16 : 0);
+    }
+    // storage: each system with its protocol, usable capacity and the clusters using it; Ethernet systems (NFS, iSCSI, NVMe/TCP) on
+    // the site's fabric, Fibre Channel systems on a SAN pair (hosts' HBAs to both fabrics, not through the top-of-rack switches)
+    if (sRows.length) {
+      out.push(t(X0, y + 12, "External storage", { w: 600, size: 10.5, fill: C.muted })); y += 18;
+      for (const row of sRows) {
+        const busY = y + 8, by = y + 22, xs = row.map((_, i) => X0 + i * (SW + GAP)), ipXs = row.map((z, i) => "san" in z || z.fc ? -1 : xs[i]).filter(x => x >= 0);
+        if (ipXs.length) { busYs.push(busY); out.push(ln(TRUNK, busY, ipXs[ipXs.length - 1] + SW / 2, busY, C.net, "", 1.6), ...ipXs.map(x => ln(x + SW / 2, busY, x + SW / 2, by, C.net))); }
+        const fcIdx = row.map((z, i) => !("san" in z) && z.fc ? i : -1).filter(i => i >= 0), sanI = row.findIndex(z => "san" in z);
+        if (fcIdx.length && sanI >= 0) out.push(ln(xs[sanI] + SW, by + SH / 2, xs[fcIdx[fcIdx.length - 1]], by + SH / 2, C.stor, "5 3", 1.6));
+        row.forEach((z, i) => {
+          const x = xs[i];
+          if ("san" in z) { out.push(rect(x, by, SW, SH, { fill: C.bg, stroke: C.stor, dash: "5 3" }), t(x + SW / 2, by + 22, "FC SAN A · FC SAN B", { anchor: "middle", w: 600, fill: C.stor, size: 10.5 }), t(x + SW / 2, by + 40, "each host's HBAs to both fabrics", { anchor: "middle", fill: C.muted, size: 9.5 })); return; }
+          const who = z.users.filter(u => u.role === "principal").map(u => u.cluster), sup = z.users.filter(u => u.role === "supplemental").map(u => u.cluster);
+          const line = [who.length ? `principal: ${who.join(", ")}` : "", sup.length ? `supplemental: ${sup.join(", ")}` : ""].filter(Boolean).join(" · ");
+          out.push(rect(x, by, SW, SH, { fill: C.stor, fo: 0.08, stroke: C.stor, sw: 1.6 }), t(x + 10, by + 16, z.name, { w: 600, fill: C.stor, size: 10.5 }), t(x + SW - 10, by + 16, z.short, { anchor: "end", w: 600, fill: C.stor, size: 10 }),
+            t(x + 10, by + 33, `${z.protocol}${z.tib ? ` · ${z.tib.toLocaleString("en-US")} TiB usable` : ""}`, { size: 9.5, fill: C.muted }), t(x + 10, by + 50, line.length > 44 ? line.slice(0, 43) + "…" : line, { size: 9, fill: C.muted }));
+        });
+        y = by + SH + 8;
+      }
     }
     // this site's trunk: from its fabric (or its top, for one rack) down the left to every row's bus
     out.push(ln(TRUNK, trunkTop + 12, TRUNK, Math.max(...busYs), C.net, "", 1.6));
@@ -299,7 +341,7 @@ export function svg(L           , C         , title = "Physical network", width 
   if (multi) out.push(ln(ISX, wanY, ISX, Math.max(...stubs), C.net, "", 1.6));
   // legend: roles, then each fleet's colour; the fabric's rule
   y += 6;
-  const leg                              = [["Management domain", C.mgmt, false], ["Workload domain", C.wld, false], ["NSX Edge cluster", C.edge, false], ["Switches and uplinks", C.net, false],
+  const leg                              = [["Management domain", C.mgmt, false], ["Workload domain", C.wld, false], ["NSX Edge cluster", C.edge, false], ["Switches and uplinks", C.net, false], ...(L.sites.some(s => s.arrays.length) ? [["External storage", C.stor, false]                             ] : []),
     ...(fleets ? L.fleetNames.map((n, i) => [n, fleetColor(i), true]                             ) : [])];
   let lx = PAD; for (const [n, c, solid] of leg) { if (lx + 150 > W) { lx = PAD; y += 18; } out.push(solid ? `<rect x="${lx}" y="${y + 4}" width="12" height="4" rx="2" fill="${c}"/>` : rect(lx, y, 12, 12, { fill: c, fo: 0.25, stroke: c, rx: 2 }), t(lx + 18, y + 10, n, { size: 10, fill: C.muted })); lx += 150; }
   y += 30;

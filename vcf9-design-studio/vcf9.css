@@ -63,3 +63,6 @@ details.clb > .advr { padding: 10px; border-bottom: 0; }
 details.clb:not([open]) > summary.clh { border-bottom: 0; }
 details.clb[open] > summary.clh { border-bottom: 1px solid var(--line); }
 @media (max-width: 620px) { details.tnode > .tbody { margin-left: 2px; padding-left: 8px; } }
+/* external storage in the network drawing */
+:root { --stor: #8a6100; }
+[data-theme="dark"] { --stor: #e0a526; }

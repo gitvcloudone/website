@@ -909,3 +909,16 @@ test("Names: fleet, instance, domain and cluster each counted from 01 in its par
   const three = ok(flat(), [{ op: "add", kind: "cluster", to: walk(flat())[1].dom.id, hosts: 4 }, { op: "add", kind: "cluster", to: walk(flat())[1].dom.id, hosts: 4 }]).design;
   const f3 = CARDS.find(c => c.id === "fleet")!.render({ d: three, r: run(three), lib }); assert.equal((f3.match(/<details class="clb cw" data-cl="[^"]+">/g) || []).length, 3);
 });
+
+test("Network drawing: external storage at each site its clusters use it, Ethernet systems on the fabric, Fibre Channel on a SAN pair", () => {
+  let d = newDesign(); const w = walk(d);
+  d = ok(d, [{ op: "add", kind: "array", name: "PowerStore", protocol: "nfs3" }, { op: "add", kind: "array", name: "PureFA", protocol: "fc" }]).design;
+  const [a1, a2] = d.arrays.map(a => a.id);
+  d = ok(d, [{ op: "update", id: a1, values: { usableTiB: 200 } }, { op: "add", kind: "cluster", to: w[1].dom.id, hosts: 4, hostType: "MX" }]).design;
+  const c2 = walk(d)[2].cl.id; d = ok(d, [{ op: "update", id: c2, values: { storage: a2 } }, { op: "update", id: w[1].cl.id, values: { supp: { array: a1, pct: 50 } } }]).design;
+  const L = layout(d, run(d)), S = L.sites[0];
+  assert.deepStrictEqual(S.arrays.map(a => [a.name, a.short, a.fc, a.users.map(u => `${u.role} ${u.cluster}`)]), [["PowerStore", "NFS", false, ["supplemental fl1-i1-wld01-cl01"]], ["PureFA", "FC", true, ["principal fl1-i1-wld01-cl02"]]]);
+  assert.ok(S.racks[0].segs.some(g => g.cluster === "fl1-i1-wld01-cl02" && g.stor === "FC" && !g.fd), "an FC cluster spreads over the racks without vSAN fault domains");
+  const pic = netSvg(L, PRINT); assert.match(pic, />FC SAN A · FC SAN B</); assert.match(pic, />PowerStore</); assert.match(pic, />NFS v3 · 200 TiB usable</); assert.match(pic, />External storage</);
+  assert.doesNotMatch(netSvg(layout(newDesign(), run(newDesign())), PRINT), /External storage/, "none without storage systems");
+});
