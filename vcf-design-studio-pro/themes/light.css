@@ -1,0 +1,16 @@
+/* Light theme (the default), in the style of the VMware consoles: white panes on a light grey page, a dark header.
+   A theme is one file of tokens like this one: the shell's (--hdr ... --grid) and the ones the cards and diagrams use (--bg ... --stor).
+   To add a theme: copy this file, change the values and the selector, link it in index.html and add a line in vcf9/src/pro/themes.ts. */
+:root, :root[data-theme="light"] {
+  color-scheme: light;
+  /* shell */
+  --hdr: #1b2a32; --hdr-ink: #ffffff; --hdr-muted: #a9b6be; --hdr-line: #3b4a55; --hdr-hover: #2b3d47;
+  --nav: #ffffff; --pane: #ffffff; --card: #ffffff; --canvas: #f4f6f8; --grid: rgba(0, 0, 0, .035);
+  --sel: rgba(0, 114, 163, .09); --shadow: 0 2px 10px rgba(0, 0, 0, .12);
+  /* shared with the cards and the diagrams */
+  --bg: #f4f6f8; --panel: #ffffff; --ink: #1b2a32; --muted: #5b6b77; --line: #d7dde2;
+  --accent: #0072a3; --accent-soft: #e6f1f7; --wld: #0f8b8d; --stor: #8a6100;
+  --seg-mg: #c25400; --seg-pol: #7b8594; --tier: #6f42c1; --seg-ov: #4b5563; --seg-ac: #0f766e;
+  --good: #3c8500; --warn: #b45309; --crit: #c21d00;
+  --good-soft: #eef7e6; --warn-soft: #fef3e2; --crit-soft: #fdebe7; --orange: #ff9900; --orange-soft: #fff4e0;
+}

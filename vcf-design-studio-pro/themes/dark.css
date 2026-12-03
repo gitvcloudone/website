@@ -1,0 +1,12 @@
+/* Dark theme, in the style of the VMware consoles' dark mode. Same tokens as light.css. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --hdr: #0f171c; --hdr-ink: #ffffff; --hdr-muted: #9aa7b0; --hdr-line: #3b4a55; --hdr-hover: #22343c;
+  --nav: #17242b; --pane: #17242b; --card: #22343c; --canvas: #1b2a32; --grid: rgba(255, 255, 255, .04);
+  --sel: rgba(73, 175, 217, .14); --shadow: 0 2px 12px rgba(0, 0, 0, .4);
+  --bg: #1b2a32; --panel: #22343c; --ink: #e9ecef; --muted: #9aa7b0; --line: #3b4a55;
+  --accent: #49afd9; --accent-soft: rgba(73, 175, 217, .14); --wld: #5ec6c1; --stor: #e0a526;
+  --seg-mg: #ff9900; --seg-pol: #8a94a3; --tier: #a78bfa; --seg-ov: #aab3c0; --seg-ac: #2dd4bf;
+  --good: #5eb715; --warn: #f5a623; --crit: #f8735b;
+  --good-soft: rgba(94, 183, 21, .14); --warn-soft: rgba(245, 166, 35, .14); --crit-soft: rgba(248, 115, 91, .14); --orange: #ff9900; --orange-soft: rgba(255, 153, 0, .14);
+}

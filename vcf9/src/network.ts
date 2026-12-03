@@ -223,7 +223,8 @@ const MAXR = 24;   // racks drawn per site; the rest are summed in one tile
 
 /** The drawing at a target width: racks wrap into rows (each row hangs off one uplink bus), sites stack, the fabric sits on top.
  *  The page draws it at the panel's width; the report and downloads at 1000. */
-export function svg(L: NetLayout, C: Palette, title = "Physical network", width = 1000): string {
+/** maxRacks: racks drawn per site before the rest fold into "+ N more racks" (the desktop app draws them all) */
+export function svg(L: NetLayout, C: Palette, title = "Physical network", width = 1000, maxRacks = MAXR): string {
   const F = "IBM Plex Sans, Segoe UI, Arial, sans-serif";
   const t = (x: number, y: number, s: string, o: { size?: number; w?: number; fill?: string; anchor?: string } = {}) =>
     `<text x="${x}" y="${y}" font-family="${F}" font-size="${o.size || 11}"${o.w ? ` font-weight="${o.w}"` : ""} text-anchor="${o.anchor || "start"}" fill="${o.fill || C.ink}">${esc(s)}</text>`;
@@ -246,7 +247,7 @@ export function svg(L: NetLayout, C: Palette, title = "Physical network", width 
   y += 26;
   const stubs: number[] = [];
   for (const [si, S] of L.sites.entries()) {
-    const racksAll = S.racks.length > MAXR ? [...S.racks.slice(0, MAXR - 1), { more: S.racks.slice(MAXR - 1) } as { more: Rack[] }] : S.racks as (Rack | { more: Rack[] })[];
+    const racksAll = S.racks.length > maxRacks ? [...S.racks.slice(0, maxRacks - 1), { more: S.racks.slice(maxRacks - 1) } as { more: Rack[] }] : S.racks as (Rack | { more: Rack[] })[];
     const gOf = (k: Rack | { more: Rack[] }) => "more" in k ? k.more[0].group : k.group;
     const fiOf = (k: Rack | { more: Rack[] }) => "more" in k ? k.more[0].fi : k.fi;
     // rows: each fleet and instance's racks start a row of their own, under its name
