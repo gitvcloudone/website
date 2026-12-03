@@ -559,6 +559,25 @@ part of ESX names, can change in multi-rack designs.
   port binding, NVMe/TCP tagging, zoning with WWPNs, LUN presentation, VMFS up to 64 TB).
 - The drawing shows each system at its own site only.
 
+### Step 6, part 16: performance (built 3 Dec, from David's review)
+
+Measured on a large design (2 sites, 2 fleets, 11 domains, 25 clusters) with the CPU slowed 4×: a dropdown change went from 1,035 ms to
+about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Networks table from 211 to about 95 ms (at full speed:
+192 ms to about 20 ms for a dropdown). How:
+- **Once per change**: the rack layout and IP plan are memoized per change (they were worked out three times); each cluster's fit
+  (a search over VM counts) is remembered across changes; number formatters are made once.
+- **IP plan hot spots**: the same-VLAN-per-rack lookup is a Map (it compared every network with every other), the free-subnet search
+  jumps past taken ranges, cluster lookups are indexed.
+- **Drawing**: cards and panels are patched in place (`patch.ts`), so unchanged ones aren't touched and fields keep focus; off-screen
+  ones are drawn when they come near (and in idle time); folded sections (`fold`) build their content only when opened; long tables
+  (`vbody`: IP plan networks, addresses, object names) hold only the rows near the screen; `content-visibility` lets the browser skip
+  off-screen layout. The first load draws the top cards first.
+- **Not done, on purpose**: a background worker (the calculations now take a few milliseconds) and bundling (a cold load with every
+  module preloaded was no faster; the time is the browser parsing and laying out, and the site is served compressed).
+- Side effects: Ctrl+F in the big IP plan tables finds only the rows on screen (the Excel and document have them all); results panels
+  update a frame after the card being edited.
+- A performance test fails the build if a change to the large design (worked out and drawn as text) takes over 400 ms on CI.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

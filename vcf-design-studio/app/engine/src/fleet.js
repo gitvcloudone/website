@@ -7,6 +7,7 @@ import { isVsan, maxFor, profName, sizeCluster, dedupeAllowed } from "./cluster.
                                                 
                                                                                                                                                           
 
+const NF0 = new Intl.NumberFormat("en-US");   // made once: toLocaleString builds a formatter per call
 export const zeroLoad = ()       => ({ wvcpu: 0, coresFixed: 0, wram: 0, ramFixed: 0, stor: 0, vms: 0, vcpu: 0, vramGiB: 0, activeGiB: 0 });
 export const addLoad = (a      , b               , f = 1)       => { for (const k of Object.keys(a)                  ) a[k] += (b[k] || 0) * f; return a; };
 
@@ -274,7 +275,7 @@ export function largeVms(clusters                 , groups         )            
 }
 
 export function checks(r              , s          , topo          )       {
-  const w = r.warnings, nf = (n        ) => Math.round(n).toLocaleString("en-US"), esaSeen = new Set        (), lic16 = new Set        ();
+  const w = r.warnings, nf = (n        ) => NF0.format(Math.round(n)), esaSeen = new Set        (), lic16 = new Set        ();
   for (const c of r.clusters) {
     const nm = `${c.d.name} / ${c.c.name}`;
     if (c.maxRaised && !c.c.clone) w.push({ lvl: "warn", t: `${nm}: max hosts ${c.maxRaised} is below this cluster's minimum of ${c.max} (storage, policy, topology and spares), so ${c.max} is used. Raise the max.` });

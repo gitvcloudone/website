@@ -60,7 +60,13 @@ export const netsOfCluster = (nets           , clId        ) => nets.filter(n =>
 
 export { nameFrom };
 
+/** The IP / VLAN / DNS plan, worked out once per change and shared by the cards, panels and outputs (read-only). */
+const planMemo = new WeakMap                                                 ();
 export function plan(d        , r        , L           )          {
+  const m = planMemo.get(L); if (m && m.d === d && m.r === r) return m.P;
+  const P0 = planOf(d, r, L); planMemo.set(L, { d, r, P: P0 }); return P0;
+}
+function planOf(d        , r        , L           )          {
   const P = { ...newPlan(), ...d.plan }, skipped = P.skip, auto = !skipped && P.mode === "auto";
   const names = { ...NAME_DEFAULTS, ...P.names }, warnings            = [], missing           = [];
   const nets            = [], recs        = [];
@@ -75,7 +81,8 @@ export function plan(d        , r        , L           )          {
   const add = (n                                                                                                     ) =>
     nets.push({ ...n, prefix: n.prefix ?? sizeP(n.need), siteName: sName(n.site), cidr: "", vlan: null, gw: "", mtu: MTU[n.kind] || 1500, src: "" });
   // the IP storage systems a cluster uses (principal or supplemental)
-  const ipArrays = (clId        ) => { const w = walk(d).find(x => x.cl.id === clId); if (!w) return [];
+  const byCl = new Map(walk(d).map(x => [x.cl.id, x]));
+  const ipArrays = (clId        ) => { const w = byCl.get(clId); if (!w) return [];
     return [storageOf(d, w.cl), w.cl.supp?.array || ""].map(id => d.arrays.find(a => a.id === id)).filter((a)                             => !!a && STORAGE_PROTOCOLS[a.protocol].ip); };
   const siteTopo = (sid        ) => L.sites.find(s => s.id === sid)?.topology || L.topology;
   const fdSpread = new Set(L.sites.flatMap(s => s.racks.flatMap(k => k.segs.filter(g => g.fd || k.fdSet !== undefined).map(g => g.cluster))));
@@ -223,8 +230,9 @@ export function plan(d        , r        , L           )          {
       for (const ch of chunks) {
         const list = todo.filter(n => n.chunk === ch).sort((a, b) => a.prefix - b.prefix);
         const total = list.reduce((a, n) => a + sizeOf(n.prefix), 0), cp = prefixFor(total);
-        let at = -1;
-        for (let a = block.net; a + sizeOf(cp) <= block.net + sizeOf(block.prefix); a += sizeOf(cp)) if (!taken.some(t => overlaps(t, { net: a, prefix: cp }))) { at = a; break; }
+        // the first free, aligned spot in the block: jump past each taken range rather than step through every slot
+        let at = -1; const sz = sizeOf(cp), end = block.net + sizeOf(block.prefix);
+        for (let a = block.net; a + sz <= end;) { const t = taken.find(x => overlaps(x, { net: a, prefix: cp })); if (!t) { at = a; break; } a = Math.ceil((t.net + sizeOf(t.prefix) - block.net) / sz) * sz + block.net; }
         if (at < 0) { warnings.push({ lvl: "crit", t: `${S .name}: ${S .block} has no room left for ${list[0].scope.split(" · ").slice(0, -1).join(" · ") || list[0].scope} (a /${cp} is needed). Use a larger block, or enter those subnets yourself.` }); continue; }
         taken.push({ net: at, prefix: cp, hostBits: false });
         let cur = at;
@@ -239,6 +247,9 @@ export function plan(d        , r        , L           )          {
       let next = S.vlanStart, out = false;
       const take = (want        ) => { let v = want; while (used.has(v)) v++; if (v > S.vlanEnd) { out = true; return null; } used.add(v); return v; };
       const blockOf = new Map                ();
+      // VLAN IDs already given to a network of this kind in this block's racks (same ID in every rack), looked up rather than scanned
+      const sameIds = new Map                     (), sameKey = (cl        , n         ) => `${cl}|${n.kind}|${n.site}`;
+      const note = (cl        , n         , v        ) => { if (!n.rack) return; const k = sameKey(cl, n); (sameIds.get(k) || sameIds.set(k, new Set()).get(k) ).add(v); };
       // a block per domain (its host networks and first Edge cluster), per site, and per rack when racks get their own IDs
       const bkOf = (n         ) => { const k = n.key.split(":")[0], cl = edgeBlk.get(k) ?? k; return P.vlanPerRack === "unique" ? `${cl}:${n.site}:${n.rack}` : `${cl}:${n.site}`; };
       // VLANs already fixed (typed or kept) anchor their cluster's block, so a network planned later lands in the same block
@@ -251,8 +262,8 @@ export function plan(d        , r        , L           )          {
         const cl = edgeBlk.get(n.key.split(":")[0]) ?? n.key.split(":")[0], bk = bkOf(n);
         if (!blockOf.has(bk)) { const b = Math.ceil(next / 10) * 10; blockOf.set(bk, b); next = b + 10; }
         const want = blockOf.get(bk)  + VOFF[n.kind];
-        if (P.vlanPerRack === "same" && n.rack && [...here].some(m => m !== n && m.key.split(":")[0] === cl && m.kind === n.kind && m.site === n.site && planned[m.key]?.vlan === want)) { (planned[n.key] = planned[n.key] || {}).vlan = want; continue; }
-        const v = take(want); if (v) (planned[n.key] = planned[n.key] || {}).vlan = v;
+        if (P.vlanPerRack === "same" && n.rack && sameIds.get(sameKey(cl, n))?.has(want)) { (planned[n.key] = planned[n.key] || {}).vlan = want; continue; }
+        const v = take(want); if (v) { (planned[n.key] = planned[n.key] || {}).vlan = v; note(cl, n, v); }
       }
       if (out) warnings.push({ lvl: "warn", t: `${S.name}: the VLAN range ${S.vlanStart} to ${S.vlanEnd} ran out; some networks have no VLAN. Widen the range.` });
     }

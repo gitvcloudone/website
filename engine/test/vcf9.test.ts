@@ -12,6 +12,8 @@ import { apply, load } from "../../vcf9/src/ops.ts";
 import type { Op } from "../../vcf9/src/ops.ts";
 import { design as run, policyAt, autoProfile, POLICY_MIN_R6 } from "../../vcf9/src/engine.ts";
 import { CARDS, PANELS } from "../../vcf9/src/cards/index.ts";
+import { setFold, VBUF } from "../../vcf9/src/ui.ts";
+import { plan as planOf2 } from "../../vcf9/src/ipplan.ts";
 import type { PolicyLib } from "../../vcf9/src/ui.ts";
 import { build } from "../../studio/build.mjs";
 
@@ -899,7 +901,7 @@ test("Names: fleet, instance, domain and cluster each counted from 01 in its par
   assert.deepStrictEqual(lab, ["Fleet 1 · Instance 1 · Management", "Fleet 1 · Instance 1 · WLD-01", "Fleet 1 · Instance 1 · WLD-02", "Fleet 1 · Instance 2 · Instance 2 management", "Fleet 1 · Instance 2 · WLD-01", "Fleet 2 · Management", "Fleet 2 · WLD-01"]);
   const lib: PolicyLib = { list: () => [], assign: () => null }, fc = CARDS.find(c => c.id === "fleet")!.render({ d, r: run(d), lib });
   assert.match(fc, /Fleet 1 · Instance 2 ·<\/span> <b class="dn">WLD-01<\/b>/); assert.match(fc, />Managed by Instance 2 management</); assert.match(fc, /data-act="tree:fold"/);
-  assert.match(fc, /<details class="instb tnode" data-inst="[^"]+" open>/); assert.match(fc, /<details class="clb cw" data-cl="[^"]+" open><summary class="clh"><b>fl2-i1-wld01-cl02<\/b>/);
+  assert.match(fc, /<details data-fold="inst:[^"]+" class="instb tnode" data-inst="[^"]+" open>/); assert.match(fc, /<details data-fold="cl:[^"]+" class="clb cw" data-cl="[^"]+" open><summary class="clh"><b>fl2-i1-wld01-cl02<\/b>/);
   // DNS names: instance 2's domains carry i2, so nothing repeats (Broadcom's naming: sfo-m01-vc01, sfo-i2-w01-vc01)
   const bd = ok(d, [{ op: "update", id: "s1", values: { block: "10.10.0.0/16", code: "sfo" } }, { op: "update", id: "plan", values: { ...NAMING_PRESETS.broadcom, namesReplace: true, domain: "acme.com" } }]).design, P = planOf(bd);
   const vc = P.addrs.filter(a => a.component.startsWith("vCenter for")).map(a => a.fqdn.replace(".acme.com", ""));
@@ -907,7 +909,10 @@ test("Names: fleet, instance, domain and cluster each counted from 01 in its par
   const fq = P.addrs.map(a => a.fqdn).filter(Boolean); assert.equal(new Set(fq).size, fq.length, "no DNS name twice");
   // many clusters in one domain start folded
   const three = ok(flat(), [{ op: "add", kind: "cluster", to: walk(flat())[1].dom.id, hosts: 4 }, { op: "add", kind: "cluster", to: walk(flat())[1].dom.id, hosts: 4 }]).design;
-  const f3 = CARDS.find(c => c.id === "fleet")!.render({ d: three, r: run(three), lib }); assert.equal((f3.match(/<details class="clb cw" data-cl="[^"]+">/g) || []).length, 3);
+  // and a folded cluster's fields aren't built until it's opened
+  const f3 = CARDS.find(c => c.id === "fleet")!.render({ d: three, r: run(three), lib }), wc = walk(three).filter(x => x.dom.kind === "wld").map(x => x.cl.id);
+  assert.equal((f3.match(/<details data-fold="cl:[^"]+" class="clb cw" data-cl="[^"]+"><summary/g) || []).length, 3); assert.ok(wc.every(id => !f3.includes(`data-clrow="${id}"`)));
+  setFold(`cl:${wc[1]}`, true); const f4 = CARDS.find(c => c.id === "fleet")!.render({ d: three, r: run(three), lib }); assert.ok(f4.includes(`data-clrow="${wc[1]}"`) && !f4.includes(`data-clrow="${wc[0]}"`)); setFold(`cl:${wc[1]}`, false);
 });
 
 test("Network drawing: external storage at each site its clusters use it, Ethernet systems on the fabric, Fibre Channel on a SAN pair", () => {
@@ -958,4 +963,41 @@ test("Storage per site: each system at one site, clusters pick from their own, I
   const saved = JSON.parse(JSON.stringify(mv)) as Design; saved.arrays.forEach(a => delete a.site);
   assert.deepStrictEqual(load(saved, newDesign).design.arrays.map(a => a.site), [s2, s2]);
   assert.match(apply(d, [{ op: "update", id: nfs, values: { site: "s99" } }]).errors[0], /No site/);
+});
+
+// ---------- performance ----------
+/** A large design: 2 sites, 2 fleets (one with two instances), 8 workload domains of 3 clusters each, NFS and FC storage. */
+function bigDesign() {
+  let d = newDesign();
+  const A = (ops: Op[]) => { const a = ok(d, ops); d = a.design; return a; };
+  A([{ op: "add", kind: "site", name: "Boston" }, { op: "update", id: "s1", values: { block: "10.10.0.0/16", code: "nyc" } }, { op: "update", id: "plan", values: { dns: "10.0.0.10", ntp: "10.0.0.20", domain: "acme.com", customer: "acme" } }]);
+  A([{ op: "update", id: d.sites[1].id, values: { block: "10.20.0.0/16", code: "bos" } }, { op: "add", kind: "array", name: "PowerStore", protocol: "nfs3" }, { op: "add", kind: "array", name: "PureFA", protocol: "fc" }]);
+  A([{ op: "add", kind: "instance", to: d.fleets[0].id }, { op: "add", kind: "fleet" }]);
+  for (const [i, inst] of d.fleets.flatMap(f => f.instances).entries()) for (let k = 0; k < (i === 0 ? 3 : 2); k++) {
+    const id = A([{ op: "add", kind: "domain", to: inst.id, hosts: 8 }]).added[0];
+    A([{ op: "add", kind: "cluster", to: id, hosts: 6 }, { op: "add", kind: "cluster", to: id, hosts: 4, hostType: "MX" }]);
+  }
+  return d;
+}
+
+test("Performance: a change to a large design is worked out and drawn as text well within budget; each stage runs once per change", () => {
+  const d0 = bigDesign(), lib: PolicyLib = { list: () => [], assign: () => null };
+  assert.equal(walk(d0).length, 25);
+  // the rack layout and IP plan are worked out once per change and shared (the same object back)
+  const r0 = run(d0), L0 = layout(d0, r0); assert.equal(layout(d0, r0), L0); assert.equal(planOf2(d0, r0, L0), planOf2(d0, r0, L0));
+  // one change end to end, as the page does it: apply, size, lay out, plan, and every card and panel as HTML
+  const cl = walk(d0)[1].cl.id, times: number[] = [];
+  for (let i = 0; i < 7; i++) {
+    const t = performance.now(), d = apply(d0, [{ op: "update", id: cl, values: { hosts: 5 + i } }]).design, r = run(d), v = { d, r, lib };
+    for (const c of CARDS) c.render(v); for (const p of PANELS) p.render(v);
+    times.push(performance.now() - t);
+  }
+  times.sort((a, b) => a - b);
+  // a generous budget for shared CI machines (about 30 ms on a laptop); it catches work that grows out of hand, not small drift
+  assert.ok(times[3] < 400, `a change took ${Math.round(times[3])} ms`);
+  // folded sections and long tables aren't built: the IP plan card holds no network rows until Networks is opened, then a window of them
+  const v = { d: d0, r: r0, lib }, ip = CARDS.find(c => c.id === "ipplan")!;
+  assert.ok(!ip.render(v).includes('data-key="net"'));
+  setFold("ipplan:nets", true); const rows = (ip.render(v).match(/<tr data-row=/g) || []).length; setFold("ipplan:nets", false);
+  assert.ok(rows > 10 && rows <= 2 * VBUF, `${rows} network rows drawn of ${planOf2(d0, r0, L0).nets.length}`);
 });

@@ -49,7 +49,13 @@ export interface NetLayout {
  *  its own, so fleets and instances never share a rack. A cluster stays in one rack whenever it fits one; only a cluster bigger than a
  *  rack spans racks. Fault domains take a rack each (or more), dedicated Edge racks (when chosen) hold Edge clusters, a stretched
  *  cluster puts half its hosts in each site. */
+/** The rack layout for a design and its results, worked out once per change: every card, panel and output shares it (read-only). */
+const layoutMemo = new WeakMap<Result, { d: Design; L: NetLayout }>();
 export function layout(d: Design, r: Result): NetLayout {
+  const m = layoutMemo.get(r); if (m && m.d === d) return m.L;
+  const L = layoutOf(d, r); layoutMemo.set(r, { d, L }); return L;
+}
+function layoutOf(d: Design, r: Result): NetLayout {
   const N = d.network, cs = r.clusters, FS = fdSites(d);
   // where each cluster is: its site (inherited from domain, instance, fleet) and a stretched cluster's second site
   const at = new Map(walk(d).map(w => { const s1 = siteAt(d, w.fleet, w.inst, w.dom, w.cl); return [w.cl.id, { s1, s2: w.cl.stretched ? site2At(d, s1, w.cl) || "_2" : "" }]; }));

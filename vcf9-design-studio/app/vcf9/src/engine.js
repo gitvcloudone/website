@@ -73,7 +73,14 @@ export const vcSizeFor = (hosts        , vms        ) => Object.entries(VCENTER)
 
 const BIG = 1e7;
 /** The largest whole number of VMs (each `one`) that fits with the fixed load in exactly T hosts; Infinity when `one` asks nothing. */
+// fit is a pure function of its inputs and the slowest step of sizing (a search over VM counts); a change usually leaves most clusters'
+// inputs as they were, so answers are remembered across changes (cleared when it gets large)
+const fitMemo = new Map                ();
 function fit(c              , fixed      , one      , s          , mg             , T        ) {
+  const key = JSON.stringify([c, fixed, one, s, mg, T]), hit = fitMemo.get(key); if (hit !== undefined) return hit;
+  const v = fitOf(c, fixed, one, s, mg, T); if (fitMemo.size > 4000) fitMemo.clear(); fitMemo.set(key, v); return v;
+}
+function fitOf(c              , fixed      , one      , s          , mg             , T        ) {
   const need = (x        ) => sizeCluster({ ...c, fixedHosts: 0 }, addLoad(addLoad(zeroLoad(), fixed), one, x), s, mg).need;
   if (need(0) > T) return 0;
   if (!(one.wvcpu || one.wram || one.coresFixed || one.ramFixed || (isVsan(c) && one.stor))) return Infinity;

@@ -5,6 +5,7 @@ import { hwText } from "../../engine/src/hardware.ts";
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
 import type { Hld, Block, Section } from "../../studio/src/hld.ts";
 import type { Sheet } from "../../studio/src/export/xlsx.ts";
+import { fmt } from "./ui.ts";
 import type { Design } from "./design.ts";
 import { fleetName, instName, domName, arrayName, clName, siteTorAsn, domLabel, arraySite, arrayPorts, storageOf } from "./design.ts";
 import { connOf, edgeOf, connLabel, haLabel, EDGE_SIZES, nsxMgrOf } from "./nsx.ts";
@@ -27,7 +28,7 @@ export const BRAND = {
   cover: `Created with VCF Design Studio on vCloudOne.com. ${DISCLAIMER}`,
 };
 
-const nf = (x: number, dp = 0) => isFinite(x) ? x.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp }) : "no limit";
+const nf = (x: number, dp = 0) => isFinite(x) ? fmt(x, dp) : "no limit";
 const p = (text: string): Block => ({ t: "p", text });
 const list = (items: string[]): Block => ({ t: "list", items });
 const table = (head: string[], rows: (string | number)[][], num: number[] = []): Block => ({ t: "table", head, rows: rows.map(r => r.map(c => typeof c === "number" ? nf(c) : String(c))), num });

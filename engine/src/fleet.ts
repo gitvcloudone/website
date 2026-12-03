@@ -6,6 +6,7 @@ import { isVsan, maxFor, profName, sizeCluster, dedupeAllowed } from "./cluster.
 import type { ClusterSize } from "./cluster.ts";
 import type { Settings, Topology, Group, HostType, Instance, Domain, Cluster, SizedCluster, Load, Spec, Warning, MgmtDefault, Profile } from "./types.ts";
 
+const NF0 = new Intl.NumberFormat("en-US");   // made once: toLocaleString builds a formatter per call
 export const zeroLoad = (): Load => ({ wvcpu: 0, coresFixed: 0, wram: 0, ramFixed: 0, stor: 0, vms: 0, vcpu: 0, vramGiB: 0, activeGiB: 0 });
 export const addLoad = (a: Load, b: Partial<Load>, f = 1): Load => { for (const k of Object.keys(a) as (keyof Load)[]) a[k] += (b[k] || 0) * f; return a; };
 
@@ -273,7 +274,7 @@ export function largeVms(clusters: ClusterResult[], groups: Group[]): LargeVm[] 
 }
 
 export function checks(r: SizingResult, s: Settings, topo: Topology): void {
-  const w = r.warnings, nf = (n: number) => Math.round(n).toLocaleString("en-US"), esaSeen = new Set<string>(), lic16 = new Set<string>();
+  const w = r.warnings, nf = (n: number) => NF0.format(Math.round(n)), esaSeen = new Set<string>(), lic16 = new Set<string>();
   for (const c of r.clusters) {
     const nm = `${c.d.name} / ${c.c.name}`;
     if (c.maxRaised && !c.c.clone) w.push({ lvl: "warn", t: `${nm}: max hosts ${c.maxRaised} is below this cluster's minimum of ${c.max} (storage, policy, topology and spares), so ${c.max} is used. Raise the max.` });

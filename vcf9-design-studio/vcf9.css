@@ -66,3 +66,8 @@ details.clb[open] > summary.clh { border-bottom: 1px solid var(--line); }
 /* external storage in the network drawing */
 :root { --stor: #8a6100; }
 [data-theme="dark"] { --stor: #e0a526; }
+/* performance: the browser skips laying out and painting cards and panels that are off screen (it remembers each one's last size) */
+#form > section.card, #results > section.card { content-visibility: auto; contain-intrinsic-size: auto 480px; }
+@media print { #form > section.card, #results > section.card { content-visibility: visible; } }
+/* a card or panel not drawn yet keeps roughly its place */
+section.card.ph { min-height: 480px; }

@@ -6,6 +6,7 @@ import { hwText } from "../../engine/src/hardware.js";
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
                                                                    
                                                              
+import { fmt } from "./ui.js";
                                           
 import { fleetName, instName, domName, arrayName, clName, siteTorAsn, domLabel, arraySite, arrayPorts, storageOf } from "./design.js";
 import { connOf, edgeOf, connLabel, haLabel, EDGE_SIZES, nsxMgrOf } from "./nsx.js";
@@ -28,7 +29,7 @@ export const BRAND = {
   cover: `Created with VCF Design Studio on vCloudOne.com. ${DISCLAIMER}`,
 };
 
-const nf = (x        , dp = 0) => isFinite(x) ? x.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp }) : "no limit";
+const nf = (x        , dp = 0) => isFinite(x) ? fmt(x, dp) : "no limit";
 const p = (text        )        => ({ t: "p", text });
 const list = (items          )        => ({ t: "list", items });
 const table = (head          , rows                       , num           = [])        => ({ t: "table", head, rows: rows.map(r => r.map(c => typeof c === "number" ? nf(c) : String(c))), num });

@@ -9,7 +9,8 @@ import { design as evaluate } from "./engine.js";
                                           
 import { CARDS, PANELS } from "./cards/index.js";
                                                              
-import { esc } from "./ui.js";
+import { esc, setFold, vwinOf, setVwin, VBUF } from "./ui.js";
+import { drawSections, resetFields } from "./patch.js";
 import { layout, svg as netSvg, PRINT } from "./network.js";
 import { buildReport, workbookSheets } from "./report.js";
 import { plan, NAMING_PRESETS } from "./ipplan.js";
@@ -45,24 +46,89 @@ function status(t        , bad = false) { const s = $("status"); s.textContent =
 /** Run operations: on success the design changes, is saved, and everything redraws. */
 export function run(ops      , o                                     = {}) {
   const a = apply(d, ops);
-  if (a.errors.length) { status(a.errors.join(" "), true); if (o.form !== false) renderForm(); return a; }
+  if (a.errors.length) { status(a.errors.join(" "), true); if (o.form !== false) { renderForm(); resetFields($("form")); } return a; }
   if (!o.keep) { history.push(d); if (history.length > 60) history.shift(); }
   d = a.design; r = evaluate(d); store(); status("");
   if (o.form !== false) renderForm(); renderResults(); ($("undo")                     ).disabled = !history.length;
   return a;
 }
 
+// Drawing: the cards and panels are patched in place (patch.ts): only the ones whose content changed are touched, and the elements that
+// stay keep their focus, cursor, scroll and fold state. The cards draw at once; the results panels on the next frame, so the field
+// being edited answers first (a newer change replaces a panel redraw still waiting).
+// Cards and panels well off screen aren't redrawn on a change: they're marked and drawn when they come near the screen.
+const near = new Set        (), stale = new Set        (), makers = new Map                      ();
+const watched = new WeakSet         ();
+const io = typeof IntersectionObserver === "function" ? new IntersectionObserver(es => {
+  const due            = [];
+  for (const e of es) { const id = (e.target               ).id; if (e.isIntersecting) { near.add(id); if (stale.has(id)) due.push(e.target); } else near.delete(id); }
+  for (const el of due) { stale.delete((el               ).id); redrawOne((el               ).id); }
+}, { rootMargin: "800px 0px" }) : null;
+/** Draw one card or panel again from the latest design (the others are left as they are). */
+function redrawOne(id        ) {
+  const el = document.getElementById(id), mk = makers.get(id); if (!el || !mk || !el.parentElement) return;
+  drawSections(el.parentElement, [...el.parentElement.children].map(x => ({ id: x.id, html: x.id === id ? mk() : null })));
+}
+// Long tables (vbody in ui.ts) hold only the rows near the screen: as you scroll, each one's window follows and what holds it is
+// redrawn (a frame at most per scroll); row heights are measured from the rows on the page.
+let vtFrame = 0;
+function moveWindows() {
+  vtFrame = 0;
+  const vh = innerHeight, redo = new Set        ();
+  for (const tb of document.querySelectorAll                         ("tbody[data-vt]")) {
+    const key = tb.dataset.vt , n = +tb.dataset.n , s = +tb.dataset.s , e = +tb.dataset.e , r = tb.getBoundingClientRect();
+    if (r.bottom < -vh || r.top > 2 * vh || !(tb.closest("details")                             )?.open) continue;
+    const real = [...tb.rows].filter(x => !x.classList.contains("vsp")), w = vwinOf(key);
+    const h = real.length > 1 ? (real[real.length - 1].getBoundingClientRect().bottom - real[0].getBoundingClientRect().top) / real.length : w?.h || 44;
+    const y0 = Math.max(0, -r.top), start = Math.max(0, Math.floor(y0 / h) - VBUF), end = Math.min(n, Math.ceil((y0 + vh) / h) + VBUF);
+    if (!w || Math.abs(start - s) > VBUF / 2 || Math.abs(end - e) > VBUF / 2 || Math.abs(w.h - h) > 3) { setVwin(key, { start, end, h }); const sec = tb.closest("section.card"); if (sec) redo.add(sec.id); }
+  }
+  for (const id of redo) redrawOne(id);
+}
+const windowsSoon = () => { if (!vtFrame) vtFrame = requestAnimationFrame(moveWindows); };
+// On the first load only the first cards and panels are drawn; the rest start as empty placeholders and are drawn as they come near the
+// screen. Whatever is still waiting is drawn in idle time, one at a time, so the page is complete soon after without holding it up.
+const EAGER = 2;
+function draw(host             , items                                      ) {
+  for (const x of items) makers.set(x.id, x.make);
+  drawSections(host, items.map((x, i) => {
+    const there = !!document.getElementById(x.id), now = !io || near.has(x.id) || (!there && i < EAGER);
+    if (now) { stale.delete(x.id); return { id: x.id, html: x.make() }; }
+    stale.add(x.id); return { id: x.id, html: there ? null : `<section class="card ph" id="${x.id}"></section>` };
+  }));
+  if (io) for (const el of host.children) if (!watched.has(el)) { watched.add(el); io.observe(el); }
+  idleSoon();
+}
+let idleId = 0;
+const idle = (f            ) => typeof requestIdleCallback === "function" ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 200)                     ;
+function idleSoon() { if (!idleId && stale.size) idleId = idle(idleStep); }
+function idleStep() { idleId = 0; const id = stale.values().next().value; if (id === undefined) return; stale.delete(id); redrawOne(id); idleSoon(); }
 function renderForm() {
   const ae = document.activeElement                      , focusKey = ae && ae.dataset && ae.dataset.id ? `[data-id="${ae.dataset.id}"][data-key="${ae.dataset.key}"]` : "";
-  // details keep their open or closed state across redraws (by class and the fleet, instance, domain, cluster or host type they hold)
-  const dkey = (x                    ) => `${x.className}|${x.dataset.fleet || x.dataset.inst || x.dataset.dom || x.dataset.cl || x.dataset.host || ""}`;
-  const was = new Map([...document.querySelectorAll                    ("#form details")].map(x => [dkey(x), x.open]));
-  $("form").innerHTML = CARDS.map(c => c.render(view())).join("");
-  for (const x of document.querySelectorAll                    ("#form details")) { const o = was.get(dkey(x)); if (o !== undefined) x.open = o; }
-  if (focusKey) { const el = document.querySelector             (`#form ${focusKey}`); if (el) el.focus({ preventScroll: true }); }
+  const v = view(); draw($("form"), CARDS.map(c => ({ id: `card-${c.id}`, make: () => c.render(v) })));
+  // a field the patch had to replace gets its focus back
+  if (focusKey && (!ae || !ae.isConnected)) { const el = document.querySelector             (`#form ${focusKey}`); if (el) el.focus({ preventScroll: true }); }
 }
 let ppwLog = "";   // the last workbook fill's report, kept across redraws
-function renderResults() { $("results").innerHTML = PANELS.map(p => p.render(view())).join(""); const g = document.getElementById("ppwlog"); if (g) g.innerHTML = ppwLog; }
+function drawResults() {
+  const v = view(); draw($("results"), PANELS.map(p => ({ id: `p-${p.id}`, make: () => p.render(v) })));
+  const g = document.getElementById("ppwlog"); if (g && g.innerHTML !== ppwLog) g.innerHTML = ppwLog;
+}
+let resultsFrame = 0;
+function renderResults(now = false) {
+  if (resultsFrame) { cancelAnimationFrame(resultsFrame); resultsFrame = 0; }
+  if (now || typeof requestAnimationFrame !== "function") { drawResults(); return; }
+  resultsFrame = requestAnimationFrame(() => { resultsFrame = 0; drawResults(); });
+}
+// a folded section's content is built when it's opened: remember the state and draw what holds it (once per frame for many)
+let foldFrame = 0, foldForm = false, foldResults = false;
+function onToggle(e       ) {
+  const x = e.target                      ; if (!(x instanceof HTMLDetailsElement) || !x.dataset.fold) return;
+  setFold(x.dataset.fold, x.open);
+  if (!x.open || x.children.length > 1) return;
+  if (x.closest("#form")) foldForm = true; else foldResults = true;
+  if (!foldFrame) foldFrame = requestAnimationFrame(() => { foldFrame = 0; if (foldForm) renderForm(); if (foldResults) renderResults(true); foldForm = foldResults = false; windowsSoon(); });
+}
 
 function valueOf(el                                                            )          {
   const t = el.dataset.t;
@@ -152,6 +218,9 @@ const fileName = () => `VCF_Design_${(d.project.customer || "design").replace(/[
 
 function bind() {
   const form = $("form");
+  document.addEventListener("toggle", onToggle, true);
+  document.addEventListener("scroll", windowsSoon, { passive: true, capture: true });
+  addEventListener("resize", windowsSoon, { passive: true });
   // typing in a number updates the results; leaving the field (change) redraws the cards too
   form.addEventListener("input", (e) => {
     const el = e.target                    ; if (el.type !== "number" || !el.dataset.id) return;
@@ -192,7 +261,12 @@ function bind() {
     if (act === "project:save") { download(fileName(), JSON.stringify(d, null, 2)); status("Saved the design file."); }
     if (act === "project:open") ($("openfile")                    ).click();
     // the Fleet design tree: fold every instance, domain and cluster to its header, or open them all
-    if (act === "tree:fold" || act === "tree:open") for (const x of document.querySelectorAll                    ("#card-fleet details.tnode, #card-fleet details.clb")) x.open = act === "tree:open";
+    if (act === "tree:fold" || act === "tree:open") {
+      const on = act === "tree:open";
+      for (const f of d.fleets) for (const i of f.instances) { setFold(`inst:${i.id}`, on); for (const m of i.domains) { setFold(`dom:${m.id}`, on); for (const c of m.clusters) setFold(`cl:${c.id}`, on); } }
+      for (const x of document.querySelectorAll                    ("#card-fleet details[data-fold]")) x.open = on;
+      renderForm();
+    }
     if (act === "project:new") { history.push(d); d = newDesign(); r = evaluate(d); store(); renderForm(); renderResults(); status("Started a new design. Undo brings the last one back."); }
   });
   $("results").addEventListener("change", (e) => {
@@ -218,5 +292,5 @@ function bind() {
 }
 
 d = start(); r = evaluate(d);
-renderForm(); renderResults(); bind();
+renderForm(); renderResults(true); bind();
 (window                                ).vcf9 = { run, get design() { return d; }, get result() { return r; } };

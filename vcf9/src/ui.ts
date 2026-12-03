@@ -6,7 +6,10 @@ import type { Design, PolicyAssign } from "./design.ts";
 import type { Result } from "./engine.ts";
 
 export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-export const nf = (x: number, dp = 0) => isFinite(x) ? x.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp }) : "∞";
+// number formatting: one formatter per number of decimals, made once (toLocaleString builds a new one on every call)
+const NF: Intl.NumberFormat[] = [];
+export const fmt = (x: number, dp = 0) => (NF[dp] ||= new Intl.NumberFormat("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp })).format(x);
+export const nf = (x: number, dp = 0) => isFinite(x) ? fmt(x, dp) : "∞";
 
 type Attrs = Record<string, string | number | boolean | undefined>;
 const at = (a: Attrs) => Object.entries(a).filter(([, v]) => v !== undefined && v !== false).map(([k, v]) => v === true ? ` ${k}` : ` ${k}="${esc(v)}"`).join("");
@@ -30,6 +33,26 @@ export const tip = (t: string) => `<span class="tip" tabindex="0" role="note" ar
 export const button = (label: string, a: Attrs, cls = "ghost") => `<button type="button" class="${cls}"${at(a)}>${esc(label)}</button>`;
 
 /** A card's frame: one section with a header; its body is the card's own. */
+/** Folded sections: each remembers whether it's open (by key) for the page's life, and a folded one's content isn't built at all until
+ *  it's opened (the page draws it then). `def` is the state before anyone touches it. */
+const folds = new Map<string, boolean>();
+export const foldOpen = (key: string, def = false) => folds.get(key) ?? def;
+export const setFold = (key: string, open: boolean) => { folds.set(key, open); };
+export function fold(key: string, summary: string, body: () => string, o: { cls?: string; def?: boolean; attrs?: string; sumCls?: string } = {}) {
+  const open = foldOpen(key, o.def);
+  return `<details data-fold="${esc(key)}"${o.cls ? ` class="${o.cls}"` : ""}${o.attrs || ""}${open ? " open" : ""}><summary${o.sumCls ? ` class="${o.sumCls}"` : ""}>${summary}</summary>${open ? body() : ""}</details>`;
+}
+/** Long tables draw only the rows near the screen (and a margin): `rows` are the rows' HTML (each `<tr data-row>`), the rest are two
+ *  spacer rows of the estimated height. The page (main.ts) moves each table's window as you scroll and redraws its card or panel. */
+export const VBUF = 30;
+const vwin = new Map<string, { start: number; end: number; h: number }>();
+export const vwinOf = (key: string) => vwin.get(key);
+export const setVwin = (key: string, w: { start: number; end: number; h: number }) => { vwin.set(key, w); };
+export function vbody(key: string, rows: string[], cols: number, h0 = 44) {
+  const w = vwin.get(key) || { start: 0, end: 2 * VBUF, h: h0 }, n = rows.length, s = Math.max(0, Math.min(w.start, n)), e = Math.min(n, Math.max(w.end, s));
+  const sp = (px: number, at: string) => px > 0 ? `<tr class="vsp" data-row="${at}" aria-hidden="true"><td colspan="${cols}" style="height:${Math.round(px)}px;padding:0;border:0"></td></tr>` : "";
+  return `<tbody data-vt="${esc(key)}" data-n="${n}" data-s="${s}" data-e="${e}">${sp(s * w.h, "_top")}${rows.slice(s, e).join("")}${sp((n - e) * w.h, "_end")}</tbody>`;
+}
 export const frame = (id: string, title: string, head: string, body: string) =>
   `<section class="card" id="card-${esc(id)}" data-card="${esc(id)}"><header><h2>${esc(title)}</h2>${head}</header>${body}</section>`;
 

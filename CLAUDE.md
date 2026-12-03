@@ -13,6 +13,11 @@ the current VCF Sizing page (`/vcf-sizing/`) into a guided design tool. The blog
 - **Never change a customer's number by accident.** When porting existing logic, outputs must match the
   live page exactly before the old code is removed. Any intended change in results must be called out.
 - One focused task per session. Commit in small, reviewable steps.
+- **Keep performance in mind on every change** (David, 3 Dec). Draw through the patcher (`vcf9/src/patch.ts`), never by replacing a
+  whole card's HTML; build folded content only when open (`fold`) and long tables through a row window (`vbody`); work out the rack
+  layout and IP plan once per change (they're memoized: call `layout` and `plan`, don't copy their logic); no work that grows with the
+  square of the design (index with a Map instead of searching a list inside a loop). The performance test in `engine/test/vcf9.test.ts`
+  must pass; measure a large design before and after anything that touches drawing or sizing.
 
 ## What we're building
 
