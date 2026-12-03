@@ -11,6 +11,7 @@ import { connOf, edgeOf, connLabel, haLabel, EDGE_SIZES, nsxMgrOf } from "./nsx.
 import { INSTALLER_SOURCE } from "./installer.ts";
 import type { Result } from "./engine.ts";
 import type { NetLayout } from "./network.ts";
+import { PHYS } from "./network.ts";
 import { plan } from "./ipplan.ts";
 import type { PlanOut } from "./ipplan.ts";
 import { newPlan } from "./design.ts";
@@ -56,7 +57,9 @@ export function buildReport(d: Design, r: Result, L: NetLayout, today: string): 
   const hw = d.hostTypes.filter(h => cl.some(c => c.hostTypeId === h.id)).map(h => [h.name, hwText(h), `${h.nics} × ${h.nicGbps} GbE`, cl.filter(c => c.hostTypeId === h.id).reduce((q, c) => q + c.hosts, 0)]);
   const arrs = r.arrays.map(x => [x.name, x.protocol, STORAGE_PROTOCOLS[(d.arrays.find(y => y.id === x.id) || { protocol: "nfs3" }).protocol as "nfs3"].vcfCreates ? "VCF builds it" : "Build in vSphere, then converge or import", x.clusters.join(", ") || "–", nf(x.needTiB, 1), x.usableTiB ? nf(x.usableTiB) : "not entered"]);
   const supp = cl.filter(c => c.supp).map(c => [c.name, arrayName(d.arrays.find(x => x.id === c.supp!.array) || { name: "" }), `${c.supp!.pct}%`, nf(c.supp!.tib, 1)]);
-  const racks = L.sites.flatMap(s => s.racks.map(k => [s.name || "–", k.name, k.hosts, k.segs.map(g => `${g.cluster}${g.fd ? ` (FD ${g.fd})` : ""}: ${g.hosts}`).join("; ")]));
+  const racks = L.sites.flatMap(s => s.racks.map(k => [s.name || "–", k.name, k.hosts, `${k.u} of ${k.free}U`, k.segs.map(g => `${g.cluster}${g.fd ? ` (FD ${g.fd})` : ""}: ${g.hosts}`).join("; ")]));
+  // each site's fabric and racks
+  const siteRows = L.sites.map(s => [s.name || "–", s.label + (s.auto ? " (Auto)" : ""), s.racks.length, `${s.rack.u}U, ${s.rack.kept}U for switches and cabling`, s.rack.powerW ? `${s.rack.powerW / 1000} kW` : "Not set", s.rack.hosts || "Auto", s.fdRacks ? `${s.fdRacks} racks` : "Off"]);
   const lic = r.fleets.map((f, fi) => { const cs = cl.filter(c => c.fleet === fi); return [f.name, f.hosts, cs.reduce((q, c) => q + c.cores, 0), cs.reduce((q, c) => q + c.licCores, 0), nf(cs.reduce((q, c) => q + (c.vsan ? c.rawTiB : 0), 0), 1)]; });
   const mgmt = cl.flatMap(c => c.mgmt.items.map((i, j) => [j === 0 ? c.name : "", i.name, nf(i.vcpu), nf(i.ram), nf(i.disk)]));
   return {
@@ -84,8 +87,11 @@ export function buildReport(d: Design, r: Result, L: NetLayout, today: string): 
       ]),
       sec("capacity", "Capacity", [p("What each cluster holds after its share of VCF management and its HA spares. Each resource on its own would allow the VMs shown; the smallest sets the count."),
         table(["Cluster", "Hosts", "Cores", "Usable RAM GiB", "Mgmt vCPU", "Mgmt RAM GB", "VMs", "CPU allows", "RAM allows", "Storage allows", "Limited by"], capRows, [1, 2, 3, 4, 5, 6, 7, 8, 9])]),
-      sec("network", "Physical network", [{ t: "diagram", id: "network", caption: `${L.label}: ${L.racks} racks, ${L.hostsPerRack} hosts per rack at most.` }, p(`${L.label}: ${L.short}. ${L.tradeoff}`),
-        table(["Site", "Rack", "Hosts", "Clusters"], racks, [2]),
+      sec("network", "Physical network", [{ t: "diagram", id: "network", caption: `${L.sites.map(s => `${s.name ? s.name + ": " : ""}${s.label}, ${s.racks.length} rack${s.racks.length === 1 ? "" : "s"}`).join("; ")}.` },
+        ...[...new Set(L.sites.map(s => s.topology))].map(t => { const x = (PHYS.topologies as Record<string, { label: string; short: string; tradeoff: string }>)[t]; return p(`${x.label}: ${x.short}. ${x.tradeoff}`); }),
+        table(["Site", "Topology", "Racks", "Rack", "Power per rack", "Hosts per rack", "Racks as fault domains"], siteRows, [2]),
+        p("Racks as vSAN fault domains: each cluster spreads its hosts evenly over the site's fault-domain racks (rack 1 is fault domain 1 of every cluster), so losing a rack loses one fault domain; vSAN keeps one fault domain's capacity free to rebuild it. Auto takes what the site's vSAN clusters need with one fault domain to spare. A cluster with fewer hosts than racks has one host in each, so each host is its own fault domain."),
+        table(["Site", "Rack", "Hosts", "Rack units", "Clusters"], racks, [2]),
         p(`Ports on each top-of-rack switch at the busiest rack: ${L.torPorts.map(x => `${x.ports} × ${x.gbps} GbE`).join(", ") || "none"}, plus uplinks.`)]),
       nsxSection(d),
       planSection(d, plan(d, r, L)),
@@ -185,7 +191,7 @@ export function workbookSheets(d: Design, r: Result, L: NetLayout): Sheet[] {
         isFinite(c.by.cpu) ? c.by.cpu : "no limit", isFinite(c.by.ram) ? c.by.ram : "no limit", c.vsan && isFinite(c.by.stor) ? c.by.stor : "–", c.limiter, c.policy.pol.name]) },
     { name: "Host types", head: ["Host type", "Specification", "NICs", "GbE", "Hosts"], rows: d.hostTypes.map(h => [h.name, hwText(h), h.nics, h.nicGbps, cl.filter(c => c.hostTypeId === h.id).reduce((q, c) => q + c.hosts, 0)]) },
     { name: "External storage", head: ["Name", "Protocol", "Clusters", "Principal TiB", "Supplemental TiB", "Usable TiB needed", "Usable TiB"], rows: r.arrays.map(x => [x.name, x.protocol, x.clusters.join(", "), +x.principalTiB.toFixed(1), +x.suppTiB.toFixed(1), +x.needTiB.toFixed(1), x.usableTiB]) },
-    { name: "Racks", head: ["Site", "Rack", "Hosts", "Cluster", "Cluster hosts", "Fault domain", "NICs", "GbE"], rows: L.sites.flatMap(s => s.racks.flatMap(k => k.segs.map(g => [s.name, k.name, k.hosts, g.cluster, g.hosts, g.fd || "", g.nics, g.gbps]))) },
+    { name: "Racks", head: ["Site", "Topology", "Rack", "Hosts", "Rack units used", "Units for servers", "Cluster", "Cluster hosts", "Units per host", "Fault domain", "NICs", "GbE"], rows: L.sites.flatMap(s => s.racks.flatMap(k => k.segs.map(g => [s.name, s.label, k.name, k.hosts, k.u, k.free, g.cluster, g.hosts, g.u, g.fd || "", g.nics, g.gbps]))) },
     { name: "Management appliances", head: ["Cluster", "Appliance", "vCPU", "RAM GB", "Disk GB"], rows: cl.flatMap(c => c.mgmt.items.map(i => [c.name, i.name, i.vcpu, i.ram, i.disk])) },
     { name: "Checks", head: ["Level", "Check"], rows: [...r.warnings, ...L.warnings].map(w => [w.lvl === "crit" ? "Must fix" : w.lvl === "warn" ? "Review" : "Note", w.t]) },
     ...((P => { const T = planTables(d, P); return [

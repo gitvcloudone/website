@@ -4,7 +4,7 @@
     "hostTemplates": {
       "source": "vCloudOne VCF Design Studio starting points (agreed 2 Dec 2026): typical 2-socket servers, each value from the hardware catalogue; edit them to match the real bill of materials",
       "verified": "2026-12-02",
-      "notes": "M without local storage has boot devices only: its clusters need external principal storage.",
+      "notes": "M without local storage has boot devices only: its clusters need external principal storage. u: rack units (S 1U; M and L 2U for drive bays and cooling; M without local storage 1U); edit to the real chassis.",
       "data": {
         "S": {
           "name": "S",
@@ -16,7 +16,8 @@
           "nvme": 4,
           "nvmeTB": 3.84,
           "nics": 2,
-          "nicGbps": 25
+          "nicGbps": 25,
+          "u": 1
         },
         "M": {
           "name": "M",
@@ -28,7 +29,8 @@
           "nvme": 6,
           "nvmeTB": 7.68,
           "nics": 2,
-          "nicGbps": 25
+          "nicGbps": 25,
+          "u": 2
         },
         "L": {
           "name": "L",
@@ -40,7 +42,8 @@
           "nvme": 8,
           "nvmeTB": 7.68,
           "nics": 2,
-          "nicGbps": 100
+          "nicGbps": 100,
+          "u": 2
         },
         "MX": {
           "name": "M, no local storage",
@@ -52,7 +55,8 @@
           "nvme": 0,
           "nvmeTB": 7.68,
           "nics": 4,
-          "nicGbps": 25
+          "nicGbps": 25,
+          "u": 1
         }
       }
     },
@@ -138,7 +142,7 @@
       }
     },
     "physicalNetwork": {
-      "source": "Broadcom TechDocs, VCF 9.1: Physical Data Center Network Design (fabric types; VCF-NET-REQD-TOR-001, VCF-NET-RCMD-TOR-001, VCF-NET-REQD-SWT-001/002, VCF-NET-REQD-LAG-001, VCF-NET-REQD-LAT-001 to 006)",
+      "source": "Broadcom TechDocs, VCF 9.1: Physical Data Center Network Design (fabric types; VCF-NET-REQD-TOR-001, VCF-NET-RCMD-TOR-001, VCF-NET-REQD-SWT-001/002, VCF-NET-REQD-LAG-001, VCF-NET-REQD-LAT-001 to 006). Rack: a 42U rack with 4U kept for the ToR pair, an out-of-band management switch and a patch panel (VCF Design Studio default; each site can change it).",
       "url": "https://techdocs.broadcom.com/us/en/vmware-cis/vcf/vcf-9-0-and-later/9-1/design/design-library/datacenter-network-requirements/physical-datacenter-design-9-x.html",
       "verified": "2026-12-02",
       "notes": "VCF 9.1 describes Layer 2 (campus core-aggregation-access: the same VLANs in every rack), Layer 3 CLOS leaf-spine (VLANs unique per rack) and Layer 3 with hardware SDN (BGP-EVPN presenting VLANs across racks). It doesn't name one as recommended. Each host connects to two or more ToR switches, ports match the NIC speed, host uplinks are independent (no LACP by default).",
@@ -177,6 +181,10 @@
           "witness": 150,
           "workloadDomain": 100,
           "instances": 300
+        },
+        "rack": {
+          "u": 42,
+          "reservedU": 4
         }
       }
     },

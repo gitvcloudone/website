@@ -15,7 +15,8 @@ export const FORMAT_VERSION = 1;
                                                                                                                                                           
 
 /** A host type: the engine's host fields plus its data NICs. template: the template it started from (S, M, L, MX). */
-                                                                                                
+/** u: the chassis height in rack units (else the template's, else 2); watts: typical draw, for a rack's power budget (optional) */
+                                                                                                                            
 
 /** An external storage system (array): named by the user ("External storage" when not), on one protocol. usableTiB 0: not entered. */
                                                                                                                      
@@ -77,15 +78,22 @@ export const newIdentity = ()            => ({ mode: "instance", idp: "", provis
   dir: { name: "", dc1: "", dc2: "", port: 636, ldaps: true, attr: "sAMAccountName", baseDn: "", bindUser: "", groupDn: "", userDn: "" },
   roles: [], breakGlass: { holder: "", vault: "", rotationDays: 0, notes: "" } });
                                                                      
-                                                                                          
-export const newNetwork = ()           => ({ topology: "auto", hostsPerRack: 16, edgeRacks: false });
+/** edgeRacks: dedicated NSX Edge racks. Topology and hosts per rack are per site now (SiteD); a saved design's design-wide values
+ *  (topology, hostsPerRack) move to each site when it loads. */
+                                                                                            
+export const newNetwork = ()           => ({ edgeRacks: false });
 
 /** A site (data center or location): where fleets, instances, domains and clusters are, with the address block and VLAN range their
  *  networks come from. code: a short DNS code, used only when the naming pattern has {location}. witness: a third site for vSAN
  *  witness appliances only. dns, ntp: the site's own servers (else the design's, in the IP and DNS plan); torAsn: the first
  *  top-of-rack ASN at this site (else the design's, plus 100 for each site after the first). */
-                                                                                                                                                                                    
-export const newSite = (id        , n        )        => ({ id, name: `Site ${n}`, block: "", vlanStart: n * 1000, vlanEnd: n * 1000 + 999, code: "" });
+                                                                                                                                                                                   
+                                                                                                                                 
+                                                                                                                   
+                                                                                                   
+                                                                                                                
+                             
+export const newSite = (id        , n        )        => ({ id, name: `Site ${n}`, block: "", vlanStart: n * 1000, vlanEnd: n * 1000 + 999, code: "", fdRacks: "auto" });
 
 /** The IP, VLAN and DNS plan. skip: left for later (outputs list every row, blank). mode "auto": the planner fills what isn't
  *  entered; "manual": nothing is filled. nets: what the user typed, by network key; kept: planned values fixed with "Keep these
@@ -124,6 +132,14 @@ export const ETHERNET = designer.tables.ethernet.data                      ;
 export const VSAN_NET = designer.tables.vsanNetwork.data                                                      ;
 
 export const fromTemplate = (key        , id        )            => ({ ...TEMPLATES[key], id, template: key });
+/** a host type's height in rack units: its own, its template's, else 2U */
+export const hostU = (h           ) => h.u ?? (h.template ? TEMPLATES[h.template]?.u : undefined) ?? 2;
+const RACK = designer.tables.physicalNetwork.data.rack;
+/** a site's racks: size, units kept for switches and cabling, units for servers, the power budget (W, 0: none), hosts per rack (0: Auto) */
+export function rackOf(s                   ) {
+  const u = s?.rackU ?? RACK.u, kept = Math.min(u - 1, s?.reservedU ?? RACK.reservedU);
+  return { u, kept, free: u - kept, powerW: (s?.powerKw || 0) * 1000, hosts: s?.hostsPerRack || 0 };
+}
 
 export function newDesign()         {
   const d         = {

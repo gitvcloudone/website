@@ -5,23 +5,30 @@
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
 import type { Warning } from "../../engine/src/types.ts";
 import type { Design, Topology } from "./design.ts";
-import { walk, siteAt, site2At, hostSites, domName, fleetName, instName, fleetColor } from "./design.ts";
+import { walk, siteAt, site2At, hostSites, domName, fleetName, instName, fleetColor, rackOf, hostU } from "./design.ts";
+import { fdSites, spreads } from "./racks.ts";
 import type { Result } from "./engine.ts";
 
 export const PHYS = designer.tables.physicalNetwork.data;
 export type Kind = "mgmt" | "wld";
 /** a cluster's hosts in one rack; edge: it runs NSX Edges */
-export interface Seg { cluster: string; hosts: number; kind: Kind; edge?: boolean; fd?: number; nics: number; gbps: number }
+/** a cluster's hosts in one rack; edge: it runs NSX Edges; fd: the fault domain (1, 2, …) when its racks are fault domains; u: rack
+ *  units per host */
+export interface Seg { cluster: string; hosts: number; kind: Kind; edge?: boolean; fd?: number; nics: number; gbps: number; u: number }
 /** group: the fleet and instance the rack belongs to ("" when the design has one of each); edge: a dedicated NSX Edge rack */
 export interface Rack { name: string; segs: Seg[]; edge: boolean; hosts: number; own?: boolean; group: string;
   /** the fleet's index (its colour), -1 for an empty rack; shared: other fleets or instances placed here by choice */
-  fi: number; shared?: string[] }
+  fi: number; shared?: string[];
+  /** rack units and watts in use, the units for servers; fdSet: the set of fault-domain racks it belongs to, fd its fault domain */
+  u: number; w: number; free: number; fdSet?: number; fd?: number }
 /** a site's racks and its own fabric: with Auto, one rack is its top-of-rack pair, more racks get leaf/spine; a topology picked in the
  *  Network card applies to every site */
-export interface Site { id: string; name: string; racks: Rack[]; topology: Exclude<Topology, "auto">; label: string }
+export interface Site { id: string; name: string; racks: Rack[]; topology: Exclude<Topology, "auto">; label: string; auto: boolean;
+  /** its racks: size, units kept, units for servers, power budget (W, 0: none), hosts per rack (0: Auto); fault-domain racks (0: off) */
+  rack: { u: number; kept: number; free: number; powerW: number; hosts: number }; fdRacks: number }
 export interface NetLayout {
   topology: Exclude<Topology, "auto">; auto: boolean; label: string; short: string; tradeoff: string;
-  sites: Site[]; witness: string[]; spines: number; racks: number; hostsPerRack: number; edgeRacks: boolean;
+  sites: Site[]; witness: string[]; spines: number; racks: number; edgeRacks: boolean;
   /** each cluster's racks, for the checks and the report */
   spans: { cluster: string; racks: string[] }[];
   /** the fleets' names, in order (their colours in the drawing when there's more than one) */
@@ -36,16 +43,18 @@ export interface NetLayout {
  *  rack spans racks. Fault domains take a rack each (or more), dedicated Edge racks (when chosen) hold Edge clusters, a stretched
  *  cluster puts half its hosts in each site. */
 export function layout(d: Design, r: Result): NetLayout {
-  const N = d.network, per = Math.max(2, N.hostsPerRack), cs = r.clusters;
+  const N = d.network, cs = r.clusters, FS = fdSites(d);
   // where each cluster is: its site (inherited from domain, instance, fleet) and a stretched cluster's second site
   const at = new Map(walk(d).map(w => { const s1 = siteAt(d, w.fleet, w.inst, w.dom, w.cl); return [w.cl.id, { s1, s2: w.cl.stretched ? site2At(d, s1, w.cl) || "_2" : "" }]; }));
   const used = new Set([...at.values()].flatMap(x => [x.s1, x.s2]).filter(Boolean));
   const defs = [...hostSites(d).filter(x => used.has(x.id)), ...(used.has("_2") ? [{ id: "_2", name: "Second site (not defined)" }] : [])];
   const multi = defs.length > 1, letter = (i: number) => String.fromCharCode(65 + i);
-  const sites: Site[] = defs.map(x => ({ id: x.id, name: multi ? x.name : "", racks: [], topology: "single", label: "" }));
+  const sites: Site[] = defs.map(x => { const S = d.sites.find(y => y.id === x.id);
+    return { id: x.id, name: multi ? x.name : "", racks: [], topology: "single", label: "", auto: !S?.topology || S.topology === "auto", rack: rackOf(S), fdRacks: FS.get(x.id)?.racks || 0 }; });
   const siteOf = (id: string) => sites.find(x => x.id === id) || sites[0];
   const two = cs.some(c => c.stretched);
-  const nicOf = (id: string) => { const h = d.hostTypes.find(x => x.id === id); return h ? { nics: h.nics, gbps: h.nicGbps } : { nics: 2, gbps: 25 }; };
+  const htOf = (id: string) => d.hostTypes.find(x => x.id === id);
+  const nicOf = (id: string) => { const h = htOf(id); return h ? { nics: h.nics, gbps: h.nicGbps } : { nics: 2, gbps: 25 }; };
   const pre = (s: Site) => multi ? `${letter(sites.indexOf(s))}-` : "";
   // the fleet and instance each cluster belongs to, for grouping racks (no label when the design has one fleet with one instance), and
   // whether it's at another site than its instance's management domain (a remote workload domain: "managed from Site A")
@@ -56,70 +65,107 @@ export function layout(d: Design, r: Result): NetLayout {
   const sname = (id: string) => d.sites.find(x => x.id === id)?.name || "";
   const groupAt = (id: string, site: string, stretchedPart: boolean) => { const b = baseOf(id), m = mgmtSite(id);
     return !stretchedPart && site !== m ? `${b ? b + " · " : ""}managed from ${sname(m)}` : b; };
-  const newRack = (s: Site, group: string, fi: number, edge = false) => { const k: Rack = { name: `${pre(s)}Rack ${s.racks.length + 1}`, segs: [], edge, hosts: 0, group, fi }; s.racks.push(k); return k; };
+  const newRack = (s: Site, group: string, fi: number, edge = false) => { const k: Rack = { name: `${pre(s)}Rack ${s.racks.length + 1}`, segs: [], edge, hosts: 0, group, fi, u: 0, w: 0, free: s.rack.free }; s.racks.push(k); return k; };
   const w: Warning[] = [], src = "VCF 9.1 physical network design";
   // what to place: one part per site (two for a stretched cluster), one per fault domain; each with its rack pick
-  interface Part { c: (typeof cs)[number]; site: Site; hosts: number; group: string; fi: number; seg: Omit<Seg, "hosts">; pin?: number | "own"; fresh?: boolean }
+  interface Part { c: (typeof cs)[number]; site: Site; hosts: number; group: string; fi: number; seg: Omit<Seg, "hosts">; pin?: number | "own"; fresh?: boolean; hu: number; hw: number; spread?: number }
   const parts: Part[] = [], edges: Part[] = [];
+  let noWatts = false;
   for (const c of cs) {
-    const x = W.get(c.id)!, cl = x.cl, edge = !!cl.edge, seg = { cluster: c.name, kind: c.kind as Kind, ...(edge ? { edge: true } : {}), ...nicOf(c.hostTypeId) }, p = at.get(c.id)!;
-    const mk = (site: string, hosts: number, pin: number | "own" | undefined, sp = false, extra: Partial<Part> = {}): Part => ({ c, site: siteOf(site), hosts, group: groupAt(c.id, site, sp), fi: x.fi, seg, ...(pin !== undefined ? { pin } : {}), ...extra });
+    const x = W.get(c.id)!, cl = x.cl, edge = !!cl.edge, ht = htOf(c.hostTypeId), hu = ht ? hostU(ht) : 2, hw = ht?.watts || 0, p = at.get(c.id)!;
+    const seg = { cluster: c.name, kind: c.kind as Kind, ...(edge ? { edge: true } : {}), ...nicOf(c.hostTypeId), u: hu };
+    if (siteOf(p.s1).rack.powerW && !hw) noWatts = true;
+    const mk = (site: string, hosts: number, pin: number | "own" | undefined, sp = false, extra: Partial<Part> = {}): Part => ({ c, site: siteOf(site), hosts, group: groupAt(c.id, site, sp), fi: x.fi, seg, hu, hw, ...(pin !== undefined ? { pin } : {}), ...extra });
     if (edge && N.edgeRacks && cl.rack === undefined) { edges.push(mk(p.s1, c.hosts, undefined)); continue; }
     if (c.stretched) { parts.push(mk(p.s1, Math.ceil(c.hosts / 2), cl.rack, true), mk(p.s2, Math.floor(c.hosts / 2), cl.rack2, true)); continue; }
-    if (c.fd >= 3) { const each = Math.floor(c.hosts / c.fd); for (let i = 0; i < c.fd; i++) parts.push(mk(p.s1, each + (i < c.hosts % c.fd ? 1 : 0), undefined, false, { seg: { ...seg, fd: i + 1 }, fresh: true })); continue; }
+    if ((cl.fd || 0) >= 3) { const each = Math.floor(c.hosts / cl.fd!); for (let i = 0; i < cl.fd!; i++) parts.push(mk(p.s1, each + (i < c.hosts % cl.fd! ? 1 : 0), undefined, false, { seg: { ...seg, fd: i + 1 }, fresh: true })); continue; }
+    const S = siteOf(p.s1);
+    if (S.fdRacks >= 2 && spreads(d, cl)) { parts.push(mk(p.s1, c.hosts, undefined, false, { spread: S.fdRacks })); continue; }
     parts.push(mk(p.s1, c.hosts, cl.rack));
   }
+  // how many more hosts of a part's type a rack takes: its free units, its power budget, its hosts per rack (each when set)
+  const room = (k: Rack, x: Part) => { const R = x.site.rack;
+    return Math.max(0, Math.min(Math.floor((k.free - k.u) / x.hu), R.powerW && x.hw ? Math.floor((R.powerW - k.w) / x.hw) : Infinity, R.hosts ? R.hosts - k.hosts : Infinity)); };
+  const fits = (x: Part) => room({ u: 0, w: 0, hosts: 0, free: x.site.rack.free } as Rack, x);
+  const put = (k: Rack, x: Part, m: number, seg = x.seg) => { take(k, x); k.segs.push({ ...seg, hosts: m }); k.hosts += m; k.u += m * x.hu; k.w += m * x.hw; };
   // put a part's hosts in a rack and on into the next ones (creating racks as needed); returns how many went into the first
   const ordinary = (s: Site) => s.racks.filter(k => !k.edge);
   const take = (k: Rack, x: Part) => { if (!k.segs.length) { k.group = x.group; k.fi = x.fi; } else if (k.group !== x.group && !(k.shared || []).includes(x.group)) k.shared = [...(k.shared || []), x.group]; };
   const placeFrom = (x: Part, idx: number) => {
-    let left = x.hosts, i = idx, first = 0;
-    while (left > 0) {
+    let left = x.hosts, i = idx, first = 0, guard = 0;
+    if (fits(x) < 1) { w.push({ lvl: "crit", t: `${x.c.name}: one host doesn't fit a rack at ${x.site.name || "the site"} (${x.site.rack.free}U for servers${x.site.rack.powerW ? `, ${x.site.rack.powerW / 1000} kW` : ""}).` }); return 0; }
+    while (left > 0 && guard++ < 10000) {
       while (ordinary(x.site).length <= i) newRack(x.site, "", -1);
-      const k = ordinary(x.site)[i], m = Math.min(left, per - k.hosts);
-      if (m > 0) { take(k, x); k.segs.push({ ...x.seg, hosts: m }); k.hosts += m; left -= m; if (i === idx) first = m; }
+      const k = ordinary(x.site)[i], m = Math.min(left, room(k, x));
+      if (m > 0) { put(k, x, m); left -= m; if (i === idx) first = m; }
       i++;
     }
     return first;
   };
+  // fault-domain racks: each group (fleet and instance) gets sets of the site's fault-domain racks; a cluster's hosts split evenly over
+  // them (one host per rack when it has fewer hosts than racks), each share into its fault domain's rack in the first set with room
+  const fdSets = new Map<string, Rack[][]>();
+  let setNo = 0;
+  const spreadPart = (x: Part) => {
+    const n = x.spread!, key = `${x.site.id}|${x.group}`, sets = fdSets.get(key) || []; fdSets.set(key, sets);
+    const cols = Math.min(n, x.hosts), each = Math.floor(x.hosts / cols), fdOn = x.hosts >= n && n >= 3;
+    if (fits(x) < 1) { w.push({ lvl: "crit", t: `${x.c.name}: one host doesn't fit a rack at ${x.site.name || "the site"} (${x.site.rack.free}U for servers${x.site.rack.powerW ? `, ${x.site.rack.powerW / 1000} kW` : ""}).` }); return; }
+    for (let i = 0; i < cols; i++) {
+      let left = each + (i < x.hosts % cols ? 1 : 0), si = 0;
+      while (left > 0) {
+        if (!sets[si]) { setNo++; sets[si] = Array.from({ length: n }, (_, j) => { const k = newRack(x.site, x.group, x.fi); k.fdSet = setNo; k.fd = j + 1; return k; }); }
+        const k = sets[si][i], m = Math.min(left, room(k, x));
+        if (m > 0) { put(k, x, m, { ...x.seg, ...(fdOn ? { fd: i + 1 } : {}) }); left -= m; }
+        si++;
+      }
+    }
+  };
   // 1. clusters given a rack number go there first
   for (const x of parts) if (typeof x.pin === "number") {
     const first = placeFrom(x, x.pin - 1);
-    if (first < x.hosts) w.push({ lvl: "info", t: `${x.c.name}: ${x.hosts} hosts don't fit ${pre(x.site)}Rack ${x.pin} (room for ${first}); the rest go in the next rack${x.hosts - first > per ? "s" : ""}.` });
+    if (first < x.hosts) w.push({ lvl: "info", t: `${x.c.name}: ${x.hosts} hosts don't fit ${pre(x.site)}Rack ${x.pin} (room for ${first}); the rest go in the next rack${x.hosts - first > fits(x) ? "s" : ""}.` });
   }
-  // 2. the rest, in the design's order: a rack of its own when chosen (and for each fault domain), else the first rack of its group (or
-  //    an empty one) where it fits whole, else new racks; a cluster bigger than a rack spans the fewest racks it can
+  // 2. the rest, in the design's order (each instance's management domain first, so it's at the top left of its racks): spread over
+  //    the site's fault-domain racks; else a rack of its own when chosen (and for each fault domain of its own), else the first rack of
+  //    its group (or an empty one) where it fits whole, else new racks; a cluster bigger than a rack spans the fewest racks it can
   for (const x of parts) if (typeof x.pin !== "number") {
+    if (x.spread) { spreadPart(x); continue; }
     const own = x.pin === "own" || x.fresh;
-    let k = own || x.hosts > per ? undefined : ordinary(x.site).find(r => !r.own && (r.segs.length ? r.group === x.group && !r.shared : true) && per - r.hosts >= x.hosts);
-    if (k) { take(k, x); k.segs.push({ ...x.seg, hosts: x.hosts }); k.hosts += x.hosts; continue; }
+    let k = own || x.hosts > fits(x) ? undefined : ordinary(x.site).find(r => !r.own && r.fdSet === undefined && (r.segs.length ? r.group === x.group && !r.shared : true) && room(r, x) >= x.hosts);
+    if (k) { put(k, x, x.hosts); continue; }
     const n0 = ordinary(x.site).length; placeFrom(x, n0);
     if (own) ordinary(x.site).slice(n0).forEach(r => { r.own = true; });
   }
   // 3. dedicated NSX Edge racks, after the others
   const edgeRack = (st: Site, g: string, fi: number) => { const k = newRack(st, g, fi, true); k.name = `${pre(st)}Edge rack ${st.racks.filter(x => x.edge).length}`; return k; };
   for (const x of edges) {
+    if (fits(x) < 1) continue;
     let left = x.hosts, k = edgeRack(x.site, x.group, x.fi);
-    while (left > 0) { if (k.hosts >= per) k = edgeRack(x.site, x.group, x.fi); const m = Math.min(left, per - k.hosts); k.segs.push({ ...x.seg, hosts: m }); k.hosts += m; left -= m; }
+    while (left > 0) { if (room(k, x) < 1) k = edgeRack(x.site, x.group, x.fi); const m = Math.min(left, room(k, x)); put(k, x, m); left -= m; }
   }
+  // the management domain's clusters at the top of every rack they're in
+  for (const s of sites) for (const k of s.racks) k.segs.sort((a, b) => (a.kind === "mgmt" ? 0 : 1) - (b.kind === "mgmt" ? 0 : 1));
+  if (noWatts) w.push({ lvl: "info", t: "A rack power budget is set, but some host types have no power figure (Hardware, Power per host): those hosts count only against the rack's units." });
   for (const s of sites) for (const k of s.racks) {
     if (!k.segs.length) w.push({ lvl: "info", t: `${k.name} is empty: a cluster was given a later rack number.` });
     if (k.shared) w.push({ lvl: "info", t: `${k.name} holds ${[k.group, ...k.shared].map(g => g || "the design's one instance").join(" and ")}, as chosen in Fleet design.` });
   }
   const edgeOf = new Map(walk(d).map(x => [x.cl.id, !!x.cl.edge]));
   const racks = sites.reduce((a, s) => a + s.racks.length, 0);
-  const auto = N.topology === "auto", TT = PHYS.topologies as Record<string, { label: string; short: string; tradeoff: string }>;
-  for (const s of sites) { s.topology = (auto ? (s.racks.length <= 1 ? "single" : "l3") : N.topology) as Site["topology"]; s.label = TT[s.topology].label; }
-  const topology = (auto ? (sites.some(s => s.topology === "l3") ? "l3" : "single") : N.topology) as NetLayout["topology"], T = TT[topology];
+  // each site's topology: its own pick, or Auto (one rack is just its ToR pair, more racks get leaf/spine with Layer 3 at the leaf)
+  const TT = PHYS.topologies as Record<string, { label: string; short: string; tradeoff: string }>;
+  for (const s of sites) { const S = d.sites.find(y => y.id === s.id); s.topology = (s.auto ? (s.racks.length <= 1 ? "single" : "l3") : S!.topology) as Site["topology"]; s.label = TT[s.topology].label; }
+  const auto = sites.every(s => s.auto), kinds = [...new Set(sites.map(s => s.topology))];
+  const topology = (kinds.length === 1 ? kinds[0] : kinds.includes("l3") ? "l3" : kinds[0]) as NetLayout["topology"], T = TT[topology];
   const spans = cs.map(c => ({ cluster: c.name, racks: sites.flatMap(s => s.racks.filter(k => k.segs.some(g => g.cluster === c.name)).map(k => k.name)) }));
   // racks one cluster spans within a site (a stretched cluster's two sites are by design)
-  const within = (name: string) => Math.max(0, ...sites.map(s => s.racks.filter(k => k.segs.some(g => g.cluster === name)).length));
   // ToR ports: hosts in a rack × NICs per host ÷ two ToR switches (each host connects to both)
   const busiest = new Map<number, number>();
   for (const s of sites) for (const k of s.racks) { const m = new Map<number, number>(); for (const g of k.segs) m.set(g.gbps, (m.get(g.gbps) || 0) + g.hosts * Math.ceil(g.nics / 2)); for (const [g, p] of m) busiest.set(g, Math.max(busiest.get(g) || 0, p)); }
-  for (const s of sites) if (s.topology === "single" && s.racks.length > 1) w.push({ lvl: "crit", t: `Single rack${s.name ? ` at ${s.name}` : ""}: ${s.racks.reduce((a, k) => a + k.hosts, 0)} hosts don't fit one rack of ${per}. Raise the hosts per rack, or pick a leaf/spine or three-tier topology.` });
-  if (topology === "l3") for (const x of spans) if (within(x.cluster) > 1) w.push({ lvl: "info", t: `${x.cluster} spans ${x.racks.length} racks (${x.racks.join(", ")}): with Layer 3 at the leaf, each rack needs its own VLANs and routable subnets for the cluster's networks, and the spine links carry its vSAN and vMotion traffic (${src}).` });
-  if ((topology === "l2" || topology === "threetier") && racks > 1) w.push({ lvl: "info", t: `${T.label}: the same VLANs reach every rack, so each network's broadcast domain spans racks. Keep the uplinks sized for vSAN and vMotion between racks (${src}).` });
+  for (const s of sites) if (s.topology === "single" && s.racks.length > 1) w.push({ lvl: "crit", t: `Single rack${s.name ? ` at ${s.name}` : ""}: the hosts need ${s.racks.length} racks${s.fdRacks ? ` (${s.fdRacks} fault-domain racks)` : ""}. Pick a leaf/spine or three-tier topology for the site${s.fdRacks ? ", or turn racks as fault domains off" : ", or give racks more room"}.` });
+  for (const s of sites) if (s.topology === "l3") for (const x of spans) { const n = s.racks.filter(k => k.segs.some(g => g.cluster === x.cluster)); if (n.length > 1 && !n.some(k => k.fdSet !== undefined)) w.push({ lvl: "info", t: `${x.cluster} spans ${n.length} racks (${n.map(k => k.name).join(", ")}): with Layer 3 at the leaf, the spine links carry its vSAN and vMotion traffic (${src}).` }); }
+  for (const s of sites) if ((s.topology === "l2" || s.topology === "threetier") && s.racks.length > 1) w.push({ lvl: "info", t: `${s.name ? s.name + ": " : ""}${s.label}: the same VLANs reach every rack, so each network's broadcast domain spans racks. Keep the uplinks sized for vSAN and vMotion between racks (${src}).` });
+  for (const s of sites) if (s.fdRacks) w.push({ lvl: "info", t: `${s.name ? s.name + ": racks" : "Racks"} as vSAN fault domains: ${s.fdRacks} racks${FS.get(s.id)?.auto ? " (Auto: what its vSAN clusters need, with one fault domain to spare)" : ""}. Each cluster spreads its hosts over them; vSAN keeps one fault domain's capacity free to rebuild after losing a rack.` });
   if (N.edgeRacks && !edges.length) w.push({ lvl: "warn", t: "Dedicated NSX Edge racks are on, but no cluster runs NSX Edges. Tick \"Runs NSX Edges\" on the Edge cluster in VCF fleet design." });
   if (edges.length || cs.some(c => edgeOf.get(c.id))) w.push({ lvl: "info", t: `NSX Edge cluster hosts must be within ${PHYS.latencyMs.edgeCluster} ms of each other, and Edge TEP switch ports need an MTU of at least ${PHYS.mtu.hostTep} (${src}).` });
   if (two) w.push({ lvl: "info", t: `Two sites: hosts of one cluster within ${PHYS.latencyMs.cluster} ms round trip, the witness within ${PHYS.latencyMs.witness} ms (MTU ${PHYS.mtu.witness} is enough for witness traffic). Stretched VLANs need a highly available gateway (VRRP or similar) and the same MTU end to end (${src}).` });
@@ -134,7 +180,7 @@ export function layout(d: Design, r: Result): NetLayout {
     }
   });
   w.push({ lvl: "info", t: `Switch ports: each host connects to two top-of-rack switches at its NIC speed, with independent uplinks (no LACP by default). Host and Edge TEP ports need an MTU of at least ${PHYS.mtu.hostTep}; ${PHYS.mtu.recommended} is recommended (${src}).` });
-  return { topology, auto, label: T.label, short: T.short, tradeoff: T.tradeoff, sites, witness: r.witnesses.map(x => x.cluster), spines: sites.filter(x => x.topology !== "single").length * 2, racks, hostsPerRack: per, edgeRacks: N.edgeRacks, spans, fleetNames: d.fleets.map((f, i) => fleetName(f, i)),
+  return { topology, auto, label: T.label, short: T.short, tradeoff: T.tradeoff, sites, witness: r.witnesses.map(x => x.cluster), spines: sites.filter(x => x.topology !== "single").length * 2, racks, edgeRacks: N.edgeRacks, spans, fleetNames: d.fleets.map((f, i) => fleetName(f, i)),
     torPorts: [...busiest].sort((a, b) => a[0] - b[0]).map(([gbps, ports]) => ({ gbps, ports })), warnings: w };
 }
 
@@ -176,11 +222,17 @@ export function svg(L: NetLayout, C: Palette, title = "Physical network", width 
     const fiOf = (k: Rack | { more: Rack[] }) => "more" in k ? k.more[0].fi : k.fi;
     // rows: each fleet and instance's racks start a row of their own, under its name
     const rows: { racks: (Rack | { more: Rack[] })[]; label: string }[] = [];
-    for (const k of racksAll) { const g = gOf(k), last = rows[rows.length - 1]; if (last && gOf(last.racks[0]) === g && last.racks.length < per) last.racks.push(k); else rows.push({ racks: [k], label: !last || gOf(last.racks[0]) !== g ? g : "" }); }
+    // a set of fault-domain racks starts a new row when it would otherwise break across two (and fits one row)
+    const setLen = (k: Rack | { more: Rack[] }) => "more" in k || k.fdSet === undefined || k.fd !== 1 ? 0 : S.racks.filter(x => x.fdSet === k.fdSet).length;
+    for (const k of racksAll) { const g = gOf(k), last = rows[rows.length - 1], n = setLen(k);
+      if (last && gOf(last.racks[0]) === g && last.racks.length < per && !(n && n <= per && last.racks.length + n > per)) last.racks.push(k); else rows.push({ racks: [k], label: !last || gOf(last.racks[0]) !== g ? g : "" }); }
     const segMax = (row: typeof racksAll) => Math.max(1, ...row.map(k => "more" in k ? 2 : k.segs.length));
     const top0 = y + (multi ? 10 : 0);
     const fab = S.topology === "single" ? 0 : S.topology === "threetier" ? 96 : 48;
-    const bodyH = rows.reduce((a, row) => a + (row.label ? 18 : 0) + 18 + 62 + segMax(row.racks) * (SEGH + 6) + 14, 0);
+    // fault-domain racks: a set of the site's (fdSet) or one cluster's own fault-domain racks, boxed together with a label under them
+    const fdKey = (k: Rack | { more: Rack[] }) => "more" in k ? "" : k.fdSet !== undefined ? `s${k.fdSet}` : k.segs.length === 1 && k.segs[0].fd ? `c${k.segs[0].cluster}` : "";
+    const rowFd = (row: typeof racksAll) => row.some(k => fdKey(k) !== "");
+    const bodyH = rows.reduce((a, row) => a + (row.label ? 18 : 0) + 18 + 76 + segMax(row.racks) * (SEGH + 6) + 14 + (rowFd(row.racks) ? 16 : 0), 0);
     const boxH = (multi ? 26 : 0) + fab + 22 + bodyH;
     if (multi) out.push(rect(SX, top0 - 4, RIGHT - SX, boxH + 8, { fill: "none", dash: "5 4", rx: 10 }), t(SX + 10, top0 + 13, S.name, { w: 600, fill: C.ink }), t(RIGHT - 10, top0 + 13, S.label, { anchor: "end", size: 10, fill: C.muted }));
     y = top0 + (multi ? 26 : 0);
@@ -198,7 +250,17 @@ export function svg(L: NetLayout, C: Palette, title = "Physical network", width 
       const busY = y + 8; busYs.push(busY);
       const xs = row.map((_, i) => X0 + i * (RW + GAP));
       out.push(ln(TRUNK, busY, xs[xs.length - 1] + RW / 2, busY, C.net, "", 1.6));
-      const ry = y + 18, h = 62 + segMax(row) * (SEGH + 6);
+      const ry = y + 18, h = 76 + segMax(row) * (SEGH + 6);
+      // a dashed box around each run of fault-domain racks in this row, named for what's in it
+      for (let i = 0; i < row.length;) {
+        const key = fdKey(row[i]); let j = i; while (j + 1 < row.length && key && fdKey(row[j + 1]) === key) j++;
+        if (key) {
+          const rs = row.slice(i, j + 1) as Rack[], cls = [...new Set(rs.flatMap(k => k.segs.filter(g => g.fd).map(g => g.cluster)))], fds = rs.map(k => k.fd ?? k.segs[0]?.fd ?? 0).filter(Boolean);
+          const lab = key.startsWith("c") ? `${cls[0]} · ${rs.length} fault domains` : `${fds.length > 1 ? `vSAN fault domains ${Math.min(...fds)}–${Math.max(...fds)}` : `vSAN fault domain ${fds[0]}`}${cls.length ? `: ${cls.join(", ")}` : ""}`;
+          out.push(rect(xs[i] - 5, ry - 5, xs[j] - xs[i] + RW + 10, h + 26, { fill: "none", stroke: C.mgmt, dash: "5 3", rx: 8 }), t(xs[i] + 3, ry + h + 15, lab, { size: 9.5, w: 600, fill: C.mgmt }));
+        }
+        i = j + 1;
+      }
       row.forEach((k, i) => {
         const x = xs[i];
         out.push(ln(x + RW / 2, busY, x + RW / 2, ry, C.net));
@@ -208,6 +270,8 @@ export function svg(L: NetLayout, C: Palette, title = "Physical network", width 
           return;
         }
         out.push(rect(x, ry, RW, h, { fill: C.bg, stroke: k.edge ? C.edge : C.line }), t(x + 8, ry + 16, k.name, { w: 600, fill: k.edge ? C.edge : C.ink, size: 10.5 }), t(x + RW - 8, ry + 16, `${k.hosts} host${k.hosts === 1 ? "" : "s"}`, { anchor: "end", fill: C.muted, size: 10 }));
+        // rack units in use, and the rack's fault domain
+        out.push(t(x + 8, ry + h - 7, `${k.u} of ${k.free}U${k.fd ? ` · FD ${k.fd}` : ""}`, { size: 9, fill: C.muted }));
         // the fleet's colour along the rack's top edge (two colours for a rack shared by choice)
         if (fleets && k.fi >= 0) out.push(`<rect x="${x + 1}" y="${ry + 1}" width="${RW - 2}" height="4" rx="2" fill="${fcol(k.fi)}"/>`);
         if (k.shared) out.push(t(x + RW - 8, ry + h - 6, "shared", { anchor: "end", size: 8.5, fill: C.muted }));
@@ -219,11 +283,11 @@ export function svg(L: NetLayout, C: Palette, title = "Physical network", width 
           // two short lines from the ToR pair to the rack's first cluster; the clusters below are connected the same way, undrawn
           if (j === 0) out.push(ln(x + 39, ty + 20, x + 39, gy, C.net), ln(x + RW - 39, ty + 20, x + RW - 39, gy, C.net));
           // an Edge cluster keeps its domain's colour, with an Edge tag and outline
-          out.push(rect(x + 8, gy, RW - 16, SEGH, { fill: c, fo: 0.12, stroke: g.edge ? C.edge : c, rx: 4, ...(g.edge ? { sw: 1.8 } : {}) }), t(x + 13, gy + 13, g.cluster + (g.fd ? ` · FD ${g.fd}` : ""), { size: 9.5, w: 600, fill: c }), t(x + 13, gy + 25, `${g.hosts} × ${g.nics} × ${g.gbps} GbE`, { size: 9, fill: C.muted }));
+          out.push(rect(x + 8, gy, RW - 16, SEGH, { fill: c, fo: 0.12, stroke: g.edge ? C.edge : c, rx: 4, ...(g.edge ? { sw: 1.8 } : {}) }), t(x + 13, gy + 13, g.cluster + (g.fd && !k.fd ? ` · FD ${g.fd}` : ""), { size: 9.5, w: 600, fill: c }), t(x + 13, gy + 25, `${g.hosts} × ${g.nics} × ${g.gbps} GbE`, { size: 9, fill: C.muted }));
           if (g.edge) out.push(rect(x + RW - 46, gy + 4, 32, 14, { fill: C.edge, fo: 0.15, stroke: C.edge, rx: 3 }), t(x + RW - 30, gy + 14, "Edge", { size: 8.5, w: 600, fill: C.edge, anchor: "middle" }));
         });
       });
-      y = ry + h + 14;
+      y = ry + h + 14 + (rowFd(row) ? 16 : 0);
     }
     // this site's trunk: from its fabric (or its top, for one rack) down the left to every row's bus
     out.push(ln(TRUNK, trunkTop + 12, TRUNK, Math.max(...busYs), C.net, "", 1.6));
