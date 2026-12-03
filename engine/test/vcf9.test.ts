@@ -6,7 +6,7 @@ import { readFileSync, readdirSync, statSync, mkdtempSync, rmSync } from "node:f
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { newDesign, walk, POLICY_DEFAULTS, generalPolicy, TEMPLATES, domLabel } from "../../vcf9/src/design.ts";
+import { newDesign, walk, POLICY_DEFAULTS, generalPolicy, TEMPLATES, domLabel, rackOf } from "../../vcf9/src/design.ts";
 import type { Design, PolicyAssign } from "../../vcf9/src/design.ts";
 import { apply, load } from "../../vcf9/src/ops.ts";
 import type { Op } from "../../vcf9/src/ops.ts";
@@ -129,7 +129,7 @@ test("VCF 9 designer: cards and panels are modules in one list, each rendering i
   // Sites and network: the fabric settings sit above the sites
   const sh = CARDS.find(c => c.id === "sites")!.render(v);
   assert.match(sh, /Sites and network/); assert.match(sh, /data-key="edgeRacks"/);
-  for (const k of ["topology", "rackU", "reservedU", "powerKw", "hostsPerRack", "fdRacks"]) assert.match(sh, new RegExp(`data-id="s1" data-key="${k}"`), `each site has its own ${k}`);
+  for (const k of ["topology", "rackU", "kit.add", "kit.0.count", "powerKw", "hostsPerRack", "fdRacks"]) assert.match(sh, new RegExp(`data-id="s1" data-key="${k}"`), `each site has its own ${k}`);
   assert.match(sh, /38U for servers: 19 × M \(2U\) per rack\. 4 racks here/);
   assert.equal(new Set(CARDS.map(c => c.id)).size, CARDS.length, "card ids are unique"); assert.equal(new Set(PANELS.map(p => p.id)).size, PANELS.length, "panel ids are unique");
   for (const c of CARDS) assert.match(c.render(v), new RegExp(`<section class="card" id="card-${c.id}" data-card="${c.id}">`));
@@ -871,12 +871,29 @@ test("Rack units: each host type's height, each site's rack size, units kept, po
   assert.deepStrictEqual(per(many), [4, 19, 11], "38U: 19 2U hosts a rack");
   assert.deepStrictEqual(per(ok(many, [{ op: "update", id: w[1].cl.id, values: { hostType: "S" } }]).design), [34], "30 1U hosts and 4 2U: 38U, one rack");
   assert.deepStrictEqual(per(ok(many, [{ op: "update", id: "s1", values: { rackU: 24 } }]).design), [4, 10, 10, 10], "24U less 4: 10 2U hosts");
-  assert.deepStrictEqual(per(ok(many, [{ op: "update", id: "s1", values: { powerKw: 10 } }, { op: "update", id: "M", values: { watts: 800 } }]).design), [4, 12, 12, 6], "10 kW at 800 W: 12 hosts");
+  assert.deepStrictEqual(per(ok(many, [{ op: "update", id: "s1", values: { powerKw: 10 } }, { op: "update", id: "M", values: { watts: 800 } }]).design), [4, 11, 11, 8], "10 kW less the rack kit's 832 W, at 800 W: 11 hosts");
   assert.deepStrictEqual(per(ok(many, [{ op: "update", id: "s1", values: { hostsPerRack: 8 } }]).design), [4, 8, 8, 8, 6]);
   assert.deepStrictEqual(per(ok(many, [{ op: "update", id: "M", values: { u: 4 } }]).design), [4, 9, 9, 9, 3], "4U hosts: 9 a rack");
   const pw = ok(many, [{ op: "update", id: "s1", values: { powerKw: 10 } }]).design; assert.ok(layout(pw, run(pw)).warnings.some(x => /no power figure/.test(x.t)));
   assert.match(apply(d, [{ op: "update", id: "s1", values: { rackU: 10, reservedU: 10 } }]).errors[0], /0U to 20U|no room/);
   assert.match(apply(d, [{ op: "update", id: "M", values: { u: 9 } }]).errors[0], /1U to 8U/);
+  // the rack kit: what each rack holds besides servers; its units and power come off the rack
+  assert.deepStrictEqual(rackOf(d.sites[0]).kept, 4, "default kit: ToR pair, management switch, patch panel");
+  const fw = ok(many, [{ op: "update", id: "s1", values: { kit: { add: "fw" } } }, { op: "update", id: "s1", values: { kit: { 3: { u: 2, watts: 400 } } } }]).design;
+  assert.deepStrictEqual(fw.sites[0].kit!.map(k => k.kind), ["tor", "oob", "patch", "fw"]);
+  assert.deepStrictEqual([rackOf(fw.sites[0]).kept, rackOf(fw.sites[0]).kitW], [6, 832 + 400]);
+  assert.deepStrictEqual(per(fw), [4, 18, 12], "36U: 18 2U hosts a rack");
+  const back = ok(fw, [{ op: "update", id: "s1", values: { kit: { reset: true } } }]).design; assert.equal(back.sites[0].kit, undefined);
+  assert.deepStrictEqual(ok(fw, [{ op: "update", id: "s1", values: { kit: { remove: 3 } } }]).design.sites[0].kit!.length, 3);
+  assert.match(apply(d, [{ op: "update", id: "s1", values: { kit: { add: "toaster" } } }]).errors[0], /No rack component/);
+  assert.match(apply(d, [{ op: "update", id: "s1", values: { kit: { 0: { count: 21 } } } }]).errors[0], /0 to 20/);
+  assert.match(apply(d, [{ op: "update", id: "s1", values: { rackU: 6, kit: { 0: { count: 6 } } } }]).errors[0], /no room/);
+  // a site saved with units kept (before kits) keeps exactly that many units: the default kit's parts that fit, then spare units
+  for (const [n, kinds] of [[4, undefined], [6, ["tor", "oob", "patch", "blank"]], [2, ["tor"]], [0, []]] as [number, string[] | undefined][]) {
+    const old = JSON.parse(JSON.stringify(d)); old.sites[0].reservedU = n;
+    const L2 = load(old, newDesign).design; assert.equal(L2.sites[0].reservedU, undefined); assert.deepStrictEqual(L2.sites[0].kit?.map(k => k.kind), kinds, `${n}U`);
+    assert.equal(rackOf(L2.sites[0]).kept, n, `${n}U kept`);
+  }
   // per-site topology: two sites, each its own
   const two = ok(d, [{ op: "add", kind: "site", name: "B" }]).design, sb = two.sites[1].id;
   const t2 = ok(two, [{ op: "update", id: w[1].dom.id, values: { site: sb } }, { op: "update", id: sb, values: { topology: "l2", fdRacks: 0 } }]).design;

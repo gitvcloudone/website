@@ -8,6 +8,8 @@ import type { Design, Topology } from "./design.ts";
 import { walk, siteAt, site2At, hostSites, domName, fleetName, instName, fleetColor, rackOf, hostU, domLabel, storageOf, arrayName, arraySite, arrayPorts } from "./design.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import { fdSites, spreads } from "./racks.ts";
+import { DEFAULT_KIT, kitForUnits } from "./components/catalog.ts";
+import type { KitItem } from "./components/catalog.ts";
 import type { Result } from "./engine.ts";
 
 export const PHYS = designer.tables.physicalNetwork.data;
@@ -30,7 +32,7 @@ export interface Rack { name: string; segs: Seg[]; edge: boolean; hosts: number;
  *  Network card applies to every site */
 export interface Site { id: string; name: string; racks: Rack[]; topology: Exclude<Topology, "auto">; label: string; auto: boolean;
   /** its racks: size, units kept, units for servers, power budget (W, 0: none), hosts per rack (0: Auto); fault-domain racks (0: off) */
-  rack: { u: number; kept: number; free: number; powerW: number; hosts: number }; fdRacks: number; arrays: SiteArray[];
+  rack: ReturnType<typeof rackOf>; kit: KitItem[]; fdRacks: number; arrays: SiteArray[];
   /** Fibre Channel SAN ports each fabric (A and B) needs at the site: hosts' HBA ports and the systems' ports, half on each */
   san?: { hosts: number; storage: number } }
 export interface NetLayout {
@@ -63,7 +65,7 @@ function layoutOf(d: Design, r: Result): NetLayout {
   const defs = [...hostSites(d).filter(x => used.has(x.id)), ...(used.has("_2") ? [{ id: "_2", name: "Second site (not defined)" }] : [])];
   const multi = defs.length > 1, letter = (i: number) => String.fromCharCode(65 + i);
   const sites: Site[] = defs.map(x => { const S = d.sites.find(y => y.id === x.id);
-    return { id: x.id, name: multi ? x.name : "", racks: [], topology: "single", label: "", auto: !S?.topology || S.topology === "auto", rack: rackOf(S), fdRacks: FS.get(x.id)?.racks || 0, arrays: [] }; });
+    return { id: x.id, name: multi ? x.name : "", racks: [], topology: "single", label: "", auto: !S?.topology || S.topology === "auto", rack: rackOf(S), kit: S?.kit || (S?.reservedU !== undefined ? kitForUnits(S.reservedU) : DEFAULT_KIT), fdRacks: FS.get(x.id)?.racks || 0, arrays: [] }; });
   const siteOf = (id: string) => sites.find(x => x.id === id) || sites[0];
   const two = cs.some(c => c.stretched);
   const htOf = (id: string) => d.hostTypes.find(x => x.id === id);

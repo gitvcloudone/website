@@ -225,7 +225,7 @@ function bind() {
     if (el.type === "number" && snap) { if (snap !== d) { back.push(snap); fwd.length = 0; } snap = d; }
     const op = opFor(el); if (op) run([op], { keep: el.type === "number" }); else renderForm();
   });
-  form.addEventListener("click", (e) => { const b = (e.target               ).closest             ("[data-add],[data-remove],[data-act]"); if (b) formClick(b, host); });
+  form.addEventListener("click", (e) => { const b = (e.target               ).closest             ("[data-op],[data-add],[data-remove],[data-act]"); if (b) formClick(b, host); });
   $("openfile").addEventListener("change", (e) => {
     const el = e.target                    , f = el.files && el.files[0]; el.value = ""; if (!f) return;
     openFile(f).then(x => { if (x.note) status(x.note, true); else replace(x.design , "Opened the design file."); });

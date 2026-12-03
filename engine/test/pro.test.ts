@@ -86,3 +86,15 @@ test("Pro diagrams: every one draws a sized SVG for a new and a large design; de
   const t = performance.now(); for (let i = 0; i < 5; i++) for (const dg of DIAGRAMS) draw(dg, d, dg.layers.length - 1);
   assert.ok((performance.now() - t) / 5 < 300, "diagrams draw well within budget");
 });
+
+test("Pro physical diagram: rack elevations from the rack kit and the servers, with names and addresses when zoomed in", () => {
+  const d0 = big(), ph = DIAGRAMS.find(x => x.id === "physical")!;
+  const a = apply(d0, [{ op: "update", id: d0.sites[0].id, values: { kit: { add: "fw" } } }]); assert.deepEqual(a.errors, []);
+  const d = a.design, over = draw(ph, d, 0), near = draw(ph, d, 1);
+  for (const s of ["ToR A", "ToR B", "Mgmt switch", "Patch panel", "Firewall"]) assert.ok(over.includes(`>${s}<`), s);
+  // every server is drawn at its height, and zoomed in shows its name and address from the IP plan
+  const r = run(d), hosts = r.clusters.reduce((x, c) => x + c.hosts, 0);
+  assert.ok((near.match(/fill-opacity="\.13"/g) || []).length >= hosts, "a box for every server");
+  assert.ok(/>10\.10\.\d+\.\d+</.test(near), "addresses when zoomed in");
+  assert.ok(!/>10\.10\.\d+\.\d+</.test(over), "not when zoomed out");
+});

@@ -8,6 +8,8 @@ import type { HostType } from "../../engine/src/types.ts";
 import type { StorageProtocol } from "../../engine/src/knowledge.ts";
 
 export const FORMAT = "vcf9-design-studio";
+import { kitOf, kitTotals, kitForUnits } from "./components/catalog.ts";
+import type { KitItem } from "./components/catalog.ts";
 export const FORMAT_VERSION = 1;
 
 /** A sizing policy as assigned: the policy's full values, so a saved design keeps its numbers if the built-in changes. */
@@ -92,7 +94,10 @@ export const newNetwork = (): NetworkD => ({ edgeRacks: false });
 export interface SiteD { id: string; name: string; block: string; vlanStart: number; vlanEnd: number; code: string; witness?: boolean; dns?: string; ntp?: string; torAsn?: number;
   /** the site's fabric (Auto when unset) and racks: size and the units kept for switches and cabling (42U and 4U when unset), an
    *  optional power budget per rack, and hosts per rack (Auto when unset: what fits the rack's units and power) */
-  topology?: Topology; rackU?: number; reservedU?: number; powerKw?: number; hostsPerRack?: number;
+  topology?: Topology; rackU?: number; powerKw?: number; hostsPerRack?: number;
+  /** what each rack holds besides servers (components/catalog.ts); missing: the default kit (a ToR pair, a management switch, a patch
+   *  panel: 4U). reservedU: units kept, from designs saved before the kit (load turns it into a kit) */
+  kit?: KitItem[]; reservedU?: number;
   /** racks as vSAN fault domains: "auto" (new sites), a number of racks, or 0 (off; sites saved before this) */
   fdRacks?: "auto" | number }
 export const newSite = (id: string, n: number): SiteD => ({ id, name: `Site ${n}`, block: "", vlanStart: n * 1000, vlanEnd: n * 1000 + 999, code: "", fdRacks: "auto" });
@@ -139,8 +144,9 @@ export const hostU = (h: HostTypeD) => h.u ?? (h.template ? TEMPLATES[h.template
 const RACK = designer.tables.physicalNetwork.data.rack;
 /** a site's racks: size, units kept for switches and cabling, units for servers, the power budget (W, 0: none), hosts per rack (0: Auto) */
 export function rackOf(s: SiteD | undefined) {
-  const u = s?.rackU ?? RACK.u, kept = Math.min(u - 1, s?.reservedU ?? RACK.reservedU);
-  return { u, kept, free: u - kept, powerW: (s?.powerKw || 0) * 1000, hosts: s?.hostsPerRack || 0 };
+  const u = s?.rackU ?? RACK.u, K = kitTotals(s?.reservedU !== undefined && !s.kit ? kitForUnits(s.reservedU) : kitOf(s)), kept = Math.min(u - 1, K.u), budgetW = (s?.powerKw || 0) * 1000;
+  // powerW: what's left for servers once the kit has its share (0: no power budget)
+  return { u, kept, free: u - kept, budgetW, kitW: K.w, kitUnknown: K.unknown, powerW: budgetW ? Math.max(1, budgetW - K.w) : 0, hosts: s?.hostsPerRack || 0 };
 }
 
 export function newDesign(): Design {

@@ -9,6 +9,8 @@ import designer from "../../engine/knowledge/designer.json" with { type: "json" 
 import { walk, siteAt, site2At, hostSites, domName, fleetName, instName, fleetColor, rackOf, hostU, domLabel, storageOf, arrayName, arraySite, arrayPorts } from "./design.js";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
 import { fdSites, spreads } from "./racks.js";
+import { DEFAULT_KIT, kitForUnits } from "./components/catalog.js";
+                                                       
                                           
 
 export const PHYS = designer.tables.physicalNetwork.data;
@@ -31,7 +33,7 @@ export const PHYS = designer.tables.physicalNetwork.data;
  *  Network card applies to every site */
                                                                                                                                    
                                                                                                                                          
-                                                                                                                       
+                                                                                        
                                                                                                                                
                                             
                             
@@ -64,7 +66,7 @@ function layoutOf(d        , r        )            {
   const defs = [...hostSites(d).filter(x => used.has(x.id)), ...(used.has("_2") ? [{ id: "_2", name: "Second site (not defined)" }] : [])];
   const multi = defs.length > 1, letter = (i        ) => String.fromCharCode(65 + i);
   const sites         = defs.map(x => { const S = d.sites.find(y => y.id === x.id);
-    return { id: x.id, name: multi ? x.name : "", racks: [], topology: "single", label: "", auto: !S?.topology || S.topology === "auto", rack: rackOf(S), fdRacks: FS.get(x.id)?.racks || 0, arrays: [] }; });
+    return { id: x.id, name: multi ? x.name : "", racks: [], topology: "single", label: "", auto: !S?.topology || S.topology === "auto", rack: rackOf(S), kit: S?.kit || (S?.reservedU !== undefined ? kitForUnits(S.reservedU) : DEFAULT_KIT), fdRacks: FS.get(x.id)?.racks || 0, arrays: [] }; });
   const siteOf = (id        ) => sites.find(x => x.id === id) || sites[0];
   const two = cs.some(c => c.stretched);
   const htOf = (id        ) => d.hostTypes.find(x => x.id === id);

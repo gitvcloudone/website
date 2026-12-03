@@ -157,8 +157,10 @@ export interface Host {
   /** bring an element that was just added into view */
   reveal?(el: Element): void;
 }
-/** A click on a form button with data-add, data-remove or data-act; true when it was one of these. */
+/** A click on a form button with data-op, data-add, data-remove or data-act; true when it was one of these. */
 export function formClick(b: HTMLElement, h: Host): boolean {
+  // a button that carries its operation (data-op: JSON), for anything a card adds without a handler of its own
+  if (b.dataset.op) { let op: Op; try { op = JSON.parse(b.dataset.op); } catch { return false; } h.run([op]); return true; }
   if (b.dataset.remove) { h.run([{ op: "remove", id: b.dataset.remove }]); return true; }
   if (b.dataset.add) {
     const kind = b.dataset.add as "fleet";

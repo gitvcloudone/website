@@ -136,7 +136,7 @@ function bind() {
     const op = opFor(el); if (op) run([op], { keep: el.type === "number" }); else renderForm();
   });
   form.addEventListener("click", (e) => {
-    const b = (e.target               ).closest             ("[data-add],[data-remove],[data-act]"); if (!b) return;
+    const b = (e.target               ).closest             ("[data-op],[data-add],[data-remove],[data-act]"); if (!b) return;
     formClick(b, { d: () => d, r: () => r, run, status, renderForm, replace, openPicker: () => ($("openfile")                    ).click() });
   });
   $("results").addEventListener("change", (e) => {

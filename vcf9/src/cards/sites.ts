@@ -1,5 +1,5 @@
 // Sites and network: dedicated NSX Edge racks and one ToR ASN per rack for the design, then each site with its own fabric and racks
-// (topology, rack size, units kept, power, hosts per rack, racks as fault domains: VCF 9.1 physical network design; the drawing and
+// (topology, rack size, rack kit, power, hosts per rack, racks as fault domains: VCF 9.1 physical network design; the drawing and
 // its checks are in the Network panel, network.ts). Sites: the data centers or locations the design uses, defined before Fleet design picks a site for each fleet, instance, domain
 // and cluster (each uses its parent's unless set). Each site has its own address block and VLAN range (the IP and DNS plan), its own
 // network fabric in the drawing, and optionally its own DNS and NTP servers and first top-of-rack ASN. A witness site holds vSAN
@@ -7,6 +7,8 @@
 import type { Card } from "../ui.ts";
 import { frame, numIn, esc, tip, textIn, button, selectIn, checkIn } from "../ui.ts";
 import { newPlan, hostSites, rackOf, hostU, walk, siteAt, hostTypeOf } from "../design.ts";
+import type { SiteD } from "../design.ts";
+import { COMPONENTS, KIT_SOURCE, kitOf } from "../components/catalog.ts";
 import { fdSites } from "../racks.ts";
 import { layout, PHYS } from "../network.ts";
 
@@ -36,11 +38,11 @@ export const sites: Card = {
           ${s.witness ? "" : `<label class="f"><span>First ToR ASN${tip("The top-of-rack switches' AS number at this site, counting up per rack with one ToR ASN per rack. Empty: 65000, plus 100 for each site after the first.")}</span><input type="number" data-id="${esc(s.id)}" data-key="torAsn" data-t="str" value="${s.torAsn ?? ""}" placeholder="${asn}" min="1" step="1" aria-label="${esc(s.name)} first ToR ASN"></label>`}</div>
         ${s.witness ? "" : `<h3 class="sub" style="margin:4px 0 0">Network and racks</h3><div class="grid">${topo}
           ${optNum("Rack size (U)", s.id, "rackU", s.rackU, R.u, 4, 60, `${s.name} rack size`, "Rack units per rack. Empty: 42U.")}
-          ${optNum("Kept for switches (U)", s.id, "reservedU", s.reservedU, R.kept, 0, 20, `${s.name} units kept for switches and cabling`, "Units each rack keeps for the top-of-rack pair, an out-of-band management switch and patch panels. Empty: 4U.")}
           ${optNum("Power per rack (kW)", s.id, "powerKw", s.powerKw, "", 1, 100, `${s.name} power per rack`, "Optional. With it set, a rack takes no more hosts than its power allows, from each host type's power figure (Hardware). Real racks often stop at power and cooling before space.")}
           ${optNum("Hosts per rack", s.id, "hostsPerRack", s.hostsPerRack, "Auto", 1, 64, `${s.name} hosts per rack`, "Empty: Auto, what fits the rack's units (and power, when set). A number caps every rack at this site.")}
           ${fdSel}</div>
-          <p class="hint" style="margin:0">${R.free}U for servers${R.powerW ? `, ${R.powerW / 1000} kW` : ""}${fit.length ? `: ${esc(fit.join(", "))} per rack` : ""}${R.hosts ? ` (capped at ${R.hosts} hosts)` : ""}. ${LS ? `${LS.racks.length} rack${LS.racks.length === 1 ? "" : "s"} here.` : ""}</p>`}</div>`;
+          ${kitEditor(s)}
+          <p class="hint" style="margin:0">${R.free}U for servers${R.budgetW ? `, ${fmtKw(R.powerW)} kW` : ""}${fit.length ? `: ${esc(fit.join(", "))} per rack` : ""}${R.hosts ? ` (capped at ${R.hosts} hosts)` : ""}. ${LS ? `${LS.racks.length} rack${LS.racks.length === 1 ? "" : "s"} here.` : ""}</p>`}</div>`;
     }).join("");
     return frame("sites", "Sites and network", `<span class="hint">Data centers and their fabric${tip("Pick a site for each fleet, instance, domain and cluster in Fleet design: each uses its parent's unless set. A workload domain can be at another site than its management domain (within 100 ms round trip). Each site gets its own network fabric and racks in the drawing. VCF 9.1 describes Layer 2 campus fabrics, Layer 3 leaf/spine and fabrics that present VLANs across racks (BGP-EVPN); every host connects to two top-of-rack switches.")}</span>`,
       `<div class="row" style="gap:16px;flex-wrap:wrap">${checkIn("Dedicated NSX Edge racks", "network", "edgeRacks", N.edgeRacks, { title: "Clusters that run NSX Edges get racks of their own" })}${L.sites.some(x => x.topology === "l3") ? checkIn("One ToR ASN per rack", "plan", "asn.perRack", P.asn.perRack, { title: "With Layer 3 at the leaf, each rack's top-of-rack pair gets its own AS number, counting up from the site's first ToR ASN" }) : ""}</div>
@@ -49,6 +51,25 @@ export const sites: Card = {
         <span class="hint">${hs.length > 1 ? "Pick each fleet's site (and override it lower down) in Fleet design." : "One site: everything is there. Add a site to place fleets, domains or clusters elsewhere."}</span></div>`);
   },
 };
+
+const fmtKw = (w: number) => (Math.round(w / 100) / 10).toLocaleString("en-US");
+/** A site's rack kit: what each rack holds besides servers (components/catalog.ts), one line per component, with its units and power
+ *  from the catalogue unless typed. */
+function kitEditor(s: SiteD) {
+  const kit = kitOf(s), R = rackOf(s), own = !!s.kit;
+  const opts = (cur: string) => Object.values(COMPONENTS).map(c => `<option value="${c.kind}"${c.kind === cur ? " selected" : ""}>${esc(c.name)}</option>`).join("");
+  const rows = kit.map((k, i) => { const c = COMPONENTS[k.kind] || COMPONENTS.other, key = `kit.${i}`;
+    return `<tr data-row="kit:${esc(s.id)}:${i}"><td><select data-id="${esc(s.id)}" data-key="${key}.kind" aria-label="${esc(s.name)} rack component ${i + 1}">${opts(k.kind)}</select></td>
+      <td><input type="number" data-id="${esc(s.id)}" data-key="${key}.count" data-t="int" value="${k.count}" min="0" max="20" step="1" aria-label="${esc(c.name)} per rack"></td>
+      <td><input type="number" data-id="${esc(s.id)}" data-key="${key}.u" data-t="str" value="${k.u ?? ""}" placeholder="${c.u}" min="0" max="10" step="1" aria-label="${esc(c.name)} height (U)"${k.u !== undefined ? ' class="ovr"' : ""}></td>
+      <td><input type="number" data-id="${esc(s.id)}" data-key="${key}.watts" data-t="str" value="${k.watts ?? ""}" placeholder="${c.watts ?? "?"}" min="0" max="20000" step="10" aria-label="${esc(c.name)} power (W)"${k.watts !== undefined ? ' class="ovr"' : ""}></td>
+      <td>${button("Remove", { "data-op": JSON.stringify({ op: "update", id: s.id, values: { kit: { remove: i } } }), title: `Take the ${c.name.toLowerCase()} out of the kit` }, "link")}</td></tr>`; }).join("");
+  return `<h3 class="sub" style="margin:4px 0 0">Rack kit${tip(`What every rack at this site holds besides its servers. Their units come off the rack before servers are placed, and their power off the rack's power budget. U and W empty: the catalogue's figures (${KIT_SOURCE})`)}</h3>
+    <table class="tbl kit"><thead><tr><th>Component</th><th>Per rack</th><th>U</th><th>W</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center"><select data-id="${esc(s.id)}" data-key="kit.add" aria-label="${esc(s.name)}: add a rack component" style="width:auto"><option value="" selected disabled>+ Add a component</option>${opts("")}</select>
+      ${own ? button("Default kit", { "data-op": JSON.stringify({ op: "update", id: s.id, values: { kit: { reset: true } } }), title: "Back to a ToR pair, a management switch and a patch panel" }, "link") : ""}
+      <span class="hint">Each rack keeps ${R.kept}U${R.kitW ? ` and ${R.kitW.toLocaleString("en-US")} W` : ""}${R.kitUnknown ? " (a component has no power figure)" : ""}.</span></div>`;
+}
 
 /** an optional number: empty clears it (the placeholder shows what applies then) */
 function optNum(label: string, id: string, key: string, val: number | undefined, ph: number | string, min: number, max: number, aria: string, t: string) {
