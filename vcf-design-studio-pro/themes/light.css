@@ -11,6 +11,8 @@
   --bg: #f4f6f8; --panel: #ffffff; --ink: #1b2a32; --muted: #5b6b77; --line: #d7dde2;
   --accent: #0072a3; --accent-soft: #e6f1f7; --wld: #0f8b8d; --stor: #8a6100;
   --seg-mg: #c25400; --seg-pol: #7b8594; --tier: #6f42c1; --seg-ov: #4b5563; --seg-ac: #0f766e;
+  /* workload domains in the diagrams, in design order (management domains use --accent) */
+  --dom1: #096b6d; --dom2: #b02a7a; --dom3: #256b25; --dom4: #7a5230; --dom5: #4f5d75; --dom6: #5f6b0f;
   --good: #3c8500; --warn: #b45309; --crit: #c21d00;
   --good-soft: #eef7e6; --warn-soft: #fef3e2; --crit-soft: #fdebe7; --orange: #ff9900; --orange-soft: #fff4e0;
 }

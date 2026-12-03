@@ -16,6 +16,9 @@ import { kitLines } from "../../components/catalog.js";
 import { FACES, serverFace } from "../../components/faces.js";
 
 const FONT = `"Clarity City", "Segoe UI", Arial, sans-serif`;
+/** workload domain colours: the theme's tokens on the page, the light theme's values in downloads */
+export const DOM_PAGE = ["var(--dom1)", "var(--dom2)", "var(--dom3)", "var(--dom4)", "var(--dom5)", "var(--dom6)"];
+export const DOM_PRINT = ["#096b6d", "#b02a7a", "#256b25", "#7a5230", "#4f5d75", "#5f6b0f"];
 const UH = 11, RW = 210, GAP = 30, PER = 8, PAD = 20, LH = 9, HEAD = 30, X0 = PAD + 26;
 
 export const physical          = {
@@ -37,6 +40,10 @@ function draw({ d, r }      , c         )         {
   const ln = (x1        , y1        , x2        , y2        , col = C.net, sw = 1.2, dash = "") => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${sw}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
   const hostsOn = c.on("hosts"), netOn = c.on("network"), fleets = L.fleetNames.length > 1;
   const byName = new Map(r.clusters.map(x => [x.name, x]));
+  // each domain's colour: management domains the accent blue, workload domains from the theme's list (--dom1 …) in design order
+  const domColour = new Map                (); let wi = 0;
+  for (const x of r.clusters) if (!domColour.has(x.domId)) domColour.set(x.domId, x.kind === "mgmt" ? C.mgmt : (c.print ? DOM_PRINT : DOM_PAGE)[wi++ % DOM_PAGE.length]);
+  const domCol = (id        ) => domColour.get(id) || C.wld;
   // each cluster's hosts in order (names and addresses from the IP plan), handed out rack by rack in the layout's order
   const esx = new Map                    ();
   for (const a of P.addrs) if (a.comp === "esx" && a.owner) { const l = esx.get(a.owner) || []; l.push(a); esx.set(a.owner, l); }
@@ -85,7 +92,7 @@ function draw({ d, r }      , c         )         {
         // vertical PDUs down both sides
         if (pdus) for (let p = 0; p < Math.min(pdus, 2); p++) out.push(FACES.pdu({ x: p ? x + RW - 9 : x + 3, y: by + 2, w: 5, h: bodyH - 4, label: "PDU", detail: false, C, font: FONT }));
         // rack units: numbered down the left when zoomed in
-        if (hostsOn && deep) for (let u = 0; u < S.rack.u; u++) out.push(T(x + 10.5, by + u * UH + 7.8, String(S.rack.u - u), { size: 4.6, fill: C.muted, anchor: "end" }));
+        if (hostsOn && deep) for (let u = 0; u < S.rack.u; u++) out.push(T(x + 8, by + u * UH + 7.8, String(S.rack.u - u), { size: 4.6, fill: C.muted, anchor: "end" }));
         let uy = by;
         // the rack kit, from the top: each component at its height
         for (const it of kit) { if (!it.u) continue;
@@ -95,16 +102,28 @@ function draw({ d, r }      , c         )         {
             out.push(`<g><title>${esc(`${it.name}${it.ports ? `: ${it.ports}` : ""}${it.watts !== null ? ` · ${it.watts} W` : ""}`)}</title>${face({ x: ix, y: uy + 0.5, w: iw, h: it.u * UH - 1, label: lab, detail: hostsOn && deep, C, font: FONT })}</g>`);
             uy += it.u * UH;
           } }
-        // the servers, cluster by cluster
-        for (const g of k.segs) {
-          const cl = byName.get(g.cluster), col = g.kind === "mgmt" ? C.mgmt : C.wld, hs = cl ? nextHost(cl.id, g.hosts) : [];
-          out.push(`<g data-jump="fleet" data-el="cl:${esc(cl?.id || "")}">`);
-          for (let h = 0; h < g.hosts; h++) {
-            const a = hs[h], hh = g.u * UH - 1;
-            if (deep || h === 0) out.push(serverFace({ x: ix, y: uy + 0.5, w: iw, h: hh, label: `${g.cluster}${g.edge ? " · Edge" : ""}${g.fd && !k.fd ? ` · FD ${g.fd}` : ""}`, detail: hostsOn && deep, C, font: FONT, fill: g.edge ? C.edge : col, first: h === 0,
-              name: a?.fqdn ? a.fqdn.split(".")[0] : `${g.cluster}-h${String(h + 1).padStart(2, "0")}`, ip: a?.ip || "", sub: netOn ? `${cl?.hostType || ""} · ${g.nics} × ${g.gbps} GbE to ToR A and B${g.stor ? ` · ${g.stor}` : ""} · BMC to mgmt switch` : cl?.hostType || "" }));
-            else out.push(`<rect x="${ix}" y="${uy + 0.5}" width="${iw}" height="${hh}" rx="1.5" fill="${col}" fill-opacity=".13" stroke="${col}" stroke-width=".8"/>`);
-            uy += g.u * UH;
+        // the servers: each cluster one outlined block in its domain's colour (a stripe down its left edge, its domain and cluster on
+        // top); a domain with more than one cluster in the rack gets a dotted outline round them
+        const pos = k.segs.map(g => { const y0 = uy; uy += g.hosts * g.u * UH; return { g, y0, y1: uy, cl: byName.get(g.cluster) }; });
+        for (let a = 0; a < pos.length;) { const dId = pos[a].cl?.domId; let b = a; while (b + 1 < pos.length && pos[b + 1].cl?.domId === dId) b++;
+          if (b > a) out.push(R(ix - 3, pos[a].y0 - 1, iw + 6, pos[b].y1 - pos[a].y0 + 2, { fill: "none", stroke: domCol(dId || ""), dash: "4 2.5", rx: 3, sw: 1.1 }));
+          a = b + 1; }
+        for (const { g, y0, y1, cl } of pos) {
+          const col = domCol(cl?.domId || ""), hs = cl ? nextHost(cl.id, g.hosts) : [], bh = y1 - y0 - 2, near = hostsOn && deep;
+          const short = (cl?.name || g.cluster).split("-").pop() || "", tag = `${cl?.domain || ""} · ${short}`;
+          out.push(`<g data-jump="fleet" data-el="cl:${esc(cl?.id || "")}">`,
+            R(ix, y0 + 1, iw, bh, { fill: col, fo: 0.1, stroke: g.edge ? C.edge : col, sw: g.edge ? 1.8 : 1.4, rx: 2.5 }), `<rect x="${ix}" y="${y0 + 1}" width="4" height="${bh}" rx="1.5" fill="${col}"/>`);
+          if (deep) for (let h = 0; h < g.hosts; h++) {
+            const a = hs[h], hy = y0 + h * g.u * UH, hh = g.u * UH - 1;
+            if (h) out.push(`<line x1="${ix + 4}" y1="${hy + 0.5}" x2="${ix + iw}" y2="${hy + 0.5}" stroke="${col}" stroke-opacity=".45" stroke-width=".6"/>`);
+            if (near) out.push(serverFace({ x: ix + 6, y: hy + 1.5, w: iw - 8, h: hh - 2, label: "", detail: true, C, font: FONT, fill: col, first: false,
+              name: a?.fqdn ? a.fqdn.split(".")[0] : `${g.cluster}-h${String(h + 1).padStart(2, "0")}`, ip: a?.ip || "",
+              sub: `${tag}${g.edge ? " · Edge" : ""} · ${netOn ? `${cl?.hostType || ""} · ${g.nics} × ${g.gbps} GbE to ToR A and B${g.stor ? ` · ${g.stor}` : ""} · BMC to mgmt switch` : cl?.hostType || ""}` }));
+          }
+          if (!near) {
+            out.push(T(ix + 8, y0 + 10, tag, { size: 7.5, w: 600, fill: col }), T(ix + iw - 4, y0 + 10, g.cluster, { size: 6, fill: C.muted, anchor: "end" }));
+            if (g.edge) { const ex = ix + 8 + tag.length * 4.1 + 5; out.push(R(ex, y0 + 3.5, 22, 8.5, { fill: C.edge, fo: 0.15, stroke: C.edge, rx: 2, sw: 0.8 }), T(ex + 11, y0 + 10, "Edge", { size: 6, w: 600, fill: C.edge, anchor: "middle" })); }
+            if (g.fd && !k.fd) out.push(T(ix + iw - 4, y0 + 19, `FD ${g.fd}`, { size: 6, fill: C.muted, anchor: "end" }));
           }
           out.push("</g>");
         }
@@ -132,8 +151,10 @@ function draw({ d, r }      , c         )         {
   }
   if (!L.sites.length) { W = 900; out.push(T(W / 2, y + 30, "No hosts yet: add a fleet in Fleet design.", { anchor: "middle", fill: C.muted })); y += 60; }
   // legend
-  const leg                     = [["Management domain", C.mgmt], ["Workload domain", C.wld], ["NSX Edge cluster", C.edge], ["Switches", C.net], ["External storage", C.stor]];
-  leg.forEach(([n, col], i) => out.push(R(PAD + i * 150, y, 11, 11, { fill: col, fo: 0.25, stroke: col, rx: 2 }), T(PAD + 17 + i * 150, y + 9, n, { size: 9.5, fill: C.muted })));
+  // each domain in its colour (named in full when the design has several fleets or instances), then the rest
+  const doms = [...new Map(r.clusters.map(x => [x.domId, x])).values()].map(x => [r.fleets.length > 1 || r.fleets.some(f => f.instances > 1) ? `${L.fleetNames[x.fleet] && r.fleets.length > 1 ? L.fleetNames[x.fleet] + " · " : ""}${x.domain}` : x.domain, domCol(x.domId)]                    );
+  const leg                     = [...doms, ["NSX Edge cluster (outline)", C.edge], ["Switches", C.net], ["External storage", C.stor]];
+  let lx = PAD; for (const [n, col] of leg) { const w = Math.max(120, n.length * 6 + 30); if (lx + w > W - PAD) { lx = PAD; y += 18; } out.push(R(lx, y, 11, 11, { fill: col, fo: 0.25, stroke: col, rx: 2 }), T(lx + 17, y + 9, n, { size: 9.5, fill: C.muted })); lx += w; }
   const H = y + 24;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Physical design: ${L.racks} racks"><rect width="${W}" height="${H}" fill="${C.panel}"/>${T(PAD, 24, "Physical design", { size: 15, w: 600 })}${T(W - PAD, 24, `${nf(L.racks)} racks · ${nf(r.hosts)} hosts`, { anchor: "end", size: 11, fill: C.muted })}${out.join("")}</svg>`;
 }
