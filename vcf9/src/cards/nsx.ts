@@ -3,7 +3,7 @@
 // (vcf9/src/nsx.ts). Edge clusters are marked in the Fleet design card.
 import type { Card } from "../ui.ts";
 import { frame, textIn, selectIn, numIn, esc, tip } from "../ui.ts";
-import { domName, clName, fleetName, newPlan } from "../design.ts";
+import { domName, clName, newPlan, domLabel } from "../design.ts";
 import { edgeOf, connOf, nsxMgrOf, EDGE_SIZES } from "../nsx.ts";
 import { layout } from "../network.ts";
 import { plan } from "../ipplan.ts";
@@ -14,7 +14,7 @@ export const nsx: Card = {
     const d = v.d, P = { ...newPlan(), ...d.plan }, many = d.fleets.length > 1, doms: string[] = [], edges: string[] = [];
     const bgp = new Map(P.skip ? [] : plan(d, v.r, layout(d, v.r)).bgp.map(b => [b.clusterId, b]));
     d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => {
-      const C = connOf(f, dm), M = nsxMgrOf(f, dm), nm = `${many ? fleetName(f, fi) + " · " : ""}${domName(f, ii, dm)}`, dn = (x: typeof dm) => domName(f, ii, x);
+      const C = connOf(f, dm), M = nsxMgrOf(f, dm), nm = domLabel(d, f, ii, dm), dn = (x: typeof dm) => domName(f, ii, x);
       const auto = C.hasEdge ? "Auto: its own Edges" : C.via ? `Auto: ${dn(C.via)}'s Edges` : "Auto: none yet";
       const cur = C.connAuto ? "" : dm.nsxCfg!.conn!;
       const connOpts: [string, string][] = [["", auto], ["centralized", "Its own Edge cluster"], ...C.peers.map(p => [`via:${p.id}`, `${dn(p)}'s Edges`] as [string, string]),

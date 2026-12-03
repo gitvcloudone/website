@@ -7,7 +7,7 @@ import designer from "../../engine/knowledge/designer.json" with { type: "json" 
                                                                    
                                                              
                                           
-import { fleetName, instName, domName, arrayName, clName, siteTorAsn } from "./design.js";
+import { fleetName, instName, domName, arrayName, clName, siteTorAsn, domLabel } from "./design.js";
 import { connOf, edgeOf, connLabel, haLabel, EDGE_SIZES, nsxMgrOf } from "./nsx.js";
 import { INSTALLER_SOURCE } from "./installer.js";
                                           
@@ -147,7 +147,7 @@ function identitySection(d        )          {
 function nsxTables(d        ) {
   const doms                        = [], edges                        = [], many = d.fleets.length > 1;
   d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => {
-    const C = connOf(f, dm), M = nsxMgrOf(f, dm), nm = `${many ? fleetName(f, fi) + " · " : ""}${domName(f, ii, dm)}`, dn = (x           ) => domName(f, ii, x);
+    const C = connOf(f, dm), M = nsxMgrOf(f, dm), nm = domLabel(d, f, ii, dm), dn = (x           ) => domName(f, ii, x); void many;
     const mgr = dm.kind === "mgmt" ? "Its own" : M.mode === "own" ? "Its own" : `${dn(M.root)}'s`;
     const conn = C.conn === "centralized" ? (C.via ? `Centralized (${dn(C.via)}'s Edges)` : "Centralized (its own Edges)") : connLabel(C.conn);
     doms.push([nm, mgr, conn, C.conn === "centralized" ? haLabel(C.tgwHa) : C.conn ? "Distributed" : "", C.ext, C.priv]);

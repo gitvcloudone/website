@@ -195,6 +195,9 @@ export function domPrefix(f        , ii        , dom         ) { return dom.kind
 /** the name a domain has when it isn't renamed */
 export const domDefault = (f        , ii        , dom         ) => dom.kind === "mgmt" ? (ii === 0 ? "Management" : `Instance ${ii + 1} management`) : `WLD-${String(wldNo(f, dom)).padStart(2, "0")}`;
 export const domName = (f        , ii        , dom         ) => (dom.name || "").trim() || domDefault(f, ii, dom);
+/** a domain named in full wherever it could be mistaken: the fleet when the design has several, the instance when its fleet has several */
+export const domLabel = (d        , f        , ii        , dom         ) =>
+  `${d.fleets.length > 1 ? fleetName(f, d.fleets.indexOf(f)) + " · " : ""}${f.instances.length > 1 ? instName(f.instances[ii], ii) + " · " : ""}${domName(f, ii, dom)}`;
 export const clName = (f        , fi        , ii        , dom         , ci        ) => `f${fi + 1}-${domPrefix(f, ii, dom)}-cl${String(ci + 1).padStart(2, "0")}`;
 
 export const hostTypeOf = (d        , cl          ) => d.hostTypes.find(h => h.id === cl.hostType) || d.hostTypes.find(h => h.id === d.defaultHost) || d.hostTypes[0];

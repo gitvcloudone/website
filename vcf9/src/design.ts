@@ -194,6 +194,9 @@ export function domPrefix(f: FleetD, ii: number, dom: DomainD) { return dom.kind
 /** the name a domain has when it isn't renamed */
 export const domDefault = (f: FleetD, ii: number, dom: DomainD) => dom.kind === "mgmt" ? (ii === 0 ? "Management" : `Instance ${ii + 1} management`) : `WLD-${String(wldNo(f, dom)).padStart(2, "0")}`;
 export const domName = (f: FleetD, ii: number, dom: DomainD) => (dom.name || "").trim() || domDefault(f, ii, dom);
+/** a domain named in full wherever it could be mistaken: the fleet when the design has several, the instance when its fleet has several */
+export const domLabel = (d: Design, f: FleetD, ii: number, dom: DomainD) =>
+  `${d.fleets.length > 1 ? fleetName(f, d.fleets.indexOf(f)) + " · " : ""}${f.instances.length > 1 ? instName(f.instances[ii], ii) + " · " : ""}${domName(f, ii, dom)}`;
 export const clName = (f: FleetD, fi: number, ii: number, dom: DomainD, ci: number) => `f${fi + 1}-${domPrefix(f, ii, dom)}-cl${String(ci + 1).padStart(2, "0")}`;
 
 export const hostTypeOf = (d: Design, cl: ClusterD) => d.hostTypes.find(h => h.id === cl.hostType) || d.hostTypes.find(h => h.id === d.defaultHost) || d.hostTypes[0];

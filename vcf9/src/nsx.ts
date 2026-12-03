@@ -5,7 +5,7 @@
 import { NSX } from "../../engine/src/knowledge.ts";
 import type { Warning } from "../../engine/src/types.ts";
 import type { Design, FleetD, DomainD, ClusterD } from "./design.ts";
-import { fleetName, domName, clName } from "./design.ts";
+import { domName, clName, domLabel } from "./design.ts";
 import { parseCidr } from "./ipv4.ts";
 
 export type EdgeSize = "medium" | "large" | "xlarge";
@@ -56,7 +56,7 @@ export const haLabel = (x: string) => x === "as" ? "Active/standby" : "Active/ac
 export function nsxChecks(d: Design): Warning[] {
   const w: Warning[] = [];
   d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => {
-    const nm = `${d.fleets.length > 1 ? fleetName(f, fi) + " · " : ""}${domName(f, ii, dm)}`, C = connOf(f, dm);
+    const nm = domLabel(d, f, ii, dm), C = connOf(f, dm); void fi;
     if (C.bad) w.push({ lvl: "crit", t: `${nm}: the Edges it was set to use are no longer on its NSX Manager. Choose its connectivity again.` });
     else if (C.conn === "centralized" && !C.hasEdge && !C.via) w.push({ lvl: "crit", t: `${nm}: centralized connectivity needs an NSX Edge cluster: mark one of its clusters as an Edge cluster, use the Edges of a domain on its NSX Manager, or choose distributed (VCF-WLDCON-CTGW-REQD-CFG-002).` });
     if (dm.kind === "wld" && !C.conn) w.push({ lvl: "warn", t: `${nm}: no north/south path: add an Edge cluster, share an NSX Manager with a domain that has one, or choose distributed connectivity in the NSX card.` });

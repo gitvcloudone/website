@@ -6,7 +6,7 @@ import designer from "../../engine/knowledge/designer.json" with { type: "json" 
 import type { Hld, Block, Section } from "../../studio/src/hld.ts";
 import type { Sheet } from "../../studio/src/export/xlsx.ts";
 import type { Design } from "./design.ts";
-import { fleetName, instName, domName, arrayName, clName, siteTorAsn } from "./design.ts";
+import { fleetName, instName, domName, arrayName, clName, siteTorAsn, domLabel } from "./design.ts";
 import { connOf, edgeOf, connLabel, haLabel, EDGE_SIZES, nsxMgrOf } from "./nsx.ts";
 import { INSTALLER_SOURCE } from "./installer.ts";
 import type { Result } from "./engine.ts";
@@ -146,7 +146,7 @@ function identitySection(d: Design): Section {
 function nsxTables(d: Design) {
   const doms: (string | number)[][] = [], edges: (string | number)[][] = [], many = d.fleets.length > 1;
   d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => {
-    const C = connOf(f, dm), M = nsxMgrOf(f, dm), nm = `${many ? fleetName(f, fi) + " · " : ""}${domName(f, ii, dm)}`, dn = (x: typeof dm) => domName(f, ii, x);
+    const C = connOf(f, dm), M = nsxMgrOf(f, dm), nm = domLabel(d, f, ii, dm), dn = (x: typeof dm) => domName(f, ii, x); void many;
     const mgr = dm.kind === "mgmt" ? "Its own" : M.mode === "own" ? "Its own" : `${dn(M.root)}'s`;
     const conn = C.conn === "centralized" ? (C.via ? `Centralized (${dn(C.via)}'s Edges)` : "Centralized (its own Edges)") : connLabel(C.conn);
     doms.push([nm, mgr, conn, C.conn === "centralized" ? haLabel(C.tgwHa) : C.conn ? "Distributed" : "", C.ext, C.priv]);

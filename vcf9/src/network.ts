@@ -5,7 +5,7 @@
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
 import type { Warning } from "../../engine/src/types.ts";
 import type { Design, Topology } from "./design.ts";
-import { walk, siteAt, site2At, hostSites, domName, fleetName, instName, fleetColor, rackOf, hostU } from "./design.ts";
+import { walk, siteAt, site2At, hostSites, domName, fleetName, instName, fleetColor, rackOf, hostU, domLabel } from "./design.ts";
 import { fdSites, spreads } from "./racks.ts";
 import type { Result } from "./engine.ts";
 
@@ -175,8 +175,8 @@ export function layout(d: Design, r: Result): NetLayout {
     const m = siteAt(d, f, inst, inst.domains[0]);
     for (const dm of inst.domains) {
       const ss = new Set(dm.clusters.map(c => at.get(c.id)!.s1));
-      if (dm.kind === "wld" && [...ss].some(x => x !== m)) w.push({ lvl: "info", t: `${fleetName(f, d.fleets.indexOf(f))} · ${domName(f, ii, dm)} is at another site than its management domain: keep them within ${PHYS.latencyMs.workloadDomain} ms round trip (its vCenter and NSX Manager run in the management domain at ${sname(m)}) (${src}). If ${sname(m)} is down, its workloads keep running but can't be managed; where that matters, put a VCF instance at ${[...ss].filter(x => x !== m).map(sname).join(" and ")} or stretch the management cluster.` });
-      else if (ss.size > 1) w.push({ lvl: "info", t: `${domName(f, ii, dm)} has clusters at more than one site: keep them within ${PHYS.latencyMs.workloadDomain} ms round trip (${src}).` });
+      if (dm.kind === "wld" && [...ss].some(x => x !== m)) w.push({ lvl: "info", t: `${d.fleets.length > 1 || f.instances.length > 1 ? domLabel(d, f, ii, dm) : `${fleetName(f, d.fleets.indexOf(f))} · ${domName(f, ii, dm)}`} is at another site than its management domain: keep them within ${PHYS.latencyMs.workloadDomain} ms round trip (its vCenter and NSX Manager run in the management domain at ${sname(m)}) (${src}). If ${sname(m)} is down, its workloads keep running but can't be managed; where that matters, put a VCF instance at ${[...ss].filter(x => x !== m).map(sname).join(" and ")} or stretch the management cluster.` });
+      else if (ss.size > 1) w.push({ lvl: "info", t: `${domLabel(d, f, ii, dm)} has clusters at more than one site: keep them within ${PHYS.latencyMs.workloadDomain} ms round trip (${src}).` });
     }
   });
   w.push({ lvl: "info", t: `Switch ports: each host connects to two top-of-rack switches at its NIC speed, with independent uplinks (no LACP by default). Host and Edge TEP ports need an MTU of at least ${PHYS.mtu.hostTep}; ${PHYS.mtu.recommended} is recommended (${src}).` });

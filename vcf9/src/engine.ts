@@ -136,7 +136,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
     const topo: Topology = { instances: f.instances.map((inst, ii) => {
       const mkDom = (dom: DomainD): Domain => {
         const hosts = dom.clusters.reduce((a, c) => a + c.hosts, 0), vms = (prev && prev.vms[dom.id]) || 0;
-        return { id: dom.id, name: `${fname} · ${domName(f, ii, dom)}`, kind: dom.kind, vcSize: vcSizeFor(hosts, vms),
+        return { id: dom.id, name: `${fname} · ${f.instances.length > 1 ? instName(inst, ii) + " · " : ""}${domName(f, ii, dom)}`, kind: dom.kind, vcSize: vcSizeFor(hosts, vms),
           // NSX Manager: its own (sized for it and the domains that join it), joined to another's, or the management domain's
           nsx: (() => { const M = nsxMgrOf(f, dom); return dom.kind === "mgmt" || M.mode === "mgmt" ? "shared" : M.mode === "own" ? "dedicated" : `join:${M.root.id}`; })(),
           nsxSize: (dom.kind === "wld" && nsxMgrOf(f, dom).mode === "own" ? inst.domains.filter(x => x === dom || (x.kind === "wld" && nsxMgrOf(f, x).root === dom)).reduce((a, x) => a + x.clusters.reduce((b, c) => b + c.hosts, 0), 0) : hosts) > 128 ? "large" : "medium", nsxNodes: 3,
@@ -181,7 +181,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
       const items = c.items.map(i => ({ name: i.name, vcpu: i.vcpu, ram: i.ram, disk: i.disk }));
       const hw = c.c.hw;
       clusters.push({
-        id: c.c.id, name: c.c.name, fleet: fi, inst: m.ii, domId: m.dom.id, domain: domName(f, m.ii, m.dom), kind: m.dom.kind, mgmtCl: !!mg,
+        id: c.c.id, name: c.c.name, fleet: fi, inst: m.ii, domId: m.dom.id, domain: `${f.instances.length > 1 ? instName(f.instances[m.ii], m.ii) + " · " : ""}${domName(f, m.ii, m.dom)}`, kind: m.dom.kind, mgmtCl: !!mg,
         hosts: T, need: c.need, floor: c.floor, short: c.short, hostType: hw.name, hostTypeId: hw.id,
         storage: storLabel(d, c.c), vsan: vs, principal: vs ? c.c.storage : c.c.array || "", stretched: c.c.topo === "stretched", fd: c.c.fd || 0, arch: vs ? c.c.storage as "esa" : "",
         protection: c.pol ? c.pol.label.replace(/ \(auto\)$/, "") + (c.c.policy === "auto" && !c.c.fd ? " (Auto)" : "") : "Array protection",
