@@ -59,7 +59,7 @@ export const vcSizeFor = (hosts        , vms        ) => Object.entries(VCENTER)
                                                                
                                          
                                                                                                      
-                                                                                                                        
+                                                                                                                                                                                                
                                                                                                                                       
                                                                                                                                    
                                                                                                                              
@@ -209,7 +209,7 @@ export function evaluate(d        , prev       )         {
       const all = fit(c.c, loadX, one0, sc, mg, T), vms = isFinite(all) ? all : 0;
       const fin = Object.entries(by).filter(([, x]) => isFinite(x)).sort((a, b) => a[1] - b[1]);
       const limiter                        = c.short ? "Not enough hosts" : vms === 0 ? "Management" : (fin.length ? ({ cpu: "CPU", ram: "RAM", stor: "Storage" }         )[fin[0][0]         ] : "CPU");
-      const items = c.items.map(i => ({ name: i.name, vcpu: i.vcpu, ram: i.ram, disk: i.disk }));
+      const items = c.items.map(i => ({ name: i.name, vcpu: i.vcpu, ram: i.ram, disk: i.disk, cat: i.cat }));
       // a stretched cluster with a site down: the other site's hosts carry everything (VCF sizes each site for the full load)
       let failover                        ;
       if (c.c.topo === "stretched") {

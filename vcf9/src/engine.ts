@@ -58,7 +58,7 @@ export interface ClusterOut {
   /** external datastores: each one's storage system and TiB */
   ext?: { array: string; tib: number }[];
   cores: number; licCores: number; ramGiB: number; rawTiB: number; usableTiB: number; extTiB: number;
-  mgmt: { vcpu: number; ram: number; stor: number; items: { name: string; vcpu: number; ram: number; disk: number }[] };
+  mgmt: { vcpu: number; ram: number; stor: number; /** cat: "mgmt", "edge" or "addon" (what put it there) */ items: { name: string; vcpu: number; ram: number; disk: number; cat?: string }[] };
   vms: number; by: { cpu: number; ram: number; stor: number }; limiter: "CPU" | "RAM" | "Storage" | "Management" | "Not enough hosts";
   /** a stretched cluster with one site down: the hosts at each site, the hosts that carry the whole cluster's load (management and
    *  the VMs that fit), the spare left, and whether that leaves a spare ("ok"), none ("tight") or too few hosts ("short") */
@@ -208,7 +208,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
       const all = fit(c.c, loadX, one0, sc, mg, T), vms = isFinite(all) ? all : 0;
       const fin = Object.entries(by).filter(([, x]) => isFinite(x)).sort((a, b) => a[1] - b[1]);
       const limiter: ClusterOut["limiter"] = c.short ? "Not enough hosts" : vms === 0 ? "Management" : (fin.length ? ({ cpu: "CPU", ram: "RAM", stor: "Storage" } as const)[fin[0][0] as "cpu"] : "CPU");
-      const items = c.items.map(i => ({ name: i.name, vcpu: i.vcpu, ram: i.ram, disk: i.disk }));
+      const items = c.items.map(i => ({ name: i.name, vcpu: i.vcpu, ram: i.ram, disk: i.disk, cat: i.cat }));
       // a stretched cluster with a site down: the other site's hosts carry everything (VCF sizes each site for the full load)
       let failover: ClusterOut["failover"];
       if (c.c.topo === "stretched") {
