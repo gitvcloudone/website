@@ -152,7 +152,7 @@ function layersNote(t: Tab, z: number) {
   if (!layersEl || !t.diagram || t.diagram.layers.length < 2) { if (layersEl) layersEl.hidden = true; return; }
   const on = layerOn(t, z), next = t.diagram.layers.find(l => !on(l.id));
   layersEl.hidden = false;
-  layersEl.innerHTML = `${icon("layers")}${t.diagram.layers.map(l => `<span class="${on(l.id) ? "on" : ""}" title="${esc(l.hint)}${l.minZoom ? ` (from ${Math.round(l.minZoom * 100)}%)` : ""}">${esc(l.name)}</span>`).join(" · ")}${next ? `<span>Zoom to ${Math.round(next.minZoom * 100)}% for ${esc(next.name.toLowerCase())}</span>` : ""}`;
+  layersEl.innerHTML = `${icon("layers")}${t.diagram.layers.map(l => `<span class="${on(l.id) ? "on" : ""}" title="${esc(l.hint)}${l.minZoom ? ` (from ${Math.round(l.minZoom * 100)}%)` : ""}">${esc(l.name)}</span>`).join(" · ")}${next ? `<span>Zoom to ${Math.round(next.minZoom * 100)}% for ${esc(/^[A-Z][a-z]/.test(next.name) ? next.name[0].toLowerCase() + next.name.slice(1) : next.name)}</span>` : ""}`;
 }
 let shownTab = "", drawnFor: Result | null = null;
 function renderView(force = false) {
@@ -190,15 +190,24 @@ function jump(el: Element) {
   const sec0 = (el as HTMLElement).dataset.jump || "fleet";
   // a component: its rows in the IP and DNS plan (Addresses), the first one brought into view and lit
   if (sec0 === "ip") {
+    // data-gt: which of the plan's lists (addresses by default; networks, BGP); data-addr: the rows to show (none: the whole list)
     let keys: string[] = []; try { keys = JSON.parse((el as HTMLElement).dataset.addr || "[]"); } catch { keys = []; }
-    if (!keys.length) return;
-    Object.assign(grid, { tab: "addrs" as GridTab, site: "", kind: "", q: "", only: { keys, label: (el as HTMLElement).dataset.label || "the component" } });
+    const gt = ((el as HTMLElement).dataset.gt || "addrs") as GridTab;
+    Object.assign(grid, { tab: gt, site: "", kind: "", q: "", only: keys.length ? { keys, label: (el as HTMLElement).dataset.label || "the component" } : null });
     ui.tab = "ipplan"; keepUi(); renderTabs(); renderView(true);
     requestAnimationFrame(() => { const row = [...document.querySelectorAll<HTMLElement>(".pgrid tr[data-row]")].find(tr => keys.includes(tr.dataset.row || ""));
       if (row) { row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 1600); } });
     return;
   }
   const [kind, id] = ((el as HTMLElement).dataset.el || "").split(":"), sec = sec0;
+  // a storage system (in Storage) or a whole section (Identity and access): open it, and light the system
+  if (kind === "arr" || kind === "sec") {
+    if (!ui.form) { ui.form = true; keepUi(); renderNav(); afterResize(); }
+    section(sec);
+    const target = kind === "arr" ? document.querySelector<HTMLElement>(`[data-array="${id}"]`) : null;
+    if (target) { target.scrollIntoView({ block: "center", behavior: "smooth" }); target.classList.add("flash"); setTimeout(() => target.classList.remove("flash"), 1600); }
+    return;
+  }
   const w = walk(d).find(x => kind === "cl" ? x.cl.id === id : kind === "dom" ? x.dom.id === id : x.inst.id === id); if (!w) return;
   setFold(`inst:${w.inst.id}`, true); setFold(`dom:${w.dom.id}`, true); if (kind === "cl") setFold(`cl:${id}`, true);
   // opening the form pane narrows the canvas from the left: move the diagram back so what was clicked stays under the pointer

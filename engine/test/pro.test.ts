@@ -242,3 +242,29 @@ test("Pro Logical diagram: a component opens its own rows in the IP and DNS plan
   // the VMs box has no address: it isn't a link of its own, so a click opens its cluster
   assert.match(s, /<g><title>\d[\d,]* VMs/);
 });
+
+test("Pro Network, Storage and Identity diagrams: every network, storage system and sign-in component is drawn and opens its place", () => {
+  let d = big();
+  const A = (ops: Op[]) => { const a = apply(d, ops); assert.deepEqual(a.errors, []); d = a.design; return a; };
+  const wl = walk(d).find(x => x.dom.kind === "wld")!;
+  A([{ op: "update", id: wl.dom.id, values: { nsxCfg: { conn: "distributed" } } }, { op: "update", id: "identity", values: { idp: "entra" } }, { op: "add", kind: "role", starter: true }]);
+  const r = run(d), P = planOf(d, r, layoutOf(d, r)), links = (s: string) => [...s.matchAll(/data-jump="ip" data-gt="(\w+)" data-addr="([^"]*)"/g)].map(m => ({ gt: m[1], keys: JSON.parse(m[2].replace(/&quot;/g, '"')) as string[] }));
+  const netKeys = new Set(P.nets.map(n => n.key)), adrKeys = new Set(P.addrs.map(a => a.key).filter(Boolean));
+  const dg = (id: string) => DIAGRAMS.find(x => x.id === id)!;
+  // Network: the management networks, Edge uplinks, the distributed external VLAN, a Tier-0 per Edge cluster; each link a real row
+  const ns = draw(dg("network"), d, 0), nl = links(ns);
+  for (const l of nl) for (const k of l.keys) assert.ok(l.gt === "nets" ? netKeys.has(k) : adrKeys.has(k), `${l.gt} ${k}`);
+  for (const n of P.nets.filter(x => ["vmmgmt", "vcfmgmt", "up1", "up2", "dtgw", "witness"].includes(x.kind))) assert.ok(nl.some(l => l.keys.includes(n.key)), `network ${n.key} on the diagram`);
+  assert.ok(nl.filter(l => l.gt === "bgp").length >= P.bgp.length && P.bgp.length > 0, "each centralized domain's Tier-0 opens BGP");
+  assert.match(ns, /Distributed/); assert.match(ns, /External VLAN/);
+  for (const c of r.clusters) assert.ok(ns.includes(`data-el="cl:${c.id}"`), `host networking for ${c.name}`);
+  // Storage: every cluster and every storage system, the systems opening Storage
+  const ss = draw(dg("storage"), d, 0);
+  for (const c of r.clusters) assert.ok(ss.includes(`data-el="cl:${c.id}"`), c.name);
+  for (const a of d.arrays) assert.ok(ss.includes(`data-jump="storage" data-el="arr:${a.id}"`), a.name);
+  // Identity: each domain's vCenter opens its address; the provider and the roles open Identity and access
+  const is = draw(dg("identity"), d, 0), il = links(is);
+  for (const x of walk(d)) if (x.ci === 0) { const a = P.addrs.find(z => z.owner === x.dom.id && z.comp === "vcenter"); if (a?.key) assert.ok(il.some(l => l.keys.includes(a.key!)), `vCenter of ${x.dom.id}`); }
+  assert.match(is, /Microsoft Entra ID/); assert.match(is, /data-jump="identity" data-el="sec:identity"/); assert.match(is, />vcf-admins</);
+  assert.doesNotMatch(is, /password:/i, "never a password");
+});

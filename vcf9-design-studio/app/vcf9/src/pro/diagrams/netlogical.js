@@ -56,6 +56,9 @@ function draw({ d, r }      , c         )         {
   /** a router: a circle with its arrows (our own mark) */
   const router = (x        , y        , col        ) => `<circle cx="${x}" cy="${y}" r="13" fill="${C.panel}" stroke="${col}" stroke-width="1.6"/><path d="M ${x - 7} ${y} H ${x + 7} M ${x} ${y - 7} V ${y + 7} M ${x + 4} ${y - 3} L ${x + 7} ${y} L ${x + 4} ${y + 3} M ${x - 3} ${y - 4} L ${x} ${y - 7} L ${x + 3} ${y - 4}" fill="none" stroke="${col}" stroke-width="1.4"/>`;
   const net = new Map(P.nets.map(n => [n.key, n]));
+  /** a part of the drawing that opens rows of the IP and DNS plan: networks ("nets"), addresses ("addrs") or the BGP list */
+  const link = (gt                          , keys          , label        , inner        ) => `<g data-jump="ip" data-gt="${gt}" data-addr="${esc(JSON.stringify(keys))}" data-label="${esc(label)}"><title>${esc(`${label} · Click for it in the IP and DNS plan`)}</title>${inner}</g>`;
+  const nk = (...ns                         ) => ns.filter((n)               => !!n).map(n => n.key);
   const vlanOf = (n          ) => n ? `${n.vlan ? `VLAN ${n.vlan}` : "VLAN to plan"} · ${n.cidr || "subnet to plan"}` : "";
   const gwOf = (n          ) => n ? `gateway ${n.gw || "to plan"} · MTU ${nf(n.mtu)}` : "";
   const byCl = new Map(r.clusters.map(x => [x.id, x]));
@@ -69,12 +72,12 @@ function draw({ d, r }      , c         )         {
   const addrByNet = new Map                    (); for (const a of P.addrs) if (!a.pool || a.comp !== "pool") { const l = addrByNet.get(a.net) || []; l.push(a); addrByNet.set(a.net, l); }
   /** the boxes on a network: one per kind of component, with how many */
   const boxesOn = (key        ) => {
-    const m = new Map                                                                         ();
+    const m = new Map                                                                                         ();
     for (const a of addrByNet.get(key) || []) {
       if (a.comp === "pool" || a.comp === "esx") continue;
       const k = a.comp || "", [nm0, fm] = COMP[k] || [a.component.replace(/ for .*$/, ""), "infra"       ]; if (!nm0) continue;
       const sub = (k === "vcenter" || k === "nsxNode") && /for (.+)$/.test(a.component) ? a.component.match(/for (.+)$/) [1] : "", key = `${nm0}|${sub}`;
-      const g = m.get(key); if (g) g.n++; else m.set(key, { name: nm0, sub, fam: fm, n: 1, a });
+      const g = m.get(key); if (g) { g.n++; if (a.key) g.keys.push(a.key); } else m.set(key, { name: nm0, sub, fam: fm, n: 1, a, keys: a.key ? [a.key] : [] });
     }
     return [...m.values()];
   };
@@ -83,7 +86,7 @@ function draw({ d, r }      , c         )         {
     bs.forEach((b, i) => { const cx = x + (i % k) * (CHW + 8), cy = yy + Math.floor(i / k) * (CHH + 18), f = fam(b.fam);
       if (i < k) s.push(ln(cx + CHW / 2, lineY, cx + CHW / 2, cy, col, 1.1));
       else s.push(ln(cx + CHW / 2, cy - 18, cx + CHW / 2, cy, col, 1.1));
-      s.push(`<g><title>${esc(`${b.name}${b.n > 1 ? ` ×${b.n}` : ""}${b.sub ? ` · ${b.sub}` : ""}`)}</title>`, R(cx, cy, CHW, CHH, { fill: f, fo: 0.08, stroke: f, rx: 3 }), T(cx + CHW / 2, cy + 14, cut(b.name + (b.n > 1 ? ` ×${b.n}` : ""), 25), { anchor: "middle", size: 8.8, w: 600 }));
+      s.push(`<g${b.keys.length ? ` data-jump="ip" data-gt="addrs" data-addr="${esc(JSON.stringify(b.keys))}" data-label="${esc(`${b.name}${b.sub ? ` (${b.sub})` : ""}`)}"` : ""}><title>${esc(`${b.name}${b.n > 1 ? ` ×${b.n}` : ""}${b.sub ? ` · ${b.sub}` : ""}${b.keys.length ? " · Click for its names and addresses" : ""}`)}</title>`, R(cx, cy, CHW, CHH, { fill: f, fo: 0.08, stroke: f, rx: 3 }), T(cx + CHW / 2, cy + 14, cut(b.name + (b.n > 1 ? ` ×${b.n}` : ""), 25), { anchor: "middle", size: 8.8, w: 600 }));
       if (b.sub) s.push(T(cx + CHW / 2, cy + 25, cut(b.sub, 28), { anchor: "middle", size: 8, fill: C.muted }));
       if (dt && visible(c, cx, cy, CHW, CHH)) s.push(T(cx + CHW / 2, cy + 36, cut([(b.a.fqdn || "").split(".")[0], b.a.ip].filter(Boolean).join(" · ") + (b.n > 1 ? " …" : ""), 30), { anchor: "middle", size: 7, fill: C.muted }));
       s.push("</g>"); });
@@ -102,8 +105,8 @@ function draw({ d, r }      , c         )         {
     const ex = W / 2;
     out.push(R(ex - 70, y + 8, 140, 30, { stroke: C.ink, rx: 3 }), T(ex, y + 27, "External connectivity", { anchor: "middle", size: 10, w: 600 }));
     const rail = (x        , w        , n                     , title        , col        ) => {
-      out.push(ln(x, y + 70, x + w, y + 70, col, 2), `<path d="M ${ex} ${y + 38} V ${y + 54} H ${x + w / 2} V ${y + 70}" fill="none" stroke="${col}" stroke-width="1.3"/>`,
-        T(x, y + 64, title, { size: 9.5, w: 600, fill: col }));
+      out.push(`<path d="M ${ex} ${y + 38} V ${y + 54} H ${x + w / 2} V ${y + 70}" fill="none" stroke="${col}" stroke-width="1.3"/>`,
+        link("nets", nk(n), title, `${ln(x, y + 70, x + w, y + 70, col, 2)}<rect x="${x}" y="${y + 54}" width="${w}" height="20" fill="transparent"/>${T(x, y + 64, title, { size: 9.5, w: 600, fill: col })}`));
       if (vl && n) out.push(T(x + w, y + 64, vlanOf(n), { size: 8.5, fill: C.muted, anchor: "end" }));
       if (dt && n) out.push(T(x + w, y + 82, `${OBJ.byCluster.get(inst.domains[0]?.clusters[0]?.id || "")?.pg[n.kind === "vcfmgmt" ? "vcf-mgmt" : "vm-mgmt"] || ""} · ${gwOf(n)}`, { size: 7.5, fill: C.muted, anchor: "end" }));
     };
@@ -112,6 +115,15 @@ function draw({ d, r }      , c         )         {
     out.push(left.s, right.s);
     y += h + 14;
   }));
+
+  // the witness network at each witness site: the vSAN witness appliances on it (both data sites' management networks route to it)
+  for (const wn of P.nets.filter(n => n.kind === "witness")) {
+    const bw = W - 2 * PAD - 40, ch = chips(boxesOn(wn.key), PAD + 24, y + 70, bw - 8, y + 50, fam("stor")), h = 90 + ch.h, col = fam("stor");
+    out.push(R(PAD, y, W - 2 * PAD, h, { fill: "none", stroke: C.muted, dash: "5 4", rx: 3 }), T(PAD + 12, y + 20, `${wn.siteName || "Witness site"} · vSAN witness appliances`, { size: 12.5, w: 600 }),
+      link("nets", [wn.key], "Witness network", `${ln(PAD + 20, y + 50, PAD + 20 + bw, y + 50, col, 2)}${T(PAD + 20, y + 44, "Witness network (routed to both data sites)", { size: 9.5, w: 600, fill: col })}`));
+    if (vl) out.push(T(PAD + 20 + bw, y + 44, vlanOf(wn), { size: 8.5, fill: C.muted, anchor: "end" }));
+    out.push(ch.s); y += h + 14;
+  }
 
   // ---------- 2. north/south connectivity, per domain ----------
   y += 10;
@@ -133,7 +145,7 @@ function draw({ d, r }      , c         )         {
           const left = tx < mx, lx = left ? tx - 8 : tx + 8, an = left ? "end" : "start";
           s.push(R(tx - 55, y0 + 34, 110, 30, { stroke: C.net, fill: C.net, fo: 0.08, rx: 3 }), T(tx, y0 + 53, `${lab}${b ? ` · ASN ${b.peerAsn}` : ""}`, { anchor: "middle", size: 9, w: 600, fill: C.net }));
           s.push(ln(tx, y0 + 64, mx + (left ? -10 : 10), y0 + 118, col, 1.4));
-          s.push(T(lx, y0 + 80, `BGP · ${left ? "uplink 1" : "uplink 2"}`, { anchor: an, size: 8.5, fill: col }));
+          s.push(link("nets", nk(n), `Edge uplink ${left ? 1 : 2}`, T(lx, y0 + 80, `BGP · ${left ? "uplink 1" : "uplink 2"}`, { anchor: an, size: 8.5, fill: col })));
           if (vl) s.push(T(lx, y0 + 91, vlanOf(n), { anchor: an, size: 7.5, fill: C.muted }));
           if (dt) s.push(T(lx, y0 + 101, `ToR peer ${peer || "to plan"}`, { anchor: an, size: 7.5, fill: C.muted }));
         }
@@ -141,7 +153,7 @@ function draw({ d, r }      , c         )         {
         s.push(R(x + 16, y0 + 108, w - 32, 86, { fill: col, fo: 0.04, stroke: col, dash: "4 3", rx: 3 }),
           T(x + 24, y0 + 122, `${viaEdge ? `${instDom(f, ii, cn.via )}'s ` : ""}Edge cluster ${short(o)} · ${E.nodes} × ${E.size}`, { size: 8.5, w: 600, fill: col }));
         if (dt && b) s.push(T(x + w - 24, y0 + 122, `NSX ASN ${b.asn}`, { size: 8, fill: C.muted, anchor: "end" }));
-        s.push(ln(mx, y0 + 145, mx, y0 + 205, ic, 1.4), router(mx, y0 + 132, col), T(mx + 20, y0 + 136, `Tier-0 · ${E.t0 === "aa" ? "active/active" : "active/standby"}`, { size: 9.5, w: 600 }));
+        s.push(ln(mx, y0 + 145, mx, y0 + 205, ic, 1.4), link("bgp", [], "Tier-0 BGP", `${router(mx, y0 + 132, col)}${T(mx + 20, y0 + 136, `Tier-0 · ${E.t0 === "aa" ? "active/active" : "active/standby"}`, { size: 9.5, w: 600 })}`));
         const nn = Math.min(E.nodes, 8), nw = Math.min(70, (w - 48) / nn - 6), n0 = mx - (nn * (nw + 6) - 6) / 2;
         for (let i = 0; i < nn; i++) { const ex = n0 + i * (nw + 6); s.push(R(ex, y0 + 154, nw, 18, { fill: col, fo: 0.12, stroke: col, rx: 2, sw: 0.9 }), T(ex + nw / 2, y0 + 166, nw > 50 ? `Edge node ${i + 1}` : `${i + 1}`, { anchor: "middle", size: 7.5, fill: C.ink }));
           if (dt && b?.edges[i]) s.push(T(ex + nw / 2, y0 + 182, cut(b.edges[i].replace(", ", " / "), Math.floor(nw / 3.4)), { anchor: "middle", size: 6, fill: C.muted })); }
@@ -157,7 +169,7 @@ function draw({ d, r }      , c         )         {
       cards.push({ h: 300, draw: (x, y0, w) => {
         const mx = x + w / 2, s           = [`<g data-jump="nsx" data-el="dom:${esc(dm.id)}">`, R(x, y0, w, 300, { fill: "none", stroke: C.wld, rx: 3 }), T(x + 12, y0 + 20, name, { size: 12.5, w: 600 }), T(x + w - 12, y0 + 20, "Distributed", { size: 9.5, w: 600, fill: ic, anchor: "end" }), "</g>"];
         s.push(router(mx, y0 + 56, C.net), T(mx + 20, y0 + 54, "Physical gateway", { size: 9.5, w: 600 }), T(mx + 20, y0 + 67, "on the top-of-rack switches", { size: 8.5, fill: C.muted }));
-        s.push(ln(x + 30, y0 + 96, x + w - 30, y0 + 96, C.net, 2), ln(mx, y0 + 69, mx, y0 + 96, C.net), T(x + 30, y0 + 90, "External VLAN", { size: 9.5, w: 600, fill: C.net }));
+        s.push(ln(x + 30, y0 + 96, x + w - 30, y0 + 96, C.net, 2), ln(mx, y0 + 69, mx, y0 + 96, C.net), link("nets", nk(n), "External VLAN", T(x + 30, y0 + 90, "External VLAN", { size: 9.5, w: 600, fill: C.net })));
         if (vl) s.push(T(x + w - 30, y0 + 90, vlanOf(n), { size: 8.5, fill: C.muted, anchor: "end" }));
         if (dt) s.push(T(x + w - 30, y0 + 110, gwOf(n), { size: 7.5, fill: C.muted, anchor: "end" }));
         s.push(ln(mx, y0 + 96, mx, y0 + 140, ic, 1.4), router(mx, y0 + 153, ic), T(mx + 20, y0 + 150, `Transit gateway · ${haLabel(cn.tgwHa).toLowerCase()}`, { size: 9.5, w: 600 }), T(mx + 20, y0 + 163, "distributed (in the hosts, no Edges)", { size: 8.5, fill: C.muted }));
@@ -207,7 +219,7 @@ function draw({ d, r }      , c         )         {
         const k = vw > 300 ? 3 : 1, pw = (vw - 16 - (k - 1) * 6) / k;
         [...pgs.map(([key, lab, fm, ns]) => ({ key, lab, fm, ns: ns() })), ...extra.map(e => ({ key: "", lab: e, fm: "infra"       , ns: e.startsWith("Host overlay") ? tep : etep ? [etep] : [] }))].forEach((p, i) => {
           const px = vx + 8 + (i % k) * (pw + 6), py = hy + 22 + Math.floor(i / k) * 46, col = fam(p.fm);
-          s.push(R(px, py, pw, 40, { fill: col, fo: 0.07, stroke: col, rx: 3 }), T(px + pw / 2, py + 15, p.lab, { anchor: "middle", size: 9, w: 600 }));
+          s.push(link("nets", p.ns.map(n => n.key), `${p.lab} (${o.name})`, `${R(px, py, pw, 40, { fill: col, fo: 0.07, stroke: col, rx: 3 })}${T(px + pw / 2, py + 15, p.lab, { anchor: "middle", size: 9, w: 600 })}`));
           if (vl) s.push(T(px + pw / 2, py + 27, cut(p.ns.length ? p.ns.map(n => n.vlan ? `VLAN ${n.vlan}` : "VLAN to plan").filter((z, j, a) => a.indexOf(z) === j).join(", ") + (p.ns.length === 1 ? ` · ${p.ns[0].cidr || "to plan"}` : "") : "", Math.floor(pw / 4.2)), { anchor: "middle", size: 7.5, fill: C.muted }));
           if (dt) s.push(T(px + pw / 2, py + 37, cut(p.key ? `${ob.pg[p.key]} · MTU ${p.ns[0]?.mtu ?? ""}` : `MTU ${p.ns[0]?.mtu ?? ""}`, Math.floor(pw / 3.8)), { anchor: "middle", size: 6.5, fill: C.muted }));
         });

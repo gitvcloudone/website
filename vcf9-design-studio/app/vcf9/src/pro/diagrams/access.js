@@ -13,6 +13,7 @@ import { nsxDedicated } from "../../engine.js";
 import { PAGE, PRINT, layout } from "../../network.js";
                                                 
 import { plan } from "../../ipplan.js";
+                                                
 import { idOf, kindOf, IDENTITY, accessLabel, scopeLabel } from "../../identity.js";
 import { FAM_PRINT } from "./logical.js";
                                         
@@ -51,7 +52,7 @@ function draw({ d, r }      , c         )         {
   d.fleets.forEach((f, fi) => {
     // what signs in through the broker: each instance's vCenters and NSX Managers, VCF Operations, VCF Automation
     const groups = f.instances.map((inst, ii) => {
-      const items                                                                 = [];
+      const items                                             = [];
       for (const dm of inst.domains) items.push({ name: `vCenter · ${domName(f, ii, dm)}`, fam: "infra", a: addr(dm.id, "vcenter") });
       for (const dm of inst.domains) if (dm.kind === "mgmt" || nsxDedicated(f, dm)) items.push({ name: `NSX Manager · ${domName(f, ii, dm)}`, fam: "infra", a: addr(dm.id, "nsxVip") });
       if (ii === 0) { items.push({ name: "VCF Operations", fam: "ops", a: addr(inst.id, "ops") }); if (f.automation) items.push({ name: "VCF Automation", fam: "auto", a: addr(inst.id, "auto") }); }
@@ -69,7 +70,7 @@ function draw({ d, r }      , c         )         {
     if (I.roles.length > 5) out.push(T(ux + uw / 2, uy + 114, `and ${I.roles.length - 5} more`, { anchor: "middle", size: 8.5, fill: C.muted }));
     // the identity provider
     const px = PAD + 230, pw = 270;
-    out.push(R(px, uy - 10, pw, 140, { fill: sec, fo: 0.06, stroke: sec, rx: 3 }), T(px + pw / 2, uy + 12, prov ? prov.label : "Identity provider not chosen yet", { anchor: "middle", size: 11.5, w: 600, fill: prov ? C.ink : C.muted }),
+    out.push(`<g data-jump="identity" data-el="sec:identity"><title>Identity provider · Click to open Identity and access</title>`, R(px, uy - 10, pw, 140, { fill: sec, fo: 0.06, stroke: sec, rx: 3 }), "</g>", T(px + pw / 2, uy + 12, prov ? prov.label : "Identity provider not chosen yet", { anchor: "middle", size: 11.5, w: 600, fill: prov ? C.ink : C.muted }),
       T(px + pw / 2, uy + 28, kind === "federated" ? "Federated identity provider (SAML 2.0 or OIDC)" : kind === "directory" ? "Directory (LDAP)" : "", { anchor: "middle", size: 9, fill: C.muted }));
     const det           = [];
     if (kind === "directory") det.push(`Servers: ${[I.dir.dc1, I.dir.dc2].filter(Boolean).join(", ") || "to name"}`, `${I.dir.ldaps ? "LDAPS" : "LDAP (not encrypted)"} · port ${I.dir.port}`, `User name: ${I.dir.attr}`);
@@ -84,7 +85,7 @@ function draw({ d, r }      , c         )         {
     const bh = 70, by0 = y + 40;
     brokers.forEach((b, i) => {
       const yy = by0 + i * (bh + 16);
-      out.push(R(bx, yy, bw, bh, { fill: sec, fo: 0.1, stroke: sec, sw: 1.6, rx: 3 }), T(bx + bw / 2, yy + 22, "VCF Identity Broker", { anchor: "middle", size: 11.5, w: 600 }),
+      out.push(`<g data-jump="identity" data-el="sec:identity"><title>VCF Identity Broker · Click to open Identity and access</title>`, R(bx, yy, bw, bh, { fill: sec, fo: 0.1, stroke: sec, sw: 1.6, rx: 3 }), "</g>", T(bx + bw / 2, yy + 22, "VCF Identity Broker", { anchor: "middle", size: 11.5, w: 600 }),
         T(bx + bw / 2, yy + 37, cut(`${embedded ? "Embedded" : "Instance mode"}, ${b.label}`, 58), { anchor: "middle", size: 8.5, fill: C.muted }));
       if (ad) out.push(T(bx + bw / 2, yy + 55, cut(adrText(b.a) || "address from the IP plan", 40), { anchor: "middle", size: 8, fill: C.muted }));
       // the provider to the broker: provisioning one way, sign-in both ways
@@ -100,7 +101,8 @@ function draw({ d, r }      , c         )         {
       const gh = rowsH[gi];
       out.push(R(cx, gy, cw, gh, { fill: "none", stroke: inf, rx: 3 }), T(cx + 10, gy + 18, `VCF ${instName(g.inst, g.ii)}`.replace("VCF VCF", "VCF"), { size: 10.5, w: 600 }));
       g.items.forEach((it, i) => { const iy = gy + 28 + i * 26, col = fam(it.fam);
-        out.push(R(cx + 10, iy, cw - 20, 22, { fill: col, fo: 0.08, stroke: col, rx: 2, sw: 1 }), T(cx + 18, iy + 15, cut(it.name, 34), { size: 9, w: 600 }));
+        const k = it.a?.key;
+        out.push(`<g${k ? ` data-jump="ip" data-gt="addrs" data-addr="${esc(JSON.stringify([k]))}" data-label="${esc(it.name)}"` : ""}><title>${esc(`${it.name}${k ? " · Click for its name and address" : ""}`)}</title>`, R(cx + 10, iy, cw - 20, 22, { fill: col, fo: 0.08, stroke: col, rx: 2, sw: 1 }), T(cx + 18, iy + 15, cut(it.name, 34), { size: 9, w: 600 }), "</g>");
         if (ad) out.push(T(cx + cw - 16, iy + 15, cut(adrText(it.a), 30), { size: 7.5, fill: C.muted, anchor: "end" })); });
       const b = brokers.findIndex(x => x.gi.includes(gi)), byy = by0 + b * (bh + 16) + bh / 2;
       out.push(arrow(bx + bw, byy, cx, gy + gh / 2, inf));
@@ -115,7 +117,7 @@ function draw({ d, r }      , c         )         {
   out.push(T(PAD, y + 16, "Role matrix", { size: 14, w: 600 }), T(PAD, y + 31, "The customer's groups, what they cover and their access (the same role in each component it covers)", { size: 9.5, fill: C.muted }));
   y += 44;
   const cols = [PAD, PAD + 340, PAD + 820], rh = 22;
-  out.push(R(PAD, y, W - 2 * PAD, rh, { fill: C.bg, stroke: C.line, rx: 2 }), ...["Group", "Covers", "Access"].map((t, i) => T(cols[i] + 10, y + 15, t, { size: 9.5, w: 600 })));
+  out.push(`<g data-jump="identity" data-el="sec:identity"><title>Roles · Click to open Identity and access</title>`, R(PAD, y, W - 2 * PAD, rh, { fill: C.bg, stroke: C.line, rx: 2 }), "</g>", ...["Group", "Covers", "Access"].map((t, i) => T(cols[i] + 10, y + 15, t, { size: 9.5, w: 600 })));
   y += rh;
   const roles = I.roles.length ? I.roles : [];
   if (!roles.length) { out.push(T(PAD + 10, y + 16, "No roles yet: add the customer's groups in Identity and access.", { size: 9.5, fill: C.muted })); y += rh + 6; }
@@ -128,7 +130,7 @@ function draw({ d, r }      , c         )         {
   // ---------- break-glass ----------
   y += 18;
   const B = I.breakGlass;
-  out.push(R(PAD, y, W - 2 * PAD, 74, { fill: fam("auto"), fo: 0.05, stroke: fam("auto"), dash: "5 3", rx: 3 }), T(PAD + 12, y + 20, "Break-glass accounts", { size: 12, w: 600 }),
+  out.push(`<g data-jump="identity" data-el="sec:identity"><title>Break-glass accounts · Click to open Identity and access</title>`, R(PAD, y, W - 2 * PAD, 74, { fill: fam("auto"), fo: 0.05, stroke: fam("auto"), dash: "5 3", rx: 3 }), "</g>", T(PAD + 12, y + 20, "Break-glass accounts", { size: 12, w: 600 }),
     T(PAD + 12, y + 36, "Local administrator accounts on each component, for when the identity provider or the Identity Broker is down. Passwords are never kept in the design.", { size: 9, fill: C.muted }),
     T(PAD + 12, y + 56, `Held by ${B.holder || "not named yet"} · kept in ${B.vault || "a vault not named yet"} · ${B.rotationDays ? `rotated every ${nf(B.rotationDays)} days` : "rotation not set"}`, { size: 9.5 }));
   y += 90;

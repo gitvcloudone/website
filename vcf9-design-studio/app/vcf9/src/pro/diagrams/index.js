@@ -4,5 +4,8 @@
                                           
 import { physical } from "./physical.js";
 import { logical } from "./logical.js";
+import { netlogical } from "./netlogical.js";
+import { storagemap } from "./storagemap.js";
+import { access } from "./access.js";
 
-export const DIAGRAMS            = [physical, logical];
+export const DIAGRAMS            = [physical, logical, netlogical, storagemap, access];
