@@ -127,3 +127,8 @@ test("Pro physical diagram: each workload domain its own colour; each cluster on
   for (const n of ["Management", "WLD-01", "WLD-02"]) assert.ok(page.includes(`>${n}<`), `legend: ${n}`);
   assert.ok(/WLD-02 · cl01 · M/.test(draw(ph, d, 1)));
 });
+
+test("Pro canvas: clicks never zoom (no double-click zoom: quick separate clicks reach the page as double-clicks)", () => {
+  const src = readFileSync(join(ROOT, "vcf9/src/pro/canvas.ts"), "utf8");
+  assert.ok(!/addEventListener\("dblclick"/.test(src));
+});

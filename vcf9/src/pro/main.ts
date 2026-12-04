@@ -180,7 +180,8 @@ function jump(el: Element) {
   const [kind, id] = ((el as HTMLElement).dataset.el || "").split(":"), sec = (el as HTMLElement).dataset.jump || "fleet";
   const w = walk(d).find(x => kind === "cl" ? x.cl.id === id : kind === "dom" ? x.dom.id === id : x.inst.id === id); if (!w) return;
   setFold(`inst:${w.inst.id}`, true); setFold(`dom:${w.dom.id}`, true); if (kind === "cl") setFold(`cl:${id}`, true);
-  if (!ui.form) { ui.form = true; renderNav(); }
+  // opening the form pane narrows the canvas from the left: move the diagram back so what was clicked stays under the pointer
+  if (!ui.form) { const c = canvases.get(ui.tab), x0 = c ? c.el.getBoundingClientRect().left : 0; ui.form = true; keepUi(); renderNav(); if (c) c.panBy(x0 - c.el.getBoundingClientRect().left, 0); }
   section(sec);
   const target = document.querySelector<HTMLElement>(kind === "cl" ? `[data-clrow="${id}"]` : `[data-dom="${id}"]`);
   if (target) { target.scrollIntoView({ block: "start", behavior: "smooth" }); target.classList.add("flash"); setTimeout(() => target.classList.remove("flash"), 1600); }
@@ -304,7 +305,7 @@ function help() {
   dl.innerHTML = `<header><h3>VCF Design Studio Pro</h3><button type="button" class="icon" aria-label="Close" onclick="this.closest('dialog').close()">✕</button></header>
     <p class="hint">The desktop version of VCF Design Studio: the same design, sizing and outputs as the <a href="/vcf9-design-studio/">classic page</a>, with a large diagram canvas. The design is saved in this browser and is the same one on both pages.</p>
     <table class="tbl"><tbody>
-      <tr><td>Move the diagram</td><td>drag with the left mouse button; a two-finger swipe on a trackpad; arrow keys</td></tr><tr><td>Zoom</td><td>the mouse wheel (around the pointer), a trackpad pinch, double-click, + and −</td></tr>
+      <tr><td>Move the diagram</td><td>drag with the left mouse button; a two-finger swipe on a trackpad; arrow keys</td></tr><tr><td>Zoom</td><td>the mouse wheel (around the pointer), a trackpad pinch, + and −; clicks never zoom</td></tr>
       <tr><td>Fit / 100%</td><td>0 / 1</td></tr><tr><td>More detail</td><td>zoom in: each layer appears at its zoom, or pick "Detail" to keep it on (downloads use the detail shown)</td></tr>
       <tr><td>Go to a domain or cluster</td><td>click it on the Logical diagram</td></tr><tr><td>Undo / Redo</td><td>Ctrl+Z / Ctrl+Shift+Z</td></tr>
       <tr><td>Save the design file</td><td>Ctrl+S</td></tr><tr><td>Hide or show the form</td><td>Ctrl+\\</td></tr><tr><td>Full screen</td><td>F</td></tr>
