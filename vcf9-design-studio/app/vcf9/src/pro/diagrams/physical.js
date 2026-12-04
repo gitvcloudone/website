@@ -12,6 +12,7 @@ import { layout, PAGE, PRINT } from "../../network.js";
 import { plan, NET_LABEL } from "../../ipplan.js";
                                                          
 import { fleetColor } from "../../design.js";
+import { STORAGE_PROTOCOLS } from "../../../../engine/src/knowledge.js";
 import { kitLines } from "../../components/catalog.js";
 import { FACES, serverFace } from "../../components/faces.js";
 
@@ -44,6 +45,12 @@ function draw({ d, r }      , c         )         {
   const domColour = new Map                (); let wi = 0;
   for (const x of r.clusters) if (!domColour.has(x.domId)) domColour.set(x.domId, x.kind === "mgmt" ? C.mgmt : (c.print ? DOM_PRINT : DOM_PAGE)[wi++ % DOM_PAGE.length]);
   const domCol = (id        ) => domColour.get(id) || C.wld;
+  // each cluster's external storage: principal system and external datastores, for the tag on its blocks
+  const arrById = new Map(d.arrays.map(a => [a.id, a])), clById = new Map(r.clusters.map(x => [x.id, x]));
+  const proto = (id        ) => { const a = arrById.get(id); return a ? (STORAGE_PROTOCOLS[a.protocol].ip ? STORAGE_PROTOCOLS[a.protocol].label.replace(/^VMFS on /, "").replace(/ v\d.*$/, "") : "FC") : ""; };
+  const storTag = (id         ) => { const o = id ? clById.get(id) : undefined; if (!o) return "";
+    return [...(!o.vsan && o.principal ? [`${proto(o.principal)} principal`] : []), ...(o.ext || []).map(x => `${proto(x.array)} ${nf(x.tib)} TiB`)].join(" · "); };
+  const usesFc = (id         ) => { const o = id ? clById.get(id) : undefined; return !!o && [o.vsan ? "" : o.principal, ...(o.ext || []).map(x => x.array)].some(x => { const a = arrById.get(x); return !!a && !STORAGE_PROTOCOLS[a.protocol].ip; }); };
   // each cluster's hosts in order (names and addresses from the IP plan), handed out rack by rack in the layout's order
   const esx = new Map                    ();
   for (const a of P.addrs) if (a.comp === "esx" && a.owner) { const l = esx.get(a.owner) || []; l.push(a); esx.set(a.owner, l); }
@@ -53,9 +60,13 @@ function draw({ d, r }      , c         )         {
   // each rack's networks: the host networks whose parts are in it (with Layer 3 racks), else the site's
   const netsAt = (S      , k      )            => P.nets.filter(n => n.site === S.id && (n.parts ? n.parts.some(p => p.rack === k.name) || (!n.rack && n.parts.some(p => !p.rack)) : false));
   const out           = [];
+  // vSAN witnesses that run on a cluster here (a third site with hosts), by that cluster
+  const witOn = new Map                  (); for (const w of r.witnesses) if (w.onId) witOn.set(w.onId, [...(witOn.get(w.onId) || []), `${w.cluster} (${w.size})`]);
   let y = 46, W = 0;
   for (const S of L.sites) {
     const sname = d.sites.find(x => x.id === S.id)?.name || S.name || "Site";
+    // where each rack's ToR and FC switches are, for the storage cabling drawn after the racks
+    const rackAt = new Map                                                                (), sanY           = [], hasFc = S.arrays.some(a => a.fc);
     const kit = kitLines(S.kit), pdus = kit.filter(x => x.u === 0).reduce((a, x) => a + x.count, 0), rows           = [];
     for (let i = 0; i < S.racks.length; i += PER) rows.push(S.racks.slice(i, i + PER));
     const perRow = Math.min(PER, Math.max(1, S.racks.length)), rowW = perRow * RW + (perRow - 1) * GAP;
@@ -67,13 +78,25 @@ function draw({ d, r }      , c         )         {
     if (S.topology !== "single") {
       const names = S.topology === "threetier" ? ["Core 1", "Core 2"] : ["Spine 1", "Spine 2"];
       names.forEach((n, i) => out.push(R(cx - 170 + i * 220, y, 120, 24, { stroke: C.net, fill: C.net, fo: 0.08 }), T(cx - 110 + i * 220, y + 16, n, { anchor: "middle", size: 10, w: 600, fill: C.net })));
-      y += 24; out.push(ln(cx - 110, y, cx - 110, y + 14), ln(cx + 110, y, cx + 110, y + 14)); y += 14;
+      y += 24;
     }
+    // the fabric: each spine drops straight onto the first row's bus, the bus spans the spines and every rack in the row, and
+    // a trunk down the right-hand side carries it to the rows below
+    // (a single rack with no spines has nothing to wire: its ToR pair is the whole fabric)
+    const spX = S.topology !== "single" ? [cx - 110, cx + 110] : [], spY = y, trunkX = X0 + rowW + 12, wired = spX.length > 0 || S.racks.length > 1;
+    if (spX.length) y += 14;
+    let prevBus = 0;
     for (const row of rows) {
-      const busY = y + 6, xs = row.map((_, i) => X0 + i * (RW + GAP));
-      out.push(ln(xs[0] + RW / 2, busY, xs[xs.length - 1] + RW / 2, busY, C.net, 1.6));
-      if (S.topology !== "single") out.push(ln(cx, busY - 14 - (rows.indexOf(row) ? 0 : 0), cx, busY, C.net, 1.6));
-      const top = y + 20, bodyH = S.rack.u * UH;
+      const busY = y + 6, xs = row.map((_, i) => X0 + i * (RW + GAP)), more = rows.length > 1;
+      const bx1 = Math.min(xs[0] + RW / 2, ...(prevBus ? [] : spX)), bx2 = more ? trunkX : Math.max(xs[xs.length - 1] + RW / 2, ...spX);
+      const wires = [ln(bx1, busY, bx2, busY, C.net, 1.6)];
+      if (!prevBus) for (const sx of spX) wires.push(ln(sx, spY, sx, busY, C.net, 1.6));
+      else wires.push(ln(trunkX, prevBus, trunkX, busY, C.net, 1.6));
+      if (wired) out.push(`<g data-net="fabric">${wires.join("")}</g>`);
+      prevBus = busY;
+      // Fibre Channel: SAN A and SAN B run along under the network bus, with a drop to each rack's FC switch pair
+      const sanA = hasFc ? busY + 12 : 0, top = y + 20 + (hasFc ? 18 : 0), bodyH = S.rack.u * UH;
+      if (hasFc) { sanY.push(sanA, sanA + 6); for (const [j, sy] of [sanA, sanA + 6].entries()) out.push(ln(PAD + 6 + j * 6, sy, xs[xs.length - 1] + 30 + j * 8, sy, C.stor, 1.3, j ? "2 2" : "6 3"), T(xs[xs.length - 1] + 36 + j * 8, sy + 3, j ? "SAN B" : "SAN A", { size: 7, w: 600, fill: C.stor })); }
       const nets = row.map(k => netsAt(S, k)), netH = Math.max(0, ...nets.map(n => n.length ? 16 + n.length * LH : 0));
       // fault-domain racks: a dashed box round each run of them
       for (let i = 0; i < row.length;) { const k = row[i]; let j = i; while (k.fdSet !== undefined && j + 1 < row.length && row[j + 1].fdSet === k.fdSet) j++;
@@ -81,7 +104,9 @@ function draw({ d, r }      , c         )         {
         i = j + 1; }
       row.forEach((k, i) => {
         const x = xs[i], by = top + HEAD, fc = fleets && k.fi >= 0 ? fleetColor(k.fi) : "";
-        out.push(ln(x + RW / 2, busY, x + RW / 2, top, C.net));
+        if (wired) out.push(ln(x + RW / 2, busY, x + RW / 2, top, C.net));
+        if (hasFc) out.push(ln(x + 22, sanA, x + 22, top, C.stor, 1.1, "6 3"), ln(x + 30, sanA + 6, x + 30, top, C.stor, 1.1, "2 2"));
+        const here = { x, ix: x + 12, tor: []            , fc: []             }; rackAt.set(k.name, here);
         // the rack: frame, header, units
         out.push(R(x, top, RW, HEAD + bodyH + 6, { fill: C.bg, stroke: k.edge ? C.edge : C.ink, sw: 1.4, rx: 5 }));
         if (fc) out.push(`<rect x="${x + 1}" y="${top + 1}" width="${RW - 2}" height="4" rx="2" fill="${fc}"/>`);
@@ -97,9 +122,10 @@ function draw({ d, r }      , c         )         {
         // the rack kit, from the top: each component at its height
         for (const it of kit) { if (!it.u) continue;
           for (let n = 0; n < it.count; n++) {
-            const lab = it.kind === "tor" ? `ToR ${String.fromCharCode(65 + n)}` : it.count > 1 ? `${it.short} ${n + 1}` : it.kind === "oob" ? "Mgmt switch" : it.name;
+            const lab = it.kind === "tor" ? `ToR ${String.fromCharCode(65 + n)}` : it.kind === "fcsw" ? `FC switch ${String.fromCharCode(65 + n)}` : it.count > 1 ? `${it.short} ${n + 1}` : it.kind === "oob" ? "Mgmt switch" : it.name;
+            if (it.kind === "tor") here.tor.push(uy + it.u * UH / 2); if (it.kind === "fcsw") here.fc.push(uy + it.u * UH / 2);
             const face = FACES[it.face] || FACES.box;
-            out.push(`<g><title>${esc(`${it.name}${it.ports ? `: ${it.ports}` : ""}${it.watts !== null ? ` · ${it.watts} W` : ""}`)}</title>${face({ x: ix, y: uy + 0.5, w: iw, h: it.u * UH - 1, label: lab, detail: hostsOn && deep, C, font: FONT })}</g>`);
+            out.push(`<g><title>${esc(`${it.name}${it.auto ? " (added for Fibre Channel storage)" : ""}${it.ports ? `: ${it.ports}` : ""}${it.watts !== null ? ` · ${it.watts} W` : ""}`)}</title>${face({ x: ix, y: uy + 0.5, w: iw, h: it.u * UH - 1, label: lab, detail: hostsOn && deep, C, font: FONT })}</g>`);
             uy += it.u * UH;
           } }
         // the servers: each cluster one outlined block in its domain's colour (a stripe down its left edge, its domain and cluster on
@@ -111,19 +137,33 @@ function draw({ d, r }      , c         )         {
         for (const { g, y0, y1, cl } of pos) {
           const col = domCol(cl?.domId || ""), hs = cl ? nextHost(cl.id, g.hosts) : [], bh = y1 - y0 - 2, near = hostsOn && deep;
           const short = (cl?.name || g.cluster).split("-").pop() || "", tag = `${cl?.domain || ""} · ${short}`;
-          out.push(`<g data-jump="fleet" data-el="cl:${esc(cl?.id || "")}">`,
+          // one hover text per block (not per server: thousands of titles slow the redraw when zoomed in)
+          const hover = `${g.cluster} · ${tag}${g.edge ? " · Edge" : ""} · ${g.hosts} host${g.hosts === 1 ? "" : "s"} here · ${cl?.hostType || ""}${storTag(cl?.id) ? ` · ${storTag(cl?.id)}` : ""} · ${g.nics} × ${g.gbps} GbE to ToR A and B${usesFc(cl?.id) ? " · FC HBA to FC switch A and B" : ""} · BMC to mgmt switch${witOn.has(cl?.id || "") ? ` · runs the vSAN witness for ${witOn.get(cl .id) .join(", ")}` : ""}`;
+          out.push(`<g data-jump="fleet" data-el="cl:${esc(cl?.id || "")}"><title>${esc(hover)}</title>`,
             R(ix, y0 + 1, iw, bh, { fill: col, fo: 0.1, stroke: g.edge ? C.edge : col, sw: g.edge ? 1.8 : 1.4, rx: 2.5 }), `<rect x="${ix}" y="${y0 + 1}" width="4" height="${bh}" rx="1.5" fill="${col}"/>`);
           if (deep) for (let h = 0; h < g.hosts; h++) {
             const a = hs[h], hy = y0 + h * g.u * UH, hh = g.u * UH - 1;
             if (h) out.push(`<line x1="${ix + 4}" y1="${hy + 0.5}" x2="${ix + iw}" y2="${hy + 0.5}" stroke="${col}" stroke-opacity=".45" stroke-width=".6"/>`);
-            if (near) out.push(serverFace({ x: ix + 6, y: hy + 1.5, w: iw - 8, h: hh - 2, label: "", detail: true, C, font: FONT, fill: col, first: false,
-              name: a?.fqdn ? a.fqdn.split(".")[0] : `${g.cluster}-h${String(h + 1).padStart(2, "0")}`, ip: a?.ip || "",
-              sub: `${tag}${g.edge ? " · Edge" : ""} · ${netOn ? `${cl?.hostType || ""} · ${g.nics} × ${g.gbps} GbE to ToR A and B${g.stor ? ` · ${g.stor}` : ""} · BMC to mgmt switch` : cl?.hostType || ""}` }));
+            if (near) {
+              // the line under its name: its cluster, then (zoomed further) its connections; all of it in the hover text
+              const conn = `${usesFc(cl?.id) ? "FC HBA to FC switch A and B · " : g.stor ? `${g.stor} over the fabric · ` : ""}${g.nics} × ${g.gbps} GbE to ToR A and B · BMC to mgmt switch`;
+              const sub = netOn ? `${tag} · ${conn}` : `${tag}${g.edge ? " · Edge" : ""} · ${cl?.hostType || ""}`;
+              out.push(serverFace({ x: ix + 6, y: hy + 1.5, w: iw - 8, h: hh - 2, label: "", detail: true, C, font: FONT, fill: col, first: false,
+                name: a?.fqdn ? a.fqdn.split(".")[0] : `${g.cluster}-h${String(h + 1).padStart(2, "0")}`, ip: a?.ip || "", sub: sub.length > 50 ? sub.slice(0, 49) + "…" : sub }));
+            }
           }
           if (!near) {
-            out.push(T(ix + 8, y0 + 10, tag, { size: 7.5, w: 600, fill: col }), T(ix + iw - 4, y0 + 10, g.cluster, { size: 6, fill: C.muted, anchor: "end" }));
-            if (g.edge) { const ex = ix + 8 + tag.length * 4.1 + 5; out.push(R(ex, y0 + 3.5, 22, 8.5, { fill: C.edge, fo: 0.15, stroke: C.edge, rx: 2, sw: 0.8 }), T(ex + 11, y0 + 10, "Edge", { size: 6, w: 600, fill: C.edge, anchor: "middle" })); }
+            // the chips (Edge, Witness) at the right; then the full name if there's room, and the tag cut to what's left
+            const chips                                     = [...(g.edge ? [["Edge", C.edge, 22, ""]                                    ] : []), ...(witOn.has(cl?.id || "") ? [["Witness", col, 34, "2 1.5"]                                    ] : [])];
+            let cx = ix + iw - 4;
+            for (const [lab, cc, w, dash] of chips.reverse()) { cx -= w; out.push(R(cx, y0 + 3.5, w, 8.5, { fill: dash ? "none" : cc, fo: dash ? undefined : 0.15, stroke: cc, rx: 2, sw: 0.8, dash }), T(cx + w / 2, y0 + 10, lab, { size: 6, w: 600, fill: cc, anchor: "middle" })); cx -= 3; }
+            const room = cx - ix - 8, tagW = tag.length * 4.1, nameW = g.cluster.length * 3.2;
+            const tg = tagW <= room ? tag : tag.slice(0, Math.max(4, Math.floor(room / 4.1) - 1)) + "…";
+            out.push(T(ix + 8, y0 + 10, tg, { size: 7.5, w: 600, fill: col }));
+            if (tagW + nameW + 8 <= room) out.push(T(cx, y0 + 10, g.cluster, { size: 6, fill: C.muted, anchor: "end" }));
             if (g.fd && !k.fd) out.push(T(ix + iw - 4, y0 + 19, `FD ${g.fd}`, { size: 6, fill: C.muted, anchor: "end" }));
+            // the external storage it uses: principal storage and each external datastore, in the storage colour
+            const st = storTag(cl?.id); if (st && bh >= 18) out.push(T(ix + 8, y0 + 19, st, { size: 6, w: 600, fill: C.stor }));
           }
           out.push("</g>");
         }
@@ -141,13 +181,38 @@ function draw({ d, r }      , c         )         {
     }
     // external storage at this site
     if (S.arrays.length) {
-      out.push(T(X0, y + 10, "External storage", { size: 10.5, w: 600, fill: C.muted })); y += 18;
+      out.push(T(X0, y + 10, "External storage", { size: 10.5, w: 600, fill: C.muted })); y += 30;
+      const ay = y;
       S.arrays.forEach((a, i) => { const x = X0 + i * (RW + GAP);
         out.push(R(x, y, RW, 46, { fill: C.stor, fo: 0.08, stroke: C.stor, sw: 1.4 }), T(x + 8, y + 15, a.name, { w: 600, size: 10, fill: C.stor }), T(x + RW - 8, y + 15, a.short, { anchor: "end", size: 9.5, w: 600, fill: C.stor }),
           T(x + 8, y + 30, `${a.protocol}${a.tib ? ` · ${nf(a.tib)} TiB usable` : ""} · ${a.ports} ports`, { size: 8.5, fill: C.muted }), T(x + 8, y + 41, `${a.fc ? "FC SAN A and B" : "on the fabric"} · ${a.users.length} cluster${a.users.length === 1 ? "" : "s"}`, { size: 8, fill: C.muted })); });
-      y += 58;
+      // cabling: an IP system's data ports go half to ToR A and half to ToR B of the first rack holding a cluster that uses it; an FC
+      // system's ports go half to SAN A and half to SAN B
+      S.arrays.forEach((a, i) => {
+        const x = X0 + i * (RW + GAP), off = i * 5;
+        // FC: down from the system, left under the storage row, up the left margin to SAN A and SAN B
+        if (a.fc) { [0, 1].forEach(j => { const lx = PAD + 6 + j * 6, sy = sanY[j], bx = x + 20 + j * 10, by2 = ay + 52 + i * 4 + j * 2; if (sy === undefined) return;
+            out.push(`<path d="M ${bx} ${ay + 46} V ${by2} H ${lx} V ${sy}" fill="none" stroke="${C.stor}" stroke-width="1.3" stroke-dasharray="${j ? "2 2" : "6 3"}"/>`); });
+          out.push(T(x + RW, ay + 66, `${Math.ceil(a.ports / 2)} ports to SAN A, ${Math.floor(a.ports / 2)} to SAN B`, { size: 7, fill: C.muted, anchor: "end" })); return; }
+        const k = S.racks.find(z => z.segs.some(g => a.users.some(u => u.cluster === g.cluster))) || S.racks[0], R0 = k ? rackAt.get(k.name) : undefined;
+        if (!R0 || R0.tor.length < 1) return;
+        // IP: up from the system, along the lane over the storage row, up the gap left of the rack, into ToR A and ToR B
+        R0.tor.slice(0, 2).forEach((ty, j) => { const gx = R0.x - 6 - off - j * 3, sx = x + RW / 2 - 6 + j * 12, lane = ay - 6 - i * 3 - j * 1.5;
+          out.push(`<path d="M ${sx} ${ay} V ${lane} H ${gx} V ${ty} H ${R0.ix}" fill="none" stroke="${C.stor}" stroke-width="1.3"/>`, `<circle cx="${R0.ix}" cy="${ty}" r="1.6" fill="${C.stor}"/>`); });
+        out.push(T(x + RW, ay + 66, `${Math.ceil(a.ports / 2)} ports to ToR A, ${Math.floor(a.ports / 2)} to ToR B (${k .name})`, { size: 7, fill: C.muted, anchor: "end" }));
+      });
+      y += 80;
     }
     y += 24;
+  }
+  // witness sites: the vSAN witness appliances there, on vSphere outside this design
+  for (const S of d.sites.filter(x => x.witness)) {
+    const ws = r.witnesses.filter(w => w.site === S.id); if (!ws.length) continue;
+    const h = 30 + ws.length * 12;
+    out.push(T(PAD, y, S.name, { w: 600, size: 15 }), T(PAD + 8 + S.name.length * 8.2, y, "Witness site · vSphere outside this design", { size: 10.5, fill: C.muted }));
+    out.push(R(X0, y + 14, RW + 60, h, { fill: "none", stroke: C.muted, dash: "4 3", rx: 5 }), T(X0 + 10, y + 32, "vSAN witness appliances", { size: 9.5, w: 600 }));
+    ws.forEach((w, i) => out.push(T(X0 + 10, y + 46 + i * 12, `${w.cluster} · ${w.size}`, { size: 8.5, fill: C.muted })));
+    y += h + 40;
   }
   if (!L.sites.length) { W = 900; out.push(T(W / 2, y + 30, "No hosts yet: add a fleet in Fleet design.", { anchor: "middle", fill: C.muted })); y += 60; }
   // legend

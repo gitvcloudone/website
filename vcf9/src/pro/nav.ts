@@ -13,4 +13,6 @@ const COUNT: Record<string, (v: View) => { t: string; bad?: boolean } | null> = 
   fleet: ({ r }) => ({ t: `${nf(r.hosts)} hosts`, bad: r.clusters.some(c => c.short) }),
 };
 export interface NavItem { card: Card; icon: string; count(v: View): { t: string; bad?: boolean } | null }
-export const NAV: NavItem[] = CARDS.map(card => ({ card, icon: ICON[card.id] || "doc", count: COUNT[card.id] || (() => null) }));
+/** cards the desktop app shows in a tab instead (the IP and DNS plan: a full-width grid, views.ts) */
+export const IN_TABS = new Set(["ipplan"]);
+export const NAV: NavItem[] = CARDS.filter(c => !IN_TABS.has(c.id)).map(card => ({ card, icon: ICON[card.id] || "doc", count: COUNT[card.id] || (() => null) }));

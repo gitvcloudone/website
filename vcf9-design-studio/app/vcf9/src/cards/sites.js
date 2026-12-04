@@ -7,8 +7,8 @@
 // witness appliances only.
                                      
 import { frame, numIn, esc, tip, textIn, button, selectIn, checkIn } from "../ui.js";
-import { newPlan, hostSites, rackOf, hostU, walk, siteAt, hostTypeOf } from "../design.js";
-                                          
+import { newPlan, hostSites, rackOf, hostU, walk, siteAt, hostTypeOf, kitAt } from "../design.js";
+                                                  
 import { COMPONENTS, KIT_SOURCE, kitOf } from "../components/catalog.js";
 import { fdSites } from "../racks.js";
 import { layout, PHYS } from "../network.js";
@@ -21,7 +21,7 @@ export const sites       = {
     // host types placed at each site, for the "what fits a rack" line
     const typesAt = new Map                     (); for (const w of walk(v.d)) { const sid = siteAt(v.d, w.fleet, w.inst, w.dom, w.cl), set = typesAt.get(sid) || new Set(); set.add(hostTypeOf(v.d, w.cl).id); typesAt.set(sid, set); }
     const tiles = v.d.sites.map(s => {
-      const i = hs.findIndex(x => x.id === s.id), asn = P.asn.tor + 100 * Math.max(0, i), LS = L.sites.find(x => x.id === s.id), R = rackOf(s), F = FS.get(s.id);
+      const i = hs.findIndex(x => x.id === s.id), asn = P.asn.tor + 100 * Math.max(0, i), LS = L.sites.find(x => x.id === s.id), R = rackOf(s, v.d), F = FS.get(s.id);
       const topo = selectIn("Topology", s.id, "topology", s.topology || "auto", [["auto", `Auto (${LS ? LS.label : T.single.label})`], ...Object.entries(T).map(([k, x]) => [k, x.label]                    )],
         { aria: `${s.name} topology`, cls: s.topology ? "ovr" : "", tip: "Auto: one rack is just its top-of-rack pair; more racks get leaf/spine with Layer 3 at the leaf." });
       const fdOpts                     = [["auto", `Auto (${F?.auto && F.racks ? `${F.racks} racks` : "none needed"})`], ["0", "Off"], ...Array.from({ length: 15 }, (_, k) => [String(k + 2), `${k + 2} racks`]                    )];
@@ -42,7 +42,7 @@ export const sites       = {
           ${optNum("Power per rack (kW)", s.id, "powerKw", s.powerKw, "", 1, 100, `${s.name} power per rack`, "Optional. With it set, a rack takes no more hosts than its power allows, from each host type's power figure (Hardware). Real racks often stop at power and cooling before space.")}
           ${optNum("Hosts per rack", s.id, "hostsPerRack", s.hostsPerRack, "Auto", 1, 64, `${s.name} hosts per rack`, "Empty: Auto, what fits the rack's units (and power, when set). A number caps every rack at this site.")}
           ${fdSel}</div>
-          ${kitEditor(s)}
+          ${kitEditor(s, v.d)}
           <p class="hint" style="margin:0">${R.free}U for servers${R.budgetW ? `, ${fmtKw(R.powerW)} kW` : ""}${fit.length ? `: ${esc(fit.join(", "))} per rack` : ""}${R.hosts ? ` (capped at ${R.hosts} hosts)` : ""}. ${LS ? `${LS.racks.length} rack${LS.racks.length === 1 ? "" : "s"} here.` : ""}</p>`}</div>`;
     }).join("");
     return frame("sites", "Sites and network", `<span class="hint">Data centers and their fabric${tip("Pick a site for each fleet, instance, domain and cluster in Fleet design: each uses its parent's unless set. A workload domain can be at another site than its management domain (within 100 ms round trip). Each site gets its own network fabric and racks in the drawing. VCF 9.1 describes Layer 2 campus fabrics, Layer 3 leaf/spine and fabrics that present VLANs across racks (BGP-EVPN); every host connects to two top-of-rack switches.")}</span>`,
@@ -56,8 +56,8 @@ export const sites       = {
 const fmtKw = (w        ) => (Math.round(w / 100) / 10).toLocaleString("en-US");
 /** A site's rack kit: what each rack holds besides servers (components/catalog.ts), one line per component, with its units and power
  *  from the catalogue unless typed. */
-function kitEditor(s       ) {
-  const kit = kitOf(s), R = rackOf(s), own = !!s.kit;
+function kitEditor(s       , d        ) {
+  const kit = kitOf(s), R = rackOf(s, d), own = !!s.kit, auto = kitAt(d, s).filter(k => k.auto);
   const opts = (cur        ) => Object.values(COMPONENTS).map(c => `<option value="${c.kind}"${c.kind === cur ? " selected" : ""}>${esc(c.name)}</option>`).join("");
   const rows = kit.map((k, i) => { const c = COMPONENTS[k.kind] || COMPONENTS.other, key = `kit.${i}`;
     return `<tr data-row="kit:${esc(s.id)}:${i}"><td><select data-id="${esc(s.id)}" data-key="${key}.kind" aria-label="${esc(s.name)} rack component ${i + 1}">${opts(k.kind)}</select></td>
@@ -66,7 +66,8 @@ function kitEditor(s       ) {
       <td><input type="number" data-id="${esc(s.id)}" data-key="${key}.watts" data-t="str" value="${k.watts ?? ""}" placeholder="${c.watts ?? "?"}" min="0" max="20000" step="10" aria-label="${esc(c.name)} power (W)"${k.watts !== undefined ? ' class="ovr"' : ""}></td>
       <td>${button("✕", { "data-op": JSON.stringify({ op: "update", id: s.id, values: { kit: { remove: i } } }), title: `Take the ${c.name.toLowerCase()} out of the kit`, "aria-label": `Remove the ${c.name.toLowerCase()}` }, "link")}</td></tr>`; }).join("");
   return `<h3 class="sub" style="margin:4px 0 0">Rack kit${tip(`What every rack at this site holds besides its servers. Their units come off the rack before servers are placed, and their power off the rack's power budget. U and W empty: the catalogue's figures (${KIT_SOURCE})`)}</h3>
-    <table class="tbl kit"><thead><tr><th>Component</th><th>Per rack</th><th>U</th><th>W</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    <table class="tbl kit"><thead><tr><th>Component</th><th>Per rack</th><th>U</th><th>W</th><th></th></tr></thead><tbody>${auto.map(k => { const c = COMPONENTS[k.kind];
+      return `<tr class="autokit" title="Added because a cluster at this site uses Fibre Channel storage. Add a Fibre Channel switch line of your own to set its height, power or count."><td>${esc(c.name)} <span class="hint">(for FC storage)</span></td><td>${k.count}</td><td>${c.u}</td><td>${c.watts ?? "?"}</td><td></td></tr>`; }).join("")}${rows}</tbody></table>
     <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center"><select data-id="${esc(s.id)}" data-key="kit.add" aria-label="${esc(s.name)}: add a rack component" style="width:auto"><option value="" selected>+ Add a component</option>${opts("")}</select>
       ${own ? button("Default kit", { "data-op": JSON.stringify({ op: "update", id: s.id, values: { kit: { reset: true } } }), title: "Back to a ToR pair, a management switch and a patch panel" }, "link") : ""}
       <span class="hint">Each rack keeps ${R.kept}U${R.kitW ? ` and ${R.kitW.toLocaleString("en-US")} W` : ""}${R.kitUnknown ? " (a component has no power figure)" : ""}.</span></div>`;

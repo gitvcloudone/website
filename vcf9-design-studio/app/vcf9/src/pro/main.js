@@ -17,6 +17,11 @@ import { local } from "./adapter.js";
                                                   
 import { NAV } from "./nav.js";
 import { TABS, strip } from "./views.js";
+import { grid, gridRows, EDIT_COLS } from "./ipgrid.js";
+                                           
+import { plan } from "../ipplan.js";
+import { layout } from "../network.js";
+import { outputPanel } from "../panels.js";
                                       
 import { Canvas } from "./canvas.js";
                                                         
@@ -76,6 +81,7 @@ function renderHeader() {
     hb("new", "plus", "New", "Start a new design (Undo brings this one back)"),
     hb("open", "open", "Open", "Open a design file"),
     hb("save", "save", "Save", "Save the design file (Ctrl+S)"),
+    hb("export", "export", "Export ▾", "Design document, workbook, installer spec, diagrams"),
     hb("theme", THEMES.find(t => t.id === theme())?.icon || "sun", "", `Switch to the ${th.name.toLowerCase()} theme`),
     hb("help", "help", "", "Keys and tips"),
   ].join("");
@@ -167,7 +173,7 @@ function renderView(force = false) {
 let rightFrame = 0;
 function renderRight(now = false) {
   if (rightFrame) { cancelAnimationFrame(rightFrame); rightFrame = 0; }
-  const go = () => { $("strip").innerHTML = strip(view()); renderTabs(); renderView(); renderNav(); renderHeader(); footer(); };
+  const go = () => { $("strip").innerHTML = strip(view()); renderTabs(); renderView(); renderNav(); renderHeader(); footer(); renderExport(); };
   if (now) go(); else rightFrame = requestAnimationFrame(() => { rightFrame = 0; go(); });
 }
 function footer() {
@@ -181,7 +187,8 @@ function jump(el         ) {
   const [kind, id] = ((el               ).dataset.el || "").split(":"), sec = (el               ).dataset.jump || "fleet";
   const w = walk(d).find(x => kind === "cl" ? x.cl.id === id : kind === "dom" ? x.dom.id === id : x.inst.id === id); if (!w) return;
   setFold(`inst:${w.inst.id}`, true); setFold(`dom:${w.dom.id}`, true); if (kind === "cl") setFold(`cl:${id}`, true);
-  if (!ui.form) { ui.form = true; renderNav(); }
+  // opening the form pane narrows the canvas from the left: move the diagram back so what was clicked stays under the pointer
+  if (!ui.form) { const c = canvases.get(ui.tab), x0 = c ? c.el.getBoundingClientRect().left : 0; ui.form = true; keepUi(); renderNav(); if (c) c.panBy(x0 - c.el.getBoundingClientRect().left, 0); }
   section(sec);
   const target = document.querySelector             (kind === "cl" ? `[data-clrow="${id}"]` : `[data-dom="${id}"]`);
   if (target) { target.scrollIntoView({ block: "start", behavior: "smooth" }); target.classList.add("flash"); setTimeout(() => target.classList.remove("flash"), 1600); }
@@ -195,11 +202,68 @@ function section(id        ) {
 let ppwLog = "";
 const say = (t        ) => { const m = document.getElementById("outmsg"); if (m) m.textContent = t; else status(t); };
 const outCtx = ()         => ({ d, r, say, log: (h) => { ppwLog = h; const g = document.getElementById("ppwlog"); if (g) g.innerHTML = ppwLog; }, pickWorkbook: () => (document.getElementById("ppwfile")                           )?.click() });
-async function diagramOut(kind               ) {
-  const t = tabOf(), c = canvases.get(t.id); if (!t.diagram || !c) return;
-  const pic = t.diagram.draw(view(), ctxFor(t, c.zoom, null, true)), name = `${baseName(d)}_${t.diagram.id}`;
+/** download a diagram (the one on screen by default) at the detail it shows: its zoom, or its "Detail" pick */
+async function diagramOut(kind               , id = tabOf().id) {
+  const t = TABS.find(x => x.id === id); if (!t || !t.diagram) return;
+  const pic = t.diagram.draw(view(), ctxFor(t, canvases.get(t.id)?.zoom ?? 1, null, true)), name = `${baseName(d)}_${t.diagram.id}`;
   if (kind === "svg") download(`${name}.svg`, pic, "image/svg+xml");
   else try { download(`${name}.png`, (await svgToPng(pic)).blob); } catch (e) { status(`Couldn't make the PNG: ${e instanceof Error ? e.message : String(e)}`, true); }
+}
+
+// ---- the Export menu: every output in one place, from any section or tab ----
+let exportEl                        = null;
+function renderExport() {
+  if (!exportEl || exportEl.hidden) return;
+  const dgs = TABS.filter(t => t.diagram).map(t => `<div class="row" style="gap:6px;align-items:center"><span style="min-width:90px">${esc(t.title)} diagram</span>
+    <button type="button" class="ghost" data-dg="${t.id}:svg">SVG</button><button type="button" class="ghost" data-dg="${t.id}:png">PNG</button></div>`).join("");
+  drawSections(exportEl, [{ id: "p-output", html: outputPanel.render(view()).replace("<h3>Design output</h3>", "<h3>Export</h3>") },
+    { id: "p-exdg", html: `<section class="card" id="p-exdg"><header><h3>Diagrams</h3><span class="hint">at the detail each one shows</span></header>${dgs}</section>` }]);
+  const g = document.getElementById("ppwlog"); if (g && g.innerHTML !== ppwLog) g.innerHTML = ppwLog;
+}
+function toggleExport(open = !exportEl || exportEl.hidden) {
+  if (!exportEl) {
+    exportEl = document.createElement("div"); exportEl.className = "exportpop"; exportEl.id = "exportpop"; exportEl.hidden = true; exportEl.setAttribute("role", "dialog"); exportEl.setAttribute("aria-label", "Export");
+    document.body.append(exportEl);
+    exportEl.addEventListener("click", (e) => {
+      const b = (e.target               ).closest             ("[data-act],[data-dg]"); if (!b) return;
+      if (b.dataset.dg) { const [id, k] = b.dataset.dg.split(":"); diagramOut(k         , id); return; }
+      if (b.dataset.act === "project:save") { saveFile(); return; }
+      output(b.dataset.act , outCtx());
+    });
+    exportEl.addEventListener("change", (e) => {
+      const el = e.target                    ;
+      if (el.id === "ppwfile" && el.files && el.files[0]) { const f = el.files[0]; el.value = ""; fillWorkbook(f, outCtx()); return; }
+      if (el.dataset.id) { const op = opFor(el); if (op) run([op]); }
+    });
+    document.addEventListener("pointerdown", (e) => { if (exportEl && !exportEl.hidden && !(e.target               ).closest("#exportpop,[data-hb=export]")) toggleExport(false); });
+    addEventListener("keydown", (e) => { if (e.key === "Escape" && exportEl && !exportEl.hidden) toggleExport(false); });
+  }
+  exportEl.hidden = !open; document.querySelector("[data-hb=export]")?.setAttribute("aria-expanded", String(open));
+  if (open) renderExport();
+}
+
+/** grid cells already saved by Enter, so leaving them doesn't save the same value twice */
+const sentByEnter = new WeakMap                          ();
+// ---- pasting a block into the IP and DNS grid ----
+/** Fill cells from a pasted block (rows by line, columns by tab) from the given cell, down the rows the grid shows and across its
+ *  typing columns. Each value is checked on its own: good ones go in as one change (one Undo), bad ones are skipped and named. */
+function pasteGrid(which                  , rowKey        , col        , text        )                               {
+  const lines = text.replace(/\r/g, "").replace(/\n+$/, "").split("\n").map(l => l.split("\t"));
+  const P = plan(d, r, layout(d, r)), rows = gridRows(P)[which], keys = rows.map(x => "key" in x && which === "nets" ? (x                   ).key : (x                    ).key || "");
+  const r0 = keys.indexOf(rowKey), cols = EDIT_COLS[which], c0 = cols.indexOf(col);
+  if (r0 < 0 || c0 < 0) return { ok: false, msg: "Couldn't find where to paste." };
+  let cur = d; const good       = [], skipped           = []; let over = 0;
+  lines.forEach((cells, i) => cells.forEach((raw, j) => {
+    const ri = r0 + i, cj = c0 + j, v = raw.trim(); if (ri >= keys.length || cj >= cols.length) { if (v) over++; return; }
+    const key = keys[ri]; if (!key) { if (v) skipped.push(`row ${i + 1}: an address VCF hands out itself`); return; }
+    const op     = which === "nets" ? { op: "update", id: "plan", values: { net: { key, [cols[cj]]: v } } } : { op: "update", id: "plan", values: { ip: { key, ip: v } } };
+    const a = apply(cur, [op]); if (a.errors.length) { skipped.push(`row ${i + 1}: ${a.errors[0]}`); return; }
+    cur = a.design; good.push(op);
+  }));
+  if (good.length) run(good);
+  const why = skipped.slice(0, 2).map(t => t.replace(/[.?!]$/, "")).join("; ");
+  const msg = `Pasted ${good.length} value${good.length === 1 ? "" : "s"}${skipped.length ? `; skipped ${skipped.length}: ${why}${skipped.length > 2 ? "…" : ""}` : ""}${over ? `; ${over} past the end of the table` : ""}.`;
+  return { ok: !skipped.length, msg };
 }
 
 // ---- events ----
@@ -245,6 +309,7 @@ function bind() {
     else if (a === "new") act("project:new");
     else if (a === "open") host.openPicker();
     else if (a === "save") saveFile();
+    else if (a === "export") toggleExport();
     else if (a === "theme") { setTheme(nextTheme().id); renderHeader(); for (const c of canvases.values()) c.refresh(); }
     else if (a === "help") help();
   });
@@ -266,14 +331,47 @@ function bind() {
   $("view").addEventListener("change", (e) => {
     const el = e.target                    ;
     if (el.dataset.tool) { onPin(e); return; }
-    if (el.dataset.id) { const op = opFor(el); if (op) run([op]); return; }
+    if (el.dataset.grid === "site" || el.dataset.grid === "kind") { grid[el.dataset.grid] = el.value; renderView(true); return; }
+    if (el.dataset.grid) return;
+    if (el.dataset.id) { if (sentByEnter.get(el) === el.value) { sentByEnter.delete(el); return; } const op = opFor(el); if (op) run([op]); return; }
     if (el.id === "ppwfile" && el.files && el.files[0]) { const f = el.files[0]; el.value = ""; fillWorkbook(f, outCtx()); }
   });
   $("view").addEventListener("click", (e) => {
     if ((e.target               ).closest(".ctools")) { onTool(e); return; }
-    const b = (e.target               ).closest             ("[data-act]"); if (!b) return;
+    const gt = (e.target               ).closest             ("[data-grid-tab]");
+    if (gt) { grid.tab = gt.dataset.gridTab           ; renderView(true); return; }
+    const b = (e.target               ).closest             ("[data-op],[data-add],[data-remove],[data-act]"); if (!b) return;
     if (b.dataset.act === "project:save") { saveFile(); return; }
+    // the plan's own buttons (keep, release, naming preset) and any card action; outputs live in the Export menu
+    if (formClick(b, host)) return;
     output(b.dataset.act , outCtx());
+  });
+  // the grid's filters: site and network type at once, the find box as you type
+  let findT = 0;
+  $("view").addEventListener("input", (e) => {
+    const el = e.target                    ; if (el.dataset.grid !== "q") return;
+    clearTimeout(findT); findT = setTimeout(() => { grid.q = el.value; renderView(true); }, 160)                     ;
+  });
+  // Enter in a grid cell: save it and move to the same column in the next row (Shift+Enter: the row above)
+  $("view").addEventListener("keydown", (e) => {
+    const el = e.target                    ; if (e.key !== "Enter" || !el.dataset.col || !el.closest(".pgrid")) return;
+    e.preventDefault();
+    const tr = el.closest("tr") , col = el.dataset.col, rowKey = tr.dataset.row;
+    let next = (e.shiftKey ? tr.previousElementSibling : tr.nextElementSibling)                      ;
+    while (next && next.classList.contains("vsp")) next = null;
+    const nextKey = next?.dataset.row;
+    el.dispatchEvent(new Event("change", { bubbles: true })); sentByEnter.set(el, el.value);   // the browser sends change again on leaving the cell
+    requestAnimationFrame(() => { const t = nextKey ? document.querySelector                  (`#view tr[data-row="${CSS.escape(nextKey)}"] input[data-col="${col}"]`)
+      : document.querySelector                  (`#view tr[data-row="${CSS.escape(rowKey || "")}"] input[data-col="${col}"]`); if (t) { t.focus(); t.select(); } });
+  });
+  // paste a block from Excel into a grid cell: it fills down the filtered rows and across the columns that take typing
+  $("view").addEventListener("paste", (e) => {
+    const el = e.target                    , tbl = el.closest             ("[data-grid-table]"); if (!el.dataset.col || !tbl) return;
+    const text = e.clipboardData?.getData("text/plain") || ""; if (!/[\t\n]/.test(text.trim())) return;   // one value: an ordinary paste
+    e.preventDefault();
+    const which = tbl.dataset.gridTable                    , rowKey = el.closest("tr") .dataset.row ;
+    const res = pasteGrid(which, rowKey, el.dataset.col, text);
+    status(res.msg, !res.ok);
   });
   // resizing the form pane
   const grip = $("grip");
@@ -305,7 +403,7 @@ function help() {
   dl.innerHTML = `<header><h3>VCF Design Studio Pro</h3><button type="button" class="icon" aria-label="Close" onclick="this.closest('dialog').close()">✕</button></header>
     <p class="hint">The desktop version of VCF Design Studio: the same design, sizing and outputs as the <a href="/vcf9-design-studio/">classic page</a>, with a large diagram canvas. The design is saved in this browser and is the same one on both pages.</p>
     <table class="tbl"><tbody>
-      <tr><td>Move the diagram</td><td>drag with the left mouse button; a two-finger swipe on a trackpad; arrow keys</td></tr><tr><td>Zoom</td><td>the mouse wheel (around the pointer), a trackpad pinch, double-click, + and −</td></tr>
+      <tr><td>Move the diagram</td><td>drag with the left mouse button; a two-finger swipe on a trackpad; arrow keys</td></tr><tr><td>Zoom</td><td>the mouse wheel (around the pointer), a trackpad pinch, + and −; clicks never zoom</td></tr>
       <tr><td>Fit / 100%</td><td>0 / 1</td></tr><tr><td>More detail</td><td>zoom in: each layer appears at its zoom, or pick "Detail" to keep it on (downloads use the detail shown)</td></tr>
       <tr><td>Go to a domain or cluster</td><td>click it on the Logical diagram</td></tr><tr><td>Undo / Redo</td><td>Ctrl+Z / Ctrl+Shift+Z</td></tr>
       <tr><td>Save the design file</td><td>Ctrl+S</td></tr><tr><td>Hide or show the form</td><td>Ctrl+\\</td></tr><tr><td>Full screen</td><td>F</td></tr>

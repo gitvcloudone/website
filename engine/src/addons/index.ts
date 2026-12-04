@@ -8,6 +8,7 @@ import { avi } from "./avi.ts";
 import { dsm } from "./dsm.ts";
 import { vdefend } from "./vdefend.ts";
 import { supervisor } from "./supervisor.ts";
+import { witness } from "./witness.ts";
 
-export const ADDONS: AddOn[] = [opsNetworks, hcx, liveRecovery, avi, dsm, vdefend, supervisor];
+export const ADDONS: AddOn[] = [opsNetworks, hcx, liveRecovery, avi, dsm, vdefend, supervisor, witness];
 export type { AddOn, AddOnCtx, NsxSet } from "./types.ts";

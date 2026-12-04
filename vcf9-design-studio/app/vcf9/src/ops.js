@@ -15,9 +15,9 @@
 import { fixHw } from "../../engine/src/hardware.js";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
                                                                      
-                                                                          
-import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites, rackOf, arraySite, siteAt } from "./design.js";
-import { parseCidr, ipNum } from "./ipv4.js";
+                                                                                           
+import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites, rackOf, arraySite, siteAt, extArrays, kitAt } from "./design.js";
+import { parseCidr, ipNum, ipText, cidrText } from "./ipv4.js";
 import { idOf, IDENTITY, STARTER_ROLES, scopes } from "./identity.js";
 import { COMPONENTS, DEFAULT_KIT, kitForUnits, kitTotals } from "./components/catalog.js";
                                                        
@@ -113,14 +113,14 @@ function one(d        , o    , added          )                {
     if (ri >= 0) { I.roles.splice(ri, 1); d.identity = I; return null; }
     const si = d.sites.findIndex(x => x.id === o.id);
     if (si >= 0) {
-      const S = d.sites[si], uses = d.fleets.some(f => f.site === o.id || f.instances.some(i => i.site === o.id || i.domains.some(m => m.site === o.id || m.clusters.some(c => c.site === o.id || c.site2 === o.id))));
+      const S = d.sites[si], uses = d.fleets.some(f => f.site === o.id || f.instances.some(i => i.site === o.id || i.domains.some(m => m.site === o.id || m.clusters.some(c => c.site === o.id || c.site2 === o.id || c.witness === o.id))));
       if (uses) return `${S.name} is chosen for part of the design.`;
       if (!S.witness && hostSites(d).length === 1) return "A design needs at least one site.";
       d.sites.splice(si, 1); return null;
     }
     const ai = d.arrays.findIndex(x => x.id === o.id);
     if (ai >= 0) {
-      if (walk(d).some(x => x.cl.storage === o.id || (x.cl.supp && x.cl.supp.array === o.id) || storageOf(d, x.cl) === o.id)) return `${arrayName(d.arrays[ai])} is used by a cluster.`;
+      if (walk(d).some(x => x.cl.storage === o.id || extArrays(x.cl).includes(o.id) || storageOf(d, x.cl) === o.id)) return `${arrayName(d.arrays[ai])} is used by a cluster.`;
       d.arrays.splice(ai, 1); return null;
     }
     const h = d.hostTypes.findIndex(x => x.id === o.id);
@@ -180,7 +180,7 @@ function one(d        , o    , added          )                {
       if (list.length) site[k] = list.join(", "); else delete site[k];
     }
     if ("torAsn" in v) { if (v.torAsn === "" || v.torAsn === null || v.torAsn === undefined) delete site.torAsn; else { const x = asnOk(v.torAsn); if (x === null) return "ToR ASN: an AS number from 1 to 4294967294."; site.torAsn = x; } }
-    const e = siteRacks(site, v); if (e) return e;
+    const e = siteRacks(d, site, v); if (e) return e;
     if (hostSites(d).length === 0) return "A design needs at least one site for hosts.";
     return null;
   }
@@ -188,7 +188,7 @@ function one(d        , o    , added          )                {
     const N = d.network;
     // topology and hosts per rack are per site: here they set every site with hosts
     const pick                          = {}; for (const k of ["topology", "hostsPerRack"]) if (k in v) pick[k] = v[k];
-    if (Object.keys(pick).length) for (const st of d.sites.filter(x => !x.witness)) { const e = siteRacks(st, pick); if (e) return e; }
+    if (Object.keys(pick).length) for (const st of d.sites.filter(x => !x.witness)) { const e = siteRacks(d, st, pick); if (e) return e; }
     if ("edgeRacks" in v) N.edgeRacks = !!v.edgeRacks;
     return null;
   }
@@ -248,17 +248,16 @@ function one(d        , o    , added          )                {
       const s = String(v.storage ?? "");
       if (s && s !== "esa" && s !== "osa" && !d.arrays.some(a => a.id === s)) return `No storage ${s}.`;
       if (s) w.cl.storage = s; else delete w.cl.storage;
-      if (s && s !== "esa" && s !== "osa") { delete w.cl.stretched; delete w.cl.local; delete w.cl.fd; }
+      if (s && s !== "esa" && s !== "osa") { delete w.cl.stretched; delete w.cl.local; delete w.cl.fd; delete w.cl.witness; }
     }
-    if ("stretched" in v) { if (v.stretched) { w.cl.stretched = true; delete w.cl.fd; } else { delete w.cl.stretched; delete w.cl.local; } }
+    if ("stretched" in v) { if (v.stretched) { w.cl.stretched = true; delete w.cl.fd; } else { delete w.cl.stretched; delete w.cl.local; delete w.cl.witness; } }
+    // a stretched cluster's witness site: any site ("" for Auto); the checks flag one at either of the cluster's own sites
+    if ("witness" in v) { const id = String(v.witness ?? ""); if (!id || id === "auto") delete w.cl.witness; else if (!d.sites.some(s => s.id === id)) return `No site ${id} for the witness.`; else w.cl.witness = id; }
     if ("local" in v) { if (!["auto", "none", "r1", "r5", "r6"].includes(String(v.local))) return "local: auto, none, r1, r5 or r6."; if (v.local === "auto") delete w.cl.local; else w.cl.local = v.local        ; }
-    if ("fd" in v) { const x = int(v.fd, 0, 64); if (x === null) return "fd: not a number."; if (x === 1 || x === 2) return "Fault domains: at least 3 (vSAN needs 3 for FTT=1), or 0 for none."; if (x) { w.cl.fd = x; delete w.cl.stretched; } else delete w.cl.fd; }
-    if ("supp" in v) {
-      const sp = v.supp                                           ;
-      if (!sp) delete w.cl.supp;
-      else { const a = sp.array || (w.cl.supp && w.cl.supp.array) || (d.arrays[0] && d.arrays[0].id); if (!a || !d.arrays.some(x => x.id === a)) return "Add an external storage system first.";
-        const p = int(sp.pct ?? (w.cl.supp ? w.cl.supp.pct : 100), 1, 100); w.cl.supp = { array: a, pct: p || 100 }; }
-    }
+    if ("fd" in v) { const x = int(v.fd, 0, 64); if (x === null) return "fd: not a number."; if (x === 1 || x === 2) return "Fault domains: at least 3 (vSAN needs 3 for FTT=1), or 0 for none."; if (x) { w.cl.fd = x; delete w.cl.stretched; delete w.cl.witness; } else delete w.cl.fd; }
+    // the older percentage form: a whole new one becomes an external datastore of 10 TiB (the engine converts saved ones)
+    if ("supp" in v) { const sp = v.supp                             ; if (!sp) { delete w.cl.supp; delete w.cl.ext; } else { const e = extOp(d, w.cl, siteAt(d, w.fleet, w.inst , w.dom , w.cl), { add: sp.array || true }); if (e) return e; } }
+    if ("ext" in v) { const e = extOp(d, w.cl, siteAt(d, w.fleet, w.inst , w.dom , w.cl), v.ext); if (e) return e; }
     const p = pol("policy"); if (p !== undefined) { if (p) w.cl.policy = p; else delete w.cl.policy; }
     return null;
   }
@@ -331,7 +330,7 @@ export function load(raw         , fresh              )                         
 }
 
 /** A site's fabric and racks: topology (auto clears it), hosts per rack ("" or auto: Auto), rack size, units kept, power per rack. */
-function siteRacks(site       , v                         )                {
+function siteRacks(d        , site       , v                         )                {
   const clear = (x         ) => x === "" || x === null || x === undefined || x === "auto";
   if ("topology" in v) { if (clear(v.topology)) delete site.topology; else if (!["single", "l3", "l2", "threetier"].includes(String(v.topology))) return "topology: auto, single, l3, l2 or threetier."; else site.topology = v.topology        ; }
   if ("hostsPerRack" in v) { if (clear(v.hostsPerRack)) delete site.hostsPerRack; else { const x = int(v.hostsPerRack, 1, 64); if (x === null || Number(v.hostsPerRack) < 1 || Number(v.hostsPerRack) > 64) return "Hosts per rack: Auto, or 1 to 64."; site.hostsPerRack = x; } }
@@ -339,11 +338,33 @@ function siteRacks(site       , v                         )                {
   // units kept, as older designs and copied settings say it: the default kit's components that fit, then spare units
   if ("reservedU" in v) { if (clear(v.reservedU)) delete site.kit; else { const x = int(v.reservedU, 0, 20); if (x === null || Number(v.reservedU) < 0 || Number(v.reservedU) > 20) return "Units for switches and cabling: 0U to 20U."; site.kit = kitForUnits(x); } delete site.reservedU; }
   if ("kit" in v) { const e = kitOp(site, v.kit); if (e) return e; }
-  if (kitTotals(site.kit || DEFAULT_KIT).u >= rackOf(site).u) return "The rack has no room left for servers: take components out of the rack kit, or use a bigger rack.";
+  if (kitTotals(kitAt(d, site)).u >= rackOf(site).u) return "The rack has no room left for servers: take components out of the rack kit, or use a bigger rack.";
   if ("fdRacks" in v) { const x = v.fdRacks; if (x === "" || x === null || x === undefined || x === "auto") site.fdRacks = "auto"; else if (x === "off" || Number(x) === 0) site.fdRacks = 0;
     else { const k = int(x, 2, 16); if (k === null || Number(x) < 2 || Number(x) > 16) return "Fault-domain racks: Auto, off, or 2 to 16 racks."; site.fdRacks = k; } }
   if ("powerKw" in v) { if (clear(v.powerKw) || Number(v.powerKw) === 0) delete site.powerKw; else { const x = num(v.powerKw, 1, 100); if (x === null || Number(v.powerKw) < 1 || Number(v.powerKw) > 100) return "Power per rack: 1 to 100 kW, or empty for no limit."; site.powerKw = x; } }
   return null;
+}
+
+/** A change to a cluster's external datastores: { add: true | array id } (on a storage system at the cluster's site), { remove: index },
+ *  or changes to lines by index ({ 0: { array, tib } }); null removes them all. */
+function extOp(d        , cl          , here        , x         )                {
+  const w = { cl };
+  if (x === null) { delete w.cl.ext; delete w.cl.supp; return null; }
+  if (typeof x !== "object") return "ext: a change to the external datastores.";
+  const atSite = d.arrays.filter(a => arraySite(d, a) === here);
+  const list          = (w.cl.ext || []).map(e => ({ ...e })), o = x                           ;
+  if ("add" in o) {
+    const id = typeof o.add === "string" ? o.add : (atSite[0] || d.arrays[0])?.id;
+    if (!id || !d.arrays.some(a => a.id === id)) return "Add an external storage system first (Storage).";
+    list.push({ array: id, tib: 10 });
+  } else if ("remove" in o) { const i = Number(o.remove); if (!(i >= 0 && i < list.length)) return "No such external datastore."; list.splice(i, 1); }
+  else for (const [i, ch] of Object.entries(o)) {
+    const e = list[Number(i)]; if (!e || typeof ch !== "object" || !ch) return "No such external datastore.";
+    const c = ch                           ;
+    if ("array" in c) { if (!d.arrays.some(a => a.id === c.array)) return "That storage system isn't in the design."; e.array = String(c.array); }
+    if ("tib" in c) { const t = num(c.tib, 0, 100000); if (t === null || Number(c.tib) < 0 || Number(c.tib) > 100000) return "An external datastore's size: 0 to 100,000 TiB."; e.tib = t; }
+  }
+  delete w.cl.supp; if (list.length) w.cl.ext = list; else delete w.cl.ext; return null;
 }
 
 /** A change to a site's rack kit: a whole list, { add: kind }, { remove: index }, { reset: true } (back to the default), or changes to
@@ -378,7 +399,7 @@ function kitFromUnits(d        ) {
 function arraysAtSites(d        ) {
   for (const a of d.arrays) {
     if (a.site && d.sites.some(s => s.id === a.site && !s.witness)) continue;
-    const w = walk(d).find(x => x.cl.storage === a.id || x.cl.supp?.array === a.id);
+    const w = walk(d).find(x => x.cl.storage === a.id || extArrays(x.cl).includes(a.id));
     a.site = w ? siteAt(d, w.fleet, w.inst, w.dom, w.cl) : arraySite(d, a);
   }
 }
@@ -498,11 +519,18 @@ function planUpdate(d        , v                         )                {
   if (v.net && typeof v.net === "object") {
     const n = v.net                                                                  , key = String(n.key || ""); if (!key) return "net: which network?";
     const cur = { ...(P.nets[key] || {}) };
-    if ("cidr" in n) { const t = String(n.cidr ?? "").trim(); if (!t) delete cur.cidr; else { const c = parseCidr(t); if (!c) return `"${t}" isn't a subnet (a.b.c.d/nn).`; if (c.hostBits) return `${t} has host bits set.`; cur.cidr = t; } }
+    if ("cidr" in n) { const t = String(n.cidr ?? "").trim(); if (!t) delete cur.cidr; else { const c = parseCidr(t); if (!c) return `"${t}" isn't a subnet: four numbers from 0 to 255 and a prefix from /0 to /32 (a.b.c.d/nn).`; if (c.hostBits) return `${t} isn't a network address: did you mean ${cidrText(c)}?`; cur.cidr = cidrText(c); } }
     if ("vlan" in n) { const t = String(n.vlan ?? "").trim(); if (!t) delete cur.vlan; else { const x = Number(t); if (!Number.isInteger(x) || x < 1 || x > 4094) return "A VLAN ID is a whole number from 1 to 4094."; cur.vlan = x; } }
-    if ("gw" in n) { const t = String(n.gw ?? "").trim(); if (!t) delete cur.gw; else { if (ipNum(t) === null) return `"${t}" isn't an IPv4 address.`; cur.gw = t; } }
+    if ("gw" in n) { const t = String(n.gw ?? "").trim(); if (!t) delete cur.gw; else { if (ipNum(t) === null) return `"${t}" isn't an IPv4 address (four numbers from 0 to 255).`; cur.gw = ipText(ipNum(t) ); } }
     if ("mtu" in n) { const t = String(n.mtu ?? "").trim(); if (!t) delete cur.mtu; else { const x = Number(t); if (!Number.isInteger(x) || x < 1280 || x > 9216) return "MTU: a whole number from 1280 to 9216."; cur.mtu = x; } }
     P.nets = { ...P.nets }; if (Object.keys(cur).length) P.nets[key] = cur; else delete P.nets[key];
+  }
+  // a component's own address: { key, ip } ("" goes back to the planned one)
+  if (v.ip && typeof v.ip === "object") {
+    const o = v.ip                                  , key = String(o.key || ""); if (!key) return "ip: which address?";
+    const t = String(o.ip ?? "").trim(); P.ips = { ...(P.ips || {}) };
+    if (!t) delete P.ips[key]; else { const x = ipNum(t); if (x === null) return `"${t}" isn't an IPv4 address (four numbers from 0 to 255).`; P.ips[key] = ipText(x); }
+    if (!Object.keys(P.ips).length) delete P.ips;
   }
   if ("kept" in v) {
     if (v.kept === null) P.kept = {};

@@ -1,9 +1,10 @@
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The tabs over the right-hand side, in order: the diagrams (diagrams/index.ts) on the zoom and pan canvas, then pages of results
-// panels (panels.ts). A new tab is a line here: a diagram, or the panels a page shows, and an optional badge.
+// panels (panels.ts); the outputs are in the header's Export menu (main.ts). A new tab is a line here: a diagram, or the panels a page shows, and an optional badge.
                                             
 import { nf } from "../ui.js";
-import { clusterTable, licensing, checksPanel, outputPanel, planPanel } from "../panels.js";
+import { clusterTable, licensing, checksPanel } from "../panels.js";
+import { ipGrid } from "./ipgrid.js";
 import { DIAGRAMS } from "./diagrams/index.js";
                                                    
 
@@ -17,12 +18,11 @@ export const TABS        = [
   ...DIAGRAMS.map(diagram => ({ id: diagram.id, title: diagram.title, diagram })),
   { id: "clusters", title: "Clusters", panels: [clusterTable] },
   { id: "licensing", title: "Licensing", panels: [licensing] },
-  { id: "ipplan", title: "IP and DNS plan", panels: [planPanel] },
+  { id: "ipplan", title: "IP and DNS plan", panels: [ipGrid] },
   { id: "checks", title: "Checks", panels: [checksPanel], badge: ({ r }) => {
     const crit = r.warnings.filter(w => w.lvl === "crit").length, warn = r.warnings.filter(w => w.lvl === "warn").length;
     return crit ? { t: nf(crit) } : warn ? { t: nf(warn), warn: true } : null;
   } },
-  { id: "output", title: "Design output", panels: [outputPanel] },
 ];
 
 /** The summary strip over the tabs: what the design holds, at a glance. */

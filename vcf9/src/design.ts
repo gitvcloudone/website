@@ -6,6 +6,7 @@ import designer from "../../engine/knowledge/designer.json" with { type: "json" 
 import ipplanK from "../../engine/knowledge/ipplan.json" with { type: "json" };
 import type { HostType } from "../../engine/src/types.ts";
 import type { StorageProtocol } from "../../engine/src/knowledge.ts";
+import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 
 export const FORMAT = "vcf9-design-studio";
 import { kitOf, kitTotals, kitForUnits } from "./components/catalog.ts";
@@ -26,10 +27,13 @@ export interface HostTypeD extends HostType { template?: string; nics: number; n
 export interface ArrayD { id: string; name: string; protocol: StorageProtocol; usableTiB: number; reduction: number; site?: string; ports?: number }
 /** storage: the cluster's principal storage, "esa", "osa" or an array id (unset: vSAN ESA, or the first array on hosts without drives);
  *  stretched: vSAN across two sites with a witness, local: each site's protection; fd: vSAN fault domains (3 or more, or 0);
- *  supp: a supplemental datastore on an array carrying pct % of the VMs' storage. */
+ *  ext: external datastores, each on a storage system at the cluster's site with its size in TiB (taken from the system's effective
+ *  capacity); supp: the older form (pct % of the VMs' storage), turned into ext when a design opens (app.ts). */
+/** an external datastore: the storage system it's on and its size in TiB */
+export interface ExtDs { array: string; tib: number }
 export interface ClusterD {
   id: string; hosts: number; hostType?: string; policy?: PolicyAssign | null; tier?: boolean;
-  storage?: string; stretched?: boolean; local?: "auto" | "none" | "r1" | "r5" | "r6"; fd?: number; supp?: { array: string; pct: number };
+  storage?: string; stretched?: boolean; local?: "auto" | "none" | "r1" | "r5" | "r6"; fd?: number; ext?: ExtDs[]; supp?: { array: string; pct: number };
   /** the rack its hosts go in at its site (rack2: at a stretched cluster's second site): a rack number, "own" (a rack of its own), or
    *  missing (Auto: placed by the rules in network.ts) */
   rack?: number | "own"; rack2?: number | "own";
@@ -39,6 +43,8 @@ export interface ClusterD {
   edge?: boolean;
   /** its site (else its domain's), and a stretched cluster's second site */
   site?: string; site2?: string;
+  /** a stretched vSAN cluster's witness site (Auto when unset: a witness site, else a third site with hosts; witness.ts) */
+  witness?: string;
 }
 export interface DomainD { id: string; kind: "mgmt" | "wld"; name?: string; policy?: PolicyAssign | null; clusters: ClusterD[]; site?: string; /** environment for DNS names ({env}), e.g. prod */ env?: string;
   /** NSX workload connectivity (the NSX card): model, transit gateway mode, VPC external and private transit gateway blocks */
@@ -56,7 +62,7 @@ export interface Design {
   /** the average VM the capacity figures are counted in */
   avgVm: { vcpu: number; ram: number; stor: number };
   hostTypes: HostTypeD[]; defaultHost: string;
-  /** external storage systems clusters can use, as principal storage or supplemental datastores */
+  /** external storage systems clusters can use, as principal storage or external datastores */
   arrays: ArrayD[];
   /** management appliances' vCPU per physical core */
   mgmtRatio: number;
@@ -119,6 +125,8 @@ export interface PlanD {
   asn: { nsx: number; tor: number; perRack: boolean }; bgp: Record<string, { asn?: number; peerAsn?: number }>;
   /** the smallest and largest subnets the plan gives a network, as prefix lengths (27 and 22 by default) */
   sizes: { smallest: number; largest: number };
+  /** addresses typed for single components (vCenter, an ESX host…), by address key (PlanAddr.key); the rest are handed out round them */
+  ips?: Record<string, string>;
 }
 export const newPlan = (): PlanD => ({ skip: false, mode: "auto", dns: "", ntp: "", domain: "", vcfNet: "separate", pattern: "{customer}{env}{component}{n}", sep: "", digits: 1, customer: "", names: {},
   fleetCode: "flt", objPattern: "{customer}{location}{domain}",
@@ -143,8 +151,28 @@ export const fromTemplate = (key: string, id: string): HostTypeD => ({ ...TEMPLA
 export const hostU = (h: HostTypeD) => h.u ?? (h.template ? TEMPLATES[h.template]?.u : undefined) ?? 2;
 const RACK = designer.tables.physicalNetwork.data.rack;
 /** a site's racks: size, units kept for switches and cabling, units for servers, the power budget (W, 0: none), hosts per rack (0: Auto) */
-export function rackOf(s: SiteD | undefined) {
-  const u = s?.rackU ?? RACK.u, K = kitTotals(s?.reservedU !== undefined && !s.kit ? kitForUnits(s.reservedU) : kitOf(s)), kept = Math.min(u - 1, K.u), budgetW = (s?.powerKw || 0) * 1000;
+/** a cluster's external datastores (the older percentage form counts once it's converted, with the TiB the engine worked out) */
+export const extOf = (cl: ClusterD): ExtDs[] => cl.ext || [];
+/** the storage systems a cluster's external datastores are on, the older form included */
+export const extArrays = (cl: ClusterD): string[] => [...new Set([...extOf(cl).map(x => x.array), ...(cl.supp && !cl.ext ? [cl.supp.array] : [])])];
+/** a storage system's effective capacity: usable TiB times its data reduction (0: not entered) */
+export const effectiveTiB = (a: ArrayD) => a.usableTiB > 0 ? a.usableTiB * Math.max(1, a.reduction) : 0;
+/** Sites where a cluster uses Fibre Channel storage (principal or an external datastore; a stretched cluster's two sites). */
+const fcMemo = new WeakMap<Design, Set<string>>();
+export function fcSites(d: Design): Set<string> {
+  const m = fcMemo.get(d); if (m) return m;
+  const out = new Set<string>(), fc = (id: string) => { const a = d.arrays.find(x => x.id === id); return !!a && !STORAGE_PROTOCOLS[a.protocol].ip; };
+  for (const w of walk(d)) if ([storageOf(d, w.cl), ...extArrays(w.cl)].some(fc)) { const s1 = siteAt(d, w.fleet, w.inst, w.dom, w.cl); out.add(s1); if (w.cl.stretched) out.add(site2At(d, s1, w.cl)); }
+  fcMemo.set(d, out); return out;
+}
+/** What each rack at a site holds besides servers: its kit, with an FC switch pair added on top when a cluster there uses Fibre
+ *  Channel storage and the kit has none (auto: added, not typed). Without the design, the kit as set. */
+export function kitAt(d: Design | undefined, s: SiteD | undefined): KitItem[] {
+  const base = s?.reservedU !== undefined && !s.kit ? kitForUnits(s.reservedU) : kitOf(s);
+  return d && s && fcSites(d).has(s.id) && !base.some(k => k.kind === "fcsw") ? [{ kind: "fcsw", count: 2, auto: true }, ...base] : base;
+}
+export function rackOf(s: SiteD | undefined, d?: Design) {
+  const u = s?.rackU ?? RACK.u, K = kitTotals(kitAt(d, s)), kept = Math.min(u - 1, K.u), budgetW = (s?.powerKw || 0) * 1000;
   // powerW: what's left for servers once the kit has its share (0: no power budget)
   return { u, kept, free: u - kept, budgetW, kitW: K.w, kitUnknown: K.unknown, powerW: budgetW ? Math.max(1, budgetW - K.w) : 0, hosts: s?.hostsPerRack || 0 };
 }

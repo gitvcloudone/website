@@ -2,7 +2,7 @@
 // IP and DNS plan: the prerequisites only the customer has (DNS and NTP servers, the DNS domain), the naming pattern, and every
 // network's subnet, VLAN and gateway: planned from each site's block ("Plan it for me") or typed ("I'll enter it"); typed values
 // always stay. It can be skipped: the outputs then list every row blank for the customer to fill in.
-                                     
+                                           
 import { frame, textIn, selectIn, checkIn, button, esc, nf, tip, fold, vbody } from "../ui.js";
 import { walk, domName, newPlan } from "../design.js";
 import { layout } from "../network.js";
@@ -10,7 +10,8 @@ import { plan, NAME_DEFAULTS } from "../ipplan.js";
 
 export const ipplan       = {
   id: "ipplan", title: "IP and DNS plan",
-  render: (v) => {
+  /** grid: the desktop app shows the networks and BGP in its full-width grid (pro/ipgrid.ts), so the card leaves them out */
+  render: (v, o                     = {}) => {
     const P = { ...newPlan(), ...v.d.plan }, L = layout(v.d, v.r), out = plan(v.d, v.r, L);
     const head = `<span class="row" style="gap:10px;align-items:center">${checkIn("Skip for now", "plan", "skip", P.skip, { title: "Leave the plan for later: the design document and workbook list every network, address and name with blank values" })}</span>`;
     if (P.skip) return frame("ipplan", "IP and DNS plan", head, `<p class="hint" style="margin:0">Skipped. The design document and the Excel workbook still list every network, address, DNS name and BGP peer this design needs, with the values blank for the customer to fill in.</p>`);
@@ -51,13 +52,15 @@ export const ipplan       = {
       ${P.pattern.includes("{env}") ? `<div class="grid">${doms.map(x => textIn(`${domName(x.f, x.ii, x.dm)} env`, x.dm.id, "env", x.dm.env || "", { placeholder: x.dm.kind === "mgmt" ? "mgmt" : "prod", max: 12 })).join("")}</div>` : ""}
       ${fold("ipplan:names", `<span class="hint">Component short names</span>`, () => `<div class="grid" style="margin-top:8px">${Object.entries(NAME_DEFAULTS).map(([k, dflt]) => textIn(k, "plan", `names.${k}`, P.names[k] || "", { placeholder: dflt, max: 20 })).join("")}</div>`, { cls: "plannames" })}
       ${L.topology === "l3" ? `<div class="grid">${selectIn("VLAN IDs per rack", "plan", "vlanPerRack", P.vlanPerRack, [["same", "The same IDs in every rack"], ["unique", "Unique IDs for each rack"]], { tip: "With Layer 3 at the leaf a VLAN only matters inside its rack: the same IDs keep switch configurations alike; unique IDs make a VLAN traceable to its rack." })}</div>` : ""}
-      ${edges.length ? `<h3 class="sub" style="margin:0">BGP${tip("Each Edge cluster's Tier-0 peers with both top-of-rack switches over its two uplink VLANs, with BFD. Set the ASNs in the NSX card (NSX side) and Sites and network (top-of-rack side).")}</h3>
+      ${o.grid ? "" : edges.length ? `<h3 class="sub" style="margin:0">BGP${tip("Each Edge cluster's Tier-0 peers with both top-of-rack switches over its two uplink VLANs, with BFD. Set the ASNs in the NSX card (NSX side) and Sites and network (top-of-rack side).")}</h3>
         <div class="tablewrap"><table><thead><tr><th>Tier-0</th><th class="n">NSX ASN</th><th class="n">Peer ASN</th><th>Peers</th></tr></thead><tbody>${edges.map(b => `<tr><td>${esc(b.t0)}</td><td class="n">${b.asn}</td><td class="n">${b.peerAsn}</td>
           <td class="hint">${esc([b.torA, b.torB].filter(Boolean).join(", ") || "from the uplink subnets")}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      ${fold("ipplan:nets", `<b>Networks</b> <span class="hint">· ${out.nets.length} · ${out.nets.filter(n => n.cidr).length} with a subnet${Object.keys(P.nets).length ? ` · ${Object.keys(P.nets).length} typed` : ""}${Object.keys(P.kept).length ? " · planned values kept" : ""}</span>`, () => `
+      ${o.grid ? "" : fold("ipplan:nets", `<b>Networks</b> <span class="hint">· ${out.nets.length} · ${out.nets.filter(n => n.cidr).length} with a subnet${Object.keys(P.nets).length ? ` · ${Object.keys(P.nets).length} typed` : ""}${Object.keys(P.kept).length ? " · planned values kept" : ""}</span>`, () => `
         <div class="tablewrap"><table><thead><tr><th>Site</th><th>Network</th><th class="n">IPs</th><th>VLAN</th><th>Subnet</th><th>Gateway</th><th>MTU</th></tr></thead>${vbody("ipplan:nets", out.nets.map(netRow), 7, 62)}</table></div>
         <p class="hint" style="margin:4px 0 0">Grey values are planned; type over any of them. The gateway is the first address; the next two are kept for the top-of-rack pair.</p>`, { cls: "plannets" })}
       <div class="row" style="gap:8px;flex-wrap:wrap">${P.mode === "auto" ? button(Object.keys(P.kept).length ? "Keep these values (again)" : "Keep these values", { "data-act": "plan:keep", title: "Fix today's planned values, so later design changes don't move them" }) : ""}${Object.keys(P.kept).length ? button("Let the planner update them", { "data-act": "plan:release" }, "link") : ""}
         <span class="hint">Planned values follow the design until you keep them.</span></div>`);
   },
 };
+/** The card without its networks and BGP tables: the settings, naming and "keep" row, for the desktop app's grid page. */
+export const ipplanSettings = (v      ) => (ipplan.render                                               )(v, { grid: true });

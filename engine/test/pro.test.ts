@@ -54,7 +54,8 @@ test("Pro page: its own address, noindex, the shared build, the font with its li
 });
 
 test("Pro registries: every card is in the side menu in order; tabs and diagrams have unique ids; layers go deeper as you zoom in", () => {
-  assert.deepEqual(NAV.map(n => n.card.id), CARDS.map(c => c.id));
+  assert.deepEqual(NAV.map(n => n.card.id), CARDS.map(c => c.id).filter(id => id !== "ipplan"), "every card but the IP and DNS plan, which is a tab");
+  assert.ok(TABS.some(t => t.id === "ipplan"));
   assert.equal(new Set(TABS.map(t => t.id)).size, TABS.length);
   for (const t of TABS) assert.ok(!!t.diagram !== !!t.panels, `${t.id}: a diagram or panels`);
   for (const dg of DIAGRAMS) {
@@ -126,4 +127,56 @@ test("Pro physical diagram: each workload domain its own colour; each cluster on
   // the legend names each domain; zoomed in, every server says its domain and cluster
   for (const n of ["Management", "WLD-01", "WLD-02"]) assert.ok(page.includes(`>${n}<`), `legend: ${n}`);
   assert.ok(/WLD-02 · cl01 · M/.test(draw(ph, d, 1)));
+});
+
+test("Pro canvas: clicks never zoom (no double-click zoom: quick separate clicks reach the page as double-clicks)", () => {
+  const src = readFileSync(join(ROOT, "vcf9/src/pro/canvas.ts"), "utf8");
+  assert.ok(!/addEventListener\("dblclick"/.test(src));
+});
+
+import { rackOf, kitAt } from "../../vcf9/src/design.ts";
+test("Storage cabling: FC storage adds an FC switch pair to its site's racks; IP systems cable to the ToRs, FC ones to SAN A and B", () => {
+  let d = newDesign();
+  const A = (ops: Op[]) => { const a = apply(d, ops); assert.deepEqual(a.errors, []); d = a.design; return a; };
+  const w = d.fleets[0].instances[0].domains[1];
+  const nfs = A([{ op: "add", kind: "array", name: "PowerStore", protocol: "nfs3" }]).added[0];
+  A([{ op: "update", id: w.clusters[0].id, values: { ext: { add: nfs } } }]);
+  assert.equal(rackOf(d.sites[0], d).kept, 4, "IP storage only: no FC switches");
+  const fc = A([{ op: "add", kind: "array", name: "PureFA", protocol: "fc" }]).added[0];
+  const c2 = A([{ op: "add", kind: "cluster", to: w.id, hosts: 4 }]).added[0];
+  A([{ op: "update", id: c2, values: { storage: fc } }]);
+  assert.deepStrictEqual(kitAt(d, d.sites[0])[0], { kind: "fcsw", count: 2, auto: true });
+  assert.equal(rackOf(d.sites[0], d).kept, 6, "the FC pair takes 2U on top of the default 4U");
+  const ph = DIAGRAMS.find(x => x.id === "physical")!, s = draw(ph, d, 0);
+  for (const t of [">FC switch A<", ">FC switch B<", ">SAN A<", ">SAN B<", "ports to ToR A", "ports to SAN A", ">NFS 10 TiB<", ">FC principal<"]) assert.ok(s.includes(t), t);
+  assert.ok(/FC HBA to FC switch A and B/.test(draw(ph, d, 2)), "zoomed in, an FC cluster's servers say how they reach the SAN");
+  // a kit with its own FC switch line isn't given a second pair
+  A([{ op: "update", id: d.sites[0].id, values: { kit: { add: "fcsw" } } }]);
+  assert.equal(kitAt(d, d.sites[0]).filter(k => k.kind === "fcsw").length, 1);
+});
+
+test("Pro physical diagram: the spines drop onto the bus, the bus reaches every rack, and rows below hang off a trunk", () => {
+  const ph = DIAGRAMS.find(x => x.id === "physical")!;
+  type L = { x1: number; y1: number; x2: number; y2: number };
+  const lines = (g: string): L[] => [...g.matchAll(/<line x1="([\d.-]+)" y1="([\d.-]+)" x2="([\d.-]+)" y2="([\d.-]+)"/g)].map(m => ({ x1: +m[1], y1: +m[2], x2: +m[3], y2: +m[4] }));
+  const seen = new Set<number>();
+  for (const [base, hpr, fd] of [[newDesign(), 16, 0], [newDesign(), 2, 0], [newDesign(), 1, "auto"], [big(), 4, "auto"], [big(), 1, "auto"]] as [Design, number, number | string][]) {
+    const a = apply(base, base.sites.map(x => ({ op: "update", id: x.id, values: { hostsPerRack: hpr, fdRacks: fd } }) as Op)); assert.deepEqual(a.errors, []);
+    const d = a.design, racks = (draw(ph, d, 0).match(/>Rack \d+</g) || []).length; seen.add(racks);
+    const s = draw(ph, d, 0), fab = [...s.matchAll(/<g data-net="fabric">(.*?)<\/g>/g)].map(m => lines(m[1]));
+    if (racks === 1 && !/>Spine 1</.test(s)) { assert.equal(fab.length, 0, "a single rack with no spines: no wires to nowhere"); continue; }
+    assert.ok(fab.length >= 1, `${racks} racks: a fabric`);
+    const buses = fab.map(g => g[0]), onBus = (x: number, y: number) => buses.some(b => Math.abs(b.y1 - y) < 0.01 && x >= Math.min(b.x1, b.x2) - 0.01 && x <= Math.max(b.x1, b.x2) + 0.01);
+    for (const g of fab) for (const v of g.slice(1)) {
+      assert.equal(v.x1, v.x2, "drops and trunks are vertical");
+      assert.ok(onBus(v.x2, Math.max(v.y1, v.y2)), `${racks} racks: a drop ends on a bus`);
+    }
+    // the spine drops sit under the spine boxes
+    const spines = [...s.matchAll(/<text x="([\d.-]+)"[^>]*>Spine \d</g)].map(m => +m[1]);
+    for (const x of spines) assert.ok(fab[0].slice(1).some(v => Math.abs(v.x1 - x) < 0.01), `${racks} racks: spine at ${x} is wired`);
+    // every rack's drop starts on its row's bus
+    const tops = [...s.matchAll(/<line x1="([\d.-]+)" y1="([\d.-]+)" x2="\1" y2="[\d.-]+" stroke="[^"]+" stroke-width="1.2"\/>/g)].map(m => ({ x: +m[1], y: +m[2] }));
+    for (const t of tops.filter(t => buses.some(b => Math.abs(b.y1 - t.y) < 0.01))) assert.ok(onBus(t.x, t.y), `${racks} racks: rack drop on the bus`);
+  }
+  assert.ok(seen.has(1) && [...seen].some(n => n > 8), `one rack and more than one row: ${[...seen]}`);
 });

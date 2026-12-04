@@ -6,7 +6,7 @@ import type { SiteD } from "../design.ts";
 
 export interface Component { kind: string; name: string; short: string; u: number; watts: number | null; ports?: string; face: string; group: string; example?: string }
 /** one line of a site's rack kit: a component and how many each rack holds; u, watts and name override the catalogue's */
-export interface KitItem { kind: string; count: number; u?: number; watts?: number; name?: string }
+export interface KitItem { kind: string; count: number; u?: number; watts?: number; name?: string; auto?: boolean }
 
 export const COMPONENTS: Record<string, Component> = Object.fromEntries(Object.entries(data.tables.rackComponents.data)
   .map(([kind, c]) => [kind, { kind, ...c } as Component]));
@@ -14,10 +14,10 @@ export const DEFAULT_KIT: KitItem[] = data.tables.defaultKit.data.map(x => ({ ..
 export const KIT_SOURCE = data.tables.defaultKit.source;
 
 /** a kit line with the catalogue filled in */
-export interface KitLine { kind: string; count: number; name: string; short: string; u: number; watts: number | null; face: string; ports?: string }
+export interface KitLine { kind: string; count: number; name: string; short: string; u: number; watts: number | null; face: string; ports?: string; auto?: boolean }
 export function kitLines(kit: KitItem[]): KitLine[] {
   return kit.filter(x => x.count > 0).map(x => { const c = COMPONENTS[x.kind] || COMPONENTS.other;
-    return { kind: x.kind, count: x.count, name: x.name || c.name, short: x.name ? x.name.slice(0, 8) : c.short, u: x.u ?? c.u, watts: x.watts ?? c.watts, face: c.face, ...(c.ports ? { ports: c.ports } : {}) }; });
+    return { kind: x.kind, count: x.count, name: x.name || c.name, short: x.name ? x.name.slice(0, 8) : c.short, u: x.u ?? c.u, watts: x.watts ?? c.watts, face: c.face, ...(c.ports ? { ports: c.ports } : {}), ...(x.auto ? { auto: true } : {}) }; });
 }
 /** a site's kit: its own, else the default */
 export const kitOf = (s: SiteD | undefined): KitItem[] => s?.kit || DEFAULT_KIT;

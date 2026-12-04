@@ -1,7 +1,8 @@
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The diagram canvas: zoom and pan over an SVG, an overview map, and semantic zoom (the diagram is drawn again with more detail as you
 // zoom in, only for the part on screen). Mouse: drag to pan, the wheel zooms around the pointer; trackpad: swipe to pan, pinch to zoom;
-// double-click to zoom in. Keys: + and − zoom, 0 fits, 1 is 100%, arrows pan.
+// a click never zooms;
+// Keys: + and − zoom, 0 fits, 1 is 100%, arrows pan.
                                                
 
                              
@@ -125,7 +126,7 @@ export class Canvas {
       if (!moved && this.o.onJump) { const j = (e.target           ).closest("[data-jump]"); if (j) this.o.onJump(j); }
     };
     el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
-    el.addEventListener("dblclick", (e) => { const q = el.getBoundingClientRect(); this.zoomBy(e.shiftKey ? 0.5 : 2, e.clientX - q.left, e.clientY - q.top); });
+    // no double-click zoom: the browser pairs quick clicks (even ones meant separately) into double-clicks, and the diagram jumped
     el.addEventListener("keydown", (e) => {
       const k = e.key, step = 80;
       if (k === "+" || k === "=") this.zoomBy(1.25); else if (k === "-") this.zoomBy(0.8); else if (k === "0") this.fit(); else if (k === "1") this.zoomTo(1);

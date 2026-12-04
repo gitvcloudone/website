@@ -233,10 +233,10 @@
       }
     },
     "witness": {
-      "source": "vSAN witness appliance (VCF 9.1)",
-      "url": null,
-      "verified": "2026-11-23",
-      "notes": "maxVms 0 = no stated limit. The engine picks Medium up to 500 VMs, else Large.",
+      "source": "vSAN witness appliance (VCF 9.1; vSAN ESA witness sizes: Deploying a vSAN Witness Appliance)",
+      "url": "https://techdocs.broadcom.com/us/en/vmware-cis/vsan/vsan/8-0/planning-and-deployment/working-with-virtual-san-stretched-cluster/deploying-a-witness-appliance.html",
+      "verified": "2026-12-04",
+      "notes": "maxVms 0 = no stated limit. The engine picks Medium up to 500 VMs, else Large. No disk size is stated for these sizes, so a witness on a cluster in the design adds vCPU and RAM only.",
       "data": {
         "medium": {
           "vcpu": 4,
