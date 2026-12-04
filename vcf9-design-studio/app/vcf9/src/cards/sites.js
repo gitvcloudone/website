@@ -37,7 +37,7 @@ export const sites       = {
           ${textIn("DNS servers", s.id, "dns", s.dns || "", { placeholder: P.dns ? `As the plan: ${P.dns}` : "As the IP and DNS plan", max: 120, aria: `${s.name} DNS servers`, tip: "This site's own DNS servers. Left empty, the IP and DNS plan's servers are used." })}
           ${textIn("NTP servers", s.id, "ntp", s.ntp || "", { placeholder: P.ntp ? `As the plan: ${P.ntp}` : "As the IP and DNS plan", max: 160, aria: `${s.name} NTP servers` })}
           ${s.witness ? "" : `<label class="f"><span>First ToR ASN${tip("The top-of-rack switches' AS number at this site, counting up per rack with one ToR ASN per rack. Empty: 65000, plus 100 for each site after the first.")}</span><input type="number" data-id="${esc(s.id)}" data-key="torAsn" data-t="str" value="${s.torAsn ?? ""}" placeholder="${asn}" min="1" step="1" aria-label="${esc(s.name)} first ToR ASN"></label>`}</div>
-        ${s.witness ? "" : `<h3 class="sub" style="margin:4px 0 0">Network and racks</h3><div class="grid">${topo}
+        ${s.witness ? "" : `<h3 class="sub" style="margin:4px 0 0">Network and racks</h3><div class="grid">${topo}${hostNets(s, LS)}
           ${optNum("Rack size (U)", s.id, "rackU", s.rackU, R.u, 4, 60, `${s.name} rack size`, "Rack units per rack. Empty: 42U.")}
           ${optNum("Power per rack (kW)", s.id, "powerKw", s.powerKw, "", 1, 100, `${s.name} power per rack`, "Optional. With it set, a rack takes no more hosts than its power allows, from each host type's power figure (Hardware). Real racks often stop at power and cooling before space.")}
           ${optNum("Hosts per rack", s.id, "hostsPerRack", s.hostsPerRack, "Auto", 1, 64, `${s.name} hosts per rack`, "Empty: Auto, what fits the rack's units (and power, when set). A number caps every rack at this site.")}
@@ -73,6 +73,14 @@ function kitEditor(s       , d        ) {
     <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center"><select data-id="${esc(s.id)}" data-key="kit.add" aria-label="${esc(s.name)}: add a rack component" style="width:auto"><option value="" selected>+ Add a component</option>${opts("")}</select>
       ${own ? button("Default kit", { "data-op": JSON.stringify({ op: "update", id: s.id, values: { kit: { reset: true } } }), title: "Back to a ToR pair, a management switch and a patch panel" }, "link") : ""}
       <span class="hint">Each rack keeps ${R.kept}U${R.kitW ? ` and ${R.kitW.toLocaleString("en-US")} W` : ""}${R.kitUnknown ? " (a component has no power figure)" : ""}.</span></div>`;
+}
+
+/** Host networks at a site: a set per rack (Layer 3 at the leaf) or the same VLANs and subnets in every rack; a plain view of the topology */
+function hostNets(s       , LS                                                    ) {
+  if (!LS || LS.racks.length < 2) return "";
+  const cur = LS.topology === "l3" ? "rack" : "site";
+  return selectIn("Host networks", s.id, "hostNets", cur, [["rack", "A set per rack (Layer 3 at the leaf)"], ["site", "The same VLANs and subnets in every rack"]], { aria: `${s.name} host networks`,
+    tip: "ESX management, vMotion, vSAN, host TEP and IP storage. A set per rack keeps each rack its own broadcast domain, with more subnets, and traffic between racks routed over the spine. The same VLANs and subnets in every rack gives fewer, larger subnets and a cluster keeps one set however its hosts spread; the fabric then carries those VLANs across racks (Layer 2, or BGP-EVPN on a Layer 3 fabric) and gateways need to be highly available across racks. Fleet design can also keep one cluster's networks shared across its racks." });
 }
 
 /** an optional number: empty clears it (the placeholder shows what applies then) */

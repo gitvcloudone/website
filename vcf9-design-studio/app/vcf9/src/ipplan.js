@@ -35,6 +35,25 @@ const TOR_PEER = 10;
 /** short names for DNS, by component */
 export const NAME_DEFAULTS                         = { vcenter: "vcenter", nsxNode: "nsx", nsxVip: "nsxvip", sddc: "sddc", cloudProxy: "cproxy", ops: "ops", license: "lic",
   fleetSvc: "fleet", instSvc: "vcfsvc", runtime: "runtime", idb: "idb", auto: "auto", autoRuntime: "autort", edge: "edge", esx: "esx", witness: "witness" };
+/** each component's name in words and what it is, for the short-name fields (label and hover text) */
+export const NAME_INFO                                   = {
+  vcenter: ["vCenter", "Each domain's vCenter, one per domain."],
+  nsxNode: ["NSX Manager node", "Each NSX Manager appliance: three in a cluster, numbered."],
+  nsxVip: ["NSX Manager cluster address", "The virtual address and name the NSX Manager cluster answers on."],
+  sddc: ["SDDC Manager", "One per VCF instance: it builds and upgrades the instance's domains."],
+  cloudProxy: ["VCF Operations collector", "The cloud proxy in each VCF instance that collects data for VCF Operations."],
+  ops: ["VCF Operations", "The fleet's VCF Operations nodes: monitoring, fleet management and licensing."],
+  license: ["VCF License Server", "The fleet's license server."],
+  fleetSvc: ["VCF management services (fleet)", "The fleet-wide part of the VCF management services, such as fleet lifecycle."],
+  instSvc: ["VCF management services (instance)", "Each VCF instance's part of the VCF management services."],
+  runtime: ["VCF services runtime", "The runtime the VCF management services run on, one per VCF instance."],
+  idb: ["VCF Identity Broker", "Single sign-on for vCenter, NSX Manager, VCF Operations and VCF Automation (Identity and access)."],
+  auto: ["VCF Automation", "The fleet's self-service portal, when VCF Automation is on."],
+  autoRuntime: ["VCF Automation runtime", "The services runtime VCF Automation runs on."],
+  edge: ["NSX Edge node", "Each NSX Edge node's management name."],
+  esx: ["ESX host", "Each host's name; {n} counts the hosts in its cluster."],
+  witness: ["vSAN witness", "A stretched cluster's witness appliance."],
+};
 const IPR = designer.tables.ipRecords.data                                                                                                                                       
                                                                                                                       ;
 export const MTU = designer.tables.mtu.data                          ;
@@ -90,6 +109,8 @@ function planOf(d        , r        , L           )          {
   const ipArrays = (clId        ) => { const w = byCl.get(clId); if (!w) return [];
     return [storageOf(d, w.cl), ...extArrays(w.cl)].map(id => d.arrays.find(a => a.id === id)).filter((a)                             => !!a && STORAGE_PROTOCOLS[a.protocol].ip); };
   const siteTopo = (sid        ) => L.sites.find(s => s.id === sid)?.topology || L.topology;
+  // clusters chosen to keep one set of host networks across their racks (Fleet design), by name
+  const shared = new Set(walk(d).filter(w => w.cl.netShare).map(w => rOf.get(w.cl.id)?.name || ""));
   const fdSpread = new Set(L.sites.flatMap(s => s.racks.flatMap(k => k.segs.filter(g => g.fd || k.fdSet !== undefined).map(g => g.cluster))));
   // the racks each cluster's hosts are in, by site (from the network layout), for Layer 3 per-rack networks
   const racksOf = (clName        , siteId        ) => {
@@ -164,7 +185,7 @@ function planOf(d        , r        , L           )          {
         const join = (a        , b        ) => { const x = root(a), y = root(b); if (x !== y) up.set(order.indexOf(x) > order.indexOf(y) ? x : y, order.indexOf(x) > order.indexOf(y) ? y : x); };
         // a cluster over fault-domain racks (its own fault domains or the site's) keeps a set of networks in each rack, as Broadcom's
         // workbook lays out Additional Racks; any other cluster over several racks joins them into one set
-        for (const c of new Set(parts.map(p => p.cluster))) { if (fdSpread.has(parts.find(p => p.cluster === c) .name)) continue;
+        for (const c of new Set(parts.map(p => p.cluster))) { if (fdSpread.has(parts.find(p => p.cluster === c) .name) && !shared.has(parts.find(p => p.cluster === c) .name)) continue;
           const rs = parts.filter(p => p.cluster === c && p.rack).map(p => p.rack); rs.forEach(r => join(rs[0], r)); }
         const groups = new Map                (); for (const p of parts) { const g = p.rack ? root(p.rack) : ""; groups.set(g, [...(groups.get(g) || []), p]); }
         for (const [g, gp] of [...groups].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]))) {
@@ -182,7 +203,7 @@ function planOf(d        , r        , L           )          {
             add({ ...base, key: k, kind: "ipstor", name: NET_LABEL.ipstor, need: ns + arrs.reduce((a, x) => a + arrayPorts(x), 0), parts: base.parts.filter(p => gp.find(q => q.cluster === p.cluster) .ipStor) });
             for (const a of arrs) recs.push({ owner: a.id, comp: "stordata", label: `${arrayName(a)} data interfaces (${STORAGE_PROTOCOLS[a.protocol].label})`, ips: arrayPorts(a), fqdn: 0, net: k, env: "", loc: code(sid), dom: "" }); }
           if (racks.length > 1) {
-            const span = cls.filter(c => !fdSpread.has(c) && new Set(gp.filter(p => p.name === c).map(p => p.rack)).size > 1);
+            const span = cls.filter(c => (!fdSpread.has(c) || shared.has(c)) && new Set(gp.filter(p => p.name === c).map(p => p.rack)).size > 1);
             if (span.length) warnings.push({ lvl: "warn", t: `${span.join(", ")} span${span.length === 1 ? "s" : ""} ${racks.join(", ")} with Layer 3 at the leaf. A cluster's hosts share one set of networks, so ${tag}${domName(f, ii, dm)}'s host network VLANs must reach each of those racks (VLANs across racks, or BGP-EVPN). Or keep each cluster in one rack: give racks more room in Sites and network, or pick its rack in Fleet design.` });
           }
         }

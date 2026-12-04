@@ -48,6 +48,7 @@ function clusters(v: View, f: FleetD, fi: number, inst: InstanceD, ii: number, d
         ${(cl.fd || 0) >= 3 && !cl.stretched ? "" : rackSel(v, cl, "rack", siteAt(d, f, inst, dom, cl), `${nm} rack`)}
         ${cl.stretched ? rackSel(v, cl, "rack2", site2At(d, siteAt(d, f, inst, dom, cl), cl), `${nm} second site rack`) : ""}
         ${storageCells(v, cl, nm, diskless(h), siteAt(d, f, inst, dom, cl))}
+        ${shareCell(v, cl, nm, siteAt(d, f, inst, dom, cl))}
         <span class="cc"><span>&nbsp;</span>${checkIn("Runs NSX Edges", cl.id, "edge", !!cl.edge, { title: "This cluster runs NSX Edge nodes (an Edge cluster); with dedicated Edge racks it gets racks of its own" })}</span>
         ${dom.clusters.length > 1 ? `<span class="cc" style="align-self:end">${button("Remove", { "data-remove": cl.id, "aria-label": `Remove ${nm}` }, "link")}</span>` : ""}
       </div></div>`, { cls: `clb ${dom.kind === "mgmt" ? "cm" : "cw"}`, attrs: ` data-cl="${esc(cl.id)}"`, sumCls: "clh", def: dom.clusters.length < 3 });
@@ -66,6 +67,13 @@ function witnessCells(v: View, cl: ClusterD, nm: string) {
   const fo = F ? (F.status === "short" ? `<span style="color:var(--crit)">${F.siteHosts} hosts, needs ${F.need}</span>` : `${F.siteHosts} hosts carry it${F.spare ? `, ${F.spare} spare` : `, <span style="color:var(--warn)">none spare</span>`}`) : "";
   return `<label class="cc"><span>Witness at${tip("A stretched cluster's vSAN witness appliance has to be at a third site, not at either of the cluster's two sites. Auto picks a witness site when the design has one, else a third site with a VCF instance, where the appliance runs on that instance's management cluster.")}</span>${selectIn("", cl.id, "witness", cl.witness || "", opts, { aria: `${nm} witness site`, cls: cl.witness ? "ovr" : "" })}${where ? `<small class="hint">${esc(where)}</small>` : ""}</label>`
     + (fo ? `<span class="cc"><span>If a site is down${tip("Each site of a stretched cluster carries the whole cluster when the other is down: management and the VMs that fit. The sizing policy's HA spare hosts are kept in each site.")}</span><span class="hint" style="padding-top:6px">${fo}</span></span>` : "");
+}
+
+/** at a site with Layer 3 at the leaf, a cluster over more than one rack can keep one set of host networks across them */
+function shareCell(v: View, cl: ClusterD, nm: string, site: string) {
+  const S = lay(v).sites.find(x => x.id === site); if (!S || S.topology !== "l3") return "";
+  const racks = S.racks.filter(k => k.segs.some(g => g.cluster === nm)).length; if (racks < 2 && !cl.netShare) return "";
+  return `<span class="cc"><span>&nbsp;</span>${checkIn("Same networks across its racks", cl.id, "netShare", !!cl.netShare, { title: "One set of host networks (ESX management, vMotion, vSAN, host TEP) across every rack this cluster's hosts are in, fault-domain racks included, instead of a set per rack. Its VLANs then have to reach each of those racks (BGP-EVPN on a Layer 3 fabric); other clusters of its domain in those racks share the set too." })}</span>`;
 }
 
 const LOCAL: [string, string][] = [["auto", "Auto"], ["none", "None"], ["r1", "RAID-1 (FTT=1)"], ["r5", "RAID-5 (FTT=1)"], ["r6", "RAID-6 (FTT=2)"]];

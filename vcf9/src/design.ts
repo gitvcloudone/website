@@ -47,6 +47,9 @@ export interface ClusterD {
   witness?: string;
   /** a cluster on Fibre Channel storage: whether the racks it's in carry an FC switch pair (unset: yes; false: declined, flagged) */
   fcSw?: boolean;
+  /** at a site with Layer 3 at the leaf: one set of host networks across the racks it's in (its VLANs stretched, e.g. with BGP-EVPN),
+   *  fault-domain racks included, instead of a set per rack */
+  netShare?: boolean;
 }
 export interface DomainD { id: string; kind: "mgmt" | "wld"; name?: string; policy?: PolicyAssign | null; clusters: ClusterD[]; site?: string; /** environment for DNS names ({env}), e.g. prod */ env?: string;
   /** NSX workload connectivity (the NSX card): model, transit gateway mode, VPC external and private transit gateway blocks */

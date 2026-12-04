@@ -86,19 +86,21 @@ function draw({ d, r }      , c         )         {
   // where each cluster's box ends up, for the lines to its storage systems
   const at = new Map                                                          ();
   // stretched clusters first, each over its two sites
+  // each column fills from the top: a stretched cluster takes its two columns from the lower of them; a site with neither starts at the top
+  const ys = cols.map(() => y);
   for (const o of r.clusters.filter(x => x.stretched)) {
     const ss = sitesOf.get(o.id) || [], a = ci.get(ss[0]) ?? 0, b = ci.get(ss[1]) ?? a, lo = Math.min(a, b), hi = Math.max(a, b);
     const wp = r.witnesses.find(w => w.id === o.id), ws = d.sites.find(s => s.id === wp?.site);
     const lines = [...clusterLines(o), { t: `Site mirroring between ${cols[lo]?.name || ""} and ${cols[hi]?.name || ""} · vSAN witness ${ws ? `at ${ws.name}${wp?.on ? ` on ${wp.on}` : ""}` : "not placed yet"}`, col: st }];
-    const x = cx(lo) + 12, w = cx(hi) + COLW - 12 - x, b0 = drawCluster(o, x, y, w, lines, ` (${nf(Math.floor(o.hosts / 2))} + ${nf(Math.ceil(o.hosts / 2))})`);
-    out.push(b0.s); at.set(o.id, [{ x, y, w, h: b0.h }]);
+    const by = Math.max(...ys.slice(lo, hi + 1)), x = cx(lo) + 12, w = cx(hi) + COLW - 12 - x, b0 = drawCluster(o, x, by, w, lines, ` (${nf(Math.floor(o.hosts / 2))} + ${nf(Math.ceil(o.hosts / 2))})`);
+    out.push(b0.s); at.set(o.id, [{ x, y: by, w, h: b0.h }]);
     // its witness, level with it in the witness site's column
     const wi = ws ? ci.get(ws.id) : undefined;
-    if (wi !== undefined && cols[wi].witness) { const wx = cx(wi) + 12, ww = COLW - 24; out.push(`<line x1="${x + w}" y1="${y + 20}" x2="${wx}" y2="${y + 20}" stroke="${st}" stroke-width="1.2" stroke-dasharray="4 3"/>`, R(wx, y + 4, ww, 34, { fill: st, fo: 0.08, stroke: st, dash: "4 3", rx: 3 }), T(wx + 10, y + 25, `vSAN witness for ${o.name} · ${wp?.size || ""}`, { size: 9.5, w: 600, fill: st })); }
-    y += b0.h + 12;
+    if (wi !== undefined && cols[wi].witness) { const wx = cx(wi) + 12, ww = COLW - 24; out.push(`<line x1="${x + w}" y1="${by + 20}" x2="${wx}" y2="${by + 20}" stroke="${st}" stroke-width="1.2" stroke-dasharray="4 3"/>`, R(wx, by + 4, ww, 34, { fill: st, fo: 0.08, stroke: st, dash: "4 3", rx: 3 }), T(wx + 10, by + 25, `vSAN witness for ${o.name} · ${wp?.size || ""}`, { size: 9.5, w: 600, fill: st })); }
+    for (let k = lo; k <= hi; k++) ys[k] = by + b0.h + 12;
+    if (wi !== undefined && cols[wi].witness) ys[wi] = Math.max(ys[wi], by + 46);
   }
   // then each site's own clusters, stacked
-  const ys = cols.map(() => y);
   for (const o of r.clusters.filter(x => !x.stretched)) {
     const i = ci.get((sitesOf.get(o.id) || [""])[0]); if (i === undefined) continue;
     const x = cx(i) + 12, w = COLW - 24 - Math.min(6, d.arrays.length) * 8, b0 = drawCluster(o, x, ys[i], w, clusterLines(o));

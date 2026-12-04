@@ -166,3 +166,8 @@ button { border-radius: 3px; letter-spacing: .2px; }
 /* a component on a diagram that opens its addresses: a pointer, and a hint of a raise on hover */
 .canvas g.hot { cursor: pointer; }
 .canvas g.hot:hover rect { stroke-width: 2; }
+
+/* object names: fixed columns, the full name in a fixed-width face, wrapping at any character rather than cut off */
+.objtbl { table-layout: fixed; width: 100%; }
+.objtbl td.objname code { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; white-space: normal; background: none; padding: 0; }
+.objtbl td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
