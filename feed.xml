@@ -6,8 +6,16 @@
   <atom:link href="https://vcloudone.com/feed.xml" rel="self" type="application/rss+xml"/>
   <description>David Chung on AI, cloud and infrastructure</description>
   <language>en-us</language>
-  <lastBuildDate>Tue, 01 Dec 2026 12:00:00 +0000</lastBuildDate>
+  <lastBuildDate>Fri, 04 Dec 2026 12:00:00 +0000</lastBuildDate>
   <image><url>https://vcloudone.com/vcloudone_button.png</url><title>vCloudOne</title><link>https://vcloudone.com/</link></image>
+  <item>
+    <title>Ollama 0.40.21 adds Blackwell support on Windows on Arm and a newer llama.cpp</title>
+    <link>https://vcloudone.com/updates/#ollama-0-40-21</link>
+    <guid isPermaLink="true">https://vcloudone.com/updates/#ollama-0-40-21</guid>
+    <pubDate>Fri, 04 Dec 2026 12:00:00 +0000</pubDate>
+    <category>AI</category>
+    <description>Ollama, the easiest way I know to run open models on your own machine, released version 0.40.21 today. It&#x27;s a small maintenance release: the CUDA build for Windows on Arm now includes sm120, the compute target for Nvidia&#x27;s Blackwell GPUs, llama.cpp moves to build b12973, and the licenses field…</description>
+  </item>
   <item>
     <title>VCF 9.1.2 for automation: 65 new APIs, PowerCLI, the SDKs and the vSphere Terraform provider</title>
     <link>https://vcloudone.com/updates/#vcf-9-1-2-sdk-powercli-terraform</link>
@@ -239,14 +247,6 @@
     <pubDate>Mon, 22 Jun 2026 12:00:00 +0000</pubDate>
     <category>Hyperscalers</category><category>VMware</category>
     <description>Two changes went GA on Azure VMware Solution in May and June. One is for storage performance, the other for disaster recovery. By default, each ESXi host reaches an NFS datastore over a single TCP connection, and that one stream caps how much I/O a host can push to the datastore. nconnect, added in…</description>
-  </item>
-  <item>
-    <title>SDDC 1.26v3: fixes and Secure Boot certificate updates</title>
-    <link>https://vcloudone.com/updates/#vmc-1-26v3</link>
-    <guid isPermaLink="true">https://vcloudone.com/updates/#vmc-1-26v3</guid>
-    <pubDate>Fri, 12 Jun 2026 12:00:00 +0000</pubDate>
-    <category>Hyperscalers</category><category>VMware</category>
-    <description>SDDC 1.26v3 is a maintenance release for VMware Cloud on AWS, with quality and stability fixes. It&#x27;s also the first release to deal with an expiring Microsoft Secure Boot certificate. Secure Boot checks that each piece of boot code is signed by a trusted key before it runs. Many of the keys VMs…</description>
   </item>
 </channel>
 </rss>
