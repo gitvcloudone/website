@@ -16,6 +16,7 @@ import { osaCapacity } from "../../engine/src/cluster.ts";
 import { identityChecks } from "./identity.ts";
 import { edgeOf, nsxChecks, nsxMgrOf } from "./nsx.ts";
 import { fdOf, fdSites } from "./racks.ts";
+import { witnessPlaces } from "./witness.ts";
 
 const FD = designer.tables.faultDomains.data;
 
@@ -59,6 +60,9 @@ export interface ClusterOut {
   cores: number; licCores: number; ramGiB: number; rawTiB: number; usableTiB: number; extTiB: number;
   mgmt: { vcpu: number; ram: number; stor: number; items: { name: string; vcpu: number; ram: number; disk: number }[] };
   vms: number; by: { cpu: number; ram: number; stor: number }; limiter: "CPU" | "RAM" | "Storage" | "Management" | "Not enough hosts";
+  /** a stretched cluster with one site down: the hosts at each site, the hosts that carry the whole cluster's load (management and
+   *  the VMs that fit), the spare left, and whether that leaves a spare ("ok"), none ("tight") or too few hosts ("short") */
+  failover?: { siteHosts: number; need: number; spare: number; status: "ok" | "tight" | "short" };
 }
 export interface Result {
   clusters: ClusterOut[]; warnings: Warning[];
@@ -68,7 +72,9 @@ export interface Result {
   /** each external storage system: its effective capacity (usable × data reduction), the TiB its principal clusters and external
    *  datastores take from it, what's left, and the usable TiB that comes to */
   arrays: { id: string; name: string; protocol: string; effectiveTiB: number; principalTiB: number; dsTiB: number; usedTiB: number; leftTiB: number; needTiB: number; usableTiB: number; reduction: number; clusters: string[] }[];
-  witnesses: { cluster: string; size: string }[];
+  /** each stretched vSAN cluster's witness: the cluster (id and name), the appliance size, its site ("" for none yet), how it got
+   *  there (witness.ts) and, at a site with hosts, the cluster it runs on */
+  witnesses: { id: string; cluster: string; size: string; site: string; how: "witness" | "third" | "chosen" | "none"; on?: string; onId?: string }[];
   avgVm: Design["avgVm"];
 }
 
@@ -137,11 +143,11 @@ function storageChecks(d: Design, c: SizedCluster, nm: string, T: number, cl: Cl
 export function nsxDedicated(f: FleetD, dom: DomainD) { return dom.kind === "wld" && nsxMgrOf(f, dom).mode === "own"; }
 
 /** prev: the previous pass's Auto profiles (by fleet id) and VMs that fit (by domain id) */
-export interface Prev { profiles: Record<string, string>; vms: Record<string, number> }
+export interface Prev { profiles: Record<string, string>; vms: Record<string, number>; /** witness sizes, by stretched cluster id */ wit?: Record<string, string> }
 export function evaluate(d: Design, prev?: Prev): Result {
   const warnings: Warning[] = [], clusters: ClusterOut[] = [], fleets: Result["fleets"] = [];
   const lic = { physCores: 0, licCores: 0, rawVsan: 0, entitled: 0, addOnTiB: 0 }, witnesses: Result["witnesses"] = [];
-  const types: HostType[] = d.hostTypes;
+  const types: HostType[] = d.hostTypes, places = witnessPlaces(d);
   const one = (s: Settings) => groupDemand({ values: { vms: 1, vcpu: d.avgVm.vcpu, vramGiB: d.avgVm.ram, usedTiB: d.avgVm.stor / 1024, allocTiB: d.avgVm.stor / 1024, templTiB: 0 } }, s);
   d.fleets.forEach((f, fi) => {
     const fname = fleetName(f, fi);
@@ -150,6 +156,9 @@ export function evaluate(d: Design, prev?: Prev): Result {
     const sG = settingsFor(d, f, d.policy, prof);
     const meta = new Map<string, { cl: ClusterD; dom: DomainD; at: PolicyAt; below?: string; ii: number; ci: number }>();
     const fdS = fdSites(d);
+    // vSAN witness appliances that run on this fleet's clusters (a third site with hosts): sized from the previous pass's VMs
+    const hosted = new Map<string, { name: string; size: string }[]>();
+    for (const P of places) if (P.host) { const x = P.w, l = hosted.get(P.host.w.cl.id) || []; l.push({ name: clName(x.fleet, x.fi, x.ii, x.dom, x.ci), size: prev?.wit?.[x.cl.id] || "medium" }); hosted.set(P.host.w.cl.id, l); }
     const topo: Topology = { instances: f.instances.map((inst, ii) => {
       const mkDom = (dom: DomainD): Domain => {
         const hosts = dom.clusters.reduce((a, c) => a + c.hosts, 0), vms = (prev && prev.vms[dom.id]) || 0;
@@ -171,7 +180,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
               storage: vs ? pr : arr ? STORAGE_PROTOCOLS[arr.protocol].kind : "nfs", ...(arr ? { array: arr.id } : {}), topo: st ? "stretched" : "standard", ...(fd ? { fd } : {}),
               nPlus: Math.max(0, Math.round(n(v.haSpare, 1))), policy: prot, local: cl.local || "auto", comp: Math.max(1, n(v.compression, 1.25)), dedupe: 1,
               opsRes: n(v.vsanSlack, 10), rebuild: true, maxHosts: 96, fixedHosts: cl.hosts, auto: false, vdefend: false,
-              tierOn: !!cl.tier, tierDrives: 1, tierPct: 100, supOn: false, supSize: "small" };
+              tierOn: !!cl.tier, tierDrives: 1, tierPct: 100, supOn: false, supSize: "small", ...(hosted.has(cl.id) ? { witnesses: hosted.get(cl.id) } : {}) };
             return c;
           }) };
       };
@@ -179,7 +188,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
       return { id: inst.id, name: `${fname} · ${instName(inst, ii)}`, profile: inst.profile || "", mgmt: ds[0], wlds: ds.slice(1) };
     }) };
     const r = size(sG, topo, [], types);
-    warnings.push(...r.warnings);
+    warnings.push(...r.warnings.filter(w => !/witness appliance at a third site/.test(w.t)));
     let fh = 0, fv = 0;
     for (const c of r.clusters) {
       const m = meta.get(c.c.id)!, at = m.at, sc = at.from === "global" ? sG : settingsFor(d, f, at.pol, prof);
@@ -200,6 +209,15 @@ export function evaluate(d: Design, prev?: Prev): Result {
       const fin = Object.entries(by).filter(([, x]) => isFinite(x)).sort((a, b) => a[1] - b[1]);
       const limiter: ClusterOut["limiter"] = c.short ? "Not enough hosts" : vms === 0 ? "Management" : (fin.length ? ({ cpu: "CPU", ram: "RAM", stor: "Storage" } as const)[fin[0][0] as "cpu"] : "CPU");
       const items = c.items.map(i => ({ name: i.name, vcpu: i.vcpu, ram: i.ram, disk: i.disk }));
+      // a stretched cluster with a site down: the other site's hosts carry everything (VCF sizes each site for the full load)
+      let failover: ClusterOut["failover"];
+      if (c.c.topo === "stretched") {
+        const per = Math.floor(T / 2), full = sizeCluster({ ...c.c, fixedHosts: 0 }, addLoad(addLoad(zeroLoad(), loadX), one0, vms), sc, mg), spare = per - full.base;
+        failover = { siteHosts: per, need: full.base, spare, status: spare < 0 ? "short" : spare < Math.max(1, c.c.nPlus) ? "tight" : "ok" };
+        const nm = `${c.d.name} / ${c.c.name}`;
+        if (failover.status === "short") warnings.push({ lvl: "crit", t: `${nm}: with a site down, the ${per} hosts at the other site can't carry the cluster: it needs ${full.base}. A stretched cluster keeps the whole load in each site.` });
+        else if (failover.status === "tight") warnings.push({ lvl: "warn", t: `${nm}: with a site down, the ${per} hosts at the other site carry the whole cluster with no host to spare for HA or maintenance.` });
+      }
       const hw = c.c.hw;
       clusters.push({
         id: c.c.id, name: c.c.name, fleet: fi, inst: m.ii, domId: m.dom.id, domain: `${f.instances.length > 1 ? instName(f.instances[m.ii], m.ii) + " · " : ""}${domName(f, m.ii, m.dom)}`, kind: m.dom.kind, mgmtCl: !!mg,
@@ -210,7 +228,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
         ...(m.below ? { protBelow: m.below } : {}), policy: at,
         cores: T * c.h.cores, licCores: T * c.h.licCores, ramGiB: T * c.h.ramUsable, rawTiB: c.rawTiB, usableTiB: c.usable, extTiB: vs ? 0 : c.load.stor + vms * one0.stor,
         mgmt: { vcpu: items.reduce((a, i) => a + i.vcpu, 0), ram: items.reduce((a, i) => a + i.ram, 0), stor: c.load.stor, items },
-        vms, by, limiter,
+        vms, by, limiter, ...(failover ? { failover } : {}),
       });
       if (m.below) warnings.push({ lvl: "warn", t: `${c.d.name} / ${c.c.name}: Below policy. ${at.pol.name} asks for ${m.below}, which needs more ${c.c.fd ? "fault domains" : "hosts"} than the cluster's ${c.c.fd || T}; it uses ${c.pol ? c.pol.label.replace(/ \(auto\)$/, "") : "Auto"}.` });
       storageChecks(d, c.c, `${c.d.name} / ${c.c.name}`, T, m.cl, warnings);
@@ -228,7 +246,17 @@ export function evaluate(d: Design, prev?: Prev): Result {
     else if (h.nicGbps < VSAN_NET.esaRecommendedGbps) warnings.push({ lvl: "warn", t: `Host type ${h.name}: ${h.nics} × ${h.nicGbps} GbE meets vSAN ESA's minimum, but Broadcom highly recommends ${VSAN_NET.esaRecommendedGbps} GbE or faster for vSAN ESA.` });
   }
   // a stretched vSAN cluster's witness appliance at a third site: Medium up to 500 VMs, else Large (VCF 9.1 witness sizes)
-  for (const c of clusters) if (c.stretched) witnesses.push({ cluster: c.name, size: c.vms > 500 ? "large" : "medium" });
+  // where each one is (witness.ts), and the checks: a third site, not on a cluster stretched over one of its own sites
+  const sn = (id: string) => d.sites.find(s => s.id === id)?.name || id;
+  for (const P of places) {
+    const c = clusters.find(x => x.id === P.w.cl.id); if (!c) continue;
+    const on = P.host ? clusters.find(x => x.id === P.host!.w.cl.id) : undefined, nm = `${c.domain} / ${c.name}`;
+    witnesses.push({ id: c.id, cluster: c.name, size: c.vms > 500 ? "large" : "medium", site: P.site, how: P.how, ...(on ? { on: on.name, onId: on.id } : {}) });
+    if (P.how === "none") warnings.push({ lvl: "crit", t: `${nm}: a stretched cluster needs a vSAN witness at a third site. Add a witness site, or a third site with a VCF instance, in Sites and network.` });
+    else if (P.site === P.s1 || P.site === P.s2) warnings.push({ lvl: "crit", t: `${nm}: its witness is at ${sn(P.site)}, one of the cluster's own sites. The witness has to be at a third site, so the cluster keeps running when either site is down (vSAN Stretched Cluster Guide).` });
+    else if (P.host && P.host.sites.length > 1 && P.host.sites.some(s => s === P.s1 || s === P.s2)) warnings.push({ lvl: "crit", t: `${nm}: its witness would run on ${on ? `${on.domain} / ${on.name}` : "a cluster"}, which is stretched to ${P.host.sites.filter(s => s === P.s1 || s === P.s2).map(sn).join(" and ")}, a site this cluster uses too. A witness can run on another stretched cluster only when that cluster is at other sites (vSAN Stretched Cluster Guide).` });
+    else if (!P.host && !d.sites.find(s => s.id === P.site)?.witness) warnings.push({ lvl: "warn", t: `${nm}: no cluster at ${sn(P.site)} to run its witness. Add a VCF instance there, or pick a witness site.` });
+  }
   // external storage systems: what lands on each, against what it presents (data reduction counted)
   const arrays: Result["arrays"] = d.arrays.map(a => {
     const pc = clusters.filter(c => c.principal === a.id), dc = clusters.filter(c => c.ext?.some(x => x.array === a.id));
@@ -251,11 +279,12 @@ export function evaluate(d: Design, prev?: Prev): Result {
 export function design(d: Design): Result {
   let r = evaluate(d), key = "";
   for (let i = 0; i < 4; i++) {
-    const profs: Record<string, string> = {}, vms: Record<string, number> = {};
+    const profs: Record<string, string> = {}, vms: Record<string, number> = {}, wit: Record<string, string> = {};
     d.fleets.forEach(f => { const fl = r.fleets.find(x => x.id === f.id)!; profs[f.id] = autoProfile(fl.hosts, fl.vms); });
     for (const c of r.clusters) vms[c.domId] = (vms[c.domId] || 0) + c.vms;
-    const k = JSON.stringify([profs, vms]); if (k === key) break; key = k;
-    r = evaluate(d, { profiles: profs, vms });
+    for (const w of r.witnesses) wit[w.id] = w.size;
+    const k = JSON.stringify([profs, vms, wit]); if (k === key) break; key = k;
+    r = evaluate(d, { profiles: profs, vms, wit });
   }
   return r;
 }

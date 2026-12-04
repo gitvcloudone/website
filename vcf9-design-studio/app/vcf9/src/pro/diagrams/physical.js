@@ -60,6 +60,8 @@ function draw({ d, r }      , c         )         {
   // each rack's networks: the host networks whose parts are in it (with Layer 3 racks), else the site's
   const netsAt = (S      , k      )            => P.nets.filter(n => n.site === S.id && (n.parts ? n.parts.some(p => p.rack === k.name) || (!n.rack && n.parts.some(p => !p.rack)) : false));
   const out           = [];
+  // vSAN witnesses that run on a cluster here (a third site with hosts), by that cluster
+  const witOn = new Map                  (); for (const w of r.witnesses) if (w.onId) witOn.set(w.onId, [...(witOn.get(w.onId) || []), `${w.cluster} (${w.size})`]);
   let y = 46, W = 0;
   for (const S of L.sites) {
     const sname = d.sites.find(x => x.id === S.id)?.name || S.name || "Site";
@@ -136,7 +138,7 @@ function draw({ d, r }      , c         )         {
           const col = domCol(cl?.domId || ""), hs = cl ? nextHost(cl.id, g.hosts) : [], bh = y1 - y0 - 2, near = hostsOn && deep;
           const short = (cl?.name || g.cluster).split("-").pop() || "", tag = `${cl?.domain || ""} · ${short}`;
           // one hover text per block (not per server: thousands of titles slow the redraw when zoomed in)
-          const hover = `${g.cluster} · ${tag}${g.edge ? " · Edge" : ""} · ${g.hosts} host${g.hosts === 1 ? "" : "s"} here · ${cl?.hostType || ""}${storTag(cl?.id) ? ` · ${storTag(cl?.id)}` : ""} · ${g.nics} × ${g.gbps} GbE to ToR A and B${usesFc(cl?.id) ? " · FC HBA to FC switch A and B" : ""} · BMC to mgmt switch`;
+          const hover = `${g.cluster} · ${tag}${g.edge ? " · Edge" : ""} · ${g.hosts} host${g.hosts === 1 ? "" : "s"} here · ${cl?.hostType || ""}${storTag(cl?.id) ? ` · ${storTag(cl?.id)}` : ""} · ${g.nics} × ${g.gbps} GbE to ToR A and B${usesFc(cl?.id) ? " · FC HBA to FC switch A and B" : ""} · BMC to mgmt switch${witOn.has(cl?.id || "") ? ` · runs the vSAN witness for ${witOn.get(cl .id) .join(", ")}` : ""}`;
           out.push(`<g data-jump="fleet" data-el="cl:${esc(cl?.id || "")}"><title>${esc(hover)}</title>`,
             R(ix, y0 + 1, iw, bh, { fill: col, fo: 0.1, stroke: g.edge ? C.edge : col, sw: g.edge ? 1.8 : 1.4, rx: 2.5 }), `<rect x="${ix}" y="${y0 + 1}" width="4" height="${bh}" rx="1.5" fill="${col}"/>`);
           if (deep) for (let h = 0; h < g.hosts; h++) {
@@ -151,8 +153,14 @@ function draw({ d, r }      , c         )         {
             }
           }
           if (!near) {
-            out.push(T(ix + 8, y0 + 10, tag, { size: 7.5, w: 600, fill: col }), T(ix + iw - 4, y0 + 10, g.cluster, { size: 6, fill: C.muted, anchor: "end" }));
-            if (g.edge) { const ex = ix + 8 + tag.length * 4.1 + 5; out.push(R(ex, y0 + 3.5, 22, 8.5, { fill: C.edge, fo: 0.15, stroke: C.edge, rx: 2, sw: 0.8 }), T(ex + 11, y0 + 10, "Edge", { size: 6, w: 600, fill: C.edge, anchor: "middle" })); }
+            // the chips (Edge, Witness) at the right; then the full name if there's room, and the tag cut to what's left
+            const chips                                     = [...(g.edge ? [["Edge", C.edge, 22, ""]                                    ] : []), ...(witOn.has(cl?.id || "") ? [["Witness", col, 34, "2 1.5"]                                    ] : [])];
+            let cx = ix + iw - 4;
+            for (const [lab, cc, w, dash] of chips.reverse()) { cx -= w; out.push(R(cx, y0 + 3.5, w, 8.5, { fill: dash ? "none" : cc, fo: dash ? undefined : 0.15, stroke: cc, rx: 2, sw: 0.8, dash }), T(cx + w / 2, y0 + 10, lab, { size: 6, w: 600, fill: cc, anchor: "middle" })); cx -= 3; }
+            const room = cx - ix - 8, tagW = tag.length * 4.1, nameW = g.cluster.length * 3.2;
+            const tg = tagW <= room ? tag : tag.slice(0, Math.max(4, Math.floor(room / 4.1) - 1)) + "…";
+            out.push(T(ix + 8, y0 + 10, tg, { size: 7.5, w: 600, fill: col }));
+            if (tagW + nameW + 8 <= room) out.push(T(cx, y0 + 10, g.cluster, { size: 6, fill: C.muted, anchor: "end" }));
             if (g.fd && !k.fd) out.push(T(ix + iw - 4, y0 + 19, `FD ${g.fd}`, { size: 6, fill: C.muted, anchor: "end" }));
             // the external storage it uses: principal storage and each external datastore, in the storage colour
             const st = storTag(cl?.id); if (st && bh >= 18) out.push(T(ix + 8, y0 + 19, st, { size: 6, w: 600, fill: C.stor }));
@@ -196,6 +204,15 @@ function draw({ d, r }      , c         )         {
       y += 80;
     }
     y += 24;
+  }
+  // witness sites: the vSAN witness appliances there, on vSphere outside this design
+  for (const S of d.sites.filter(x => x.witness)) {
+    const ws = r.witnesses.filter(w => w.site === S.id); if (!ws.length) continue;
+    const h = 30 + ws.length * 12;
+    out.push(T(PAD, y, S.name, { w: 600, size: 15 }), T(PAD + 8 + S.name.length * 8.2, y, "Witness site · vSphere outside this design", { size: 10.5, fill: C.muted }));
+    out.push(R(X0, y + 14, RW + 60, h, { fill: "none", stroke: C.muted, dash: "4 3", rx: 5 }), T(X0 + 10, y + 32, "vSAN witness appliances", { size: 9.5, w: 600 }));
+    ws.forEach((w, i) => out.push(T(X0 + 10, y + 46 + i * 12, `${w.cluster} · ${w.size}`, { size: 8.5, fill: C.muted })));
+    y += h + 40;
   }
   if (!L.sites.length) { W = 900; out.push(T(W / 2, y + 30, "No hosts yet: add a fleet in Fleet design.", { anchor: "middle", fill: C.muted })); y += 60; }
   // legend

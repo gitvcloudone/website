@@ -140,9 +140,9 @@ export function ppwFields(d        , r        , L           )                   
       put(`${k}_az2_host_overlay_new_pool_chosen`, "Create New Static IP Pool", "AZ2 host TEP pool");
       split(`input_${k}_az2_host_overlay`, z("tep"), "AZ2 host TEP", true, "cidr");
       // the witness: its name and address, and the witness site's network
-      const wa = P.addrs.find(a => a.comp === "witness" && a.owner === cl.id), wn = P.nets.find(n => n.kind === "witness");
+      const wa = P.addrs.find(a => a.comp === "witness" && a.owner === cl.id), wn = wa ? P.nets.find(n => n.key === wa.net) : undefined;
       if (wa) { put(`input_${k}_witness_fqdn`, wa.fqdn, "Witness FQDN"); put(`input_${k}_witness_hostname`, wa.fqdn.split(".")[0], "Witness host name"); put(`input_${k}_witness_ip`, isIp(wa.ip) ? wa.ip : "", "Witness IP"); }
-      const WS = d.sites.find(x => x.witness), WV = WS ? siteServers(d, WS.id) : { dns: Q.dns, ntp: Q.ntp };
+      const WS = d.sites.find(x => x.id === wn?.site), WV = WS ? siteServers(d, WS.id) : { dns: Q.dns, ntp: Q.ntp };
       servers(WV.dns).slice(0, 2).forEach((x, i) => put(`input_${k}_witness_dns${i + 1}_ip`, x, `Witness DNS server ${i + 1}`));
       servers(WV.ntp).slice(0, 2).forEach((x, i) => put(`input_${k}_witness_ntp${i + 1}_server`, x, `Witness NTP server ${i + 1}`));
       if (wn) split(`input_${k}_witnessaz_mgmt`, wn, "Witness network", false, "cidr");

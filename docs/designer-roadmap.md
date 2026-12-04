@@ -617,6 +617,24 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
   addresses for single components, the gateway follows the subnet in both modes, every value checked on its cell.
 - **Export menu** in the Pro header replaces the Design output tab. No double-click zoom.
 
+### Step 6, part 19: stretched clusters, the witness and site failure (built 4 Dec, on branch vcf-design-studio-pro)
+
+- **Witness at** per stretched cluster (Fleet design). Auto: a witness site when the design has one; else a third site with a VCF
+  instance, where the appliance runs on that instance's management cluster (a separate VCF instance can serve as the witness site,
+  VCF design guide); else none, a Required check. Picked by hand: any site. Flagged (Required): the witness at one of the cluster's
+  own sites, or on a cluster stretched to one of them (vSAN Stretched Cluster Guide). `vcf9/src/witness.ts` decides; the engine
+  takes it as the `witness` add-on (`engine/src/addons/witness.ts`).
+- **Intended change:** a witness on a third site's management cluster adds its vCPU and RAM there (Medium 4 vCPU / 16 GB, Large
+  4 / 32 GB, VCF 9.1; no disk size is stated, so none is counted). Nothing else moves; witness sites add nothing.
+- **If a site is down:** each stretched cluster shows the hosts at each site against what the whole cluster needs, and the spare
+  (OK, no spare: a Recommended check, too few: Required). VCF sizing already keeps the whole load in each site, so this only
+  fires when the sizing policy keeps no HA spare or management alone doesn't fit.
+- **IP plan:** a witness at a third site with hosts is on that instance's VM management network; at a witness site, on that
+  site's witness network (the first witness site keeps the key `witness`). The workbook fill takes the witness's own network
+  and site servers.
+- Pro Physical: a Witness chip on the cluster that runs one, and each witness site drawn with its appliances. HLD: where each
+  witness is, and a site-failure table.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

@@ -14,6 +14,7 @@ import { walk, siteAt, site2At, domName, fleetName, instName, newPlan, storageOf
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import type { Result } from "./engine.ts";
 import { nsxDedicated } from "./engine.ts";
+import { witnessPlaces } from "./witness.ts";
 import type { NetLayout } from "./network.ts";
 import { nameFrom, objectNames } from "./objects.ts";
 import { edgeOf, connOf } from "./nsx.ts";
@@ -98,7 +99,8 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
     const fp = (r.fleets[fi]?.profile || "HA Small").replace(/^Auto \((.*)\)$/, "$1");
     return PROFILES[inst.profile || ""] ? inst.profile! : PROFILES[fp] ? fp : "HA Small";
   };
-  let witnessCount = 0;
+  // vSAN witnesses (witness.ts): one at a third site with hosts is on that VCF instance's VM management network
+  const places = witnessPlaces(d), witName = (id: string) => rOf.get(id)?.name || "";
   const edgeBlk = new Map<string, string>();
   d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => {
     const mg = inst.domains[0], mgCl = mg.clusters[0], mgSite = siteAt(d, f, inst, mg, mgCl), prof = PROFILES[profOf(f, fi, inst)], ha = prof.ha ? 1 : 0;
@@ -133,6 +135,7 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
     }
     // Edge nodes' management addresses are on the VM management network
     for (const dm of inst.domains) for (const c of dm.clusters.filter(x => x.edge)) for (let i = 0; i < edgeOf(f, c).nodes; i++) { push({ owner: c.id, comp: "edge", node: i, label: `NSX Edge node ${i + 1} (${rOf.get(c.id)?.name || ""})`, ips: 1, fqdn: 1, net: vmKey, env: envOf(dm), loc: code(siteAt(d, f, inst, dm, c)), dom: domTok(dm) }); count(vmKey, 1); }
+    for (const W of places) if (W.host?.w.inst === inst && rOf.has(W.w.cl.id)) { push({ owner: W.w.cl.id, comp: "witness", label: `vSAN witness for ${witName(W.w.cl.id)}`, ips: 1, fqdn: 1, net: vmKey, env: "", loc: code(W.site), dom: "" }); count(vmKey, 1); }
     add({ key: vmKey, kind: "vmmgmt", name: NET_LABEL.vmmgmt, scope: `${tag}${domName(f, ii, mg)}`, site: mgSite, rack: "", stretched: !!mgCl?.stretched, chunk: `${mg.id}@${mgSite}`, need: vmIps });
     if (vcfSep) add({ key: vcfKey, kind: "vcfmgmt", name: NET_LABEL.vcfmgmt, scope: `${tag}${domName(f, ii, mg)}`, site: mgSite, rack: "", stretched: !!mgCl?.stretched, chunk: `${mg.id}@${mgSite}`, need: vcfIps });
     // host networks: one set per domain and site, shared by all its clusters (a cluster's hosts are always on one network; a stretched
@@ -152,7 +155,6 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
           const list = bySite.get(sid) || []; bySite.set(sid, list);
           for (const z of (rk.length ? rk : [{ rack: "", hosts: hostsHere }])) list.push({ cluster: cl.id, name: o.name, rack: z.rack, hosts: z.hosts, vsan: !!o.vsan, ipStor });
         });
-        if (o.stretched) witnessCount++;
       });
       for (const [sid, parts] of bySite) {
         // rack groups: racks joined by a cluster that spans them (union-find), in the order the layout lists them
@@ -204,12 +206,15 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
       add({ key: `${dm.id}:dtgw`, kind: "dtgw", name: NET_LABEL.dtgw, scope: `${tag}${domName(f, ii, dm)}`, site: sd, rack: "", stretched: false, chunk: `${dm.id}@${sd}`, need: 1, prefix: 24 });
     }
   }));
-  // vSAN witness appliances at a witness site (both sites' management networks route to it)
-  const ws = d.sites.find(s => s.witness);
-  if (witnessCount) {
-    add({ key: "witness", kind: "witness", name: NET_LABEL.witness, scope: "vSAN witness appliances", site: ws ? ws.id : "_w", rack: "", stretched: false, chunk: "witness", need: witnessCount });
-    for (const w of r.witnesses) recs.push({ owner: r.clusters.find(c => c.name === w.cluster)?.id || "", comp: "witness", label: `vSAN witness for ${w.cluster}`, ips: 1, fqdn: 1, net: "witness", env: "", loc: ws ? ws.code : "", dom: "" });
-    if (!ws) missing.push("a witness site (add one in the Sites card) for the vSAN witness appliances");
+  // other vSAN witness appliances: a witness network at each witness site (both data sites' management networks route to it); the
+  // design's first witness site keeps the key "witness", so values typed before a witness could go elsewhere stay with it
+  const firstWs = d.sites.find(s => s.witness)?.id || "", bySiteW = new Map<string, string[]>();
+  for (const W of places) if (!W.host && rOf.has(W.w.cl.id)) { const k = W.site || "_w"; bySiteW.set(k, [...(bySiteW.get(k) || []), W.w.cl.id]); }
+  for (const [sid, ids] of bySiteW) {
+    const key = sid === firstWs || sid === "_w" ? "witness" : `witness:${sid}`;
+    add({ key, kind: "witness", name: NET_LABEL.witness, scope: "vSAN witness appliances", site: sid, rack: "", stretched: false, chunk: key, need: ids.length });
+    for (const id of ids) recs.push({ owner: id, comp: "witness", label: `vSAN witness for ${witName(id)}`, ips: 1, fqdn: 1, net: key, env: "", loc: code(sid), dom: "" });
+    if (sid === "_w") missing.push("a witness site, or a third site with a VCF instance (Sites and network), for the vSAN witness appliances");
   }
 
   // ---------- subnets, VLANs, gateways ----------

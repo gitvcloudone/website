@@ -113,7 +113,7 @@ function one(d        , o    , added          )                {
     if (ri >= 0) { I.roles.splice(ri, 1); d.identity = I; return null; }
     const si = d.sites.findIndex(x => x.id === o.id);
     if (si >= 0) {
-      const S = d.sites[si], uses = d.fleets.some(f => f.site === o.id || f.instances.some(i => i.site === o.id || i.domains.some(m => m.site === o.id || m.clusters.some(c => c.site === o.id || c.site2 === o.id))));
+      const S = d.sites[si], uses = d.fleets.some(f => f.site === o.id || f.instances.some(i => i.site === o.id || i.domains.some(m => m.site === o.id || m.clusters.some(c => c.site === o.id || c.site2 === o.id || c.witness === o.id))));
       if (uses) return `${S.name} is chosen for part of the design.`;
       if (!S.witness && hostSites(d).length === 1) return "A design needs at least one site.";
       d.sites.splice(si, 1); return null;
@@ -248,11 +248,13 @@ function one(d        , o    , added          )                {
       const s = String(v.storage ?? "");
       if (s && s !== "esa" && s !== "osa" && !d.arrays.some(a => a.id === s)) return `No storage ${s}.`;
       if (s) w.cl.storage = s; else delete w.cl.storage;
-      if (s && s !== "esa" && s !== "osa") { delete w.cl.stretched; delete w.cl.local; delete w.cl.fd; }
+      if (s && s !== "esa" && s !== "osa") { delete w.cl.stretched; delete w.cl.local; delete w.cl.fd; delete w.cl.witness; }
     }
-    if ("stretched" in v) { if (v.stretched) { w.cl.stretched = true; delete w.cl.fd; } else { delete w.cl.stretched; delete w.cl.local; } }
+    if ("stretched" in v) { if (v.stretched) { w.cl.stretched = true; delete w.cl.fd; } else { delete w.cl.stretched; delete w.cl.local; delete w.cl.witness; } }
+    // a stretched cluster's witness site: any site ("" for Auto); the checks flag one at either of the cluster's own sites
+    if ("witness" in v) { const id = String(v.witness ?? ""); if (!id || id === "auto") delete w.cl.witness; else if (!d.sites.some(s => s.id === id)) return `No site ${id} for the witness.`; else w.cl.witness = id; }
     if ("local" in v) { if (!["auto", "none", "r1", "r5", "r6"].includes(String(v.local))) return "local: auto, none, r1, r5 or r6."; if (v.local === "auto") delete w.cl.local; else w.cl.local = v.local        ; }
-    if ("fd" in v) { const x = int(v.fd, 0, 64); if (x === null) return "fd: not a number."; if (x === 1 || x === 2) return "Fault domains: at least 3 (vSAN needs 3 for FTT=1), or 0 for none."; if (x) { w.cl.fd = x; delete w.cl.stretched; } else delete w.cl.fd; }
+    if ("fd" in v) { const x = int(v.fd, 0, 64); if (x === null) return "fd: not a number."; if (x === 1 || x === 2) return "Fault domains: at least 3 (vSAN needs 3 for FTT=1), or 0 for none."; if (x) { w.cl.fd = x; delete w.cl.stretched; delete w.cl.witness; } else delete w.cl.fd; }
     // the older percentage form: a whole new one becomes an external datastore of 10 TiB (the engine converts saved ones)
     if ("supp" in v) { const sp = v.supp                             ; if (!sp) { delete w.cl.supp; delete w.cl.ext; } else { const e = extOp(d, w.cl, siteAt(d, w.fleet, w.inst , w.dom , w.cl), { add: sp.array || true }); if (e) return e; } }
     if ("ext" in v) { const e = extOp(d, w.cl, siteAt(d, w.fleet, w.inst , w.dom , w.cl), v.ext); if (e) return e; }

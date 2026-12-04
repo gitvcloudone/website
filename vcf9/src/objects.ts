@@ -5,6 +5,7 @@
 // Switches: one distributed switch with two NICs per host; with four, storage traffic (vSAN or IP storage) moves to a second one, as the
 // workbook's two-switch layout does.
 import type { Design, FleetD, InstanceD, DomainD, ClusterD } from "./design.ts";
+import { witnessPlaces } from "./witness.ts";
 import { siteAt, site2At, domName, newPlan, storageOf, hostTypeOf, domToken, siteName, extOf, extArrays } from "./design.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import { connOf } from "./nsx.ts";
@@ -78,7 +79,7 @@ function domainObjects(d: Design, P: ReturnType<typeof newPlan>, f: FleetD, inst
       pg(v1, "uplink01", "Edge uplink to ToR A"); pg(v1, "uplink02", "Edge uplink to ToR B");
       add("Edge cluster", ecName, "", id); add("Tier-0 gateway", t0, "", id);
     }
-    if (cl.stretched && vsan) add("vSAN witness appliance", `${c}-vsw01`, "at the witness site", id);
+    if (cl.stretched && vsan) { const W = witnessPlaces(d).find(x => x.w.cl.id === cl.id); add("vSAN witness appliance", `${c}-vsw01`, W?.site ? `at ${siteName(d, W.site)}${W.host ? `, on ${W.host.w.dom.kind === "mgmt" && W.host.w.ci === 0 ? "its management cluster" : "a cluster there"}` : ""}` : "at a third site (none yet)", id); }
     byCluster.set(id, { cluster: c, datacenter: `${pre}-dc01`, domain: pre, datastore: principal, vds: two ? [v1, v2] : [v1], pg: pgs, ...(ecName ? { ec: ecName, t0 } : {}) });
   });
 }

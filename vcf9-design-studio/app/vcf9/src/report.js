@@ -1,6 +1,7 @@
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The design document: one content model (the shape the guided app's HLD uses), rendered as Word, PDF (print) and on screen by the
 // shared exporters in studio/src/export, and the same figures as an Excel workbook. Pure functions; the page adds the diagram pictures.
+import { witnessText } from "./witness.js";
 import { kitLines } from "./components/catalog.js";
                                                        
 import { SOURCES, STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
@@ -90,7 +91,10 @@ export function buildReport(d        , r        , L           , today        )  
         ...(arrs.length ? [table(["External storage", "Site", "Protocol", "Connection", "As principal storage", "Clusters", "TiB taken", "Effective TiB"], arrs, [6, 7]),
           p("Each storage system is at one site and serves clusters there. IP storage (NFS, iSCSI, NVMe over TCP) runs over the Ethernet fabric on each domain's IP storage network, with jumbo frames end to end; Fibre Channel storage is on a SAN with two fabrics, A and B, and has no IP networks in this plan.")] : [p("No external storage systems.")]),
         ...(supp.length ? [table(["Cluster", "External datastore on", "TiB"], supp, [2])] : []),
-        ...(r.witnesses.length ? [p(`vSAN witness appliances at a third site: ${r.witnesses.map(w => `${w.cluster} (${w.size})`).join(", ")}.`)] : []),
+        ...(r.witnesses.length ? [p(`vSAN witness appliances, each at a third site: ${r.witnesses.map(w => witnessText(d, w)).join("; ")}.`)] : []),
+        // stretched clusters with a site down: each site carries the whole cluster
+        ...(r.clusters.some(c => c.failover) ? [p("Each stretched cluster keeps its whole load in each site, so either site carries it when the other is down."),
+          table(["Stretched cluster", "Hosts at each site", "Hosts the cluster needs", "Spare", "With a site down"], r.clusters.filter(c => c.failover).map(c => [`${c.domain} / ${c.name}`, c.failover .siteHosts, c.failover .need, Math.max(0, c.failover .spare), { ok: "Carries it with a spare", tight: "Carries it, nothing spare", short: "Not enough hosts" }[c.failover .status]]), [1, 2, 3])] : []),
       ]),
       sec("capacity", "Capacity", [p("What each cluster holds after its share of VCF management and its HA spares. Each resource on its own would allow the VMs shown; the smallest sets the count."),
         table(["Cluster", "Hosts", "Cores", "Usable RAM GiB", "Mgmt vCPU", "Mgmt RAM GB", "VMs", "CPU allows", "RAM allows", "Storage allows", "Limited by"], capRows, [1, 2, 3, 4, 5, 6, 7, 8, 9])]),

@@ -1,6 +1,7 @@
 // Storage: the external storage systems clusters can use, as principal storage or external datastores. Each is named by the user
 // ("External storage" when not) on one protocol; the protocol decides how VCF builds it. Each cluster picks its principal storage (vSAN
 // ESA, vSAN OSA or one of these), stretched or fault domains, and external datastores in VCF fleet design.
+import { witnessText } from "../witness.ts";
 import type { Card } from "../ui.ts";
 import { frame, textIn, selectIn, numIn, button, esc, nf, tip } from "../ui.ts";
 import { STORAGE_PROTOCOLS } from "../../../engine/src/knowledge.ts";
@@ -26,7 +27,7 @@ export const storage: Card = {
         ${cap}<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><small>${hs.length > 1 ? `At ${esc(sn(at))} · ` : ""}${p.ip ? "Over the Ethernet fabric" : "On a Fibre Channel SAN (fabrics A and B)"} · ${p.vcfCreates ? "principal storage: VCF builds it" : "principal storage: build in vSphere, then converge or import"} · ${used}</small>
           ${hs.length > 1 ? `<span style="margin-left:auto">${button("Copy to another site", { "data-add": "array", "data-from": a.id, title: "The same system at the next site, with the same settings" }, "link")}</span>` : ""}</div></div>`;
     }).join("");
-    const wit = v.r.witnesses.length ? `<p class="hint" style="margin:0">vSAN witness appliances at a third site: ${v.r.witnesses.map(w => `${esc(w.cluster)} (${esc(w.size)})`).join(", ")}.</p>` : "";
+    const wit = v.r.witnesses.length ? `<p class="hint" style="margin:0">vSAN witness appliances: ${v.r.witnesses.map(w => esc(witnessText(v.d, w))).join("; ")}.</p>` : "";
     return frame("storage", "Storage", `<span class="hint">vSAN ESA, vSAN OSA or external storage, per cluster in VCF fleet design${tip("Each cluster picks its principal storage. vSAN clusters can be stretched across two sites (with a witness) or use fault domains, for example one per rack. A cluster can also have external datastores on a system at its site, sized in TiB and taken from that system's effective capacity.")}</span>`,
       `<h3 class="sub" style="margin:0">External storage systems</h3>${rows ? `<div class="hosts arrhosts">${rows}</div>` : `<p class="hint" style="margin:0">None yet. Hosts without local drives need one, and any cluster can use one.</p>`}
       <div class="row" style="gap:8px;align-items:center">${button("+ External storage", { "data-add": "array" })}<span class="hint">a storage system by name and protocol</span></div>${wit}`);

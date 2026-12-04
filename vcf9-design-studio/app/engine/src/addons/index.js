@@ -9,6 +9,7 @@ import { avi } from "./avi.js";
 import { dsm } from "./dsm.js";
 import { vdefend } from "./vdefend.js";
 import { supervisor } from "./supervisor.js";
+import { witness } from "./witness.js";
 
-export const ADDONS          = [opsNetworks, hcx, liveRecovery, avi, dsm, vdefend, supervisor];
+export const ADDONS          = [opsNetworks, hcx, liveRecovery, avi, dsm, vdefend, supervisor, witness];
                                                           

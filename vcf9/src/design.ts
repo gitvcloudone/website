@@ -43,6 +43,8 @@ export interface ClusterD {
   edge?: boolean;
   /** its site (else its domain's), and a stretched cluster's second site */
   site?: string; site2?: string;
+  /** a stretched vSAN cluster's witness site (Auto when unset: a witness site, else a third site with hosts; witness.ts) */
+  witness?: string;
 }
 export interface DomainD { id: string; kind: "mgmt" | "wld"; name?: string; policy?: PolicyAssign | null; clusters: ClusterD[]; site?: string; /** environment for DNS names ({env}), e.g. prod */ env?: string;
   /** NSX workload connectivity (the NSX card): model, transit gateway mode, VPC external and private transit gateway blocks */
