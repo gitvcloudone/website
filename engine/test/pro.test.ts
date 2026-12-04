@@ -137,24 +137,42 @@ test("Pro canvas: clicks never zoom (no double-click zoom: quick separate clicks
 });
 
 import { rackOf, kitAt } from "../../vcf9/src/design.ts";
-test("Storage cabling: FC storage adds an FC switch pair to its site's racks; IP systems cable to the ToRs, FC ones to SAN A and B", () => {
+import { layout as layoutFc } from "../../vcf9/src/network.ts";
+import { fcQuestion } from "../../vcf9/src/fcswitch.ts";
+test("Storage cabling: FC switches only in racks with an FC cluster, asked first; FC storage cables to them, IP storage to the ToRs", () => {
   let d = newDesign();
   const A = (ops: Op[]) => { const a = apply(d, ops); assert.deepEqual(a.errors, []); d = a.design; return a; };
+  A([{ op: "update", id: d.sites[0].id, values: { fdRacks: 0, hostsPerRack: 4 } }]);
   const w = d.fleets[0].instances[0].domains[1];
   const nfs = A([{ op: "add", kind: "array", name: "PowerStore", protocol: "nfs3" }]).added[0];
   A([{ op: "update", id: w.clusters[0].id, values: { ext: { add: nfs } } }]);
-  assert.equal(rackOf(d.sites[0], d).kept, 4, "IP storage only: no FC switches");
+  assert.equal(rackOf(d.sites[0], d).kept, 4, "the site's kit: no FC switches in it");
   const fc = A([{ op: "add", kind: "array", name: "PureFA", protocol: "fc" }]).added[0];
   const c2 = A([{ op: "add", kind: "cluster", to: w.id, hosts: 4 }]).added[0];
-  A([{ op: "update", id: c2, values: { storage: fc } }]);
-  assert.deepStrictEqual(kitAt(d, d.sites[0])[0], { kind: "fcsw", count: 2, auto: true });
-  assert.equal(rackOf(d.sites[0], d).kept, 6, "the FC pair takes 2U on top of the default 4U");
+  // picking FC storage asks first: the cluster's racks have no FC switches yet
+  const before = d, rb = run(d), next = apply(d, [{ op: "update", id: c2, values: { storage: fc } }]).design, q = fcQuestion(before, rb, next)!;
+  assert.ok(q && q.ids.includes(c2)); assert.match(q.text, /PureFA is Fibre Channel\. Add a pair of FC switches to .*Rack \d/); assert.match(q.text, /2U and 310 W/);
+  // yes (the default): the pair goes in the racks holding that cluster, and only those
+  d = next;
+  const L = layoutFc(d, run(d)), name = run(d).clusters.find(c => c.id === c2)!.name;
+  const withFc = L.sites[0].racks.filter(k => k.fc), mine = L.sites[0].racks.filter(k => k.segs.some(g => g.cluster === name));
+  assert.ok(withFc.length >= 1 && withFc.every(k => mine.includes(k)) && mine.every(k => k.fc), "FC switches exactly in that cluster's racks");
+  assert.ok(L.sites[0].racks.some(k => !k.fc), "racks without FC clusters keep their units");
+  assert.deepStrictEqual(kitAt(d, d.sites[0]).filter(k => k.kind === "fcsw"), [], "not in the site's kit");
   const ph = DIAGRAMS.find(x => x.id === "physical")!, s = draw(ph, d, 0);
-  for (const t of [">FC switch A<", ">FC switch B<", ">SAN A<", ">SAN B<", "ports to ToR A", "ports to SAN A", ">NFS 10 TiB<", ">FC principal<"]) assert.ok(s.includes(t), t);
-  assert.ok(/FC HBA to FC switch A and B/.test(draw(ph, d, 2)), "zoomed in, an FC cluster's servers say how they reach the SAN");
-  // a kit with its own FC switch line isn't given a second pair
+  for (const t of [">FC switch A<", ">FC switch B<", "ports to ToR A", "to FC switch B (", ">NFS 10 TiB<", ">FC principal<"]) assert.ok(s.includes(t), t);
+  assert.ok(!s.includes(">SAN A<"), "no SAN lines across the top: FC storage cables straight to the FC switches");
+  assert.ok(/FC HBA to FC switch A and B/.test(draw(ph, d, 2)), "zoomed in, an FC cluster's servers say how they reach the switches");
+  assert.equal(fcQuestion(d, run(d), d), null, "nothing to ask once they're there");
+  // no: nothing added, a Required check, a red line on the diagram; ticking it again puts them back
+  A([{ op: "update", id: c2, values: { fcSw: false } }]);
+  assert.ok(!layoutFc(d, run(d)).sites[0].racks.some(k => k.fc));
+  assert.ok(layoutFc(d, run(d)).warnings.some(x => x.lvl === "crit" && /uses Fibre Channel storage, but .* no FC switches/.test(x.t)));
+  assert.match(draw(ph, d, 0), /no FC switches in /);
+  A([{ op: "update", id: c2, values: { fcSw: true } }]); assert.equal(walk(d).find(x => x.cl.id === c2)!.cl.fcSw, undefined);
+  // a kit with FC switches of its own: every rack has them, nothing is added per rack and nothing asked
   A([{ op: "update", id: d.sites[0].id, values: { kit: { add: "fcsw" } } }]);
-  assert.equal(kitAt(d, d.sites[0]).filter(k => k.kind === "fcsw").length, 1);
+  assert.equal(kitAt(d, d.sites[0]).filter(k => k.kind === "fcsw").length, 1); assert.ok(!layoutFc(d, run(d)).sites[0].racks.some(k => k.fc));
 });
 
 test("Pro physical diagram: the spines drop onto the bus, the bus reaches every rack, and rows below hang off a trunk", () => {

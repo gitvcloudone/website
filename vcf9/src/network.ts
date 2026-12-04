@@ -5,10 +5,11 @@
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
 import type { Warning } from "../../engine/src/types.ts";
 import type { Design, Topology } from "./design.ts";
-import { walk, siteAt, site2At, hostSites, domName, fleetName, instName, fleetColor, rackOf, hostU, domLabel, storageOf, arrayName, arraySite, arrayPorts, extArrays, kitAt } from "./design.ts";
+import { walk, siteAt, site2At, hostSites, domName, fleetName, instName, fleetColor, rackOf, hostU, domLabel, storageOf, arrayName, arraySite, arrayPorts, extArrays, kitAt, usesFc, FC_PAIR } from "./design.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import { fdSites, spreads } from "./racks.ts";
 import type { KitItem } from "./components/catalog.ts";
+import { kitTotals } from "./components/catalog.ts";
 import type { Result } from "./engine.ts";
 
 export const PHYS = designer.tables.physicalNetwork.data;
@@ -26,12 +27,16 @@ export interface Rack { name: string; segs: Seg[]; edge: boolean; hosts: number;
   /** the fleet's index (its colour), -1 for an empty rack; shared: other fleets or instances placed here by choice */
   fi: number; shared?: string[];
   /** rack units and watts in use, the units for servers; fdSet: the set of fault-domain racks it belongs to, fd its fault domain */
-  u: number; w: number; free: number; fdSet?: number; fd?: number }
+  u: number; w: number; free: number; fdSet?: number; fd?: number;
+  /** fc: an FC switch pair was added here (a cluster in it uses Fibre Channel storage); pw: watts left for servers (0: no budget) */
+  fc?: boolean; pw: number }
 /** a site's racks and its own fabric: with Auto, one rack is its top-of-rack pair, more racks get leaf/spine; a topology picked in the
  *  Network card applies to every site */
 export interface Site { id: string; name: string; racks: Rack[]; topology: Exclude<Topology, "auto">; label: string; auto: boolean;
   /** its racks: size, units kept, units for servers, power budget (W, 0: none), hosts per rack (0: Auto); fault-domain racks (0: off) */
   rack: ReturnType<typeof rackOf>; kit: KitItem[]; fdRacks: number; arrays: SiteArray[];
+  /** the FC switch pair's units and watts (added per rack), and whether the site's own kit already has FC switches in every rack */
+  fcU: number; fcW: number; kitFc: boolean;
   /** Fibre Channel SAN ports each fabric (A and B) needs at the site: hosts' HBA ports and the systems' ports, half on each */
   san?: { hosts: number; storage: number } }
 export interface NetLayout {
@@ -57,14 +62,14 @@ export function layout(d: Design, r: Result): NetLayout {
   const L = layoutOf(d, r); layoutMemo.set(r, { d, L }); return L;
 }
 function layoutOf(d: Design, r: Result): NetLayout {
-  const N = d.network, cs = r.clusters, FS = fdSites(d);
+  const N = d.network, cs = r.clusters, FS = fdSites(d), FCT = kitTotals([FC_PAIR]);
   // where each cluster is: its site (inherited from domain, instance, fleet) and a stretched cluster's second site
   const at = new Map(walk(d).map(w => { const s1 = siteAt(d, w.fleet, w.inst, w.dom, w.cl); return [w.cl.id, { s1, s2: w.cl.stretched ? site2At(d, s1, w.cl) || "_2" : "" }]; }));
   const used = new Set([...at.values()].flatMap(x => [x.s1, x.s2]).filter(Boolean));
   const defs = [...hostSites(d).filter(x => used.has(x.id)), ...(used.has("_2") ? [{ id: "_2", name: "Second site (not defined)" }] : [])];
   const multi = defs.length > 1, letter = (i: number) => String.fromCharCode(65 + i);
   const sites: Site[] = defs.map(x => { const S = d.sites.find(y => y.id === x.id);
-    return { id: x.id, name: multi ? x.name : "", racks: [], topology: "single", label: "", auto: !S?.topology || S.topology === "auto", rack: rackOf(S, d), kit: kitAt(d, S), fdRacks: FS.get(x.id)?.racks || 0, arrays: [] }; });
+    return { id: x.id, name: multi ? x.name : "", racks: [], topology: "single", label: "", auto: !S?.topology || S.topology === "auto", rack: rackOf(S, d), kit: kitAt(d, S), fdRacks: FS.get(x.id)?.racks || 0, arrays: [], fcU: FCT.u, fcW: FCT.w, kitFc: kitAt(d, S).some(k => k.kind === "fcsw") }; });
   const siteOf = (id: string) => sites.find(x => x.id === id) || sites[0];
   const two = cs.some(c => c.stretched);
   const htOf = (id: string) => d.hostTypes.find(x => x.id === id);
@@ -79,10 +84,11 @@ function layoutOf(d: Design, r: Result): NetLayout {
   const sname = (id: string) => d.sites.find(x => x.id === id)?.name || "";
   const groupAt = (id: string, site: string, stretchedPart: boolean) => { const b = baseOf(id), m = mgmtSite(id);
     return !stretchedPart && site !== m ? `${b ? b + " · " : ""}managed from ${sname(m)}` : b; };
-  const newRack = (s: Site, group: string, fi: number, edge = false) => { const k: Rack = { name: `${pre(s)}Rack ${s.racks.length + 1}`, segs: [], edge, hosts: 0, group, fi, u: 0, w: 0, free: s.rack.free }; s.racks.push(k); return k; };
+  const newRack = (s: Site, group: string, fi: number, edge = false) => { const k: Rack = { name: `${pre(s)}Rack ${s.racks.length + 1}`, segs: [], edge, hosts: 0, group, fi, u: 0, w: 0, free: s.rack.free, pw: s.rack.powerW }; s.racks.push(k); return k; };
   const w: Warning[] = [], src = "VCF 9.1 physical network design";
   // what to place: one part per site (two for a stretched cluster), one per fault domain; each with its rack pick
-  interface Part { c: (typeof cs)[number]; site: Site; hosts: number; group: string; fi: number; seg: Omit<Seg, "hosts">; pin?: number | "own"; fresh?: boolean; hu: number; hw: number; spread?: number }
+  // fc: its hosts' racks get an FC switch pair (it uses Fibre Channel storage, the pair isn't declined, the site's kit has none)
+  interface Part { c: (typeof cs)[number]; site: Site; hosts: number; group: string; fi: number; seg: Omit<Seg, "hosts">; pin?: number | "own"; fresh?: boolean; hu: number; hw: number; spread?: number; fc?: boolean }
   const parts: Part[] = [], edges: Part[] = [];
   let noWatts = false;
   // external storage: each system at its own site (Storage card), listing every cluster that uses it
@@ -104,7 +110,8 @@ function layoutOf(d: Design, r: Result): NetLayout {
     const stor = [...new Set([prA, ...exA].filter(Boolean).map(z => z!.protocol))].map(pr => short(pr)).join(" + ");
     const seg = { cluster: c.name, kind: c.kind as Kind, ...(edge ? { edge: true } : {}), ...nicOf(c.hostTypeId), u: hu, ...(stor ? { stor } : {}) };
     if (siteOf(p.s1).rack.powerW && !hw) noWatts = true;
-    const mk = (site: string, hosts: number, pin: number | "own" | undefined, sp = false, extra: Partial<Part> = {}): Part => ({ c, site: siteOf(site), hosts, group: groupAt(c.id, site, sp), fi: x.fi, seg, hu, hw, ...(pin !== undefined ? { pin } : {}), ...extra });
+    const fcOn = usesFc(d, cl) && cl.fcSw !== false;
+    const mk = (site: string, hosts: number, pin: number | "own" | undefined, sp = false, extra: Partial<Part> = {}): Part => ({ c, site: siteOf(site), hosts, group: groupAt(c.id, site, sp), fi: x.fi, seg, hu, hw, ...(pin !== undefined ? { pin } : {}), ...(fcOn && !siteOf(site).kitFc ? { fc: true } : {}), ...extra });
     if (edge && N.edgeRacks && cl.rack === undefined) { edges.push(mk(p.s1, c.hosts, undefined)); continue; }
     if (c.stretched) { parts.push(mk(p.s1, Math.ceil(c.hosts / 2), cl.rack, true), mk(p.s2, Math.floor(c.hosts / 2), cl.rack2, true)); continue; }
     if ((cl.fd || 0) >= 3) { const each = Math.floor(c.hosts / cl.fd!); for (let i = 0; i < cl.fd!; i++) parts.push(mk(p.s1, each + (i < c.hosts % cl.fd! ? 1 : 0), undefined, false, { seg: { ...seg, fd: i + 1 }, fresh: true })); continue; }
@@ -113,10 +120,13 @@ function layoutOf(d: Design, r: Result): NetLayout {
     parts.push(mk(p.s1, c.hosts, cl.rack));
   }
   // how many more hosts of a part's type a rack takes: its free units, its power budget, its hosts per rack (each when set)
-  const room = (k: Rack, x: Part) => { const R = x.site.rack;
-    return Math.max(0, Math.min(Math.floor((k.free - k.u) / x.hu), R.powerW && x.hw ? Math.floor((R.powerW - k.w) / x.hw) : Infinity, R.hosts ? R.hosts - k.hosts : Infinity)); };
-  const fits = (x: Part) => room({ u: 0, w: 0, hosts: 0, free: x.site.rack.free } as Rack, x);
-  const put = (k: Rack, x: Part, m: number, seg = x.seg) => { take(k, x); k.segs.push({ ...seg, hosts: m }); k.hosts += m; k.u += m * x.hu; k.w += m * x.hw; };
+  // (a Fibre Channel part counts the FC switch pair it would add to a rack that has none yet)
+  const room = (k: Rack, x: Part) => { const R = x.site.rack, add = x.fc && !k.fc, free = k.free - (add ? x.site.fcU : 0), pw = k.pw - (add && R.powerW ? x.site.fcW : 0);
+    return Math.max(0, Math.min(Math.floor((free - k.u) / x.hu), R.powerW && x.hw ? Math.floor((pw - k.w) / x.hw) : Infinity, R.hosts ? R.hosts - k.hosts : Infinity)); };
+  const fits = (x: Part) => room({ u: 0, w: 0, hosts: 0, free: x.site.rack.free, pw: x.site.rack.powerW } as Rack, x);
+  const put = (k: Rack, x: Part, m: number, seg = x.seg) => { take(k, x);
+    if (x.fc && !k.fc && m > 0) { k.fc = true; k.free -= x.site.fcU; if (x.site.rack.powerW) k.pw -= x.site.fcW; }
+    k.segs.push({ ...seg, hosts: m }); k.hosts += m; k.u += m * x.hu; k.w += m * x.hw; };
   // put a part's hosts in a rack and on into the next ones (creating racks as needed); returns how many went into the first
   const ordinary = (s: Site) => s.racks.filter(k => !k.edge);
   const take = (k: Rack, x: Part) => { if (!k.segs.length) { k.group = x.group; k.fi = x.fi; } else if (k.group !== x.group && !(k.shared || []).includes(x.group)) k.shared = [...(k.shared || []), x.group]; };
@@ -172,6 +182,10 @@ function layoutOf(d: Design, r: Result): NetLayout {
     let left = x.hosts, k = edgeRack(x.site, x.group, x.fi);
     while (left > 0) { if (room(k, x) < 1) k = edgeRack(x.site, x.group, x.fi); const m = Math.min(left, room(k, x)); put(k, x, m); left -= m; }
   }
+  // a cluster on Fibre Channel storage whose racks have no FC switches (the pair was declined): its hosts can't reach the storage
+  for (const c of cs) { const cl = W.get(c.id)!.cl; if (!usesFc(d, cl) || cl.fcSw !== false) continue;
+    const bare = sites.flatMap(S => S.kitFc ? [] : S.racks.filter(k => !k.fc && k.segs.some(g => g.cluster === c.name)).map(k => k.name));
+    if (bare.length) w.push({ lvl: "crit", t: `${c.name} uses Fibre Channel storage, but ${bare.join(", ")} ${bare.length > 1 ? "have" : "has"} no FC switches, so its hosts can't reach it. Tick "FC switches in its racks" for the cluster in Fleet design, or add FC switches to the site's rack kit.` }); }
   for (const S of sites) if (S.arrays.some(a => a.fc)) { S.san = S.san || { hosts: 0, storage: 0 }; S.san.storage = S.arrays.filter(a => a.fc).reduce((x, a) => x + Math.ceil(a.ports / 2), 0); }
   // the management domain's clusters at the top of every rack they're in
   for (const s of sites) for (const k of s.racks) k.segs.sort((a, b) => (a.kind === "mgmt" ? 0 : 1) - (b.kind === "mgmt" ? 0 : 1));

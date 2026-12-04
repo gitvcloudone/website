@@ -260,3 +260,7 @@ svg .tgo:hover > text:first-of-type, svg .tgo:focus > text:first-of-type { text-
 .tpop .acts { display: flex; gap: 14px; padding: 2px 0 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 .tpop label { display: flex; gap: 8px; align-items: center; padding: 3px 0; }
 .tpop label small { color: var(--muted); }
+/* a yes/no question in the page (app.ts ask) */
+dialog.ask { max-width: 520px; padding: 18px 20px; }
+dialog.ask p { margin: 0 0 14px; line-height: 1.5; }
+dialog.ask .askbtns { gap: 8px; justify-content: flex-end; }

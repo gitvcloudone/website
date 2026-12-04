@@ -11,7 +11,8 @@ import { apply } from "../ops.js";
                                      
 import { esc, setFold, vwinOf, setVwin, VBUF } from "../ui.js";
 import { drawSections, resetFields } from "../patch.js";
-import { lib, store, start, opFor, output, fillWorkbook, openFile, formClick, tooltips, download, svgToPng, baseName } from "../app.js";
+import { lib, store, start, opFor, output, fillWorkbook, openFile, formClick, tooltips, download, svgToPng, baseName, ask } from "../app.js";
+import { fcQuestion } from "../fcswitch.js";
                                               
 import { local } from "./adapter.js";
                                                   
@@ -58,11 +59,14 @@ let took = 0;
 function afterEval(ms        ) { took = ms; }
 
 /** Run operations: on success the design changes, is saved, and what shows redraws. */
-function run(ops      , o                                     = {})          {
+function run(ops      , o                                                      = {})          {
   const a = apply(d, ops);
   if (a.errors.length) { status(a.errors.join(" "), true); if (o.form !== false) { renderForm(); resetFields($("form")); } return a; }
+  // a cluster turning to Fibre Channel storage in racks without FC switches: ask first, then keep the change either way
+  const q = o.asked ? null : fcQuestion(d, r, a.design);
+  if (q) { ask(q.text, "Yes, add them", "No").then(yes => run(yes ? ops : [...ops, ...q.ids.map(id => ({ op: "update", id, values: { fcSw: false } })      )], { ...o, asked: true })); return a; }
   if (!o.keep) { back.push(d); if (back.length > 100) back.shift(); fwd.length = 0; }
-  d = a.design; evaluate(); store(d); status("");
+  d = a.design; evaluate(); store(d); status(a.notes.join(" "));
   if (o.form !== false) renderForm(); renderRight();
   return a;
 }

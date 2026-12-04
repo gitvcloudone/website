@@ -3,7 +3,7 @@
 // decide how the fleet is deployed. Sizing policies can be set per fleet, domain and cluster (the lowest level wins).
 import type { Card, View } from "../ui.ts";
 import { frame, textIn, numIn, selectIn, checkIn, button, esc, nf, policySelect, tip, fold } from "../ui.ts";
-import { fleetName, instName, domName, domDefault, clName, hostTypeOf, storageOf, diskless, arrayName, hostSites, siteAt, site2At, siteName, fleetColor, arraySite } from "../design.ts";
+import { fleetName, instName, domName, domDefault, clName, hostTypeOf, storageOf, diskless, arrayName, hostSites, siteAt, site2At, siteName, fleetColor, arraySite, usesFc } from "../design.ts";
 import { layout } from "../network.ts";
 import type { NetLayout } from "../network.ts";
 import { STORAGE_PROTOCOLS } from "../../../engine/src/knowledge.ts";
@@ -76,9 +76,13 @@ function storageCells(v: View, cl: ClusterD, nm: string, noDrives: boolean, site
   const sn = (id: string) => d.sites.find(x => x.id === id)?.name || "";
   const here = (keep: string) => d.arrays.filter(a => arraySite(d, a) === site || a.id === keep);
   const lab = (a: typeof d.arrays[number]) => `${arrayName(a)} · ${STORAGE_PROTOCOLS[a.protocol].label}${arraySite(d, a) !== site ? ` (at ${sn(arraySite(d, a))})` : ""}`;
-  const opts: [string, string][] = [...(pr ? [] : [["", "Choose (no local drives)"] as [string, string]]),
-    ["esa", `vSAN ESA${noDrives ? " (needs local drives)" : ""}`], ["osa", `vSAN OSA${noDrives ? " (needs local drives)" : ""}`],
-    ...here(pr).map(a => [a.id, lab(a)] as [string, string])];
+  // hosts without local drives: only external storage (the first system at the site is the default); a vSAN choice saved before
+  // stays listed, marked, until it's changed, and the checks flag it
+  const opts: [string, string][] = noDrives
+    ? [...(here(pr).length ? [] : [["", "Add a storage system in Hardware first"] as [string, string]]),
+      ...(pr === "esa" || pr === "osa" ? [[pr, `${pr === "esa" ? "vSAN ESA" : "vSAN OSA"} (needs local drives)`] as [string, string]] : []),
+      ...here(pr).map(a => [a.id, lab(a)] as [string, string])]
+    : [...(pr ? [] : [["", "Choose"] as [string, string]]), ["esa", "vSAN ESA"], ["osa", "vSAN OSA"], ...here(pr).map(a => [a.id, lab(a)] as [string, string])];
   const cc = (lab: string, html: string) => `<label class="cc"><span>${lab}</span>${html}</label>`;
   let out = cc("Principal storage", selectIn("", cl.id, "storage", pr, opts, { aria: `${nm} principal storage`, cls: cl.storage ? "ovr" : "" }));
   if (vs) {
@@ -95,6 +99,8 @@ function storageCells(v: View, cl: ClusterD, nm: string, noDrives: boolean, site
     });
     out += `<span class="cc"><span>&nbsp;</span>${button("+ External datastore", { "data-op": JSON.stringify({ op: "update", id: cl.id, values: { ext: { add: true } } }), title: "Put some of this cluster's VM storage on an external storage system at its site, sized in TiB" }, "ghost")}</span>`;
   }
+  // Fibre Channel storage: an FC switch pair in the racks it's in (unticked: none; the checks flag it)
+  if (usesFc(d, cl)) out += `<span class="cc"><span>&nbsp;</span>${checkIn("FC switches in its racks", cl.id, "fcSw", cl.fcSw !== false, { title: "A pair of FC switches (FC switch A and B) in each rack this cluster's hosts are in, for its Fibre Channel storage" })}</span>`;
   return out;
 }
 

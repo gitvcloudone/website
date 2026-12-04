@@ -6,7 +6,7 @@
 // witness appliances only.
 import type { Card } from "../ui.ts";
 import { frame, numIn, esc, tip, textIn, button, selectIn, checkIn } from "../ui.ts";
-import { newPlan, hostSites, rackOf, hostU, walk, siteAt, hostTypeOf, kitAt } from "../design.ts";
+import { newPlan, hostSites, rackOf, hostU, walk, siteAt, hostTypeOf, kitAt, usesFc, FC_PAIR } from "../design.ts";
 import type { SiteD, Design } from "../design.ts";
 import { COMPONENTS, KIT_SOURCE, kitOf } from "../components/catalog.ts";
 import { fdSites } from "../racks.ts";
@@ -56,7 +56,9 @@ const fmtKw = (w: number) => (Math.round(w / 100) / 10).toLocaleString("en-US");
 /** A site's rack kit: what each rack holds besides servers (components/catalog.ts), one line per component, with its units and power
  *  from the catalogue unless typed. */
 function kitEditor(s: SiteD, d: Design) {
-  const kit = kitOf(s), R = rackOf(s, d), own = !!s.kit, auto = kitAt(d, s).filter(k => k.auto);
+  const kit = kitOf(s), R = rackOf(s, d), own = !!s.kit;
+  // an FC switch pair goes in each rack holding a cluster on Fibre Channel storage (unless the kit has FC switches of its own)
+  const auto = !kitAt(d, s).some(k => k.kind === "fcsw") && walk(d).some(w => siteAt(d, w.fleet, w.inst, w.dom, w.cl) === s.id && usesFc(d, w.cl) && w.cl.fcSw !== false) ? [FC_PAIR] : [];
   const opts = (cur: string) => Object.values(COMPONENTS).map(c => `<option value="${c.kind}"${c.kind === cur ? " selected" : ""}>${esc(c.name)}</option>`).join("");
   const rows = kit.map((k, i) => { const c = COMPONENTS[k.kind] || COMPONENTS.other, key = `kit.${i}`;
     return `<tr data-row="kit:${esc(s.id)}:${i}"><td><select data-id="${esc(s.id)}" data-key="${key}.kind" aria-label="${esc(s.name)} rack component ${i + 1}">${opts(k.kind)}</select></td>
@@ -66,7 +68,7 @@ function kitEditor(s: SiteD, d: Design) {
       <td>${button("✕", { "data-op": JSON.stringify({ op: "update", id: s.id, values: { kit: { remove: i } } }), title: `Take the ${c.name.toLowerCase()} out of the kit`, "aria-label": `Remove the ${c.name.toLowerCase()}` }, "link")}</td></tr>`; }).join("");
   return `<h3 class="sub" style="margin:4px 0 0">Rack kit${tip(`What every rack at this site holds besides its servers. Their units come off the rack before servers are placed, and their power off the rack's power budget. U and W empty: the catalogue's figures (${KIT_SOURCE})`)}</h3>
     <table class="tbl kit"><thead><tr><th>Component</th><th>Per rack</th><th>U</th><th>W</th><th></th></tr></thead><tbody>${auto.map(k => { const c = COMPONENTS[k.kind];
-      return `<tr class="autokit" title="Added because a cluster at this site uses Fibre Channel storage. Add a Fibre Channel switch line of your own to set its height, power or count."><td>${esc(c.name)} <span class="hint">(for FC storage)</span></td><td>${k.count}</td><td>${c.u}</td><td>${c.watts ?? "?"}</td><td></td></tr>`; }).join("")}${rows}</tbody></table>
+      return `<tr class="autokit" title="Added to each rack that holds a cluster on Fibre Channel storage, not to every rack. Add a Fibre Channel switch line of your own to put them in every rack, or to set their height, power or count."><td>${esc(c.name)} <span class="hint">(only racks with FC storage clusters)</span></td><td>${k.count}</td><td>${c.u}</td><td>${c.watts ?? "?"}</td><td></td></tr>`; }).join("")}${rows}</tbody></table>
     <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center"><select data-id="${esc(s.id)}" data-key="kit.add" aria-label="${esc(s.name)}: add a rack component" style="width:auto"><option value="" selected>+ Add a component</option>${opts("")}</select>
       ${own ? button("Default kit", { "data-op": JSON.stringify({ op: "update", id: s.id, values: { kit: { reset: true } } }), title: "Back to a ToR pair, a management switch and a patch panel" }, "link") : ""}
       <span class="hint">Each rack keeps ${R.kept}U${R.kitW ? ` and ${R.kitW.toLocaleString("en-US")} W` : ""}${R.kitUnknown ? " (a component has no power figure)" : ""}.</span></div>`;

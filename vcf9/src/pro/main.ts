@@ -10,7 +10,8 @@ import type { Result } from "../engine.ts";
 import type { View } from "../ui.ts";
 import { esc, setFold, vwinOf, setVwin, VBUF } from "../ui.ts";
 import { drawSections, resetFields } from "../patch.ts";
-import { lib, store, start, opFor, output, fillWorkbook, openFile, formClick, tooltips, download, svgToPng, baseName } from "../app.ts";
+import { lib, store, start, opFor, output, fillWorkbook, openFile, formClick, tooltips, download, svgToPng, baseName, ask } from "../app.ts";
+import { fcQuestion } from "../fcswitch.ts";
 import type { OutCtx, Host } from "../app.ts";
 import { local } from "./adapter.ts";
 import type { EngineAdapter } from "./adapter.ts";
@@ -57,11 +58,14 @@ let took = 0;
 function afterEval(ms: number) { took = ms; }
 
 /** Run operations: on success the design changes, is saved, and what shows redraws. */
-function run(ops: Op[], o: { form?: boolean; keep?: boolean } = {}): Applied {
+function run(ops: Op[], o: { form?: boolean; keep?: boolean; asked?: boolean } = {}): Applied {
   const a = apply(d, ops);
   if (a.errors.length) { status(a.errors.join(" "), true); if (o.form !== false) { renderForm(); resetFields($("form")); } return a; }
+  // a cluster turning to Fibre Channel storage in racks without FC switches: ask first, then keep the change either way
+  const q = o.asked ? null : fcQuestion(d, r, a.design);
+  if (q) { ask(q.text, "Yes, add them", "No").then(yes => run(yes ? ops : [...ops, ...q.ids.map(id => ({ op: "update", id, values: { fcSw: false } }) as Op)], { ...o, asked: true })); return a; }
   if (!o.keep) { back.push(d); if (back.length > 100) back.shift(); fwd.length = 0; }
-  d = a.design; evaluate(); store(d); status("");
+  d = a.design; evaluate(); store(d); status(a.notes.join(" "));
   if (o.form !== false) renderForm(); renderRight();
   return a;
 }
