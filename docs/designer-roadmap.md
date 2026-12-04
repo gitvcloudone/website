@@ -635,6 +635,24 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
 - Pro Physical: a Witness chip on the cluster that runs one, and each witness site drawn with its appliances. HLD: where each
   witness is, and a site-failure table.
 
+### Step 6, part 20: the Logical diagram as a VCF blueprint (built 4 Dec, on branch vcf-design-studio-pro)
+
+- Sites are columns (a witness site last); the fleet's VCF Automation and VCF Operations run across the sites it covers; each VCF
+  instance is a box over its sites, with its domains and clusters inside. A site with several workload domains gets more width,
+  one workload domain per slot (up to four across).
+- Every component deployed is drawn in the cluster that runs it, by product family: the management vCenter and NSX Manager, SDDC
+  Manager, VCF management services, VCF Operations, fleet management, VCF Automation, Identity Broker, License Server, the
+  collector, logs, each workload domain's vCenter (and its own NSX Manager), NSX Edges, add-ons and witnesses; then the VMs that
+  fit. Checked against the VCF 9.1.2 bill of materials (24 Nov 2026): the VCF Operations orchestrator is an optional appliance (one
+  or three nodes) outside the fleet sizing models, so it isn't drawn or sized yet.
+- Stretched clusters span their two sites: site affinity, failover capacity with vSphere HA, the "if a site is down" figures and the
+  witness (at a witness site, joined by a line; at a third site with a VCF instance, a component in its management cluster).
+- Storage per site (synchronous between the sites of a stretched cluster), virtual networking per instance, the physical network per
+  site (Layer 3, or Layer 2 and 3 where a cluster is stretched). Zoom: sizes at 110%, names and addresses at 170%.
+- Domain names no longer repeat the instance ("Instance 2 management", not "Instance 2 · Instance 2 management").
+- Later: Live Recovery replication between sites once the designer has DR (step 5 of the roadmap); the VCF Operations orchestrator
+  as an add-on.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).
