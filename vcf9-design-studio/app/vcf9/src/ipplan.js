@@ -35,6 +35,25 @@ const TOR_PEER = 10;
 /** short names for DNS, by component */
 export const NAME_DEFAULTS                         = { vcenter: "vcenter", nsxNode: "nsx", nsxVip: "nsxvip", sddc: "sddc", cloudProxy: "cproxy", ops: "ops", license: "lic",
   fleetSvc: "fleet", instSvc: "vcfsvc", runtime: "runtime", idb: "idb", auto: "auto", autoRuntime: "autort", edge: "edge", esx: "esx", witness: "witness" };
+/** each component's name in words and what it is, for the short-name fields (label and hover text) */
+export const NAME_INFO                                   = {
+  vcenter: ["vCenter", "Each domain's vCenter, one per domain."],
+  nsxNode: ["NSX Manager node", "Each NSX Manager appliance: three in a cluster, numbered."],
+  nsxVip: ["NSX Manager cluster address", "The virtual address and name the NSX Manager cluster answers on."],
+  sddc: ["SDDC Manager", "One per VCF instance: it builds and upgrades the instance's domains."],
+  cloudProxy: ["VCF Operations collector", "The cloud proxy in each VCF instance that collects data for VCF Operations."],
+  ops: ["VCF Operations", "The fleet's VCF Operations nodes: monitoring, fleet management and licensing."],
+  license: ["VCF License Server", "The fleet's license server."],
+  fleetSvc: ["VCF management services (fleet)", "The fleet-wide part of the VCF management services, such as fleet lifecycle."],
+  instSvc: ["VCF management services (instance)", "Each VCF instance's part of the VCF management services."],
+  runtime: ["VCF services runtime", "The runtime the VCF management services run on, one per VCF instance."],
+  idb: ["VCF Identity Broker", "Single sign-on for vCenter, NSX Manager, VCF Operations and VCF Automation (Identity and access)."],
+  auto: ["VCF Automation", "The fleet's self-service portal, when VCF Automation is on."],
+  autoRuntime: ["VCF Automation runtime", "The services runtime VCF Automation runs on."],
+  edge: ["NSX Edge node", "Each NSX Edge node's management name."],
+  esx: ["ESX host", "Each host's name; {n} counts the hosts in its cluster."],
+  witness: ["vSAN witness", "A stretched cluster's witness appliance."],
+};
 const IPR = designer.tables.ipRecords.data                                                                                                                                       
                                                                                                                       ;
 export const MTU = designer.tables.mtu.data                          ;

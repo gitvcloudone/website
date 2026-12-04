@@ -3,9 +3,9 @@
 // always stay. It can be skipped: the outputs then list every row blank for the customer to fill in.
 import type { Card, View } from "../ui.ts";
 import { frame, textIn, selectIn, checkIn, button, esc, nf, tip, fold, vbody } from "../ui.ts";
-import { walk, domName, newPlan } from "../design.ts";
+import { walk, domName, domLabel, newPlan } from "../design.ts";
 import { layout } from "../network.ts";
-import { plan, NAME_DEFAULTS } from "../ipplan.ts";
+import { plan, NAME_DEFAULTS, NAME_INFO } from "../ipplan.ts";
 
 export const ipplan: Card = {
   id: "ipplan", title: "IP and DNS plan",
@@ -48,8 +48,8 @@ export const ipplan: Card = {
       <p class="hint" style="margin:0">For example: ${pv.map(esc).join(", ")}${esx ? `, ${esc(esx.fqdn)}` : ""}.</p>
       <div class="grid"><span class="span2">${textIn("Object name prefix", "plan", "objPattern", P.objPattern, { placeholder: "{location}-{domain}", max: 80, tip: "Starts the names of the objects VCF builds: domain, datacenter, cluster, datastores, distributed switches and port groups, Edge clusters and Tier-0 gateways. Tokens: {customer} {env} {location} {domain}, joined with hyphens." })}</span></div>
       ${(() => { const o = out.objects, pick = (k: string) => o.find(x => x.kind === k)?.name; const ex = [pick("Cluster"), pick("Datastore (principal)"), o.find(x => x.kind === "Port group")?.name].filter(Boolean); return ex.length ? `<p class="hint" style="margin:0">Objects: ${ex.map(x => esc(x!)).join(", ")}. The IP and DNS plan panel lists them all.</p>` : ""; })()}
-      ${P.pattern.includes("{env}") ? `<div class="grid">${doms.map(x => textIn(`${domName(x.f, x.ii, x.dm)} env`, x.dm.id, "env", x.dm.env || "", { placeholder: x.dm.kind === "mgmt" ? "mgmt" : "prod", max: 12 })).join("")}</div>` : ""}
-      ${fold("ipplan:names", `<span class="hint">Component short names</span>`, () => `<div class="grid" style="margin-top:8px">${Object.entries(NAME_DEFAULTS).map(([k, dflt]) => textIn(k, "plan", `names.${k}`, P.names[k] || "", { placeholder: dflt, max: 20 })).join("")}</div>`, { cls: "plannames" })}
+      ${P.pattern.includes("{env}") ? `<div class="grid">${doms.map(x => textIn(`${domLabel(v.d, x.f, x.ii, x.dm)}: environment`, x.dm.id, "env", x.dm.env || "", { placeholder: x.dm.kind === "mgmt" ? "mgmt" : "prod", max: 12, tip: `What {env} becomes in this domain's DNS names, for example prod, dev or mgmt.` })).join("")}</div>` : ""}
+      ${fold("ipplan:names", `<span class="hint">Component short names</span>`, () => `<div class="grid" style="margin-top:8px">${Object.entries(NAME_DEFAULTS).map(([k, dflt]) => textIn((NAME_INFO[k] || [k])[0], "plan", `names.${k}`, P.names[k] || "", { placeholder: dflt, max: 20, tip: `${(NAME_INFO[k] || ["", ""])[1]} Its short name is what {component} becomes in its DNS name (empty: ${dflt}).` })).join("")}</div>`, { cls: "plannames" })}
       ${L.topology === "l3" ? `<div class="grid">${selectIn("VLAN IDs per rack", "plan", "vlanPerRack", P.vlanPerRack, [["same", "The same IDs in every rack"], ["unique", "Unique IDs for each rack"]], { tip: "With Layer 3 at the leaf a VLAN only matters inside its rack: the same IDs keep switch configurations alike; unique IDs make a VLAN traceable to its rack." })}</div>` : ""}
       ${o.grid ? "" : edges.length ? `<h3 class="sub" style="margin:0">BGP${tip("Each Edge cluster's Tier-0 peers with both top-of-rack switches over its two uplink VLANs, with BFD. Set the ASNs in the NSX card (NSX side) and Sites and network (top-of-rack side).")}</h3>
         <div class="tablewrap"><table><thead><tr><th>Tier-0</th><th class="n">NSX ASN</th><th class="n">Peer ASN</th><th>Peers</th></tr></thead><tbody>${edges.map(b => `<tr><td>${esc(b.t0)}</td><td class="n">${b.asn}</td><td class="n">${b.peerAsn}</td>
