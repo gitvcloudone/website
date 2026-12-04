@@ -13,6 +13,8 @@
   --seg-mg: #c25400; --seg-pol: #7b8594; --tier: #6f42c1; --seg-ov: #4b5563; --seg-ac: #0f766e;
   /* workload domains in the diagrams, in design order (management domains use --accent) */
   --dom1: #096b6d; --dom2: #b02a7a; --dom3: #256b25; --dom4: #7a5230; --dom5: #4f5d75; --dom6: #5f6b0f;
+  /* product families on the Logical diagram */
+  --fam-infra: #0b6fa4; --fam-ops: #3d7f24; --fam-auto: #b05a00; --fam-sec: #6a44bf; --fam-addon: #a1286e; --fam-edge: #c4520c; --fam-wld: #0f8b8d; --fam-stor: #8a6100;
   --good: #3c8500; --warn: #b45309; --crit: #c21d00;
   --good-soft: #eef7e6; --warn-soft: #fef3e2; --crit-soft: #fdebe7; --orange: #ff9900; --orange-soft: #fff4e0;
 }

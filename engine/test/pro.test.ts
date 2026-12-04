@@ -79,8 +79,10 @@ test("Pro diagrams: every one draws a sized SVG for a new and a large design; de
   }
   const d = big(), lg = DIAGRAMS.find(x => x.id === "logical")!;
   const all = draw(lg, d, 2), over = draw(lg, d, 0), corner = draw(lg, d, 2, { x: 0, y: 0, w: 500, h: 400 });
-  assert.ok(texts(all) > texts(over) * 2, `addresses add text: ${texts(all)} vs ${texts(over)}`);
-  assert.ok(texts(corner) < texts(all) * 0.7, `only what's on screen gets the deep layers: ${texts(corner)} of ${texts(all)}`);
+  // every component gets a line of detail as you zoom in (its size, then its name and address), only where you're looking
+  const chips = (all.match(/height="44" rx="3"/g) || []).length / 2;
+  assert.ok(texts(all) - texts(over) >= chips * 0.9, `a detail line per component: ${texts(all) - texts(over)} for ${chips}`);
+  assert.ok(texts(corner) - texts(over) < (texts(all) - texts(over)) * 0.5, `only what's on screen gets the deep layers: ${texts(corner)} of ${texts(all)}`);
   // clicking a domain or cluster goes to it in the form
   for (const w of walk(d)) assert.ok(all.includes(`data-el="cl:${w.cl.id}"`), w.cl.id);
   // drawing every layer of the large design stays quick
@@ -179,4 +181,26 @@ test("Pro physical diagram: the spines drop onto the bus, the bus reaches every 
     for (const t of tops.filter(t => buses.some(b => Math.abs(b.y1 - t.y) < 0.01))) assert.ok(onBus(t.x, t.y), `${racks} racks: rack drop on the bus`);
   }
   assert.ok(seen.has(1) && [...seen].some(n => n > 8), `one rack and more than one row: ${[...seen]}`);
+});
+
+test("Pro Logical diagram: sites as columns, every component deployed in the cluster that runs it, stretched clusters with their witness", () => {
+  const lg = DIAGRAMS.find(x => x.id === "logical")!;
+  // one site: the management cluster runs the fleet's and the instance's components and each workload domain's vCenter (and its own NSX)
+  let d = big(); const w = walk(d).find(x => x.dom.kind === "wld")!;
+  d = apply(d, [{ op: "update", id: w.dom.id, values: { nsxCfg: { mgr: "own" } } }]).design;
+  const s = draw(lg, d, 0);
+  for (const n of ["Management vCenter", "Management NSX Manager ×3", "SDDC Manager", "VCF management services", "VCF Operations ×3", "VCF Identity Broker", "VCF License Server", "Fleet management services", "VCF Operations collector", "WLD-01 vCenter", "WLD-01 NSX Manager ×3", "NSX Edge ec01 ×2"]) assert.ok(s.includes(`<title>${n}`), n);
+  assert.ok(s.includes(">VCF Operations</text>"), "the fleet's VCF Operations band");
+  for (const n of ["Storage · ", "Virtual networking (NSX)", "Physical network · "]) assert.ok(s.includes(n), n);
+  // the sizes layer: the management vCenter's size from the fleet sizing model
+  assert.match(draw(lg, d, 1), /small · 4 vCPU · 21 GB|medium · \d+ vCPU/);
+  // the product-family colours are theme tokens on the page and fixed colours in a download
+  assert.match(s, /var\(--fam-infra, #[0-9a-f]{6}\)/); assert.doesNotMatch(lg.draw({ d, r: run(d), lib }, { on: () => true, view: null, print: true }), /var\(--/);
+  // two sites, a stretched workload cluster and a witness site: both columns, site affinity and failover capacity, the witness
+  let t = newDesign();
+  t = apply(t, [{ op: "add", kind: "site", name: "B" }, { op: "add", kind: "site", witness: true }]).design;
+  t = apply(t, [{ op: "update", id: walk(t)[1].cl.id, values: { hosts: 8, stretched: true } }]).design;
+  const st = draw(lg, t, 0);
+  for (const n of [">Site 1<", ">B<", "Witness site", "Site affinity · Site 1", "Failover capacity · B", "vSphere HA", "vSAN witness", "Layer 2 and 3", "Synchronous"]) assert.ok(st.includes(n), n);
+  for (const x of walk(t)) assert.ok(st.includes(`data-el="cl:${x.cl.id}"`), x.cl.id);
 });

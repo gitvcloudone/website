@@ -1,132 +1,309 @@
-// Logical diagram: fleets, VCF instances, domains and clusters, with what manages what. Zoom in for each management cluster's
-// appliances, then for every name and address the IP plan gives (semantic zoom). The layout is the same at every zoom: space for the
-// detail is kept from the start, so nothing moves as layers appear. Clicking a domain or cluster opens it in the Fleet design section.
+// Logical diagram, laid out like a VCF reference blueprint (our own drawing). Sites are columns. Each fleet's VCF Automation and VCF Operations run across the sites it covers;
+// each VCF instance is a box over its sites, with its domains and clusters inside; every component deployed is drawn in the cluster that
+// runs it, coloured by product family. A stretched cluster spans its two sites: the site it prefers, the failover capacity at the other,
+// and its witness. Storage, virtual networking and the physical network run along the bottom. Zoom in for each component's size and
+// nodes, then for its name and address (semantic zoom); the layout is the same at every zoom. Clicking a cluster or domain opens it.
 import type { Diagram, DrawCtx } from "./types.ts";
 import { visible } from "./types.ts";
 import type { View } from "../../ui.ts";
 import { esc, nf } from "../../ui.ts";
-import { fleetName, instName, domName, fleetColor } from "../../design.ts";
-import type { FleetD, DomainD } from "../../design.ts";
-import { nsxMgrOf } from "../../nsx.ts";
+import { fleetName, instName, domName, siteAt, site2At, arraySite, arrayName, effectiveTiB } from "../../design.ts";
+import type { FleetD, InstanceD, DomainD, ClusterD } from "../../design.ts";
+import { nsxDedicated } from "../../engine.ts";
+import type { ClusterOut } from "../../engine.ts";
+import { connOf, edgeOf } from "../../nsx.ts";
 import { layout, PAGE, PRINT } from "../../network.ts";
 import type { Palette } from "../../network.ts";
-import { plan, netsOfCluster, NET_LABEL } from "../../ipplan.ts";
-import type { PlanAddr, PlanNet } from "../../ipplan.ts";
-import type { ClusterOut } from "../../engine.ts";
+import { plan } from "../../ipplan.ts";
+import type { PlanAddr } from "../../ipplan.ts";
+import { witnessPlaces } from "../../witness.ts";
+import { PROFILES, VCENTER, NSXMGR, STORAGE_PROTOCOLS } from "../../../../engine/src/knowledge.ts";
 
-const W = 1400, PAD = 18, DW = 330, DG = 16, LH = 11;
+const PAD = 24, COLW = 480, WCOLW = 250, CG = 64, CHW = 122, CHH = 44, CHG = 6;
 const FONT = `"Clarity City", "Segoe UI", Arial, sans-serif`;
 const cut = (s: string, n: number) => s.length > n ? s.slice(0, n - 1) + "…" : s;
-/** where a detail layer will show its lines: faint bars, one per line, until you zoom in */
-const skel = (x: number, y: number, w: number, n: number, col: string) => {
-  let s = ""; for (let i = 0; i < n; i++) s += `<rect x="${x}" y="${y + i * LH + 3}" width="${Math.round(w * (0.45 + ((i * 37) % 40) / 100))}" height="4" rx="2" fill="${col}" fill-opacity=".5"/>`;
-  return s;
-};
+
+/** product families: our own palette (the page reads theme tokens, a download fixed colours) */
+export type Fam = "infra" | "ops" | "auto" | "sec" | "addon" | "edge" | "wld" | "stor";
+export const FAM_PRINT: Record<Fam, string> = { infra: "#0b6fa4", ops: "#3d7f24", auto: "#b05a00", sec: "#6a44bf", addon: "#a1286e", edge: "#c4520c", wld: "#0f8b8d", stor: "#8a6100" };
+export const FAM_NAME: Record<Fam, string> = { infra: "vCenter, NSX and VCF management", ops: "VCF Operations", auto: "VCF Automation and Supervisor", sec: "Identity and security", addon: "Add-on services", edge: "NSX Edge", wld: "Workload VMs", stor: "Storage and vSAN witness" };
+const famOf = (name: string): Fam => /witness/i.test(name) ? "stor" : /Operations|Networks|Logs|collector|Cloud proxy/i.test(name) ? "ops" : /Automation|Supervisor|Kubernetes/i.test(name) ? "auto" : /vDefend|Security|Identity|SSP/i.test(name) ? "sec" : /Edge/.test(name) ? "edge" : "addon";
+
+interface Chip { name: string; fam: Fam; n?: number; size?: string; addr?: PlanAddr[] }
+/** a box over slots a..b (flex: it fits any one slot of that column); drawn at y over the slots it was placed on */
+interface Box { h: number; a: number; b: number; flex?: number; draw(y: number, a: number, b: number): string }
 
 export const logical: Diagram = {
   id: "logical", title: "Logical",
   layers: [
-    { id: "overview", name: "Overview", minZoom: 0, hint: "fleets, instances, domains, clusters and NSX" },
-    { id: "appliances", name: "Appliances", minZoom: 1.1, hint: "each management cluster's appliances and their size" },
-    { id: "addresses", name: "Addresses", minZoom: 1.7, hint: "names, IP addresses, VLANs and subnets from the IP plan" },
+    { id: "overview", name: "Components", minZoom: 0, hint: "sites, instances, domains, clusters and every component deployed" },
+    { id: "sizes", name: "Sizes", minZoom: 1.1, hint: "each component's size and nodes" },
+    { id: "addresses", name: "Names and addresses", minZoom: 1.7, hint: "each component's name and address from the IP plan" },
   ],
   draw: (v, c) => draw(v, c),
 };
 
-interface Blk { h: number; out: (x: number, y: number) => string }
-
 function draw({ d, r }: View, c: DrawCtx): string {
-  const C: Palette = c.print ? PRINT : PAGE, P = plan(d, r, layout(d, r));
+  const C: Palette = c.print ? PRINT : PAGE, L = layout(d, r), P = plan(d, r, L);
+  const fam = (k: Fam) => c.print ? FAM_PRINT[k] : `var(--fam-${k}, ${FAM_PRINT[k]})`;
+  const sizesOn = c.on("sizes"), adrOn = c.on("addresses");
   const T = (x: number, y: number, s: string, o: { size?: number; w?: number; fill?: string; anchor?: string } = {}) =>
     `<text x="${x}" y="${y}" font-family='${FONT}' font-size="${o.size || 11}"${o.w ? ` font-weight="${o.w}"` : ""}${o.anchor ? ` text-anchor="${o.anchor}"` : ""} fill="${o.fill || C.ink}">${esc(s)}</text>`;
   const R = (x: number, y: number, w: number, h: number, o: { fill?: string; stroke?: string; rx?: number; dash?: string; sw?: number; fo?: number } = {}) =>
-    `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${o.rx ?? 6}" fill="${o.fill || C.panel}"${o.fo !== undefined ? ` fill-opacity="${o.fo}"` : ""} stroke="${o.stroke || C.line}" stroke-width="${o.sw || 1.2}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}/>`;
-  const app = c.on("appliances"), adr = c.on("addresses");
+    (o.fo !== undefined && o.fill !== "none" ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${o.rx ?? 4}" fill="${C.panel}"/>` : "") + `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${o.rx ?? 4}" fill="${o.fill || C.panel}"${o.fo !== undefined ? ` fill-opacity="${o.fo}"` : ""} stroke="${o.stroke || C.line}" stroke-width="${o.sw || 1.2}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}/>`;
+  const arrow = (x1: number, x2: number, y: number, col: string, dash = "") => {
+    const a = (x: number, dir: number) => `<path d="M ${x} ${y} l ${-6 * dir} -4 v 8 z" fill="${col}"/>`;
+    return `<line x1="${x1 + 6}" y1="${y}" x2="${x2 - 6}" y2="${y}" stroke="${col}" stroke-width="1.3"${dash ? ` stroke-dasharray="${dash}"` : ""}/>${a(x1, -1)}${a(x2, 1)}`;
+  };
   const byCl = new Map(r.clusters.map(x => [x.id, x]));
-  // addresses by what they belong to (a domain, an instance or a cluster), without host and pool rows
   const addrBy = new Map<string, PlanAddr[]>();
-  for (const a of P.addrs) if (a.owner && a.comp !== "esx" && !a.pool) { const l = addrBy.get(a.owner) || []; l.push(a); addrBy.set(a.owner, l); }
-  const out: string[] = [];
-  let y = 44;
+  for (const a of P.addrs) if (a.owner && a.comp && a.comp !== "esx" && !a.pool) { const k = `${a.owner}|${a.comp}`; addrBy.set(k, [...(addrBy.get(k) || []), a]); }
+  const A = (owner: string, comp: string) => addrBy.get(`${owner}|${comp}`) || [];
 
-  // a cluster: name, hosts and host type, storage, VMs; with appliances and addresses kept room for
-  const cluster = (cl: ClusterOut, kind: "mgmt" | "wld", nets: PlanNet[]): Blk => {
-    const items = cl.mgmt.items, col = kind === "mgmt" ? C.mgmt : C.wld, wcl = DW - 24;
-    const appH = items.length ? 14 + items.length * LH : 0, netH = nets.length ? 14 + nets.length * LH : 0, h = 44 + appH + netH;
-    return { h, out: (x, y0) => {
-      if (!visible(c, x, y0, wcl, h, 0) && c.view) return "";
-      const s: string[] = [`<g data-jump="fleet" data-el="cl:${esc(cl.id)}">`, R(x, y0, wcl, h, { fill: col, fo: 0.07, stroke: col, rx: 4 }),
-        T(x + 8, y0 + 15, cut(cl.name, 34), { w: 600, size: 11, fill: col }),
-        T(x + wcl - 8, y0 + 15, `${nf(cl.hosts)} host${cl.hosts === 1 ? "" : "s"}`, { anchor: "end", size: 10.5 }),
-        T(x + 8, y0 + 31, cut(`${cl.hostType} · ${cl.storage}${cl.stretched ? " · stretched" : ""}`, 52), { size: 9.5, fill: C.muted }),
-        T(x + wcl - 8, y0 + 31, kind === "wld" || cl.vms ? `${nf(cl.vms)} VMs` : "", { anchor: "end", size: 9.5, fill: C.muted })];
-      if (cl.short) s.push(T(x + wcl - 8, y0 + 42, `needs ${nf(cl.need)} hosts`, { anchor: "end", size: 8.5, w: 600, fill: "#c21d00" }));
-      let yy = y0 + 44;
-      if (items.length) {
-        s.push(T(x + 8, yy + 9, `${items.length} appliance${items.length === 1 ? "" : "s"} · ${nf(cl.mgmt.vcpu)} vCPU · ${nf(cl.mgmt.ram)} GB RAM`, { size: 8.5, w: 600, fill: C.muted }));
-        yy += 14;
-        if (app && visible(c, x, yy, wcl, items.length * LH)) for (const [i, it] of items.entries()) {
-          const ly = yy + i * LH + 8;
-          s.push(T(x + 14, ly, cut(it.name, adr ? 40 : 52), { size: 7.5 }), T(x + wcl - 8, ly, `${nf(it.vcpu)} vCPU · ${nf(it.ram)} GB`, { size: 7, fill: C.muted, anchor: "end" }));
-        } else s.push(skel(x + 14, yy, wcl - 28, items.length, C.line));
-        yy += items.length * LH;
+  // ---------- columns: the sites with clusters, then witness sites that hold a witness ----------
+  const places = witnessPlaces(d), used = new Set<string>();
+  const sitesOf = (f: FleetD, inst: InstanceD, dm: DomainD, cl: ClusterD) => { const s1 = siteAt(d, f, inst, dm, cl); return cl.stretched && byCl.get(cl.id)?.stretched ? [s1, site2At(d, s1, cl) || s1] : [s1]; };
+  const siteMap = new Map<string, string[]>();
+  for (const f of d.fleets) for (const inst of f.instances) for (const dm of inst.domains) for (const cl of dm.clusters) { const ss = sitesOf(f, inst, dm, cl); siteMap.set(cl.id, ss); ss.forEach(s => used.add(s)); }
+  const cols = [...d.sites.filter(s => !s.witness && used.has(s.id)), ...d.sites.filter(s => s.witness && r.witnesses.some(w => w.site === s.id))];
+  const ci = new Map(cols.map((s, i) => [s.id, i]));
+  const colOf = (s: string) => ci.get(s) ?? 0;
+  // a site with several workload domains gets more width: slots side by side, one workload domain each (up to 4)
+  const wldsAt = cols.map(() => 0);
+  for (const f of d.fleets) for (const inst of f.instances) for (const dm of inst.domains) { if (dm.kind !== "wld") continue; const cs = new Set(dm.clusters.flatMap(cl => siteMap.get(cl.id) || [])); if (cs.size === 1) wldsAt[colOf([...cs][0])]++; }
+  const kOf = cols.map((S, i) => S.witness ? 1 : wldsAt[i] <= 1 ? 1 : wldsAt[i] <= 4 ? 2 : wldsAt[i] <= 9 ? 3 : 4);
+  const SG = 4, sx: number[] = [], sw: number[] = [], first: number[] = [], last: number[] = [];
+  { let x = PAD; cols.forEach((S, i) => { first.push(sx.length); for (let k = 0; k < kOf[i]; k++) { sx.push(x); sw.push(S.witness ? WCOLW : COLW); x += (S.witness ? WCOLW : COLW) + (k + 1 < kOf[i] ? SG : CG); } last.push(sx.length - 1); }); }
+  const cx = cols.map((_, i) => sx[first[i]]), cw = (i: number) => sx[last[i]] + sw[last[i]] - sx[first[i]];
+  const W = Math.max(560, (cols.length ? cx[cols.length - 1] + cw(cols.length - 1) : PAD) + PAD);
+  /** inner edges of slots a..b at a nesting depth (each level 10 in from the one above), and of columns a..b */
+  const xs = (a: number, b: number, depth: number) => ({ x: sx[a] + 12 + depth * 10, r: sx[b] + sw[b] - 12 - depth * 10 });
+  const xc = (a: number, b: number, depth: number) => xs(first[a], last[b], depth);
+
+  // ---------- what each cluster runs ----------
+  const profOf = (fi: number, inst: InstanceD) => { const fp = (r.fleets[fi]?.profile || "HA Small").replace(/^Auto \((.*)\)$/, "$1"); return PROFILES[inst.profile || ""] || PROFILES[fp] || PROFILES["HA Small"]; };
+  const spec = (s: number[] | undefined) => s ? `${nf(s[0])} vCPU · ${nf(s[1])} GB` : "";
+  const chipsOf = (f: FleetD, fi: number, inst: InstanceD, ii: number, dm: DomainD, cl: ClusterD, o: ClusterOut): Chip[] => {
+    const out: Chip[] = [], mgCl = dm.kind === "mgmt" && dm.clusters[0] === cl, pf = profOf(fi, inst);
+    if (mgCl) {
+      out.push({ name: "Management vCenter", fam: "infra", size: `${pf.vc} · ${spec(VCENTER[pf.vc])}`, addr: A(dm.id, "vcenter") });
+      out.push({ name: "Management NSX Manager", fam: "infra", n: pf.nsx[0], size: `${pf.nsx[0]} × ${pf.nsx[1]} · ${spec(NSXMGR[pf.nsx[1]])}`, addr: A(dm.id, "nsxVip") });
+      out.push({ name: "SDDC Manager", fam: "infra", addr: A(inst.id, "sddc") });
+      out.push({ name: "VCF management services", fam: "infra", n: ii === 0 ? pf.workers[0] : undefined, size: ii === 0 ? `${pf.workers[0]} × ${spec([pf.workers[1], pf.workers[2]])}` : "instance components", addr: [...A(inst.id, "instSvc"), ...A(inst.id, "runtime")] });
+      if (ii === 0) {
+        const ops = A(inst.id, "ops");
+        out.push({ name: "VCF Operations", fam: "ops", n: ops.length || (pf.ha ? 3 : 1), size: `${ops.length || (pf.ha ? 3 : 1)} node${(ops.length || (pf.ha ? 3 : 1)) > 1 ? "s" : ""}`, addr: ops });
+        out.push({ name: "Fleet management services", fam: "ops", addr: A(inst.id, "fleetSvc") });
+        if (f.automation) out.push({ name: "VCF Automation", fam: "auto", size: `${pf.auto[0]} · ${spec([pf.auto[1], pf.auto[2]])}`, addr: [...A(inst.id, "auto"), ...A(inst.id, "autoRuntime")] });
+        if (d.identity?.mode !== "embedded") out.push({ name: "VCF Identity Broker", fam: "sec", addr: A(inst.id, "idb") });
+        out.push({ name: "VCF License Server", fam: "infra", addr: A(inst.id, "license") });
       }
-      if (nets.length) {
-        s.push(T(x + 8, yy + 9, "Host networks", { size: 8.5, w: 600, fill: C.muted })); yy += 14;
-        if (adr && visible(c, x, yy, wcl, nets.length * LH)) for (const [i, n] of nets.entries()) s.push(T(x + 14, yy + i * LH + 8, cut(`${NET_LABEL[n.kind]}${n.rack ? ` (${n.rack})` : ""}`, 30), { size: 7.5 }), T(x + wcl - 8, yy + i * LH + 8, `${n.vlan ? `VLAN ${n.vlan} · ` : ""}${n.cidr || "to plan"}`, { size: 7, fill: C.muted, anchor: "end" }));
-        else s.push(skel(x + 14, yy, wcl - 28, nets.length, C.line));
+      out.push({ name: "VCF Operations collector", fam: "ops", size: "cloud proxy", addr: A(inst.id, "cloudProxy") });
+      if (o.mgmt.items.some(i => /^Log Management/.test(i.name))) out.push({ name: "VCF Operations for logs", fam: "ops", size: "on the management services" });
+      inst.domains.forEach(w => {
+        if (w.kind !== "wld") return; const nm = domName(f, ii, w);
+        const vc = o.mgmt.items.find(i => i.name.includes(`${nm}: vCenter`)), nx = o.mgmt.items.find(i => i.name.includes(`${nm}: NSX Manager`));
+        out.push({ name: `${nm} vCenter`, fam: "infra", size: vc ? `${(vc.name.match(/\((\w+)\)/) || [])[1] || ""} · ${spec([vc.vcpu, vc.ram])}` : "", addr: A(w.id, "vcenter") });
+        if (nsxDedicated(f, w)) out.push({ name: `${nm} NSX Manager`, fam: "infra", n: 3, size: nx ? `3 × ${(nx.name.match(/\((\w+)\)/) || [])[1] || ""} · ${spec([nx.vcpu / 3, nx.ram / 3])}` : "", addr: A(w.id, "nsxVip") });
+      });
+    }
+    // what else runs here: NSX Edges, add-ons, witness appliances
+    for (const it of o.mgmt.items) {
+      if (it.cat === "edge") { const m = it.name.match(/NSX Edge (\S+) \((\w+)\)(?: × (\d+))?/); const n = m && m[3] ? +m[3] : 1; out.push({ name: `NSX Edge ${m ? m[1] : ""}`, fam: "edge", n, size: `${n} × ${m ? m[2] : ""} · ${spec([it.vcpu / n, it.ram / n])}`, addr: A(cl.id, "edge") }); continue; }
+      if (it.cat === "addon" || /^vSAN witness/.test(it.name)) { const m = it.name.match(/^(.*?)(?: × (\d+))?$/)!; const n = m[2] ? +m[2] : undefined; out.push({ name: m[1], fam: famOf(m[1]), n, size: spec([it.vcpu, it.ram]) + (n ? " in all" : ""), addr: /^vSAN witness/.test(it.name) ? P.addrs.filter(a => a.comp === "witness" && it.name.includes(byCl.get(a.owner || "")?.name || "\u0000")) : [] }); }
+    }
+    if (o.vms > 0 && !mgCl) out.push({ name: `${nf(o.vms)} VMs`, fam: "wld", size: `${nf(r.avgVm.vcpu)} vCPU · ${nf(r.avgVm.ram)} GiB each` });
+    else if (o.vms > 0) out.push({ name: `Room for ${nf(o.vms)} VMs`, fam: "wld", size: `${nf(r.avgVm.vcpu)} vCPU · ${nf(r.avgVm.ram)} GiB each` });
+    return out;
+  };
+
+  // a grid of chips from x, w wide
+  const perRow = (w: number) => Math.max(1, Math.floor((w - 16 + CHG) / (CHW + CHG)));
+  const gridH = (n: number, w: number) => n ? Math.ceil(n / perRow(w)) * (CHH + CHG) : 0;
+  const grid = (chips: Chip[], x: number, y: number, w: number) => {
+    const k = perRow(w), x0 = x + (w - (k * CHW + (k - 1) * CHG)) / 2, s: string[] = [];
+    chips.forEach((ch, i) => {
+      const cxx = x0 + (i % k) * (CHW + CHG), cy = y + Math.floor(i / k) * (CHH + CHG), col = fam(ch.fam);
+      const nm = `${ch.name}${ch.n && ch.n > 1 ? ` ×${ch.n}` : ""}`;
+      const words = nm.split(" "), lines: string[] = [""]; for (const w0 of words) { const t = (lines[lines.length - 1] + " " + w0).trim(); if (t.length > 21 && lines[lines.length - 1]) lines.push(w0); else lines[lines.length - 1] = t; }
+      s.push(`<g><title>${esc(`${nm}${ch.size ? ` · ${ch.size}` : ""}`)}</title>`, R(cxx, cy, CHW, CHH, { fill: col, fo: 0.08, stroke: col, sw: 1.1, rx: 3 }), `<rect x="${cxx}" y="${cy}" width="${CHW}" height="3" rx="1.5" fill="${col}"/>`);
+      lines.slice(0, 2).forEach((l, j) => s.push(T(cxx + CHW / 2, cy + (lines.length > 1 ? 15 : 20) + j * 11, cut(l, 24), { size: 9.2, w: 600, anchor: "middle", fill: C.ink })));
+      if (visible(c, cxx, cy, CHW, CHH, 60)) {
+        const a = ch.addr?.find(z => z.ip || z.fqdn);
+        const det = adrOn && a ? `${(a.fqdn || "").split(".")[0] || a.component}${a.ip ? ` · ${a.ip}` : ""}${(ch.addr?.length || 0) > 1 ? ` +${(ch.addr!.length - 1)}` : ""}` : sizesOn ? ch.size || "" : "";
+        if (det) s.push(T(cxx + CHW / 2, cy + 38, cut(det, 30), { size: 7, anchor: "middle", fill: C.muted }));
+        else if (!sizesOn) s.push(`<rect x="${cxx + 24}" y="${cy + 34}" width="${CHW - 48}" height="3.5" rx="1.7" fill="${C.line}" fill-opacity=".7"/>`);
       }
+      s.push("</g>");
+    });
+    return s.join("");
+  };
+
+  // ---------- clusters ----------
+  const short = (o: ClusterOut) => o.name.split("-").pop() || o.name;
+  // a cluster's label in lists: its domain's short name and its own ("WLD-01 cl01")
+  const label = (o: ClusterOut) => `${o.kind === "mgmt" ? "Mgmt" : o.domain.split(" · ").pop()} ${short(o)}`;
+  /** where each stretched cluster was drawn (right edge, top, height), for its witness */
+  const drawnAt = new Map<string, { r: number; y: number; h: number }>();
+  /** one slot: the cluster sits in its domain's slot (a site with several workload domains); else across its site's whole column */
+  const clusterBox = (f: FleetD, fi: number, inst: InstanceD, ii: number, dm: DomainD, cl: ClusterD, depth: number, oneSlot: boolean): Box | null => {
+    const o = byCl.get(cl.id); if (!o) return null;
+    const ss = sitesOf(f, inst, dm, cl), ca = colOf(ss[0]), cb = colOf(ss[ss.length - 1]), stretched = ss.length > 1;
+    const lo = first[Math.min(ca, cb)], hi = oneSlot ? first[ca] : last[Math.max(ca, cb)];
+    const chips = chipsOf(f, fi, inst, ii, dm, cl, o), col = dm.kind === "mgmt" ? fam("infra") : C.wld;
+    const inner = stretched ? xc(ca, ca, depth + 1) : xs(lo, hi, depth);
+    const gw = inner.r - inner.x - (stretched ? 16 : 0);
+    const h = stretched ? 48 + Math.max(22 + gridH(chips.length, gw) + 8, 80) : 48 + gridH(chips.length, gw);
+    return { h, a: lo, b: hi, ...(oneSlot ? { flex: ca } : {}), draw: (y, pa, pb) => {
+      const X = oneSlot ? xs(pa, pb, depth) : xs(lo, hi, depth); if (stretched) drawnAt.set(cl.id, { r: X.r, y, h });
+      const s: string[] = [`<g data-jump="fleet" data-el="cl:${esc(cl.id)}"><title>${esc(`${o.name} · ${o.hosts} hosts · ${o.hostType} · ${o.storage}`)}</title>`,
+        R(X.x, y, X.r - X.x, h, { fill: C.panel, stroke: col, sw: 1.4 }),
+        T(X.x + 10, y + 17, `${dm.kind === "mgmt" && dm.clusters[0] === cl ? "Management domain cluster" : `${dm.kind === "mgmt" ? "Management" : domName(f, ii, dm)} cluster`} · ${short(o)}`, { w: 600, size: 11.5, fill: col }),
+        T(X.r - 10, y + 17, `${nf(o.hosts)} hosts${stretched ? ` (${nf(Math.floor(o.hosts / 2))} + ${nf(Math.ceil(o.hosts / 2))})` : ""}`, { anchor: "end", size: 10 }),
+        T(X.x + 10, y + 31, cut(`${o.storage}${adrOn ? ` · ${o.name}` : ""}`, Math.floor((X.r - X.x) / 6)), { size: 9, fill: C.muted })];
+      let yy = y + 40;
+      if (stretched) {
+        // the site it prefers, the failover capacity at the other, and vSphere HA between them
+        const a = ca, b = cb, A1 = xc(a, a, depth + 1), B1 = xc(b, b, depth + 1), fh = h - 48, F = o.failover, wp = places.find(p => p.w.cl.id === cl.id);
+        s.push(R(A1.x, yy, A1.r - A1.x, fh, { fill: "none", stroke: col, dash: "4 3", sw: 1 }), T(A1.x + 8, yy + 13, `Site affinity · ${cols[a]?.name || ""}`, { size: 8.5, fill: C.muted }),
+          R(B1.x, yy, B1.r - B1.x, fh, { fill: "none", stroke: col, dash: "4 3", sw: 1 }), T(B1.x + 8, yy + 13, `Failover capacity · ${cols[b]?.name || ""}`, { size: 8.5, fill: C.muted }));
+        s.push(grid(chips, A1.x + 8, yy + 22, A1.r - A1.x - 16));
+        const my = yy + fh / 2;
+        s.push(`<path d="M ${A1.r - 40} ${my - 10} H ${B1.x + 30} V ${my - 18} L ${B1.x + 48} ${my} L ${B1.x + 30} ${my + 18} V ${my + 10} H ${A1.r - 40} Z" fill="${C.panel}" stroke="${col}" stroke-dasharray="4 3" stroke-width="1.1"/>`,
+          T((A1.r + B1.x) / 2 - 4, my + 4, "vSphere HA", { size: 9.5, anchor: "middle", w: 600, fill: col }));
+        const lines = [...(F ? (F.status === "short" ? [`${F.siteHosts} hosts here can't carry it:`, `it needs ${F.need}`] : [`If ${cols[a]?.name || "the other site"} is down, ${F.siteHosts} hosts here`, `carry the whole cluster${F.spare > 0 ? ` with ${F.spare} spare` : ", none spare"}`]) : []),
+          ...(wp ? [wp.site ? `vSAN witness at ${d.sites.find(s0 => s0.id === wp.site)?.name || ""}${wp.host ? ` on ${byCl.get(wp.host.w.cl.id)?.name || ""}` : ""}` : "No witness site yet"] : [])];
+        lines.forEach((l, j) => s.push(T(B1.x + 60, yy + 32 + j * 12, cut(l, 60), { size: 8.5, fill: F?.status === "short" && j < 2 ? "#c21d00" : C.muted })));
+      } else s.push(grid(chips, X.x + 8, yy, X.r - X.x - 16));
       s.push("</g>"); return s.join("");
     } };
   };
 
-  // a domain: name and kind, who manages its vCenter and NSX, its clusters, and its addresses
-  const domain = (f: FleetD, ii: number, dm: DomainD, mgName: string): Blk => {
-    const kind = dm.kind, col = kind === "mgmt" ? C.mgmt : C.wld, ns = nsxMgrOf(f, dm);
-    const nsxLine = kind === "mgmt" ? "Its own vCenter and NSX Manager" : ns.mode === "own" ? `vCenter and its own NSX Manager, running in ${mgName}` : ns.mode === "join" ? `vCenter in ${mgName} · shares ${domName(f, ii, ns.root)}'s NSX Manager` : `vCenter in ${mgName} · shares ${mgName}'s NSX Manager`;
-    const cls = dm.clusters.map(x => byCl.get(x.id)).filter(Boolean).map(x => cluster(x!, kind, netsOfCluster(P.nets, x!.id)));
-    const adrs = [...(kind === "mgmt" ? addrBy.get(f.instances[ii].id) || [] : []), ...(addrBy.get(dm.id) || []), ...dm.clusters.flatMap(x => addrBy.get(x.id) || [])];
-    const adrH = adrs.length ? 14 + adrs.length * LH : 0;
-    const hosts = cls.length ? dm.clusters.reduce((a, x) => a + (byCl.get(x.id)?.hosts || 0), 0) : 0;
-    const h = 52 + cls.reduce((a, b) => a + b.h + 8, 0) + adrH + 6;
-    return { h, out: (x, y0) => {
-      const s: string[] = [`<g data-jump="fleet" data-el="dom:${esc(dm.id)}">`, R(x, y0, DW, h, { fill: C.panel, stroke: col, sw: 1.6 }), `<rect x="${x}" y="${y0}" width="${DW}" height="5" rx="2" fill="${col}"/>`,
-        T(x + 12, y0 + 22, cut(domName(f, ii, dm), 30), { w: 600, size: 13 }), T(x + DW - 12, y0 + 22, `${kind === "mgmt" ? "Management domain" : "Workload domain"} · ${nf(hosts)} hosts`, { anchor: "end", size: 9.5, fill: col, w: 600 }),
-        T(x + 12, y0 + 38, cut(nsxLine, 62), { size: 9.5, fill: C.muted }), "</g>"];
-      let yy = y0 + 48;
-      for (const b of cls) { s.push(b.out(x + 12, yy)); yy += b.h + 8; }
-      if (adrs.length) {
-        s.push(T(x + 12, yy + 9, `Names and addresses (${adrs.length})`, { size: 8.5, w: 600, fill: C.muted })); yy += 14;
-        if (adr && visible(c, x, yy, DW, adrs.length * LH)) for (const [i, a] of adrs.entries()) s.push(T(x + 18, yy + i * LH + 8, cut(a.fqdn || a.component, 40), { size: 7.5 }), T(x + DW - 12, yy + i * LH + 8, a.ip || "to plan", { size: 7, fill: C.muted, anchor: "end" }));
-        else s.push(skel(x + 18, yy, DW - 30, adrs.length, C.line));
-      }
+  // pack boxes into rows: a box shares a row with others whose columns it doesn't overlap
+  // (a flex box takes the first free slot of its column)
+  type Placed = { box: Box; a: number; b: number };
+  const pack = (bs: Box[]) => {
+    const rows: Placed[][] = [];
+    for (const box of bs) {
+      const cands: [number, number][] = box.flex !== undefined ? Array.from({ length: last[box.flex] - first[box.flex] + 1 }, (_, k) => [first[box.flex!] + k, first[box.flex!] + k]) : [[box.a, box.b]];
+      let put = false;
+      for (const row of rows) { const c0 = cands.find(([a, b]) => row.every(p => p.b < a || p.a > b)); if (c0) { row.push({ box, a: c0[0], b: c0[1] }); put = true; break; } }
+      if (!put) rows.push([{ box, a: cands[0][0], b: cands[0][1] }]);
+    }
+    return rows;
+  };
+  const drawRows = (rows: Placed[][], y: number, gap: number, s: string[]) => { for (const rw of rows) { for (const p of rw) s.push(p.box.draw(y, p.a, p.b)); y += Math.max(...rw.map(p => p.box.h)) + gap; } return y; };
+  const rowsH = (rows: Placed[][], gap: number) => rows.reduce((q, rw) => q + Math.max(...rw.map(p => p.box.h)) + gap, 0);
+
+  // ---------- domains and instances ----------
+  const domainBox = (f: FleetD, fi: number, inst: InstanceD, ii: number, dm: DomainD): Box | null => {
+    // a workload domain at one site with room for several: one slot, wherever it fits
+    const cs = new Set(dm.clusters.flatMap(cl => siteMap.get(cl.id) || [])), c0 = colOf([...cs][0] || ""), one = dm.kind === "wld" && cs.size === 1 && kOf[c0] > 1;
+    const cls = dm.clusters.map(cl => clusterBox(f, fi, inst, ii, dm, cl, 2, one)).filter(Boolean) as Box[]; if (!cls.length) return null;
+    const a = Math.min(...cls.map(x => x.a)), b = Math.max(...cls.map(x => x.b));
+    const h = 30 + (one ? cls.reduce((q, x) => q + x.h + 8, 0) : rowsH(pack(cls), 8)) + 2;
+    return { h, a, b, ...(one ? { flex: c0 } : {}), draw: (y, pa, pb) => {
+      const sa = one ? pa : a, sb = one ? pb : b, X = xs(sa, sb, 1), col = dm.kind === "mgmt" ? fam("infra") : C.wld, s: string[] = [];
+      s.push(`<g data-jump="fleet" data-el="dom:${esc(dm.id)}">`, R(X.x, y, X.r - X.x, h, { fill: col, fo: 0.04, stroke: col, sw: 1.1 }),
+        T(X.x + 10, y + 19, `${domName(f, ii, dm)}${dm.kind === "mgmt" ? (/domain/i.test(domName(f, ii, dm)) ? "" : " domain") : " · workload domain"}`, { w: 600, size: 12 }), "</g>");
+      if (one) { let yy = y + 28; for (const x of cls) { s.push(x.draw(yy, sa, sb)); yy += x.h + 8; } } else drawRows(pack(cls), y + 28, 8, s);
+      return s.join("");
+    } };
+  };
+  const ibCache = new Map<string, Box | null>();
+  const instanceBox = (f: FleetD, fi: number, inst: InstanceD, ii: number): Box | null => { if (!ibCache.has(inst.id)) ibCache.set(inst.id, instanceBox0(f, fi, inst, ii)); return ibCache.get(inst.id)!; };
+  const instanceBox0 = (f: FleetD, fi: number, inst: InstanceD, ii: number): Box | null => {
+    const doms = inst.domains.map(dm => domainBox(f, fi, inst, ii, dm)).filter(Boolean) as Box[]; if (!doms.length) return null;
+    const span = (x: Box) => x.flex !== undefined ? [first[x.flex], last[x.flex]] : [x.a, x.b];
+    const a = Math.min(...doms.map(x => span(x)[0])), b = Math.max(...doms.map(x => span(x)[1])), rows = pack(doms);
+    const h = 36 + rowsH(rows, 10);
+    return { h, a, b, draw: (y) => {
+      const X = xs(a, b, 0), s: string[] = [R(X.x, y, X.r - X.x, h, { fill: C.panel, stroke: C.ink, sw: 1.6, rx: 3 }),
+        T(X.x + 12, y + 22, `VCF ${instName(inst, ii)}`.replace(/^VCF VCF /, "VCF "), { w: 600, size: 14 }),
+        T(X.r - 12, y + 22, ii === 0 ? "runs the fleet's management components" : "", { anchor: "end", size: 9.5, fill: C.muted })];
+      drawRows(rows, y + 32, 10, s);
       return s.join("");
     } };
   };
 
-  const per = Math.max(1, Math.floor((W - 2 * PAD - 24 + DG) / (DW + DG)));
+  // ---------- the drawing, top to bottom ----------
+  const out: string[] = [], top = 50;
+  let y = top + 30;
+  const band = (a: number, b: number, h: number, col: string, title: string, sub = "") => {
+    const X = xs(a, b, 0); out.push(R(X.x, y, X.r - X.x, h, { fill: col, fo: 0.06, stroke: col, sw: 1.4, rx: 3 }), T((X.x + X.r) / 2, y + (sub ? 17 : h / 2 + 5), title, { anchor: "middle", size: 13, w: 600, fill: col }));
+    if (sub) out.push(T((X.x + X.r) / 2, y + 31, sub, { anchor: "middle", size: 9, fill: C.muted }));
+  };
   d.fleets.forEach((f, fi) => {
-    const fr = r.fleets[fi], fc = d.fleets.length > 1 ? fleetColor(fi) : C.mgmt;
-    out.push(`<rect x="${PAD}" y="${y}" width="6" height="22" rx="2" fill="${fc}"/>`, T(PAD + 14, y + 16, fleetName(f, fi), { w: 600, size: 15 }),
-      T(W - PAD, y + 16, fr ? `${fr.profile} · ${nf(fr.hosts)} hosts · ${fr.instances} instance${fr.instances === 1 ? "" : "s"} · ${fr.domains} domains` : "", { anchor: "end", size: 10.5, fill: C.muted }));
-    y += 32;
-    f.instances.forEach((inst, ii) => {
-      const mg = inst.domains[0], mgName = mg ? domName(f, ii, mg) : "the management domain";
-      const blks = inst.domains.map(dm => domain(f, ii, dm, mgName));
-      const rows: Blk[][] = []; for (let i = 0; i < blks.length; i += per) rows.push(blks.slice(i, i + per));
-      const ih = 34 + rows.reduce((a, row) => a + Math.max(...row.map(b => b.h)) + DG, 0);
-      out.push(R(PAD, y, W - 2 * PAD, ih, { fill: C.bg, dash: "5 4", rx: 10 }),
-        T(PAD + 12, y + 20, `${instName(inst, ii)}${ii === 0 ? " · runs the fleet's management components" : ""}`, { w: 600, size: 11.5, fill: C.muted }));
-      let yy = y + 32;
-      for (const row of rows) {
-        row.forEach((b, i) => out.push(b.out(PAD + 12 + i * (DW + DG), yy)));
-        yy += Math.max(...row.map(b => b.h)) + DG;
-      }
-      y += ih + 14;
-    });
-    y += 10;
+    const insts = f.instances.map((inst, ii) => instanceBox(f, fi, inst, ii)).filter(Boolean) as Box[]; if (!insts.length) return;
+    const a = Math.min(...insts.map(x => x.a)), b = Math.max(...insts.map(x => x.b));
+    if (d.fleets.length > 1) { out.push(T(xs(a, b, 0).x, y + 12, fleetName(f, fi), { w: 600, size: 13, fill: C.muted })); y += 20; }
+    const where = `runs in ${instName(f.instances[0], 0)}'s management domain cluster`;
+    if (f.automation) { band(a, b, 38, fam("auto"), "VCF Automation", `Self-service · ${where}`); y += 46; }
+    band(a, b, 38, fam("ops"), "VCF Operations", `Fleet management, monitoring${f.logs ? ", logs" : ""} and licensing · ${where}`); y += 50;
+    y = drawRows(pack(insts), y, 14, out);
+    y += 6;
   });
-  if (!d.fleets.length) { out.push(T(W / 2, y + 30, "No fleets yet: add one in Fleet design.", { anchor: "middle", fill: C.muted })); y += 60; }
-  const H = Math.max(y + 10, 300);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Logical design"><rect width="${W}" height="${H}" fill="${C.panel}"/>${T(PAD, 26, "Logical design", { size: 15, w: 600 })}${T(W - PAD, 26, `${nf(r.hosts)} hosts · ${nf(r.clusters.length)} clusters · VCF ${esc(d.project.version)}`, { anchor: "end", size: 11, fill: C.muted })}${out.join("")}</svg>`;
+  // witness sites: each witness level with the cluster it serves, joined to it by a dashed line
+  cols.forEach((S, i) => { if (!S.witness) return;
+    const ws = r.witnesses.filter(w => w.site === S.id), X = xc(i, i, 0); let next = top + 40;
+    ws.forEach((w) => { const at = drawnAt.get(w.id), wy = Math.max(next, at ? at.y + at.h / 2 - 26 : next); next = wy + 60;
+      if (at) out.push(`<path d="M ${at.r} ${wy + 26} H ${X.x}" fill="none" stroke="${fam("stor")}" stroke-width="1.2" stroke-dasharray="4 3"/>`);
+      out.push(R(X.x, wy, X.r - X.x, 52, { fill: fam("stor"), fo: 0.08, stroke: fam("stor"), dash: "4 3", rx: 3 }), T(X.x + 10, wy + 18, "vSAN witness", { w: 600, size: 10.5, fill: fam("stor") }), T(X.x + 10, wy + 32, cut(`for ${w.cluster}`, 34), { size: 9, fill: C.ink }), T(X.x + 10, wy + 45, `${w.size} · vSphere outside this design`, { size: 8.5, fill: C.muted })); });
+  });
+
+  // bottom: storage per site (synchronous between the sites of a stretched cluster), virtual networking per instance, the physical network
+  const pairs = new Map<string, boolean>();
+  for (const p of places) { const i = ci.get(p.s1), j = ci.get(p.s2); if (i !== undefined && j !== undefined) pairs.set(`${Math.min(i, j)}-${Math.max(i, j)}`, true); }
+  y += 4;
+  const hostCols = cols.map((S, i) => [S, i] as const).filter(([S]) => !S.witness);
+  const storH = 52;
+  for (const [S, i] of hostCols) {
+    const X = xc(i, i, 0), vs = r.clusters.filter(o => o.vsan && (siteMap.get(o.id) || []).includes(S.id));
+    const arrs = d.arrays.filter(x => arraySite(d, x) === S.id);
+    out.push(R(X.x, y, X.r - X.x, storH, { fill: C.panel, stroke: C.ink, sw: 1.3, rx: 3 }), T((X.x + X.r) / 2, y + 18, `Storage · ${S.name}`, { anchor: "middle", size: 12.5, w: 600 }),
+      T((X.x + X.r) / 2, y + 33, cut(vs.length ? `vSAN: ${vs.map(o => `${label(o)}${o.stretched ? " (stretched)" : ""}`).join(", ")}` : "No vSAN", 70), { anchor: "middle", size: 9, fill: C.muted }),
+      T((X.x + X.r) / 2, y + 45, cut(arrs.map(x => `${arrayName(x)} (${STORAGE_PROTOCOLS[x.protocol].label}, ${nf(effectiveTiB(x))} TiB effective)`).join(" · ") || "", 76), { anchor: "middle", size: 9, fill: C.muted }));
+  }
+  for (let k = 0; k + 1 < hostCols.length; k++) { const i = hostCols[k][1], j = hostCols[k + 1][1];
+    if (pairs.get(`${i}-${j}`)) { const x1 = xc(i, i, 0).r, x2 = xc(j, j, 0).x; out.push(arrow(x1, x2, y + storH / 2 + 4, C.ink), T((x1 + x2) / 2, y + storH / 2 - 10, "Synchronous", { anchor: "middle", size: 8.5 }), T((x1 + x2) / 2, y + storH / 2 + 18, "(stretched)", { anchor: "middle", size: 8, fill: C.muted })); } }
+  y += storH + 10;
+  // virtual networking: one band per instance, over its sites
+  const vnet = d.fleets.flatMap((f, fi) => f.instances.map((inst, ii) => {
+    const ib = instanceBox(f, fi, inst, ii); if (!ib) return null;
+    const lines = inst.domains.map(dm => {
+      const cn = connOf(f, dm), ecs = dm.clusters.filter(x => x.edge).map(x => { const E = edgeOf(f, x), o = byCl.get(x.id); return `${o ? short(o) : ""} (${E.nodes} × ${E.size}, Tier-0 ${E.t0 === "aa" ? "active/active" : "active/standby"})`; });
+      return `${domName(f, ii, dm)}: ${cn.conn ? `${cn.conn} transit gateway` : "no transit gateway yet"}${ecs.length ? ` · Edge cluster ${ecs.join("; ")}` : ""}`;
+    });
+    return { a: ib.a, b: ib.b, lines };
+  })).filter(Boolean) as { a: number; b: number; lines: string[] }[];
+  const packSpans = <B extends { a: number; b: number }>(bs: B[]) => { const rows: B[][] = []; for (const b of bs) { const row = rows.find(rw => rw.every(x => x.b < b.a || x.a > b.b)); if (row) row.push(b); else rows.push([b]); } return rows; };
+  for (const rw of packSpans(vnet)) {
+    // each line wrapped to its band's width
+    const wrap = (x: { a: number; b: number; lines: string[] }) => { const X = xs(x.a, x.b, 0), n = Math.floor((X.r - X.x - 20) / 5); return x.lines.flatMap(l => { const o: string[] = [""]; for (const w0 of l.split(" ")) { const t = (o[o.length - 1] + " " + w0).trim(); if (t.length > n && o[o.length - 1]) o.push(w0); else o[o.length - 1] = t; } return o; }); };
+    for (const x of rw) x.lines = wrap(x);
+    const h = 28 + Math.max(...rw.map(x => x.lines.length)) * 12;
+    for (const x of rw) { const X = xs(x.a, x.b, 0); out.push(R(X.x, y, X.r - X.x, h, { fill: fam("infra"), fo: 0.05, stroke: fam("infra"), sw: 1.3, rx: 3 }), T((X.x + X.r) / 2, y + 18, "Virtual networking (NSX)", { anchor: "middle", size: 12.5, w: 600, fill: fam("infra") }));
+      x.lines.forEach((l, j) => out.push(T((X.x + X.r) / 2, y + 32 + j * 12, cut(l, Math.floor((X.r - X.x) / 5.2)), { anchor: "middle", size: 9, fill: C.muted }))); }
+    y += h + 10;
+  }
+  // physical network per site; Layer 3 between sites, Layer 2 and 3 where a cluster is stretched across them
+  for (const [S, i] of hostCols) {
+    const X = xc(i, i, 0), LS = L.sites.find(z => z.id === S.id);
+    out.push(R(X.x, y, X.r - X.x, 42, { fill: C.panel, stroke: C.ink, sw: 1.3, rx: 3 }), T((X.x + X.r) / 2, y + 18, `Physical network · ${S.name}`, { anchor: "middle", size: 12.5, w: 600 }),
+      T((X.x + X.r) / 2, y + 33, LS ? `${LS.label} · ${nf(LS.racks.length)} rack${LS.racks.length === 1 ? "" : "s"}` : "", { anchor: "middle", size: 9, fill: C.muted }));
+  }
+  for (let k = 0; k + 1 < hostCols.length; k++) { const i = hostCols[k][1], j = hostCols[k + 1][1], x1 = xc(i, i, 0).r, x2 = xc(j, j, 0).x;
+    out.push(arrow(x1, x2, y + 21, C.ink), T((x1 + x2) / 2, y + 12, pairs.get(`${i}-${j}`) ? "Layer 2 and 3" : "Layer 3", { anchor: "middle", size: 8.5 })); }
+  cols.forEach((S, i) => { if (!S.witness) return; const X = xc(i, i, 0); out.push(R(X.x, y, X.r - X.x, 42, { fill: C.panel, stroke: C.muted, dash: "4 3", rx: 3 }), T((X.x + X.r) / 2, y + 18, "Routed to both sites", { anchor: "middle", size: 11, w: 600, fill: C.muted }), T((X.x + X.r) / 2, y + 33, "Layer 3, witness traffic", { anchor: "middle", size: 9, fill: C.muted })); });
+  y += 56;
+
+  // site columns behind everything, then the legend
+  const cols0 = cols.map((S, i) => `${R(cx[i], top, cw(i), y - top, { fill: "none", stroke: C.muted, dash: "6 4", sw: 1.2, rx: 0 })}${T(cx[i] + 12, top + 20, `${S.name}${S.witness && !/witness/i.test(S.name) ? " · witness site" : ""}`, { size: 13, fill: C.ink })}`).join("");
+  const fams = (["infra", "ops", "auto", "sec", "addon", "edge", "wld", "stor"] as Fam[]);
+  let lx = PAD; y += 4;
+  const leg = fams.map(k => { const w = FAM_NAME[k].length * 6 + 30; if (lx + w > W - PAD) { lx = PAD; y += 18; } const s = `${R(lx, y, 11, 11, { fill: fam(k), fo: 0.25, stroke: fam(k), rx: 2 })}${T(lx + 17, y + 9, FAM_NAME[k], { size: 9.5, fill: C.muted })}`; lx += w; return s; }).join("");
+  if (!cols.length) out.push(T(W / 2, top + 80, "No clusters yet: add a fleet in Fleet design.", { anchor: "middle", fill: C.muted }));
+  const H = Math.max(y + 30, 300);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Logical design"><rect width="${W}" height="${H}" fill="${C.panel}"/>${T(PAD, 30, "Logical design", { size: 16, w: 600 })}${T(W - PAD, 30, `${nf(r.hosts)} hosts · ${nf(r.clusters.length)} clusters · VCF ${esc(d.project.version)}`, { anchor: "end", size: 11, fill: C.muted })}${cols0}${out.join("")}${leg}</svg>`;
 }
+
