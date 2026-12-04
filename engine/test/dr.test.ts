@@ -171,3 +171,15 @@ test("DR: the Disaster recovery card, diagrams and design document show every pr
   const none = sites(2).d, r0 = run(none);
   assert.ok(buildReport(none, r0, layout(none, r0), "2026-12-04").sections.find(x => x.id === "dr")!.blocks.some(b => b.t === "tbd"));
 });
+
+test("DR: the Logical diagram's disaster recovery band covers only the sites its protections join", () => {
+  const S = sites(3);
+  S.A([{ op: "add", kind: "protection", from: S.wld(0).id, to: S.wld(1).clusters[0].id }]);
+  const v = { d: S.d, r: run(S.d), lib }, lg = DIAGRAMS.find(x => x.id === "logical")!.draw(v, { on: () => true, view: null, print: false });
+  const band = lg.match(/<rect x="([\d.]+)" y="[\d.]+" width="([\d.]+)"[^>]*\/>(?:<text[^>]*>Disaster recovery · VCF Protection and Recovery)/)!;
+  const phys = [...lg.matchAll(/<rect x="([\d.]+)" y="[\d.]+" width="([\d.]+)"[^>]*\/><text[^>]*>Physical network · /g)].map(m => [+m[1], +m[2]]);
+  assert.equal(phys.length, 3);
+  const [bx, bw] = [+band[1], +band[2]];
+  assert.ok(bx <= phys[0][0] + 1 && bx + bw >= phys[1][0] + phys[1][1] - 1, "covers Site 1 and Site 2");
+  assert.ok(bx + bw < phys[2][0], "stops before Site 3");
+});

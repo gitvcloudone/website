@@ -285,7 +285,9 @@ function draw({ d, r }: View, c: DrawCtx): string {
   // disaster recovery: each protection an arrow from its site to its recovery cluster's site, one line each (the Disaster recovery card)
   const prs = r.dr.protections.filter(p => ci.has(p.fromSite) && ci.has(p.toSite));
   if (prs.length && hostCols.length) {
-    const X = xs(first[hostCols[0][1]], last[hostCols[hostCols.length - 1][1]], 0), h = 30 + prs.length * 30, col = fam("sec");
+    // the band covers the sites the protections join (leftmost to rightmost), not every site in the design
+    const cs = prs.flatMap(p => [colOf(p.fromSite), colOf(p.toSite)]), c0 = Math.min(...cs), c1 = Math.max(...cs);
+    const X = xs(first[c0], last[c1], 0), h = 30 + prs.length * 30, col = fam("sec");
     out.push(R(X.x, y, X.r - X.x, h, { fill: col, fo: 0.04, stroke: col, sw: 1.2, rx: 3 }), T(X.x + 12, y + 18, "Disaster recovery · VCF Protection and Recovery", { size: 12.5, w: 600, fill: col }));
     prs.forEach((p, k) => {
       const i = colOf(p.fromSite), j = colOf(p.toSite), ay = y + 44 + k * 30, mid = (q: number) => (xc(q, q, 0).x + xc(q, q, 0).r) / 2;
