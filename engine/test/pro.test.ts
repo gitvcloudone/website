@@ -279,3 +279,16 @@ test("Pro Logical and Storage diagrams: a fleet or cluster at a site of its own 
   const st = draw(DIAGRAMS.find(x => x.id === "storage")!, d, 0), tops = [...st.matchAll(/<g data-jump="fleet" data-el="cl:[^"]+"><title>[^<]*<\/title><rect x="[\d.]+" y="([\d.]+)"/g)].map(m => +m[1]);
   assert.equal(Math.min(...tops), tops[tops.length - 1], "Site 3's cluster starts at the top, level with the stretched one");
 });
+
+import { ipGrid } from "../../vcf9/src/pro/ipgrid.ts";
+test("Pro object names: each row says its cluster and what it's for, and the full name is never cut short", () => {
+  const d = big(), r = run(d), P = planOf(d, r, layoutOf(d, r));
+  for (const o of P.objects.filter(x => x.kind === "Port group")) assert.ok(/^(ESX management|VM management|VCF management|vMotion|vSAN|NFS storage|IP storage|NSX Edge uplink [12], to ToR [AB])/.test(o.note), `${o.name}: ${o.note}`);
+  for (const o of P.objects) assert.ok(o.note, `${o.kind} ${o.name} says what it's for`);
+  grid.tab = "objs"; grid.only = null;
+  try {
+    const h = ipGrid.render({ d, r, lib });
+    assert.match(h, /<th>Cluster<\/th><th>Object<\/th><th>What it's for<\/th><th>Name<\/th>/);
+    assert.match(h, /<td class="objname"><code>[^<]+-pg-vmotion<\/code>/);
+  } finally { grid.tab = "nets"; }
+});
