@@ -1,8 +1,8 @@
 // The tabs over the right-hand side, in order: the diagrams (diagrams/index.ts) on the zoom and pan canvas, then pages of results
-// panels (panels.ts). A new tab is a line here: a diagram, or the panels a page shows, and an optional badge.
+// panels (panels.ts); the outputs are in the header's Export menu (main.ts). A new tab is a line here: a diagram, or the panels a page shows, and an optional badge.
 import type { Panel, View } from "../ui.ts";
 import { nf } from "../ui.ts";
-import { clusterTable, licensing, checksPanel, outputPanel, planPanel } from "../panels.ts";
+import { clusterTable, licensing, checksPanel, planPanel } from "../panels.ts";
 import { DIAGRAMS } from "./diagrams/index.ts";
 import type { Diagram } from "./diagrams/types.ts";
 
@@ -21,7 +21,6 @@ export const TABS: Tab[] = [
     const crit = r.warnings.filter(w => w.lvl === "crit").length, warn = r.warnings.filter(w => w.lvl === "warn").length;
     return crit ? { t: nf(crit) } : warn ? { t: nf(warn), warn: true } : null;
   } },
-  { id: "output", title: "Design output", panels: [outputPanel] },
 ];
 
 /** The summary strip over the tabs: what the design holds, at a glance. */

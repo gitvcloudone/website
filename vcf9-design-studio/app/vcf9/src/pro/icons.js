@@ -23,6 +23,7 @@ const P                         = {
   menu: `<path d="M4 6h16M4 12h16M4 18h16"/>`, left: `<path d="M15 6l-6 6 6 6"/>`, right: `<path d="M9 6l6 6-6 6"/>`,
   image: `<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>`,
   pin: `<path d="M12 17v5M8 3h8l-1 6 3 3H6l3-3z"/>`,
+  export: `<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>`,
   layers: `<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>`,
   addon: `<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/><path d="M17 3v8M13 7h8"/><rect x="3" y="13" width="8" height="8" rx="1.5"/>`,
 };

@@ -16,6 +16,7 @@ import { local } from "./adapter.ts";
 import type { EngineAdapter } from "./adapter.ts";
 import { NAV } from "./nav.ts";
 import { TABS, strip } from "./views.ts";
+import { outputPanel } from "../panels.ts";
 import type { Tab } from "./views.ts";
 import { Canvas } from "./canvas.ts";
 import type { Box, DrawCtx } from "./diagrams/types.ts";
@@ -75,6 +76,7 @@ function renderHeader() {
     hb("new", "plus", "New", "Start a new design (Undo brings this one back)"),
     hb("open", "open", "Open", "Open a design file"),
     hb("save", "save", "Save", "Save the design file (Ctrl+S)"),
+    hb("export", "export", "Export ▾", "Design document, workbook, installer spec, diagrams"),
     hb("theme", THEMES.find(t => t.id === theme())?.icon || "sun", "", `Switch to the ${th.name.toLowerCase()} theme`),
     hb("help", "help", "", "Keys and tips"),
   ].join("");
@@ -166,7 +168,7 @@ function renderView(force = false) {
 let rightFrame = 0;
 function renderRight(now = false) {
   if (rightFrame) { cancelAnimationFrame(rightFrame); rightFrame = 0; }
-  const go = () => { $("strip").innerHTML = strip(view()); renderTabs(); renderView(); renderNav(); renderHeader(); footer(); };
+  const go = () => { $("strip").innerHTML = strip(view()); renderTabs(); renderView(); renderNav(); renderHeader(); footer(); renderExport(); };
   if (now) go(); else rightFrame = requestAnimationFrame(() => { rightFrame = 0; go(); });
 }
 function footer() {
@@ -195,11 +197,44 @@ function section(id: string) {
 let ppwLog = "";
 const say = (t: string) => { const m = document.getElementById("outmsg"); if (m) m.textContent = t; else status(t); };
 const outCtx = (): OutCtx => ({ d, r, say, log: (h) => { ppwLog = h; const g = document.getElementById("ppwlog"); if (g) g.innerHTML = ppwLog; }, pickWorkbook: () => (document.getElementById("ppwfile") as HTMLInputElement | null)?.click() });
-async function diagramOut(kind: "svg" | "png") {
-  const t = tabOf(), c = canvases.get(t.id); if (!t.diagram || !c) return;
-  const pic = t.diagram.draw(view(), ctxFor(t, c.zoom, null, true)), name = `${baseName(d)}_${t.diagram.id}`;
+/** download a diagram (the one on screen by default) at the detail it shows: its zoom, or its "Detail" pick */
+async function diagramOut(kind: "svg" | "png", id = tabOf().id) {
+  const t = TABS.find(x => x.id === id); if (!t || !t.diagram) return;
+  const pic = t.diagram.draw(view(), ctxFor(t, canvases.get(t.id)?.zoom ?? 1, null, true)), name = `${baseName(d)}_${t.diagram.id}`;
   if (kind === "svg") download(`${name}.svg`, pic, "image/svg+xml");
   else try { download(`${name}.png`, (await svgToPng(pic)).blob); } catch (e) { status(`Couldn't make the PNG: ${e instanceof Error ? e.message : String(e)}`, true); }
+}
+
+// ---- the Export menu: every output in one place, from any section or tab ----
+let exportEl: HTMLDivElement | null = null;
+function renderExport() {
+  if (!exportEl || exportEl.hidden) return;
+  const dgs = TABS.filter(t => t.diagram).map(t => `<div class="row" style="gap:6px;align-items:center"><span style="min-width:90px">${esc(t.title)} diagram</span>
+    <button type="button" class="ghost" data-dg="${t.id}:svg">SVG</button><button type="button" class="ghost" data-dg="${t.id}:png">PNG</button></div>`).join("");
+  drawSections(exportEl, [{ id: "p-output", html: outputPanel.render(view()).replace("<h3>Design output</h3>", "<h3>Export</h3>") },
+    { id: "p-exdg", html: `<section class="card" id="p-exdg"><header><h3>Diagrams</h3><span class="hint">at the detail each one shows</span></header>${dgs}</section>` }]);
+  const g = document.getElementById("ppwlog"); if (g && g.innerHTML !== ppwLog) g.innerHTML = ppwLog;
+}
+function toggleExport(open = !exportEl || exportEl.hidden) {
+  if (!exportEl) {
+    exportEl = document.createElement("div"); exportEl.className = "exportpop"; exportEl.id = "exportpop"; exportEl.hidden = true; exportEl.setAttribute("role", "dialog"); exportEl.setAttribute("aria-label", "Export");
+    document.body.append(exportEl);
+    exportEl.addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>("[data-act],[data-dg]"); if (!b) return;
+      if (b.dataset.dg) { const [id, k] = b.dataset.dg.split(":"); diagramOut(k as "svg", id); return; }
+      if (b.dataset.act === "project:save") { saveFile(); return; }
+      output(b.dataset.act!, outCtx());
+    });
+    exportEl.addEventListener("change", (e) => {
+      const el = e.target as HTMLInputElement;
+      if (el.id === "ppwfile" && el.files && el.files[0]) { const f = el.files[0]; el.value = ""; fillWorkbook(f, outCtx()); return; }
+      if (el.dataset.id) { const op = opFor(el); if (op) run([op]); }
+    });
+    document.addEventListener("pointerdown", (e) => { if (exportEl && !exportEl.hidden && !(e.target as HTMLElement).closest("#exportpop,[data-hb=export]")) toggleExport(false); });
+    addEventListener("keydown", (e) => { if (e.key === "Escape" && exportEl && !exportEl.hidden) toggleExport(false); });
+  }
+  exportEl.hidden = !open; document.querySelector("[data-hb=export]")?.setAttribute("aria-expanded", String(open));
+  if (open) renderExport();
 }
 
 // ---- events ----
@@ -245,6 +280,7 @@ function bind() {
     else if (a === "new") act("project:new");
     else if (a === "open") host.openPicker();
     else if (a === "save") saveFile();
+    else if (a === "export") toggleExport();
     else if (a === "theme") { setTheme(nextTheme().id); renderHeader(); for (const c of canvases.values()) c.refresh(); }
     else if (a === "help") help();
   });
