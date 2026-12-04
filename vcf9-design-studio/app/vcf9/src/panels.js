@@ -66,6 +66,7 @@ export const licensing        = {
       <div class="tablewrap"><table><thead><tr><th>Fleet</th><th class="n">Hosts</th><th class="n">Physical cores</th><th class="n">VCF cores</th><th class="n">vSAN raw TiB</th></tr></thead><tbody>${rows}</tbody></table></div>
       <div class="tablewrap"><table><thead><tr><th>Host type</th><th>CPUs</th><th class="n">VCF cores per host</th><th class="n">Hosts</th></tr></thead><tbody>${types}</tbody></table></div>
       <p class="hint" style="margin:0">Raw vSAN TiB is every vSAN capacity drive in every vSAN host (vSAN OSA cache devices aren't counted here). Broadcom's License Counting tool gives the figure to order. Source: Broadcom KB 313548.</p>
+      ${r.dr.protections.length ? `<p class="hint" style="margin:0">Disaster recovery: VCF Protection and Recovery (replication and recovery plans for ${nf(r.dr.protections.reduce((q, p) => q + p.vms, 0))} VMs) is licensed with the VCF Advanced Cyber Compliance add-on, not counted above. Ask Broadcom how it's counted for this design. Source: VMware Advanced Cyber Compliance FAQ.</p>` : ""}
     </section>`;
   },
 };

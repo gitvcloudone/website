@@ -18,7 +18,7 @@ import type { NetLayout } from "./network.ts";
 import { PHYS } from "./network.ts";
 import { plan } from "./ipplan.ts";
 import type { PlanOut } from "./ipplan.ts";
-import { newPlan } from "./design.ts";
+import { newPlan, drOf } from "./design.ts";
 import { POLICY_FIELDS } from "./cards/policy.ts";
 import { idOf, kindOf, IDENTITY, scopeLabel, accessLabel } from "./identity.ts";
 
@@ -104,6 +104,7 @@ export function buildReport(d: Design, r: Result, L: NetLayout, today: string): 
         table(["Site", "Rack", "Hosts", "Rack units", "Clusters"], racks, [2]),
         p(`Ports on each top-of-rack switch at the busiest rack: ${L.torPorts.map(x => `${x.ports} × ${x.gbps} GbE`).join(", ") || "none"}, plus uplinks.`)]),
       nsxSection(d),
+      drSection(d, r),
       planSection(d, plan(d, r, L)),
       sec("licensing", "Licensing", [p("VCF is licensed per core, with at least 16 cores counted for each CPU. Each VCF core includes 1 TiB of vSAN raw capacity; raw capacity past that is licensed as vSAN capacity (Broadcom KB 313548)."),
         table(["Fleet", "Hosts", "Physical cores", "VCF cores", "vSAN raw TiB"], lic, [1, 2, 3, 4])]),
@@ -160,6 +161,22 @@ function identitySection(d: Design): Section {
     ...(T.roles.length ? [table(["Group", "Scope", "Access"], T.roles)] : [{ t: "tbd", text: "To be defined: the role matrix (which group gets which access, and where)." } as Block]),
     table(["Break-glass accounts", "Value"], T.glass),
     p("Break-glass accounts are local administrator accounts that work when the identity provider is down. Their passwords are never part of this document."),
+  ]);
+}
+
+/** Disaster recovery: each protection, each recovery cluster's room (fan-in summed), the Protection and Recovery appliances. */
+function drSection(d: Design, r: Result): Section {
+  const R = r.dr, sn = (id: string) => d.sites.find(s => s.id === id)?.name || "";
+  if (!R.protections.length) return sec("dr", "Disaster recovery", [{ t: "tbd", text: "To be defined: disaster recovery. No protections in this design; add them in Disaster recovery (VCF Protection and Recovery)." } as Block]);
+  const D = drOf(d);
+  return sec("dr", "Disaster recovery", [
+    { t: "diagram", id: "dr", caption: `${R.protections.length} protection${R.protections.length === 1 ? "" : "s"} with VCF Protection and Recovery: ${R.sites.map(s => `${sn(s.id)} (${s.role === "both" ? "production and recovery" : s.role})`).join(", ")}.` },
+    p("Each protection sends a workload domain's or a cluster's VMs to a recovery cluster in another VCF instance, whose vCenter and Protection and Recovery appliance keep running when the protected site is lost. A domain can go to several recovery clusters and a recovery cluster can take several protections; each VM goes to one. Warm standby: the recovery cluster has the hosts to run the recovered VMs. Pilot light: it holds the replicas, and hosts are added at failover."),
+    table(["#", "Protect", "Recover to", "Sites", "Method", "Standby", "VMs", "RPO (min)", "RTO (min)"], R.protections.map((x, i) => [i + 1, x.from, x.to, `${sn(x.fromSite)} to ${sn(x.toSite)}`, x.method, x.standby, x.vms, x.rpo, x.rto || "To be defined"]), [0, 6, 7]),
+    table(["Recovery cluster", "Warm standby VMs", "Pilot light VMs", "Hosts", "Hosts needed now", "Hosts to run all", "Result"], R.targets.map(t => [t.name, t.warm, t.pilot, t.hosts, t.need, t.needAll, { ok: "Has the hosts", grow: `Add ${t.needAll - t.hosts} hosts at failover`, short: "Not enough hosts" }[t.status]]), [1, 2, 3, 4, 5]),
+    table(["vCenter", "Runs on", "Paired with", "VMs", "Appliances"], R.vcenters.map(v => [v.domain, v.cluster, v.partners.join(", "), v.vms, `1 appliance${v.scaleOut ? ` + ${v.scaleOut} scale-out` : ""}`]), [3]),
+    p(`Protection and Recovery 9.1 runs as one appliance per vCenter, at the protected and the recovery site, with vSphere Replication and vSAN snapshots and replication in it (8 vCPU, 24 GB RAM, about 800 GB). A scale-out appliance (4 vCPU, 8 GB, about 110 GB) is added for each further site pair or 5,000 VMs, up to 10 per vCenter. vSphere Replication supports an RPO from 5 minutes to 24 hours; vSAN snapshots and replication need a vSAN ESA recovery cluster; array-based replication isn't supported on NFS 4.1. ${D.protections.some(x => x.method === "vr") ? (D.repNet === "own" ? "vSphere Replication traffic is on a network of its own: a VMkernel adapter on each host of the protected and recovery clusters (see the IP plan)." : "vSphere Replication traffic is on the hosts' ESX management network.") : ""}`),
+    p("Licensing: Protection and Recovery (replication and recovery plans) needs the VCF Advanced Cyber Compliance add-on, which the licensing section doesn't count."),
   ]);
 }
 
@@ -227,6 +244,8 @@ export function workbookSheets(d: Design, r: Result, L: NetLayout): Sheet[] {
       ...(T.edges.length ? [{ name: "NSX Edge clusters", head: ["Edge cluster", "Domain", "Edge nodes", "Size", "Tier-0"], rows: T.edges }] : [])])(nsxTables(d))),
     ...((T => [{ name: "Identity and access", head: ["Setting", "Value"], rows: [...T.main, ...T.glass.map(([k, v]) => [`Break-glass: ${k}`, v])] },
       { name: "Roles", head: ["Group", "Scope", "Access"], rows: T.roles }])(identityTables(d))),
+    ...(r.dr.protections.length ? [{ name: "Disaster recovery", head: ["#", "Protect", "Recover to", "From site", "To site", "Method", "Standby", "VMs", "RPO (min)", "RTO (min)"],
+      rows: r.dr.protections.map((x, i) => [i + 1, x.from, x.to, d.sites.find(s => s.id === x.fromSite)?.name || "", d.sites.find(s => s.id === x.toSite)?.name || "", x.method, x.standby, x.vms, x.rpo, x.rto || ""]) }] : []),
     { name: "Sources", head: ["Source"], rows: sources().map(s => [s]) },
   ];
 }

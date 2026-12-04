@@ -7,5 +7,6 @@ import { logical } from "./logical.js";
 import { netlogical } from "./netlogical.js";
 import { storagemap } from "./storagemap.js";
 import { access } from "./access.js";
+import { drmap } from "./dr.js";
 
-export const DIAGRAMS            = [physical, logical, netlogical, storagemap, access];
+export const DIAGRAMS            = [physical, logical, netlogical, storagemap, access, drmap];

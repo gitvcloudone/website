@@ -6,6 +6,7 @@
 // workbook's two-switch layout does.
 import type { Design, FleetD, InstanceD, DomainD, ClusterD } from "./design.ts";
 import { witnessPlaces } from "./witness.ts";
+import { vrClusters } from "./dr.ts";
 import { siteAt, site2At, domName, newPlan, storageOf, hostTypeOf, domToken, siteName, extOf, extArrays, arrayName } from "./design.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import { connOf } from "./nsx.ts";
@@ -37,16 +38,16 @@ const dsKind = (d: Design, id: string) => {
 /** Every object name, per domain, in the order VCF builds them. */
 /** what each port group carries */
 const PG_FOR: Record<string, string> = { "esx-mgmt": "ESX management", "vm-mgmt": "VM management", "vcf-mgmt": "VCF management", vmotion: "vMotion", vsan: "vSAN",
-  nfs: "NFS storage", "ip-storage": "IP storage", uplink01: "NSX Edge uplink 1, to ToR A", uplink02: "NSX Edge uplink 2, to ToR B" };
+  nfs: "NFS storage", "ip-storage": "IP storage", replication: "vSphere Replication (Disaster recovery)", uplink01: "NSX Edge uplink 1, to ToR A", uplink02: "NSX Edge uplink 2, to ToR B" };
 export function objectNames(d: Design): Objects {
   const P = { ...newPlan(), ...d.plan }, rows: ObjRow[] = [], byCluster = new Map<string, ClusterObjs>();
-  const code = (id: string) => d.sites.find(s => s.id === id)?.code || "";
-  d.fleets.forEach(f => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => domainObjects(d, P, f, inst, ii, dm, code, rows, byCluster))));
+  const code = (id: string) => d.sites.find(s => s.id === id)?.code || "", vr = vrClusters(d);
+  d.fleets.forEach(f => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => domainObjects(d, P, f, inst, ii, dm, code, rows, byCluster, vr))));
   return { rows, byCluster };
 }
 
 function domainObjects(d: Design, P: ReturnType<typeof newPlan>, f: FleetD, inst: InstanceD, ii: number, dm: DomainD, code: (id: string) => string,
-  rows: ObjRow[], byCluster: Map<string, ClusterObjs>) {
+  rows: ObjRow[], byCluster: Map<string, ClusterObjs>, vr: Set<string>) {
   const site = siteAt(d, f, inst, dm, dm.clusters[0]), tok = domToken(f, ii, dm);
   const pre = nameFrom(P.objPattern || "{location}{domain}", "-", { customer: P.customer, env: dm.env || "", location: code(site), domain: tok }) || tok;
   const dn = domName(f, ii, dm), add = (kind: string, name: string, note = "", clusterId?: string) => rows.push({ domain: dn, kind, name, note, ...(clusterId ? { clusterId } : {}) });
@@ -74,6 +75,7 @@ function domainObjects(d: Design, P: ReturnType<typeof newPlan>, f: FleetD, inst
     pg(v1, "esx-mgmt");
     if (dm.kind === "mgmt" && ci === 0) { pg(v1, "vm-mgmt", "vCenters, NSX Managers, SDDC Manager"); if (P.vcfNet === "separate") pg(v1, "vcf-mgmt", "VCF Operations and the management services"); }
     pg(v1, "vmotion");
+    if (vr.has(id)) pg(v1, "replication");
     if (vsan) pg(v2, "vsan");
     if (nfs) pg(v2, "nfs");
     else if (ipStor) pg(v2, "ip-storage");

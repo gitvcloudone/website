@@ -11,7 +11,8 @@ import { ipplan } from "./ipplan.js";
 import { identity } from "./identity.js";
 import { nsx } from "./nsx.js";
 import { sites } from "./sites.js";
+import { drCard } from "./dr.js";
 import { summary, clusterTable, licensing, checksPanel, networkPanel, outputPanel, planPanel } from "../panels.js";
 
-export const CARDS         = [project, hardware, policy, sites, storage, fleetCard, identity, nsx, ipplan];
+export const CARDS         = [project, hardware, policy, sites, storage, fleetCard, drCard, identity, nsx, ipplan];
 export const PANELS          = [summary, outputPanel, networkPanel, planPanel, clusterTable, licensing, checksPanel];

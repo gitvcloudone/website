@@ -40,7 +40,9 @@
 /** `array`: the external array that is the principal storage when `storage` isn't vSAN. `datastores`: supplemental datastores. */
                                                                                                                                                                                           
                                                                                                                                                        
-                                                
+                                               
+                                                                                                                                                        
+                                              
 /** A cluster with its host type resolved, as the engine sizes it. */
                                                               
 

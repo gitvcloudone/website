@@ -51,6 +51,31 @@
         }
       }
     },
+    "protectionRecovery": {
+      "source": "VCF Protection and Recovery 9.1: System Requirements; Operational Limits of Protection and Recovery Server",
+      "url": "https://techdocs.broadcom.com/us/en/vmware-cis/vcf/protection-and-recovery/9-1/protection-and-recovery-installation/setting-up-vmware-live-site-recovery-overview/site-recovery-manager-appliance-overview/site-recovery-manager-system-requirements.html",
+      "verified": "2026-12-04",
+      "notes": "One appliance (Protection and Recovery, vSphere Replication, vSAN snapshots and replication) per vCenter, at the protected and the recovery site. A scale-out appliance (Protection and Recovery server only) per additional site pair (fan-in, fan-out) or per 5,000 VMs beyond the first; up to 10 servers per vCenter (1 appliance + 9 scale-out). 5,000 protected VMs per server across both directions. Disk sizes are Broadcom's 'approximately'. vSphere Replication RPO 5 minutes to 24 hours; vSAN snapshots and replication need a vSAN ESA target; array-based replication isn't supported on NFS 4.1 (Protection and Recovery 9.1 guide, https://techdocs.broadcom.com/content/dam/broadcom/techdocs/us/en/pdf/vmware/vcf/protection-and-recovery/protection-and-recovery.pdf). Licensed with the VCF Advanced Cyber Compliance add-on (https://www.vmware.com/docs/291). Limits: https://techdocs.broadcom.com/us/en/vmware-cis/vcf/protection-and-recovery/9-1/using-site-recovery/about-vmware-live-site-recovery-installation-and-configuration/overview/vmware-live-site-recovery-system-requirements/operational-limits-of-site-recovery-manager.html",
+      "data": {
+        "appliance": {
+          "vcpu": 8,
+          "ramGB": 24,
+          "diskGB": 800
+        },
+        "scaleOut": {
+          "vcpu": 4,
+          "ramGB": 8,
+          "diskGB": 110
+        },
+        "vmsPerServer": 5000,
+        "serversPerVcenter": 10,
+        "protectionGroups": 500,
+        "vrRpoMinutes": [
+          5,
+          1440
+        ]
+      }
+    },
     "vdefend": {
       "source": "vDefend Firewall / ATP and the Security Services Platform",
       "url": null,

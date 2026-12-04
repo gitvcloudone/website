@@ -5,12 +5,13 @@ import type { Card, View } from "../ui.ts";
 import { nf } from "../ui.ts";
 
 const ICON: Record<string, string> = { project: "doc", hardware: "server", policy: "gauge", sites: "site", storage: "storage", fleet: "fleet",
-  identity: "key", nsx: "network", ipplan: "ip" };
+  identity: "key", nsx: "network", ipplan: "ip", dr: "shield" };
 const COUNT: Record<string, (v: View) => { t: string; bad?: boolean } | null> = {
   hardware: ({ d }) => ({ t: nf(d.hostTypes.length) }),
   sites: ({ d }) => ({ t: nf(d.sites.filter(s => !s.witness).length) }),
   storage: ({ d }) => d.arrays.length ? { t: nf(d.arrays.length) } : null,
   fleet: ({ r }) => ({ t: `${nf(r.hosts)} hosts`, bad: r.clusters.some(c => c.short) }),
+  dr: ({ d, r }) => d.dr?.protections.length ? { t: nf(d.dr.protections.length), bad: r.dr.targets.some(t => t.status === "short") } : null,
 };
 export interface NavItem { card: Card; icon: string; count(v: View): { t: string; bad?: boolean } | null }
 /** cards the desktop app shows in a tab instead (the IP and DNS plan: a full-width grid, views.ts) */

@@ -128,6 +128,11 @@ td input[type=text] { min-width: 150px; padding: 3px 6px; }
 .hostcard.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
 .hostcard b { font-family: var(--mono); font-size: 13.5px; }
 .hostcard small { color: var(--muted); font-size: 12px; }
+/* Disaster recovery: one protection per block, the recovery clusters and appliances as lists */
+.drprots { grid-template-columns: 1fr; }
+.drprot { cursor: default; gap: 6px; }
+.drprot b { font-family: inherit; }
+.drlist { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 11.5px; font-weight: 600; background: var(--accent-soft); color: var(--accent); }
 .pill.good { background: var(--good-soft); color: var(--good); } .pill.warn { background: var(--warn-soft); color: var(--warn); } .pill.crit { background: var(--crit-soft); color: var(--crit); }
 .headline { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }

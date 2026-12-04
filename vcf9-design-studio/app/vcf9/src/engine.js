@@ -18,6 +18,9 @@ import { identityChecks } from "./identity.js";
 import { edgeOf, nsxChecks, nsxMgrOf } from "./nsx.js";
 import { fdOf, fdSites } from "./racks.js";
 import { witnessPlaces } from "./witness.js";
+import { pnrPlan, scopeOf, whereName, METHODS, STANDBY } from "./dr.js";
+import { drOf, siteAt as siteOfCl } from "./design.js";
+import { PNR } from "../../engine/src/knowledge.js";
 
 const FD = designer.tables.faultDomains.data;
 
@@ -77,6 +80,17 @@ export const vcSizeFor = (hosts        , vms        ) => Object.entries(VCENTER)
                                                                              
                                                                                                                                                      
                          
+            
+ 
+/** Disaster recovery, worked out (dr.ts and below): each protection with the VMs it covers (room: what its clusters hold) and its
+ *  sites; each recovery cluster with the VMs landing on it (warm: to run now; pilot: replicas only), the hosts it needs to run the warm
+ *  ones (need) and all of them (needAll), and the TiB of replicas on its storage system when it isn't vSAN; each vCenter's Protection
+ *  and Recovery servers; each site's role. */
+                        
+                                                                                                                                                                                                                   
+                                                                                                                                                                                        
+                                                                                                                                                        
+                                                                    
  
 
 /** A domain's name with its instance's when the fleet has several, unless the domain's name already starts with it
@@ -150,11 +164,17 @@ function storageChecks(d        , c              , nm        , T        , cl    
 export function nsxDedicated(f        , dom         ) { return dom.kind === "wld" && nsxMgrOf(f, dom).mode === "own"; }
 
 /** prev: the previous pass's Auto profiles (by fleet id) and VMs that fit (by domain id) */
-                                                                                                                                                                   
+                                                                                                                                                                  
+                                                                                                                         
 export function evaluate(d        , prev       )         {
   const warnings            = [], clusters               = [], fleets                   = [];
   const lic = { physCores: 0, licCores: 0, rawVsan: 0, entitled: 0, addOnTiB: 0 }, witnesses                      = [];
   const types             = d.hostTypes, places = witnessPlaces(d);
+  // Protection and Recovery appliances: on the management cluster that runs each protected or recovery vCenter (dr.ts)
+  const pnr = pnrPlan(d, prev?.pv), pnrOn = new Map                                              ();
+  for (const v of pnr) { const w = find(d, v.domId) ; const l = pnrOn.get(v.mgmtCl) || []; l.push({ name: instDom(w.fleet, w.ii , w.dom ), scaleOut: v.scaleOut }); pnrOn.set(v.mgmtCl, l); }
+  // what DR needs from each cluster's sizing: its cluster, load, settings, the average VM and its hosts
+  const sized = new Map                                                                                                                     ();
   const one = (s          ) => groupDemand({ values: { vms: 1, vcpu: d.avgVm.vcpu, vramGiB: d.avgVm.ram, usedTiB: d.avgVm.stor / 1024, allocTiB: d.avgVm.stor / 1024, templTiB: 0 } }, s);
   d.fleets.forEach((f, fi) => {
     const fname = fleetName(f, fi);
@@ -187,7 +207,7 @@ export function evaluate(d        , prev       )         {
               storage: vs ? pr : arr ? STORAGE_PROTOCOLS[arr.protocol].kind : "nfs", ...(arr ? { array: arr.id } : {}), topo: st ? "stretched" : "standard", ...(fd ? { fd } : {}),
               nPlus: Math.max(0, Math.round(n(v.haSpare, 1))), policy: prot, local: cl.local || "auto", comp: Math.max(1, n(v.compression, 1.25)), dedupe: 1,
               opsRes: n(v.vsanSlack, 10), rebuild: true, maxHosts: 96, fixedHosts: cl.hosts, auto: false, vdefend: false,
-              tierOn: !!cl.tier, tierDrives: 1, tierPct: 100, supOn: false, supSize: "small", ...(hosted.has(cl.id) ? { witnesses: hosted.get(cl.id) } : {}) };
+              tierOn: !!cl.tier, tierDrives: 1, tierPct: 100, supOn: false, supSize: "small", ...(hosted.has(cl.id) ? { witnesses: hosted.get(cl.id) } : {}), ...(pnrOn.has(cl.id) ? { pnr: pnrOn.get(cl.id) } : {}) };
             return c;
           }) };
       };
@@ -226,6 +246,7 @@ export function evaluate(d        , prev       )         {
         else if (failover.status === "tight") warnings.push({ lvl: "warn", t: `${nm}: with a site down, the ${per} hosts at the other site carry the whole cluster with no host to spare for HA or maintenance.` });
       }
       const hw = c.c.hw;
+      sized.set(c.c.id, { c: c.c, load: loadX, s: sc, mg, one: one0, T, ii: m.ii, fi });
       clusters.push({
         id: c.c.id, name: c.c.name, fleet: fi, inst: m.ii, domId: m.dom.id, domain: instDom(f, m.ii, m.dom), kind: m.dom.kind, mgmtCl: !!mg,
         hosts: T, need: c.need, floor: c.floor, short: c.short, hostType: hw.name, hostTypeId: hw.id,
@@ -264,10 +285,12 @@ export function evaluate(d        , prev       )         {
     else if (P.host && P.host.sites.length > 1 && P.host.sites.some(s => s === P.s1 || s === P.s2)) warnings.push({ lvl: "crit", t: `${nm}: its witness would run on ${on ? `${on.domain} / ${on.name}` : "a cluster"}, which is stretched to ${P.host.sites.filter(s => s === P.s1 || s === P.s2).map(sn).join(" and ")}, a site this cluster uses too. A witness can run on another stretched cluster only when that cluster is at other sites (vSAN Stretched Cluster Guide).` });
     else if (!P.host && !d.sites.find(s => s.id === P.site)?.witness) warnings.push({ lvl: "warn", t: `${nm}: no cluster at ${sn(P.site)} to run its witness. Add a VCF instance there, or pick a witness site.` });
   }
-  // external storage systems: what lands on each, against what it presents (data reduction counted)
+  const dr = drEval(d, clusters, sized, pnr, warnings);
+  // external storage systems: what lands on each, against what it presents (data reduction counted); DR replicas on a recovery
+  // cluster that isn't on vSAN land on its principal storage system
   const arrays                   = d.arrays.map(a => {
     const pc = clusters.filter(c => c.principal === a.id), dc = clusters.filter(c => c.ext?.some(x => x.array === a.id));
-    const principalTiB = pc.reduce((q, c) => q + c.extTiB, 0), dsTiB = dc.reduce((q, c) => q + c.ext .filter(x => x.array === a.id).reduce((s, x) => s + x.tib, 0), 0);
+    const principalTiB = pc.reduce((q, c) => q + c.extTiB + (dr.targets.find(t => t.id === c.id)?.replicaTiB || 0), 0), dsTiB = dc.reduce((q, c) => q + c.ext .filter(x => x.array === a.id).reduce((s, x) => s + x.tib, 0), 0);
     const usedTiB = principalTiB + dsTiB, effectiveTiB = effectiveOf(a), leftTiB = effectiveTiB - usedTiB, needTiB = usedTiB / Math.max(1, a.reduction);
     if (effectiveTiB > 0 && usedTiB > effectiveTiB + 1e-9) warnings.push({ lvl: "warn", t: `${arrayName(a)}: the clusters on it take ${nf1(usedTiB)} TiB, more than its ${nf1(effectiveTiB)} TiB effective capacity (${a.usableTiB} TiB usable at ${a.reduction}:1 data reduction).` });
     return { id: a.id, name: arrayName(a), protocol: STORAGE_PROTOCOLS[a.protocol].label, effectiveTiB, principalTiB, dsTiB, usedTiB, leftTiB, needTiB, usableTiB: a.usableTiB, reduction: a.reduction, clusters: [...new Set([...pc, ...dc].map(c => c.name))] };
@@ -278,8 +301,70 @@ export function evaluate(d        , prev       )         {
   const lim                         = {}; for (const c of clusters) if (c.kind === "wld") lim[c.limiter] = (lim[c.limiter] || 0) + c.hosts;
   const res         = { clusters, warnings, fleets, hosts: clusters.reduce((a, c) => a + c.hosts, 0), cores: lic.physCores,
     vmsWld: clusters.filter(c => c.kind === "wld").reduce((a, c) => a + c.vms, 0), vmsMgmt: clusters.filter(c => c.kind === "mgmt").reduce((a, c) => a + c.vms, 0),
-    limiter: Object.entries(lim).sort((a, b) => b[1] - a[1])[0]?.[0] || "–", lic, arrays, witnesses, avgVm: { ...d.avgVm } };
+    limiter: Object.entries(lim).sort((a, b) => b[1] - a[1])[0]?.[0] || "–", lic, arrays, witnesses, avgVm: { ...d.avgVm }, dr };
   return res;
+}
+
+/** Disaster recovery checks (VCF Protection and Recovery 9.1): each protection's method and placement rules, each recovery cluster's
+ *  room for what lands on it (fan-in summed), and the Protection and Recovery servers per vCenter. */
+function drEval(d        , clusters              , sized                                                                                                                          ,
+  pnr                            , w           )        {
+  const D = drOf(d), out        = { protections: [], targets: [], vcenters: [], sites: [] };
+  if (!D.protections.length) return out;
+  const byId = new Map(clusters.map(c => [c.id, c])), sn = (id        ) => d.sites.find(s => s.id === id)?.name || id;
+  const land = new Map                                         (), covered = new Map                                                  ();
+  D.protections.forEach((p, i) => {
+    const S = scopeOf(d, p.from), Tw = find(d, p.to), T = Tw?.cl ? byId.get(Tw.cl.id) : undefined, nm = `Disaster recovery, protection ${i + 1}`;
+    if (!S.length || !T || !Tw) { w.push({ lvl: "crit", t: `${nm}: what it protects or where it recovers is no longer in the design. Pick them again.` }); return; }
+    const src = S.map(x => byId.get(x.cl.id)).filter((x)                  => !!x), room = src.reduce((a, c) => a + c.vms, 0), vms = p.vms ?? room;
+    const fs = siteOfCl(d, S[0].fleet, S[0].inst, S[0].dom, S[0].cl), ts = siteOfCl(d, Tw.fleet, Tw.inst , Tw.dom , Tw.cl );
+    const label = `${nm} (${whereName(d, p.from)} to ${T.domain} / ${T.name})`;
+    out.protections.push({ id: p.id, from: whereName(d, p.from), to: `${T.domain} / ${T.name}`, toId: T.id, fromIds: src.map(c => c.id), method: METHODS[p.method].label, standby: STANDBY[p.standby], vms, room, rpo: p.rpo, rto: p.rto, fromSite: fs, toSite: ts });
+    // where it recovers: another VCF instance (Broadcom's DR pattern: the recovery site runs its own vCenter and Protection and Recovery)
+    if (src.some(c => c.id === T.id)) w.push({ lvl: "crit", t: `${label}: a cluster can't be its own recovery cluster.` });
+    else if (src.some(c => c.fleet === T.fleet && c.inst === T.inst)) w.push({ lvl: "crit", t: `${label}: the recovery cluster is in the same VCF instance. Recover to a cluster in another instance, whose vCenter and Protection and Recovery keep running when this one is lost.` });
+    if (fs && fs === ts) w.push({ lvl: "warn", t: `${label}: both are at ${sn(fs)}, so a site failure takes the VMs and their copies.` });
+    // the method's rules (Protection and Recovery 9.1)
+    if (p.method === "vr" && (p.rpo < PNR.vrRpo[0] || p.rpo > PNR.vrRpo[1])) w.push({ lvl: "crit", t: `${label}: vSphere Replication supports an RPO from ${PNR.vrRpo[0]} minutes to ${PNR.vrRpo[1] / 60} hours.` });
+    if (p.method === "vsan" && T.principal !== "esa") w.push({ lvl: "crit", t: `${label}: vSAN snapshots and replication need a recovery cluster on vSAN ESA; ${T.name} is on ${T.storage}.` });
+    if (p.method === "array") {
+      const arrOf = (c            ) => [c.vsan ? "" : c.principal, ...(c.ext || []).map(x => x.array)].filter(Boolean).map(id => d.arrays.find(a => a.id === id)).filter((a)                             => !!a);
+      if (src.some(c => !arrOf(c).length)) w.push({ lvl: "crit", t: `${label}: array replication needs the protected VMs on a storage system; ${src.filter(c => !arrOf(c).length).map(c => c.name).join(", ")} has none.` });
+      if (!arrOf(T).length) w.push({ lvl: "crit", t: `${label}: array replication needs a storage system at the recovery cluster; ${T.name} has none.` });
+      if ([...src, T].some(c => arrOf(c).some(a => a.protocol === "nfs41"))) w.push({ lvl: "crit", t: `${label}: array-based replication isn't supported on NFS 4.1 datastores.` });
+    }
+    if (p.vms !== undefined && p.vms > room) w.push({ lvl: "warn", t: `${label}: ${p.vms} VMs to protect, more than the ${room} the protected clusters hold.` });
+    const L = land.get(T.id) || { warm: 0, pilot: 0 }; L[p.standby] += vms; land.set(T.id, L);
+    for (const c of src) { const x = covered.get(c.id) || { all: false, vms: 0, n: 0 }; x.n++; x.vms += p.vms ?? c.vms; x.all ||= p.vms === undefined; covered.set(c.id, x); }
+  });
+  // each VM goes to one recovery cluster: a cluster protected more than once splits its VMs between them
+  for (const [id, x] of covered) {
+    const c = byId.get(id) ; if (x.n < 2) continue;
+    if (x.all) w.push({ lvl: "warn", t: `Disaster recovery: ${c.domain} / ${c.name} is in ${x.n} protections, and one covers all its VMs. Each VM goes to one recovery cluster: type how many each protection covers.` });
+    else if (x.vms > c.vms) w.push({ lvl: "warn", t: `Disaster recovery: ${c.domain} / ${c.name}'s protections cover ${x.vms} VMs, more than the ${c.vms} it holds.` });
+  }
+  // each recovery cluster: its own load plus what lands on it (fan-in), warm VMs in full and pilot-light ones as storage only
+  for (const [id, L] of land) {
+    const c = byId.get(id) , z = sized.get(id); if (!z) continue;
+    const stor = { ...zeroLoad(), stor: z.one.stor }, load = (warm        , pilot        ) => addLoad(addLoad(addLoad(zeroLoad(), z.load), z.one, warm), stor, pilot);
+    const need = sizeCluster({ ...z.c, fixedHosts: 0 }, load(L.warm, L.pilot), z.s, z.mg).need, needAll = sizeCluster({ ...z.c, fixedHosts: 0 }, load(L.warm + L.pilot, 0), z.s, z.mg).need;
+    const replicaTiB = c.vsan ? 0 : (L.warm + L.pilot) * d.avgVm.stor / 1024;
+    const status = need > z.T ? "short" : needAll > z.T ? "grow" : "ok", nm = `Disaster recovery: ${c.domain} / ${c.name}`;
+    out.targets.push({ id, name: `${c.domain} / ${c.name}`, warm: L.warm, pilot: L.pilot, hosts: z.T, need, needAll, room: c.vms, replicaTiB, status });
+    if (status === "short") w.push({ lvl: "crit", t: L.warm ? `${nm}: it needs ${need} hosts to run the ${L.warm} warm standby VMs${L.pilot ? ` and hold ${L.pilot} pilot light replicas` : ""} on top of its own load, and has ${z.T}.` : `${nm}: it can't hold the replicas of ${L.pilot} VMs: it needs ${need} hosts for that storage, and has ${z.T}.` });
+    else if (status === "grow") w.push({ lvl: "info", t: `${nm}: to run all ${L.warm + L.pilot} recovered VMs after a failover it needs ${needAll} hosts; add ${needAll - z.T} host${needAll - z.T === 1 ? "" : "s"} then (pilot light).` });
+  }
+  for (const v of pnr) {
+    const wd = find(d, v.domId); if (!wd || !wd.dom) continue;
+    const cl = byId.get(v.mgmtCl), dn = instDom(wd.fleet, wd.ii , wd.dom);
+    out.vcenters.push({ domId: v.domId, domain: dn, cluster: cl ? `${cl.domain} / ${cl.name}` : "", clusterId: v.mgmtCl, partners: v.partners.map(id => whereName(d, id)), vms: v.vms, servers: v.servers, scaleOut: v.scaleOut });
+    if (v.servers > PNR.serversPerVcenter) w.push({ lvl: "crit", t: `Disaster recovery: ${dn}'s vCenter needs ${v.servers} Protection and Recovery servers, more than the ${PNR.serversPerVcenter} a vCenter can have (1 appliance and 9 scale-out). Split the VMs over more vCenters.` });
+  }
+  const roles = new Map                     ();
+  for (const p of out.protections) { for (const [s, r] of [[p.fromSite, "p"], [p.toSite, "r"]]) if (s) roles.set(s, (roles.get(s) || new Set()).add(r)); }
+  out.sites = [...roles].map(([id, r]) => ({ id, role: r.size > 1 ? "both" : r.has("r") ? "recovery" : "production" }));
+  w.push({ lvl: "info", t: "Disaster recovery: VCF Protection and Recovery (replication and recovery plans) is licensed with the VCF Advanced Cyber Compliance add-on, which this licensing doesn't count." });
+  return out;
 }
 
 /** Evaluate with Auto settled: Auto deployment profiles and vCenter sizes depend on the VMs that fit, so evaluate until they stop changing. */
@@ -290,8 +375,9 @@ export function design(d        )         {
     d.fleets.forEach(f => { const fl = r.fleets.find(x => x.id === f.id) ; profs[f.id] = autoProfile(fl.hosts, fl.vms); });
     for (const c of r.clusters) vms[c.domId] = (vms[c.domId] || 0) + c.vms;
     for (const w of r.witnesses) wit[w.id] = w.size;
-    const k = JSON.stringify([profs, vms, wit]); if (k === key) break; key = k;
-    r = evaluate(d, { profiles: profs, vms, wit });
+    const pv                         = {}; for (const p of r.dr.protections) pv[p.id] = p.vms;
+    const k = JSON.stringify([profs, vms, wit, pv]); if (k === key) break; key = k;
+    r = evaluate(d, { profiles: profs, vms, wit, pv });
   }
   return r;
 }
