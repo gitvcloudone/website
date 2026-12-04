@@ -232,20 +232,28 @@ function draw({ d, r }      , c         )         {
   // ---------- the drawing, top to bottom ----------
   const out           = [], top = 50;
   let y = top + 30;
-  const band = (a        , b        , h        , col        , title        , sub = "") => {
-    const X = xs(a, b, 0); out.push(R(X.x, y, X.r - X.x, h, { fill: col, fo: 0.06, stroke: col, sw: 1.4, rx: 3 }), T((X.x + X.r) / 2, y + (sub ? 17 : h / 2 + 5), title, { anchor: "middle", size: 13, w: 600, fill: col }));
-    if (sub) out.push(T((X.x + X.r) / 2, y + 31, sub, { anchor: "middle", size: 9, fill: C.muted }));
+  const band = (a        , b        , h        , col        , title        , sub        , yy        , s          ) => {
+    const X = xs(a, b, 0); s.push(R(X.x, yy, X.r - X.x, h, { fill: col, fo: 0.06, stroke: col, sw: 1.4, rx: 3 }), T((X.x + X.r) / 2, yy + (sub ? 17 : h / 2 + 5), title, { anchor: "middle", size: 13, w: 600, fill: col }));
+    if (sub) s.push(T((X.x + X.r) / 2, yy + 31, sub, { anchor: "middle", size: 9, fill: C.muted }));
   };
+  // each fleet: its name, its VCF Automation and VCF Operations over its sites, its instances; fleets at other sites sit side by side
+  // (a fleet at a site of its own starts at the top of its column, not under the others)
+  const fleets        = [];
   d.fleets.forEach((f, fi) => {
     const insts = f.instances.map((inst, ii) => instanceBox(f, fi, inst, ii)).filter(Boolean)         ; if (!insts.length) return;
-    const a = Math.min(...insts.map(x => x.a)), b = Math.max(...insts.map(x => x.b));
-    if (d.fleets.length > 1) { out.push(T(xs(a, b, 0).x, y + 12, fleetName(f, fi), { w: 600, size: 13, fill: C.muted })); y += 20; }
-    const where = `runs in ${instName(f.instances[0], 0)}'s management domain cluster`;
-    if (f.automation) { band(a, b, 38, fam("auto"), "VCF Automation", `Self-service · ${where}`); y += 46; }
-    band(a, b, 38, fam("ops"), "VCF Operations", `Fleet management, monitoring${f.logs ? ", logs" : ""} and licensing · ${where}`); y += 50;
-    y = drawRows(pack(insts), y, 14, out);
-    y += 6;
+    const a = Math.min(...insts.map(x => x.a)), b = Math.max(...insts.map(x => x.b)), rows = pack(insts), named = d.fleets.length > 1;
+    const h = (named ? 20 : 0) + (f.automation ? 46 : 0) + 50 + rowsH(rows, 14) + 6;
+    fleets.push({ h, a, b, draw: (y0) => {
+      const s           = []; let yy = y0;
+      if (named) { s.push(T(xs(a, b, 0).x, yy + 12, fleetName(f, fi), { w: 600, size: 13, fill: C.muted })); yy += 20; }
+      const where = `runs in ${instName(f.instances[0], 0)}'s management domain cluster`;
+      if (f.automation) { band(a, b, 38, fam("auto"), "VCF Automation", `Self-service · ${where}`, yy, s); yy += 46; }
+      band(a, b, 38, fam("ops"), "VCF Operations", `Fleet management, monitoring${f.logs ? ", logs" : ""} and licensing · ${where}`, yy, s); yy += 50;
+      drawRows(rows, yy, 14, s);
+      return s.join("");
+    } });
   });
+  y = drawRows(pack(fleets), y, 0, out);
   // witness sites: each witness level with the cluster it serves, joined to it by a dashed line
   cols.forEach((S, i) => { if (!S.witness) return;
     const ws = r.witnesses.filter(w => w.site === S.id), X = xc(i, i, 0); let next = top + 40;

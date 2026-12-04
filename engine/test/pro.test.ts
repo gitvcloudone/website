@@ -268,3 +268,14 @@ test("Pro Network, Storage and Identity diagrams: every network, storage system 
   assert.match(is, /Microsoft Entra ID/); assert.match(is, /data-jump="identity" data-el="sec:identity"/); assert.match(is, />vcf-admins</);
   assert.doesNotMatch(is, /password:/i, "never a password");
 });
+
+test("Pro Logical and Storage diagrams: a fleet or cluster at a site of its own starts at the top of its column", () => {
+  let d = newDesign();
+  const A = (ops: Op[]) => { const a = apply(d, ops); assert.deepEqual(a.errors, []); d = a.design; return a; };
+  A([{ op: "add", kind: "site", name: "Site 2" }, { op: "add", kind: "site", name: "Site 3" }, { op: "add", kind: "fleet" }]);
+  A([{ op: "update", id: walk(d)[0].cl.id, values: { hosts: 8, stretched: true } }, { op: "update", id: d.fleets[1].id, values: { site: d.sites[2].id } }]);
+  const lg = draw(DIAGRAMS.find(x => x.id === "logical")!, d, 0), y = (s: string, t: string) => +(s.match(new RegExp(`<text x="[\\d.]+" y="([\\d.]+)"[^>]*>${t}<`)) || [])[1];
+  assert.equal(y(lg, "Fleet 2"), y(lg, "Fleet 1"), "Fleet 2 at Site 3 is level with Fleet 1, not under it");
+  const st = draw(DIAGRAMS.find(x => x.id === "storage")!, d, 0), tops = [...st.matchAll(/<g data-jump="fleet" data-el="cl:[^"]+"><title>[^<]*<\/title><rect x="[\d.]+" y="([\d.]+)"/g)].map(m => +m[1]);
+  assert.equal(Math.min(...tops), tops[tops.length - 1], "Site 3's cluster starts at the top, level with the stretched one");
+});
