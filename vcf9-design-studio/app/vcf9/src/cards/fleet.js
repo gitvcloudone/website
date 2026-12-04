@@ -55,7 +55,7 @@ function clusters(v      , f        , fi        , inst           , ii        , d
 }
 
 const LOCAL                     = [["auto", "Auto"], ["none", "None"], ["r1", "RAID-1 (FTT=1)"], ["r5", "RAID-5 (FTT=1)"], ["r6", "RAID-6 (FTT=2)"]];
-/** a cluster's storage: principal storage, then for vSAN stretched or fault domains, then a supplemental datastore */
+/** a cluster's storage: principal storage, then for vSAN stretched or fault domains, then its external datastores */
 function storageCells(v      , cl          , nm        , noDrives         , site        ) {
   const d = v.d, pr = storageOf(d, cl), vs = pr === "esa" || pr === "osa", o = v.r.clusters.find(x => x.id === cl.id);
   // storage systems at the cluster's site; one picked earlier at another site stays listed, marked, and the checks flag it
@@ -72,10 +72,14 @@ function storageCells(v      , cl          , nm        , noDrives         , site
     out += cl.stretched ? cc("Each site's protection", selectIn("", cl.id, "local", cl.local || "auto", LOCAL, { aria: `${nm} protection in each site` }))
       : cc(`Fault domains${tip("vSAN fault domains, for example one per rack: 0 for none, else 3 or more. The policy follows the number of fault domains, and one fault domain's capacity is kept free for rebuilds.")}`, numIn("", cl.id, "fd", cl.fd || 0, { min: 0, max: 64, step: 1, t: "int", cls: "sth", aria: `${nm} fault domains` }));
   }
+  // external datastores: each on a storage system at the cluster's site, sized in TiB, taken from that system's effective capacity
   if (d.arrays.length) {
-    out += `<span class="cc"><span>&nbsp;</span>${checkIn("Supplemental datastore", cl.id, "supp", !!cl.supp, { title: "Put a share of this cluster's VM storage on an external storage system" })}</span>`;
-    if (cl.supp) out += cc("On", selectIn("", cl.id, "supp.array", cl.supp.array, here(cl.supp.array).map(a => [a.id, lab(a)]                    ), { aria: `${nm} supplemental datastore system` }))
-      + cc("Share of VM storage", `<span class="row excell" style="gap:4px;align-items:center">${numIn("", cl.id, "supp.pct", cl.supp.pct, { min: 1, max: 100, step: 5, t: "int", cls: "sth", aria: `${nm} share on the supplemental datastore (%)` })}<span class="hint" title="${o && o.supp ? nf(o.supp.tib * 1024) + " GiB" : ""}">% → ${o && o.supp ? nf(o.supp.tib, 1) : "0"} TiB</span></span>`);
+    const list = cl.ext || (cl.supp && o?.ext) || [], left = (id        ) => { const x = v.r.arrays.find(z => z.id === id); return x && x.effectiveTiB > 0 ? ` · ${nf(Math.max(0, x.leftTiB), 1)} of ${nf(x.effectiveTiB, 1)} TiB left` : " · capacity not entered"; };
+    list.forEach((e, i) => {
+      out += cc(i ? "&nbsp;" : "External datastore", selectIn("", cl.id, `ext.${i}.array`, e.array, here(e.array).map(a => [a.id, lab(a) + left(a.id)]                    ), { aria: `${nm} external datastore ${i + 1}: storage system` }))
+        + cc("Size", `<span class="row excell" style="gap:4px;align-items:center">${numIn("", cl.id, `ext.${i}.tib`, e.tib, { min: 0, step: 1, cls: "sth", aria: `${nm} external datastore ${i + 1}: size (TiB)` })}<span class="hint">TiB</span>${button("✕", { "data-op": JSON.stringify({ op: "update", id: cl.id, values: { ext: { remove: i } } }), title: "Remove this external datastore", "aria-label": `Remove external datastore ${i + 1}` }, "link")}</span>`);
+    });
+    out += `<span class="cc"><span>&nbsp;</span>${button("+ External datastore", { "data-op": JSON.stringify({ op: "update", id: cl.id, values: { ext: { add: true } } }), title: "Put some of this cluster's VM storage on an external storage system at its site, sized in TiB" }, "ghost")}</span>`;
   }
   return out;
 }

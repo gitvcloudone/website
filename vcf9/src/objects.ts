@@ -5,7 +5,7 @@
 // Switches: one distributed switch with two NICs per host; with four, storage traffic (vSAN or IP storage) moves to a second one, as the
 // workbook's two-switch layout does.
 import type { Design, FleetD, InstanceD, DomainD, ClusterD } from "./design.ts";
-import { siteAt, site2At, domName, newPlan, storageOf, hostTypeOf, domToken, siteName } from "./design.ts";
+import { siteAt, site2At, domName, newPlan, storageOf, hostTypeOf, domToken, siteName, extOf, extArrays } from "./design.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import { connOf } from "./nsx.ts";
 
@@ -53,15 +53,15 @@ function domainObjects(d: Design, P: ReturnType<typeof newPlan>, f: FleetD, inst
   dm.clusters.forEach((cl: ClusterD, ci) => {
     const c = `${pre}-cl${n2(ci + 1)}`, id = cl.id, pr = storageOf(d, cl), k = pr ? dsKind(d, pr) : "";
     add("Cluster", c, cl.stretched ? `stretched: ${siteName(d, siteAt(d, f, inst, dm, cl))} and ${siteName(d, site2At(d, siteAt(d, f, inst, dm, cl), cl))}` : "", id);
-    // principal datastore, then a supplemental one (counted per kind within the cluster)
+    // principal datastore, then each external one (counted per kind within the cluster)
     const per = new Map<string, number>(), ds = (kind: string) => { const n = (per.get(kind) || 0) + 1; per.set(kind, n); return `${c}-ds-${kind}${n2(n)}`; };
     const principal = k ? ds(k) : "";
     if (principal) add("Datastore (principal)", principal, k === "vsan" ? (pr === "osa" ? "vSAN OSA" : "vSAN ESA") : STORAGE_PROTOCOLS[d.arrays.find(a => a.id === pr)!.protocol].label, id);
-    const supp = cl.supp ? d.arrays.find(a => a.id === cl.supp!.array) : undefined;
-    if (supp) add("Datastore (supplemental)", ds(dsKind(d, supp.id)), STORAGE_PROTOCOLS[supp.protocol].label, id);
+    const exts = extArrays(cl).flatMap(x => { const a = d.arrays.find(y => y.id === x); return a ? [a] : []; }), extIds = extOf(cl).length ? extOf(cl).map(x => x.array) : exts.map(a => a.id);
+    for (const x of extIds) { const a = d.arrays.find(y => y.id === x); if (a) add("Datastore (external)", ds(dsKind(d, a.id)), STORAGE_PROTOCOLS[a.protocol].label, id); }
     // switches and port groups: management, vMotion and overlay on the first; storage on the second with four NICs
-    const ipStor = [pr, supp?.id].some(x => { const a = d.arrays.find(y => y.id === x); return !!a && STORAGE_PROTOCOLS[a.protocol].ip; });
-    const vsan = k === "vsan", nfs = [pr, supp?.id].some(x => !!x && dsKind(d, x) === "nfs");
+    const ipStor = [pr, ...exts.map(a => a.id)].some(x => { const a = d.arrays.find(y => y.id === x); return !!a && STORAGE_PROTOCOLS[a.protocol].ip; });
+    const vsan = k === "vsan", nfs = [pr, ...exts.map(a => a.id)].some(x => !!x && dsKind(d, x) === "nfs");
     const two = (hostTypeOf(d, cl)?.nics || 2) >= 4 && (vsan || ipStor), v1 = `${c}-vds01`, v2 = two ? `${c}-vds02` : v1;
     add("Distributed switch", v1, two ? "management, vMotion, host overlay" : "all traffic", id);
     if (two) add("Distributed switch", v2, "storage", id);

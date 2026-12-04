@@ -26,10 +26,13 @@ export interface HostTypeD extends HostType { template?: string; nics: number; n
 export interface ArrayD { id: string; name: string; protocol: StorageProtocol; usableTiB: number; reduction: number; site?: string; ports?: number }
 /** storage: the cluster's principal storage, "esa", "osa" or an array id (unset: vSAN ESA, or the first array on hosts without drives);
  *  stretched: vSAN across two sites with a witness, local: each site's protection; fd: vSAN fault domains (3 or more, or 0);
- *  supp: a supplemental datastore on an array carrying pct % of the VMs' storage. */
+ *  ext: external datastores, each on a storage system at the cluster's site with its size in TiB (taken from the system's effective
+ *  capacity); supp: the older form (pct % of the VMs' storage), turned into ext when a design opens (app.ts). */
+/** an external datastore: the storage system it's on and its size in TiB */
+export interface ExtDs { array: string; tib: number }
 export interface ClusterD {
   id: string; hosts: number; hostType?: string; policy?: PolicyAssign | null; tier?: boolean;
-  storage?: string; stretched?: boolean; local?: "auto" | "none" | "r1" | "r5" | "r6"; fd?: number; supp?: { array: string; pct: number };
+  storage?: string; stretched?: boolean; local?: "auto" | "none" | "r1" | "r5" | "r6"; fd?: number; ext?: ExtDs[]; supp?: { array: string; pct: number };
   /** the rack its hosts go in at its site (rack2: at a stretched cluster's second site): a rack number, "own" (a rack of its own), or
    *  missing (Auto: placed by the rules in network.ts) */
   rack?: number | "own"; rack2?: number | "own";
@@ -56,7 +59,7 @@ export interface Design {
   /** the average VM the capacity figures are counted in */
   avgVm: { vcpu: number; ram: number; stor: number };
   hostTypes: HostTypeD[]; defaultHost: string;
-  /** external storage systems clusters can use, as principal storage or supplemental datastores */
+  /** external storage systems clusters can use, as principal storage or external datastores */
   arrays: ArrayD[];
   /** management appliances' vCPU per physical core */
   mgmtRatio: number;
@@ -145,6 +148,12 @@ export const fromTemplate = (key: string, id: string): HostTypeD => ({ ...TEMPLA
 export const hostU = (h: HostTypeD) => h.u ?? (h.template ? TEMPLATES[h.template]?.u : undefined) ?? 2;
 const RACK = designer.tables.physicalNetwork.data.rack;
 /** a site's racks: size, units kept for switches and cabling, units for servers, the power budget (W, 0: none), hosts per rack (0: Auto) */
+/** a cluster's external datastores (the older percentage form counts once it's converted, with the TiB the engine worked out) */
+export const extOf = (cl: ClusterD): ExtDs[] => cl.ext || [];
+/** the storage systems a cluster's external datastores are on, the older form included */
+export const extArrays = (cl: ClusterD): string[] => [...new Set([...extOf(cl).map(x => x.array), ...(cl.supp && !cl.ext ? [cl.supp.array] : [])])];
+/** a storage system's effective capacity: usable TiB times its data reduction (0: not entered) */
+export const effectiveTiB = (a: ArrayD) => a.usableTiB > 0 ? a.usableTiB * Math.max(1, a.reduction) : 0;
 export function rackOf(s: SiteD | undefined) {
   const u = s?.rackU ?? RACK.u, K = kitTotals(s?.reservedU !== undefined && !s.kit ? kitForUnits(s.reservedU) : kitOf(s)), kept = Math.min(u - 1, K.u), budgetW = (s?.powerKw || 0) * 1000;
   // powerW: what's left for servers once the kit has its share (0: no power budget)

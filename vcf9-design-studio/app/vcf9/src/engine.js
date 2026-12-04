@@ -11,7 +11,8 @@ import { sizeCluster, isVsan, maxFor } from "../../engine/src/cluster.js";
 export const POLICY_MIN_R6 = POL.esa.r6[2];
                                                                                                                                          
                                                                                    
-import { POLICY_DEFAULTS, VSAN_NET, fleetName, instName, domName, clName, hostTypeOf, diskless, storageOf, arrayName, find, siteAt, arraySite } from "./design.js";
+import { POLICY_DEFAULTS, VSAN_NET, fleetName, instName, domName, clName, hostTypeOf, diskless, storageOf, arrayName, find, siteAt, arraySite, extOf, extArrays, effectiveTiB as effectiveOf } from "./design.js";
+const nf1 = (x        ) => (Math.round(x * 10) / 10).toLocaleString("en-US");
 import { osaCapacity } from "../../engine/src/cluster.js";
 import { identityChecks } from "./identity.js";
 import { edgeOf, nsxChecks, nsxMgrOf } from "./nsx.js";
@@ -54,8 +55,8 @@ export const vcSizeFor = (hosts        , vms        ) => Object.entries(VCENTER)
                                                                                                
                                                                               
                                                            
-                                                                               
-                                                     
+                                                               
+                                         
                                                                                                      
                                                                                                                         
                                                                                                                                       
@@ -65,8 +66,9 @@ export const vcSizeFor = (hosts        , vms        ) => Object.entries(VCENTER)
                                                                                                                           
                                                                                  
                                                                                                     
-                                                                                                                                      
-                                                                                                                                                          
+                                                                                                                                 
+                                                                               
+                                                                                                                                                                                                                                   
                                                  
                          
  
@@ -119,12 +121,13 @@ function storageChecks(d        , c              , nm        , T        , cl    
     if (!a) w.push({ lvl: "crit", t: `${nm}: host type ${hw.name} has no local drives, so the cluster needs external principal storage. Add a storage system in the Storage card.` });
     else if (!STORAGE_PROTOCOLS[a.protocol].vcfCreates) w.push({ lvl: "info", t: `${nm}: ${STORAGE_PROTOCOLS[a.protocol].label} as principal storage isn't built by VCF directly: build the cluster in vSphere first, then converge it with the VCF Installer (management domain) or import it in VCF Operations (workload domain). Broadcom KB 416270.` });
   }
-  if (cl.supp && cl.storage === cl.supp.array) w.push({ lvl: "info", t: `${nm}: the supplemental datastore is on the same storage system as its principal storage.` });
-  // a storage system serves clusters at its own site; a stretched cluster's supplemental datastore lives at one of its two sites
+  if (!isVsan(c) && extArrays(cl).includes(c.array || "")) w.push({ lvl: "info", t: `${nm}: an external datastore is on the same storage system as its principal storage.` });
+  for (const x of extOf(cl)) if (!(x.tib > 0)) w.push({ lvl: "warn", t: `${nm}: an external datastore has no size yet: type its TiB.` });
+  // a storage system serves clusters at its own site; a stretched cluster's external datastore lives at one of its two sites
   const W = find(d, cl.id), here = W ? siteAt(d, W.fleet, W.inst , W.dom , cl) : "", sn = (id        ) => d.sites.find(s => s.id === id)?.name || id;
-  for (const [id, what] of [[isVsan(c) ? "" : c.array || "", "principal storage"], [cl.supp?.array || "", "supplemental datastore"]]                      ) {
+  for (const [id, what] of [[isVsan(c) ? "" : c.array || "", "principal storage"], ...extArrays(cl).map(x => [x, "external datastore"])]                      ) {
     const a = id && d.arrays.find(x => x.id === id); if (!a) continue;
-    if (cl.stretched && what === "supplemental datastore") { w.push({ lvl: "info", t: `${nm}: its supplemental datastore on ${arrayName(a)} is at ${sn(arraySite(d, a))} only; if that site is down, VMs on it at the other site stop too.` }); continue; }
+    if (cl.stretched && what === "external datastore") { w.push({ lvl: "info", t: `${nm}: its external datastore on ${arrayName(a)} is at ${sn(arraySite(d, a))} only; if that site is down, VMs on it at the other site stop too.` }); continue; }
     if (arraySite(d, a) !== here) w.push({ lvl: "crit", t: `${nm}: its ${what}, ${arrayName(a)}, is at ${sn(arraySite(d, a))}, and the cluster is at ${sn(here)}. Pick a storage system at ${sn(here)} (Storage: Copy to another site), or move the system.` });
   }
 }
@@ -182,15 +185,19 @@ export function evaluate(d        , prev       )         {
     for (const c of r.clusters) {
       const m = meta.get(c.c.id) , at = m.at, sc = at.from === "global" ? sG : settingsFor(d, f, at.pol, prof);
       const T = c.total, one0 = one(sc), mg = c.mgmtDefault, vs = isVsan(c.c);
-      // a supplemental datastore takes its share of each VM's storage off vSAN
-      const sp = m.cl.supp && d.arrays.some(a => a.id === m.cl.supp .array) ? m.cl.supp : null, share = sp ? sp.pct / 100 : 0;
-      const oneL = { ...one0, stor: one0.stor * (vs ? 1 - share : 1) };
+      // external datastores: their TiB hold VM storage that would otherwise be on vSAN. A design saved with the older form (a share of
+      // each VM's storage) gets the TiB that share came to, rounded up, and is sized the same way from then on.
+      let ext = extOf(m.cl).filter(x => d.arrays.some(a => a.id === x.array));
+      const old = m.cl.supp && !m.cl.ext && d.arrays.some(a => a.id === m.cl.supp .array) ? m.cl.supp : null;
+      if (old) { const share = old.pct / 100, oneO = { ...one0, stor: one0.stor * (vs ? 1 - share : 1) }, all0 = fit(c.c, c.load, oneO, sc, mg, T);
+        ext = [{ array: old.array, tib: Math.ceil((isFinite(all0) ? all0 : 0) * one0.stor * share) }]; }
+      const extTiB = ext.reduce((a, x) => a + x.tib, 0), loadX = vs && extTiB ? { ...c.load, stor: c.load.stor - extTiB } : c.load;
       const by = {
-        cpu: fit(c.c, c.load, { ...zeroLoad(), wvcpu: oneL.wvcpu, coresFixed: oneL.coresFixed }, sc, mg, T),
-        ram: fit(c.c, c.load, { ...zeroLoad(), wram: oneL.wram, ramFixed: oneL.ramFixed }, sc, mg, T),
-        stor: fit(c.c, c.load, { ...zeroLoad(), stor: oneL.stor }, sc, mg, T),
+        cpu: fit(c.c, loadX, { ...zeroLoad(), wvcpu: one0.wvcpu, coresFixed: one0.coresFixed }, sc, mg, T),
+        ram: fit(c.c, loadX, { ...zeroLoad(), wram: one0.wram, ramFixed: one0.ramFixed }, sc, mg, T),
+        stor: fit(c.c, loadX, { ...zeroLoad(), stor: one0.stor }, sc, mg, T),
       };
-      const all = fit(c.c, c.load, oneL, sc, mg, T), vms = isFinite(all) ? all : 0;
+      const all = fit(c.c, loadX, one0, sc, mg, T), vms = isFinite(all) ? all : 0;
       const fin = Object.entries(by).filter(([, x]) => isFinite(x)).sort((a, b) => a[1] - b[1]);
       const limiter                        = c.short ? "Not enough hosts" : vms === 0 ? "Management" : (fin.length ? ({ cpu: "CPU", ram: "RAM", stor: "Storage" }         )[fin[0][0]         ] : "CPU");
       const items = c.items.map(i => ({ name: i.name, vcpu: i.vcpu, ram: i.ram, disk: i.disk }));
@@ -200,7 +207,7 @@ export function evaluate(d        , prev       )         {
         hosts: T, need: c.need, floor: c.floor, short: c.short, hostType: hw.name, hostTypeId: hw.id,
         storage: storLabel(d, c.c), vsan: vs, principal: vs ? c.c.storage : c.c.array || "", stretched: c.c.topo === "stretched", fd: c.c.fd || 0, arch: vs ? c.c.storage          : "",
         protection: c.pol ? c.pol.label.replace(/ \(auto\)$/, "") + (c.c.policy === "auto" && !c.c.fd ? " (Auto)" : "") : "Array protection",
-        ...(sp ? { supp: { array: sp.array, pct: sp.pct, tib: vms * one0.stor * share } } : {}),
+        ...(ext.length ? { ext } : {}),
         ...(m.below ? { protBelow: m.below } : {}), policy: at,
         cores: T * c.h.cores, licCores: T * c.h.licCores, ramGiB: T * c.h.ramUsable, rawTiB: c.rawTiB, usableTiB: c.usable, extTiB: vs ? 0 : c.load.stor + vms * one0.stor,
         mgmt: { vcpu: items.reduce((a, i) => a + i.vcpu, 0), ram: items.reduce((a, i) => a + i.ram, 0), stor: c.load.stor, items },
@@ -225,10 +232,11 @@ export function evaluate(d        , prev       )         {
   for (const c of clusters) if (c.stretched) witnesses.push({ cluster: c.name, size: c.vms > 500 ? "large" : "medium" });
   // external storage systems: what lands on each, against what it presents (data reduction counted)
   const arrays                   = d.arrays.map(a => {
-    const pc = clusters.filter(c => c.principal === a.id), sc = clusters.filter(c => c.supp && c.supp.array === a.id);
-    const principalTiB = pc.reduce((q, c) => q + c.extTiB, 0), suppTiB = sc.reduce((q, c) => q + c.supp .tib, 0), needTiB = (principalTiB + suppTiB) / Math.max(1, a.reduction);
-    if (a.usableTiB > 0 && needTiB > a.usableTiB + 1e-9) warnings.push({ lvl: "warn", t: `${arrayName(a)}: the clusters on it need ${Math.ceil(needTiB)} TiB usable (after ${a.reduction}:1 data reduction), more than its ${a.usableTiB} TiB.` });
-    return { id: a.id, name: arrayName(a), protocol: STORAGE_PROTOCOLS[a.protocol].label, principalTiB, suppTiB, needTiB, usableTiB: a.usableTiB, clusters: [...new Set([...pc, ...sc].map(c => c.name))] };
+    const pc = clusters.filter(c => c.principal === a.id), dc = clusters.filter(c => c.ext?.some(x => x.array === a.id));
+    const principalTiB = pc.reduce((q, c) => q + c.extTiB, 0), dsTiB = dc.reduce((q, c) => q + c.ext .filter(x => x.array === a.id).reduce((s, x) => s + x.tib, 0), 0);
+    const usedTiB = principalTiB + dsTiB, effectiveTiB = effectiveOf(a), leftTiB = effectiveTiB - usedTiB, needTiB = usedTiB / Math.max(1, a.reduction);
+    if (effectiveTiB > 0 && usedTiB > effectiveTiB + 1e-9) warnings.push({ lvl: "warn", t: `${arrayName(a)}: the clusters on it take ${nf1(usedTiB)} TiB, more than its ${nf1(effectiveTiB)} TiB effective capacity (${a.usableTiB} TiB usable at ${a.reduction}:1 data reduction).` });
+    return { id: a.id, name: arrayName(a), protocol: STORAGE_PROTOCOLS[a.protocol].label, effectiveTiB, principalTiB, dsTiB, usedTiB, leftTiB, needTiB, usableTiB: a.usableTiB, reduction: a.reduction, clusters: [...new Set([...pc, ...dc].map(c => c.name))] };
   });
   const order = { crit: 0, warn: 1, info: 2 };
   warnings.push(...identityChecks(d), ...nsxChecks(d));   // identity and access: no sizing effect (the instance broker runs on the VCF services runtime)

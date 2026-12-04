@@ -60,8 +60,8 @@ export function buildReport(d        , r        , L           , today        )  
   const capRows = cl.map(c => [c.name, c.hosts, c.cores, nf(c.ramGiB), nf(c.mgmt.vcpu), nf(c.mgmt.ram), c.vms, nf(c.by.cpu), nf(c.by.ram), c.vsan ? nf(c.by.stor) : "–", c.limiter]);
   const hw = d.hostTypes.filter(h => cl.some(c => c.hostTypeId === h.id)).map(h => [h.name, hwText(h), `${h.nics} × ${h.nicGbps} GbE`, cl.filter(c => c.hostTypeId === h.id).reduce((q, c) => q + c.hosts, 0)]);
   const arrs = r.arrays.map(x => { const a = d.arrays.find(y => y.id === x.id) , P = STORAGE_PROTOCOLS[a.protocol];
-    return [x.name, d.sites.find(s => s.id === arraySite(d, a))?.name || "", x.protocol, P.ip ? `Ethernet fabric, ${arrayPorts(a)} data interfaces in each IP storage network` : `FC SAN A and B, ${arrayPorts(a)} ports`, P.vcfCreates ? "VCF builds it" : "Build in vSphere, then converge or import", x.clusters.join(", ") || "–", nf(x.needTiB, 1), x.usableTiB ? nf(x.usableTiB) : "not entered"]; });
-  const supp = cl.filter(c => c.supp).map(c => [c.name, arrayName(d.arrays.find(x => x.id === c.supp .array) || { name: "" }), `${c.supp .pct}%`, nf(c.supp .tib, 1)]);
+    return [x.name, d.sites.find(s => s.id === arraySite(d, a))?.name || "", x.protocol, P.ip ? `Ethernet fabric, ${arrayPorts(a)} data interfaces in each IP storage network` : `FC SAN A and B, ${arrayPorts(a)} ports`, P.vcfCreates ? "VCF builds it" : "Build in vSphere, then converge or import", x.clusters.join(", ") || "–", nf(x.usedTiB, 1), x.usableTiB ? `${nf(x.effectiveTiB, 1)} (${nf(x.usableTiB)} usable × ${x.reduction}:1)` : "not entered"]; });
+  const supp = cl.flatMap(c => (c.ext || []).map(x => [c.name, arrayName(d.arrays.find(z => z.id === x.array) || { name: "" }), nf(x.tib, 1)]));
   const racks = L.sites.flatMap(s => s.racks.map(k => [s.name || "–", k.name, k.hosts, `${k.u} of ${k.free}U`, k.segs.map(g => `${g.cluster}${g.fd ? ` (FD ${g.fd})` : ""}: ${g.hosts}`).join("; ")]));
   // each site's fabric and racks
   const kitText = (k           ) => kitLines(k).map(x => `${x.count > 1 ? `${x.count} × ` : ""}${x.name.toLowerCase()}${x.u !== 1 ? ` (${x.u}U each)` : ""}`).join(", ") || "nothing";
@@ -87,9 +87,9 @@ export function buildReport(d        , r        , L           , today        )  
       identitySection(d),
       sec("storage", "Storage design", [
         p("vSAN usable capacity is after the storage policy, the free-space reserve and one host's (or one fault domain's) rebuild reserve, with the policy's space efficiency."),
-        ...(arrs.length ? [table(["External storage", "Site", "Protocol", "Connection", "As principal storage", "Clusters", "Usable TiB needed", "Usable TiB"], arrs, [6, 7]),
+        ...(arrs.length ? [table(["External storage", "Site", "Protocol", "Connection", "As principal storage", "Clusters", "TiB taken", "Effective TiB"], arrs, [6, 7]),
           p("Each storage system is at one site and serves clusters there. IP storage (NFS, iSCSI, NVMe over TCP) runs over the Ethernet fabric on each domain's IP storage network, with jumbo frames end to end; Fibre Channel storage is on a SAN with two fabrics, A and B, and has no IP networks in this plan.")] : [p("No external storage systems.")]),
-        ...(supp.length ? [table(["Cluster", "Supplemental datastore on", "Share of VM storage", "TiB"], supp, [3])] : []),
+        ...(supp.length ? [table(["Cluster", "External datastore on", "TiB"], supp, [2])] : []),
         ...(r.witnesses.length ? [p(`vSAN witness appliances at a third site: ${r.witnesses.map(w => `${w.cluster} (${w.size})`).join(", ")}.`)] : []),
       ]),
       sec("capacity", "Capacity", [p("What each cluster holds after its share of VCF management and its HA spares. Each resource on its own would allow the VMs shown; the smallest sets the count."),
@@ -208,7 +208,7 @@ export function workbookSheets(d        , r        , L           )          {
       rows: cl.map(c => [r.fleets[c.fleet].name, c.domain, c.name, c.hostType, c.hosts, c.storage, c.protection, +c.rawTiB.toFixed(1), +c.usableTiB.toFixed(1), c.cores, c.licCores, Math.round(c.ramGiB), Math.round(c.mgmt.vcpu), Math.round(c.mgmt.ram), c.vms,
         isFinite(c.by.cpu) ? c.by.cpu : "no limit", isFinite(c.by.ram) ? c.by.ram : "no limit", c.vsan && isFinite(c.by.stor) ? c.by.stor : "–", c.limiter, c.policy.pol.name]) },
     { name: "Host types", head: ["Host type", "Specification", "NICs", "GbE", "Hosts"], rows: d.hostTypes.map(h => [h.name, hwText(h), h.nics, h.nicGbps, cl.filter(c => c.hostTypeId === h.id).reduce((q, c) => q + c.hosts, 0)]) },
-    { name: "External storage", head: ["Name", "Protocol", "Clusters", "Principal TiB", "Supplemental TiB", "Usable TiB needed", "Usable TiB"], rows: r.arrays.map(x => [x.name, x.protocol, x.clusters.join(", "), +x.principalTiB.toFixed(1), +x.suppTiB.toFixed(1), +x.needTiB.toFixed(1), x.usableTiB]) },
+    { name: "External storage", head: ["Name", "Protocol", "Clusters", "Usable TiB", "Data reduction", "Effective TiB", "Principal TiB", "External datastore TiB", "TiB left"], rows: r.arrays.map(x => [x.name, x.protocol, x.clusters.join(", "), x.usableTiB, `${x.reduction}:1`, +x.effectiveTiB.toFixed(1), +x.principalTiB.toFixed(1), +x.dsTiB.toFixed(1), x.effectiveTiB ? +x.leftTiB.toFixed(1) : ""]) },
     { name: "Racks", head: ["Site", "Topology", "Rack", "Hosts", "Rack units used", "Units for servers", "Cluster", "Cluster hosts", "Units per host", "Fault domain", "NICs", "GbE"], rows: L.sites.flatMap(s => s.racks.flatMap(k => k.segs.map(g => [s.name, s.label, k.name, k.hosts, k.u, k.free, g.cluster, g.hosts, g.u, g.fd || "", g.nics, g.gbps]))) },
     { name: "Management appliances", head: ["Cluster", "Appliance", "vCPU", "RAM GB", "Disk GB"], rows: cl.flatMap(c => c.mgmt.items.map(i => [c.name, i.name, i.vcpu, i.ram, i.disk])) },
     { name: "Checks", head: ["Level", "Check"], rows: [...r.warnings, ...L.warnings].map(w => [w.lvl === "crit" ? "Must fix" : w.lvl === "warn" ? "Review" : "Note", w.t]) },

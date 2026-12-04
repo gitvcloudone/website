@@ -5,7 +5,7 @@
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
 import type { Warning } from "../../engine/src/types.ts";
 import type { Design, Topology } from "./design.ts";
-import { walk, siteAt, site2At, hostSites, domName, fleetName, instName, fleetColor, rackOf, hostU, domLabel, storageOf, arrayName, arraySite, arrayPorts } from "./design.ts";
+import { walk, siteAt, site2At, hostSites, domName, fleetName, instName, fleetColor, rackOf, hostU, domLabel, storageOf, arrayName, arraySite, arrayPorts, extArrays } from "./design.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import { fdSites, spreads } from "./racks.ts";
 import { DEFAULT_KIT, kitForUnits } from "./components/catalog.ts";
@@ -18,10 +18,10 @@ export type Kind = "mgmt" | "wld";
 /** a cluster's hosts in one rack; edge: it runs NSX Edges; fd: the fault domain (1, 2, …) when its racks are fault domains; u: rack
  *  units per host */
 export interface Seg { cluster: string; hosts: number; kind: Kind; edge?: boolean; fd?: number; nics: number; gbps: number; u: number;
-  /** the external storage it uses: the principal system's protocol, and a supplemental one's ("NFS", "FC + NFS") */
+  /** the external storage it uses: the principal system's protocol, and its external datastores' ("NFS", "FC + NFS") */
   stor?: string }
 /** an external storage system at a site: where any cluster using it is; fc: on a Fibre Channel SAN rather than the Ethernet fabric */
-export interface SiteArray { id: string; name: string; protocol: string; short: string; fc: boolean; tib: number; ports: number; users: { cluster: string; role: "principal" | "supplemental" }[] }
+export interface SiteArray { id: string; name: string; protocol: string; short: string; fc: boolean; tib: number; ports: number; users: { cluster: string; role: "principal" | "datastore" }[] }
 /** group: the fleet and instance the rack belongs to ("" when the design has one of each); edge: a dedicated NSX Edge rack */
 export interface Rack { name: string; segs: Seg[]; edge: boolean; hosts: number; own?: boolean; group: string;
   /** the fleet's index (its colour), -1 for an empty rack; shared: other fleets or instances placed here by choice */
@@ -88,7 +88,7 @@ function layoutOf(d: Design, r: Result): NetLayout {
   let noWatts = false;
   // external storage: each system at its own site (Storage card), listing every cluster that uses it
   const short = (pr: string) => ({ nfs3: "NFS", nfs41: "NFS", fc: "FC", iscsi: "iSCSI", nvmetcp: "NVMe/TCP", nvmefc: "NVMe/FC" } as Record<string, string>)[pr] || pr;
-  const arrAt = (_: Site, id: string, cluster: string, role: "principal" | "supplemental") => {
+  const arrAt = (_: Site, id: string, cluster: string, role: "principal" | "datastore") => {
     const a = d.arrays.find(z => z.id === id); if (!a) return;
     const site = sites.find(x => x.id === arraySite(d, a)); if (!site) return;
     let e = site.arrays.find(z => z.id === id);
@@ -97,12 +97,12 @@ function layoutOf(d: Design, r: Result): NetLayout {
   };
   for (const c of cs) {
     const x = W.get(c.id)!, cl = x.cl, edge = !!cl.edge, ht = htOf(c.hostTypeId), hu = ht ? hostU(ht) : 2, hw = ht?.watts || 0, p = at.get(c.id)!;
-    const pr = storageOf(d, cl), prA = d.arrays.find(z => z.id === pr), spA = cl.supp ? d.arrays.find(z => z.id === cl.supp!.array) : undefined;
-    for (const sid of [p.s1, p.s2].filter(Boolean)) { if (prA) arrAt(siteOf(sid), prA.id, c.name, "principal"); if (spA) arrAt(siteOf(sid), spA.id, c.name, "supplemental"); }
+    const pr = storageOf(d, cl), prA = d.arrays.find(z => z.id === pr), exA = extArrays(cl).flatMap(id => d.arrays.filter(z => z.id === id));
+    for (const sid of [p.s1, p.s2].filter(Boolean)) { if (prA) arrAt(siteOf(sid), prA.id, c.name, "principal"); for (const z of exA) arrAt(siteOf(sid), z.id, c.name, "datastore"); }
     // Fibre Channel: each host's HBA ports (2 unless set) go half to each fabric at its site
-    if ([prA, spA].some(z => z && !STORAGE_PROTOCOLS[z.protocol].ip)) for (const [sid, n] of (c.stretched ? [[p.s1, Math.ceil(c.hosts / 2)], [p.s2, Math.floor(c.hosts / 2)]] : [[p.s1, c.hosts]]) as [string, number][]) {
+    if ([prA, ...exA].some(z => z && !STORAGE_PROTOCOLS[z.protocol].ip)) for (const [sid, n] of (c.stretched ? [[p.s1, Math.ceil(c.hosts / 2)], [p.s2, Math.floor(c.hosts / 2)]] : [[p.s1, c.hosts]]) as [string, number][]) {
       const S = siteOf(sid); S.san = S.san || { hosts: 0, storage: 0 }; S.san.hosts += n * Math.max(1, Math.ceil((ht?.hba ?? 2) / 2)); }
-    const stor = [prA, spA].filter(Boolean).map(z => short(z!.protocol)).join(" + ");
+    const stor = [...new Set([prA, ...exA].filter(Boolean).map(z => z!.protocol))].map(pr => short(pr)).join(" + ");
     const seg = { cluster: c.name, kind: c.kind as Kind, ...(edge ? { edge: true } : {}), ...nicOf(c.hostTypeId), u: hu, ...(stor ? { stor } : {}) };
     if (siteOf(p.s1).rack.powerW && !hw) noWatts = true;
     const mk = (site: string, hosts: number, pin: number | "own" | undefined, sp = false, extra: Partial<Part> = {}): Part => ({ c, site: siteOf(site), hosts, group: groupAt(c.id, site, sp), fi: x.fi, seg, hu, hw, ...(pin !== undefined ? { pin } : {}), ...extra });
@@ -339,8 +339,8 @@ export function svg(L: NetLayout, C: Palette, title = "Physical network", width 
         row.forEach((z, i) => {
           const x = xs[i];
           if ("san" in z) { out.push(rect(x, by, SW, SH, { fill: C.bg, stroke: C.stor, dash: "5 3" }), t(x + SW / 2, by + 22, "FC SAN A · FC SAN B", { anchor: "middle", w: 600, fill: C.stor, size: 10.5 }), t(x + SW / 2, by + 38, "each host's HBAs to both fabrics", { anchor: "middle", fill: C.muted, size: 9.5 }), ...(S.san ? [t(x + SW / 2, by + 53, `${S.san.hosts + S.san.storage} ports per fabric (hosts ${S.san.hosts}, storage ${S.san.storage})`, { anchor: "middle", fill: C.muted, size: 9 })] : [])); return; }
-          const who = z.users.filter(u => u.role === "principal").map(u => u.cluster), sup = z.users.filter(u => u.role === "supplemental").map(u => u.cluster);
-          const line = [who.length ? `principal: ${who.join(", ")}` : "", sup.length ? `supplemental: ${sup.join(", ")}` : ""].filter(Boolean).join(" · ");
+          const who = z.users.filter(u => u.role === "principal").map(u => u.cluster), sup = z.users.filter(u => u.role === "datastore").map(u => u.cluster);
+          const line = [who.length ? `principal: ${who.join(", ")}` : "", sup.length ? `external datastores: ${sup.join(", ")}` : ""].filter(Boolean).join(" · ");
           out.push(rect(x, by, SW, SH, { fill: C.stor, fo: 0.08, stroke: C.stor, sw: 1.6 }), t(x + 10, by + 16, z.name, { w: 600, fill: C.stor, size: 10.5 }), t(x + SW - 10, by + 16, z.short, { anchor: "end", w: 600, fill: C.stor, size: 10 }),
             t(x + 10, by + 33, `${z.protocol}${z.tib ? ` · ${z.tib.toLocaleString("en-US")} TiB usable` : ""}`, { size: 9.5, fill: C.muted }), t(x + 10, by + 50, line.length > 44 ? line.slice(0, 43) + "…" : line, { size: 9, fill: C.muted }));
         });

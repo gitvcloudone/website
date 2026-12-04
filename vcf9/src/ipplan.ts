@@ -10,7 +10,7 @@ import { IPPLAN, PROFILES } from "../../engine/src/knowledge.ts";
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
 import type { Warning } from "../../engine/src/types.ts";
 import type { Design, FleetD, InstanceD, DomainD, ClusterD, NetEntry } from "./design.ts";
-import { walk, siteAt, site2At, domName, fleetName, instName, newPlan, storageOf, wldNo, domToken, siteServers, siteTorAsn, arrayName, arrayPorts } from "./design.ts";
+import { walk, siteAt, site2At, domName, fleetName, instName, newPlan, storageOf, wldNo, domToken, siteServers, siteTorAsn, arrayName, arrayPorts, extArrays } from "./design.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import type { Result } from "./engine.ts";
 import { nsxDedicated } from "./engine.ts";
@@ -83,10 +83,10 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
     return Math.min(today, Math.min(SZ.smallest, Math.max(SZ.largest, want))); };
   const add = (n: Omit<PlanNet, "cidr" | "vlan" | "gw" | "mtu" | "src" | "prefix" | "siteName"> & { prefix?: number }) =>
     nets.push({ ...n, prefix: n.prefix ?? sizeP(n.need), siteName: sName(n.site), cidr: "", vlan: null, gw: "", mtu: MTU[n.kind] || 1500, src: "" });
-  // the IP storage systems a cluster uses (principal or supplemental)
+  // the IP storage systems a cluster uses (principal or external datastores)
   const byCl = new Map(walk(d).map(x => [x.cl.id, x]));
   const ipArrays = (clId: string) => { const w = byCl.get(clId); if (!w) return [];
-    return [storageOf(d, w.cl), w.cl.supp?.array || ""].map(id => d.arrays.find(a => a.id === id)).filter((a): a is NonNullable<typeof a> => !!a && STORAGE_PROTOCOLS[a.protocol].ip); };
+    return [storageOf(d, w.cl), ...extArrays(w.cl)].map(id => d.arrays.find(a => a.id === id)).filter((a): a is NonNullable<typeof a> => !!a && STORAGE_PROTOCOLS[a.protocol].ip); };
   const siteTopo = (sid: string) => L.sites.find(s => s.id === sid)?.topology || L.topology;
   const fdSpread = new Set(L.sites.flatMap(s => s.racks.flatMap(k => k.segs.filter(g => g.fd || k.fdSet !== undefined).map(g => g.cluster))));
   // the racks each cluster's hosts are in, by site (from the network layout), for Layer 3 per-rack networks
@@ -144,8 +144,8 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
       dm.clusters.forEach(cl => {
         const o = rOf.get(cl.id); if (!o) return;
         const s1 = siteAt(d, f, inst, dm, cl), sites = o.stretched ? [s1, site2At(d, s1, cl) || "_2"] : [s1];
-        const pr = storageOf(d, cl), arr = d.arrays.find(a => a.id === pr), suppArr = cl.supp ? d.arrays.find(a => a.id === cl.supp!.array) : undefined;
-        const ipStor = !!((arr && STORAGE_PROTOCOLS[arr.protocol].ip) || (suppArr && STORAGE_PROTOCOLS[suppArr.protocol].ip));
+        const pr = storageOf(d, cl), arr = d.arrays.find(a => a.id === pr), extA = extArrays(cl).map(id => d.arrays.find(a => a.id === id));
+        const ipStor = !!((arr && STORAGE_PROTOCOLS[arr.protocol].ip) || extA.some(a => a && STORAGE_PROTOCOLS[a.protocol].ip));
         sites.forEach((sid, si) => {
           const hostsHere = o.stretched ? (si === 0 ? Math.ceil(o.hosts / 2) : Math.floor(o.hosts / 2)) : o.hosts;
           const rk = siteTopo(sid) === "l3" ? racksOf(o.name, sid) : [];

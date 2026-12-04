@@ -27,10 +27,13 @@ export const FORMAT_VERSION = 1;
                                                                                                                                                     
 /** storage: the cluster's principal storage, "esa", "osa" or an array id (unset: vSAN ESA, or the first array on hosts without drives);
  *  stretched: vSAN across two sites with a witness, local: each site's protection; fd: vSAN fault domains (3 or more, or 0);
- *  supp: a supplemental datastore on an array carrying pct % of the VMs' storage. */
+ *  ext: external datastores, each on a storage system at the cluster's site with its size in TiB (taken from the system's effective
+ *  capacity); supp: the older form (pct % of the VMs' storage), turned into ext when a design opens (app.ts). */
+/** an external datastore: the storage system it's on and its size in TiB */
+                                                     
                            
                                                                                              
-                                                                                                                                          
+                                                                                                                                                         
                                                                                                                                       
                                                           
                                                 
@@ -57,7 +60,7 @@ export const FORMAT_VERSION = 1;
                                                            
                                                      
                                               
-                                                                                                   
+                                                                                               
                    
                                                       
                     
@@ -146,6 +149,12 @@ export const fromTemplate = (key        , id        )            => ({ ...TEMPLA
 export const hostU = (h           ) => h.u ?? (h.template ? TEMPLATES[h.template]?.u : undefined) ?? 2;
 const RACK = designer.tables.physicalNetwork.data.rack;
 /** a site's racks: size, units kept for switches and cabling, units for servers, the power budget (W, 0: none), hosts per rack (0: Auto) */
+/** a cluster's external datastores (the older percentage form counts once it's converted, with the TiB the engine worked out) */
+export const extOf = (cl          )          => cl.ext || [];
+/** the storage systems a cluster's external datastores are on, the older form included */
+export const extArrays = (cl          )           => [...new Set([...extOf(cl).map(x => x.array), ...(cl.supp && !cl.ext ? [cl.supp.array] : [])])];
+/** a storage system's effective capacity: usable TiB times its data reduction (0: not entered) */
+export const effectiveTiB = (a        ) => a.usableTiB > 0 ? a.usableTiB * Math.max(1, a.reduction) : 0;
 export function rackOf(s                   ) {
   const u = s?.rackU ?? RACK.u, K = kitTotals(s?.reservedU !== undefined && !s.kit ? kitForUnits(s.reservedU) : kitOf(s)), kept = Math.min(u - 1, K.u), budgetW = (s?.powerKw || 0) * 1000;
   // powerW: what's left for servers once the kit has its share (0: no power budget)

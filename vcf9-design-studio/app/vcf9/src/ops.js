@@ -15,8 +15,8 @@
 import { fixHw } from "../../engine/src/hardware.js";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
                                                                      
-                                                                          
-import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites, rackOf, arraySite, siteAt } from "./design.js";
+                                                                                           
+import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites, rackOf, arraySite, siteAt, extArrays } from "./design.js";
 import { parseCidr, ipNum, ipText, cidrText } from "./ipv4.js";
 import { idOf, IDENTITY, STARTER_ROLES, scopes } from "./identity.js";
 import { COMPONENTS, DEFAULT_KIT, kitForUnits, kitTotals } from "./components/catalog.js";
@@ -120,7 +120,7 @@ function one(d        , o    , added          )                {
     }
     const ai = d.arrays.findIndex(x => x.id === o.id);
     if (ai >= 0) {
-      if (walk(d).some(x => x.cl.storage === o.id || (x.cl.supp && x.cl.supp.array === o.id) || storageOf(d, x.cl) === o.id)) return `${arrayName(d.arrays[ai])} is used by a cluster.`;
+      if (walk(d).some(x => x.cl.storage === o.id || extArrays(x.cl).includes(o.id) || storageOf(d, x.cl) === o.id)) return `${arrayName(d.arrays[ai])} is used by a cluster.`;
       d.arrays.splice(ai, 1); return null;
     }
     const h = d.hostTypes.findIndex(x => x.id === o.id);
@@ -253,12 +253,9 @@ function one(d        , o    , added          )                {
     if ("stretched" in v) { if (v.stretched) { w.cl.stretched = true; delete w.cl.fd; } else { delete w.cl.stretched; delete w.cl.local; } }
     if ("local" in v) { if (!["auto", "none", "r1", "r5", "r6"].includes(String(v.local))) return "local: auto, none, r1, r5 or r6."; if (v.local === "auto") delete w.cl.local; else w.cl.local = v.local        ; }
     if ("fd" in v) { const x = int(v.fd, 0, 64); if (x === null) return "fd: not a number."; if (x === 1 || x === 2) return "Fault domains: at least 3 (vSAN needs 3 for FTT=1), or 0 for none."; if (x) { w.cl.fd = x; delete w.cl.stretched; } else delete w.cl.fd; }
-    if ("supp" in v) {
-      const sp = v.supp                                           ;
-      if (!sp) delete w.cl.supp;
-      else { const a = sp.array || (w.cl.supp && w.cl.supp.array) || (d.arrays[0] && d.arrays[0].id); if (!a || !d.arrays.some(x => x.id === a)) return "Add an external storage system first.";
-        const p = int(sp.pct ?? (w.cl.supp ? w.cl.supp.pct : 100), 1, 100); w.cl.supp = { array: a, pct: p || 100 }; }
-    }
+    // the older percentage form: a whole new one becomes an external datastore of 10 TiB (the engine converts saved ones)
+    if ("supp" in v) { const sp = v.supp                             ; if (!sp) { delete w.cl.supp; delete w.cl.ext; } else { const e = extOp(d, w.cl, siteAt(d, w.fleet, w.inst , w.dom , w.cl), { add: sp.array || true }); if (e) return e; } }
+    if ("ext" in v) { const e = extOp(d, w.cl, siteAt(d, w.fleet, w.inst , w.dom , w.cl), v.ext); if (e) return e; }
     const p = pol("policy"); if (p !== undefined) { if (p) w.cl.policy = p; else delete w.cl.policy; }
     return null;
   }
@@ -346,6 +343,28 @@ function siteRacks(site       , v                         )                {
   return null;
 }
 
+/** A change to a cluster's external datastores: { add: true | array id } (on a storage system at the cluster's site), { remove: index },
+ *  or changes to lines by index ({ 0: { array, tib } }); null removes them all. */
+function extOp(d        , cl          , here        , x         )                {
+  const w = { cl };
+  if (x === null) { delete w.cl.ext; delete w.cl.supp; return null; }
+  if (typeof x !== "object") return "ext: a change to the external datastores.";
+  const atSite = d.arrays.filter(a => arraySite(d, a) === here);
+  const list          = (w.cl.ext || []).map(e => ({ ...e })), o = x                           ;
+  if ("add" in o) {
+    const id = typeof o.add === "string" ? o.add : (atSite[0] || d.arrays[0])?.id;
+    if (!id || !d.arrays.some(a => a.id === id)) return "Add an external storage system first (Storage).";
+    list.push({ array: id, tib: 10 });
+  } else if ("remove" in o) { const i = Number(o.remove); if (!(i >= 0 && i < list.length)) return "No such external datastore."; list.splice(i, 1); }
+  else for (const [i, ch] of Object.entries(o)) {
+    const e = list[Number(i)]; if (!e || typeof ch !== "object" || !ch) return "No such external datastore.";
+    const c = ch                           ;
+    if ("array" in c) { if (!d.arrays.some(a => a.id === c.array)) return "That storage system isn't in the design."; e.array = String(c.array); }
+    if ("tib" in c) { const t = num(c.tib, 0, 100000); if (t === null || Number(c.tib) < 0 || Number(c.tib) > 100000) return "An external datastore's size: 0 to 100,000 TiB."; e.tib = t; }
+  }
+  delete w.cl.supp; if (list.length) w.cl.ext = list; else delete w.cl.ext; return null;
+}
+
 /** A change to a site's rack kit: a whole list, { add: kind }, { remove: index }, { reset: true } (back to the default), or changes to
  *  lines by index ({ 0: { count: 3 } }; an empty u, watts or name goes back to the catalogue's). */
 function kitOp(site       , x         )                {
@@ -378,7 +397,7 @@ function kitFromUnits(d        ) {
 function arraysAtSites(d        ) {
   for (const a of d.arrays) {
     if (a.site && d.sites.some(s => s.id === a.site && !s.witness)) continue;
-    const w = walk(d).find(x => x.cl.storage === a.id || x.cl.supp?.array === a.id);
+    const w = walk(d).find(x => x.cl.storage === a.id || extArrays(x.cl).includes(a.id));
     a.site = w ? siteAt(d, w.fleet, w.inst, w.dom, w.cl) : arraySite(d, a);
   }
 }

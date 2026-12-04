@@ -6,6 +6,7 @@ import { readFileSync, readdirSync, statSync, mkdtempSync, rmSync } from "node:f
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { convertOld } from "../../vcf9/src/app.ts";
 import { newDesign, walk, POLICY_DEFAULTS, generalPolicy, TEMPLATES, domLabel, rackOf } from "../../vcf9/src/design.ts";
 import type { Design, PolicyAssign } from "../../vcf9/src/design.ts";
 import { apply, load } from "../../vcf9/src/ops.ts";
@@ -196,7 +197,7 @@ test("VCF 9 designer storage: a stretched cluster mirrors across sites with a wi
   assert.equal(walk(sf)[1].cl.fd, undefined); assert.equal(walk(sf)[1].cl.stretched, true);
 });
 
-test("VCF 9 designer storage: external storage systems as principal storage and supplemental datastores", () => {
+test("VCF 9 designer storage: external storage systems as principal storage and external datastores", () => {
   const d0 = newDesign();
   // hosts without drives and no storage system: the checks ask for one
   const nd = run(ok(d0, [{ op: "update", id: wld(d0), values: { hostType: "MX" } }]).design);
@@ -209,14 +210,26 @@ test("VCF 9 designer storage: external storage systems as principal storage and 
   assert.equal(c.principal, id);
   assert.ok(r.warnings.some(w => /isn't built by VCF directly.*converge it with the VCF Installer.*import it in VCF Operations.*KB 416270/.test(w.t)));
   const ar = r.arrays[0]; assert.ok(Math.abs(ar.principalTiB - c.vms * 100 / 1024) < 1e-6); assert.ok(Math.abs(ar.needTiB - ar.principalTiB / 2) < 1e-9);
-  assert.ok(r.warnings.some(w => /External storage: the clusters on it need \d+ TiB usable \(after 2:1 data reduction\), more than its 5 TiB/.test(w.t)));
+  assert.equal(ar.effectiveTiB, 10, "5 TiB usable at 2:1"); assert.ok(Math.abs(ar.leftTiB - (10 - ar.usedTiB)) < 1e-9);
+  assert.ok(r.warnings.some(w => /External storage: the clusters on it take [\d.,]+ TiB, more than its 10 TiB effective capacity \(5 TiB usable at 2:1 data reduction\)/.test(w.t)));
   assert.match(apply(d, [{ op: "remove", id }]).errors[0], /used by a cluster/);
   assert.match(apply(d, [{ op: "update", id, values: { protocol: "smb" } }]).errors[0], /Unknown storage protocol/);
-  // a supplemental datastore takes its share of each VM's storage off vSAN
-  const s0 = run(a.design).clusters[1], s = run(ok(a.design, [{ op: "update", id: wld(d0), values: { supp: {} } }, { op: "update", id: wld(d0), values: { supp: { pct: 30 } } }]).design).clusters[1];
-  assert.deepStrictEqual([s.supp!.array, s.supp!.pct], [id, 30]);
-  assert.ok(Math.abs(s.supp!.tib - s.vms * 100 * 0.3 / 1024) < 1e-9); assert.ok(s.by.stor > s0.by.stor);
-  assert.match(apply(d0, [{ op: "update", id: wld(d0), values: { supp: {} } }]).errors[0], /Add an external storage system first/);
+  // external datastores: sized in TiB, they hold VM storage vSAN would otherwise hold, and come off the system's effective capacity
+  const big = ok(a.design, [{ op: "update", id, values: { usableTiB: 100, reduction: 3 } }]).design;
+  const s0 = run(big).clusters[1], e1 = ok(big, [{ op: "update", id: wld(d0), values: { ext: { add: true } } }, { op: "update", id: wld(d0), values: { ext: { 0: { tib: 40 } } } }, { op: "update", id: wld(d0), values: { ext: { add: id } } }]).design;
+  assert.deepStrictEqual(walk(e1)[1].cl.ext, [{ array: id, tib: 40 }, { array: id, tib: 10 }], "two datastores, the second at the default 10 TiB");
+  const r1 = run(e1), s1 = r1.clusters[1];
+  assert.ok(s1.by.stor > s0.by.stor, "more room for VMs on a storage-bound vSAN cluster");
+  assert.deepStrictEqual([r1.arrays[0].effectiveTiB, r1.arrays[0].dsTiB, r1.arrays[0].leftTiB], [300, 50, 250]);
+  assert.deepStrictEqual(walk(ok(e1, [{ op: "update", id: wld(d0), values: { ext: { remove: 0 } } }]).design)[1].cl.ext, [{ array: id, tib: 10 }]);
+  assert.match(apply(e1, [{ op: "update", id: wld(d0), values: { ext: { 0: { tib: -1 } } } }]).errors[0], /0 to 100,000 TiB/);
+  assert.match(apply(e1, [{ op: "update", id: wld(d0), values: { ext: { 0: { array: "nope" } } } }]).errors[0], /isn't in the design/);
+  // a design saved with the older form (a share of VM storage) opens with the TiB that share came to, rounded up
+  const oldD = JSON.parse(JSON.stringify(big)); oldD.fleets[0].instances[0].domains[1].clusters[0].supp = { array: id, pct: 30 };
+  const share = run(oldD).clusters[1].ext![0]; assert.equal(share.array, id); assert.ok(Number.isInteger(share.tib) && share.tib > 0);
+  const conv = convertOld(oldD); assert.deepStrictEqual(walk(conv)[1].cl.ext, [share]); assert.equal(walk(conv)[1].cl.supp, undefined);
+  assert.equal(run(conv).clusters[1].vms, run(oldD).clusters[1].vms, "sized the same way once converted");
+  assert.match(apply(d0, [{ op: "update", id: wld(d0), values: { ext: { add: true } } }]).errors[0], /Add an external storage system first/);
 });
 
 test("VCF 9 designer licensing: the panel shows VCF cores, vSAN included and to add, by fleet and host type", () => {
@@ -967,9 +980,9 @@ test("Network drawing: external storage at each site its clusters use it, Ethern
   d = ok(d, [{ op: "add", kind: "array", name: "PowerStore", protocol: "nfs3" }, { op: "add", kind: "array", name: "PureFA", protocol: "fc" }]).design;
   const [a1, a2] = d.arrays.map(a => a.id);
   d = ok(d, [{ op: "update", id: a1, values: { usableTiB: 200 } }, { op: "add", kind: "cluster", to: w[1].dom.id, hosts: 4, hostType: "MX" }]).design;
-  const c2 = walk(d)[2].cl.id; d = ok(d, [{ op: "update", id: c2, values: { storage: a2 } }, { op: "update", id: w[1].cl.id, values: { supp: { array: a1, pct: 50 } } }]).design;
+  const c2 = walk(d)[2].cl.id; d = ok(d, [{ op: "update", id: c2, values: { storage: a2 } }, { op: "update", id: w[1].cl.id, values: { ext: { add: a1 } } }]).design;
   const L = layout(d, run(d)), S = L.sites[0];
-  assert.deepStrictEqual(S.arrays.map(a => [a.name, a.short, a.fc, a.users.map(u => `${u.role} ${u.cluster}`)]), [["PowerStore", "NFS", false, ["supplemental fl1-i1-wld01-cl01"]], ["PureFA", "FC", true, ["principal fl1-i1-wld01-cl02"]]]);
+  assert.deepStrictEqual(S.arrays.map(a => [a.name, a.short, a.fc, a.users.map(u => `${u.role} ${u.cluster}`)]), [["PowerStore", "NFS", false, ["datastore fl1-i1-wld01-cl01"]], ["PureFA", "FC", true, ["principal fl1-i1-wld01-cl02"]]]);
   assert.ok(S.racks[0].segs.some(g => g.cluster === "fl1-i1-wld01-cl02" && g.stor === "FC" && !g.fd), "an FC cluster spreads over the racks without vSAN fault domains");
   const pic = netSvg(L, PRINT); assert.match(pic, />FC SAN A · FC SAN B</); assert.match(pic, />PowerStore</); assert.match(pic, />NFS v3 · 200 TiB usable</); assert.match(pic, />External storage</);
   assert.doesNotMatch(netSvg(layout(newDesign(), run(newDesign())), PRINT), /External storage/, "none without storage systems");

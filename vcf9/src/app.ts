@@ -1,7 +1,8 @@
 // What every VCF Design Studio page shares, whatever its layout (the classic page, main.ts; the Pro desktop app, pro/main.ts): the
 // sizing policy library, the design saved in this browser, turning a control into an operation, and the outputs (diagram downloads,
 // workbook, design document, PDF, installer spec, the filled Planning and Preparation Workbook). Nothing here draws a page.
-import { newDesign, POLICY_DEFAULTS, POLICY_KEYS } from "./design.ts";
+import { newDesign, POLICY_DEFAULTS, POLICY_KEYS, walk } from "./design.ts";
+import { design as evaluate } from "./engine.ts";
 import type { Design, PolicyAssign } from "./design.ts";
 import { load } from "./ops.ts";
 import type { Op, Applied } from "./ops.ts";
@@ -30,10 +31,18 @@ export const lib: PolicyLib = {
   },
 };
 
+/** A design saved with an external datastore as a share of VM storage (the older form) gets the TiB that share comes to today,
+ *  rounded up, as the engine works it out; from then on it's sized in TiB like any other. */
+export function convertOld(d: Design): Design {
+  if (!walk(d).some(w => w.cl.supp && !w.cl.ext)) return d;
+  const r = evaluate(d), x: Design = JSON.parse(JSON.stringify(d));
+  for (const w of walk(x)) if (w.cl.supp && !w.cl.ext) { const o = r.clusters.find(c => c.id === w.cl.id); if (o?.ext) w.cl.ext = o.ext.map(e => ({ ...e })); delete w.cl.supp; }
+  return x;
+}
 export function store(d: Design) { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* storage blocked: the design lives in this page */ } }
 /** The design saved in this browser, or a new one. */
 export function start(): Design {
-  try { const t = localStorage.getItem(KEY); if (t) { const x = load(JSON.parse(t), newDesign); if (!x.note) return x.design; } } catch { /* ignore */ }
+  try { const t = localStorage.getItem(KEY); if (t) { const x = load(JSON.parse(t), newDesign); if (!x.note) return convertOld(x.design); } } catch { /* ignore */ }
   return newDesign();
 }
 
@@ -53,7 +62,6 @@ export function opFor(el: Field): Op | null {
   if (el.dataset.t === "ip") return { op: "update", id: "plan", values: { ip: { key: el.dataset.ip, ip: el.value } } };
   if (el.dataset.t === "net") return { op: "update", id: "plan", values: { net: { key: el.dataset.net, [el.dataset.f!]: el.value } } };
   if (el.dataset.t === "bgp") return { op: "update", id: "plan", values: { bgp: { cluster: el.dataset.cl, [el.dataset.f!]: el.value } } };
-  if (el.dataset.t === "bool" && key === "supp") return { op: "update", id, values: { supp: v ? {} : null } };
   if (el.dataset.t === "policy" && id === "policy") return v ? { op: "update", id, values: { policy: v } } : null;
   // "set.cpuRatio" -> { set: { cpuRatio: v } }
   const values: Record<string, unknown> = {}; let o = values; const parts = key.split(".");
@@ -132,7 +140,7 @@ export async function fillWorkbook(file: File, { d, r, say, log }: OutCtx) {
 /** Read a design file the user picked; the design, or a message saying why it can't be opened. */
 export async function openFile(f: File): Promise<{ design?: Design; note?: string }> {
   let x; try { x = JSON.parse(await f.text()); } catch { return { note: "That file isn't a design file (it isn't JSON)." }; }
-  const l = load(x, newDesign); return l.note ? { note: l.note } : { design: l.design };
+  const l = load(x, newDesign); return l.note ? { note: l.note } : { design: convertOld(l.design) };
 }
 
 /** The i buttons' tooltips, for the whole page. */
