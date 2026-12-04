@@ -154,3 +154,29 @@ test("Storage cabling: FC storage adds an FC switch pair to its site's racks; IP
   A([{ op: "update", id: d.sites[0].id, values: { kit: { add: "fcsw" } } }]);
   assert.equal(kitAt(d, d.sites[0]).filter(k => k.kind === "fcsw").length, 1);
 });
+
+test("Pro physical diagram: the spines drop onto the bus, the bus reaches every rack, and rows below hang off a trunk", () => {
+  const ph = DIAGRAMS.find(x => x.id === "physical")!;
+  type L = { x1: number; y1: number; x2: number; y2: number };
+  const lines = (g: string): L[] => [...g.matchAll(/<line x1="([\d.-]+)" y1="([\d.-]+)" x2="([\d.-]+)" y2="([\d.-]+)"/g)].map(m => ({ x1: +m[1], y1: +m[2], x2: +m[3], y2: +m[4] }));
+  const seen = new Set<number>();
+  for (const [base, hpr, fd] of [[newDesign(), 16, 0], [newDesign(), 2, 0], [newDesign(), 1, "auto"], [big(), 4, "auto"], [big(), 1, "auto"]] as [Design, number, number | string][]) {
+    const a = apply(base, base.sites.map(x => ({ op: "update", id: x.id, values: { hostsPerRack: hpr, fdRacks: fd } }) as Op)); assert.deepEqual(a.errors, []);
+    const d = a.design, racks = (draw(ph, d, 0).match(/>Rack \d+</g) || []).length; seen.add(racks);
+    const s = draw(ph, d, 0), fab = [...s.matchAll(/<g data-net="fabric">(.*?)<\/g>/g)].map(m => lines(m[1]));
+    if (racks === 1 && !/>Spine 1</.test(s)) { assert.equal(fab.length, 0, "a single rack with no spines: no wires to nowhere"); continue; }
+    assert.ok(fab.length >= 1, `${racks} racks: a fabric`);
+    const buses = fab.map(g => g[0]), onBus = (x: number, y: number) => buses.some(b => Math.abs(b.y1 - y) < 0.01 && x >= Math.min(b.x1, b.x2) - 0.01 && x <= Math.max(b.x1, b.x2) + 0.01);
+    for (const g of fab) for (const v of g.slice(1)) {
+      assert.equal(v.x1, v.x2, "drops and trunks are vertical");
+      assert.ok(onBus(v.x2, Math.max(v.y1, v.y2)), `${racks} racks: a drop ends on a bus`);
+    }
+    // the spine drops sit under the spine boxes
+    const spines = [...s.matchAll(/<text x="([\d.-]+)"[^>]*>Spine \d</g)].map(m => +m[1]);
+    for (const x of spines) assert.ok(fab[0].slice(1).some(v => Math.abs(v.x1 - x) < 0.01), `${racks} racks: spine at ${x} is wired`);
+    // every rack's drop starts on its row's bus
+    const tops = [...s.matchAll(/<line x1="([\d.-]+)" y1="([\d.-]+)" x2="\1" y2="[\d.-]+" stroke="[^"]+" stroke-width="1.2"\/>/g)].map(m => ({ x: +m[1], y: +m[2] }));
+    for (const t of tops.filter(t => buses.some(b => Math.abs(b.y1 - t.y) < 0.01))) assert.ok(onBus(t.x, t.y), `${racks} racks: rack drop on the bus`);
+  }
+  assert.ok(seen.has(1) && [...seen].some(n => n > 8), `one rack and more than one row: ${[...seen]}`);
+});

@@ -76,12 +76,22 @@ function draw({ d, r }      , c         )         {
     if (S.topology !== "single") {
       const names = S.topology === "threetier" ? ["Core 1", "Core 2"] : ["Spine 1", "Spine 2"];
       names.forEach((n, i) => out.push(R(cx - 170 + i * 220, y, 120, 24, { stroke: C.net, fill: C.net, fo: 0.08 }), T(cx - 110 + i * 220, y + 16, n, { anchor: "middle", size: 10, w: 600, fill: C.net })));
-      y += 24; out.push(ln(cx - 110, y, cx - 110, y + 14), ln(cx + 110, y, cx + 110, y + 14)); y += 14;
+      y += 24;
     }
+    // the fabric: each spine drops straight onto the first row's bus, the bus spans the spines and every rack in the row, and
+    // a trunk down the right-hand side carries it to the rows below
+    // (a single rack with no spines has nothing to wire: its ToR pair is the whole fabric)
+    const spX = S.topology !== "single" ? [cx - 110, cx + 110] : [], spY = y, trunkX = X0 + rowW + 12, wired = spX.length > 0 || S.racks.length > 1;
+    if (spX.length) y += 14;
+    let prevBus = 0;
     for (const row of rows) {
-      const busY = y + 6, xs = row.map((_, i) => X0 + i * (RW + GAP));
-      out.push(ln(xs[0] + RW / 2, busY, xs[xs.length - 1] + RW / 2, busY, C.net, 1.6));
-      if (S.topology !== "single") out.push(ln(cx, busY - 14 - (rows.indexOf(row) ? 0 : 0), cx, busY, C.net, 1.6));
+      const busY = y + 6, xs = row.map((_, i) => X0 + i * (RW + GAP)), more = rows.length > 1;
+      const bx1 = Math.min(xs[0] + RW / 2, ...(prevBus ? [] : spX)), bx2 = more ? trunkX : Math.max(xs[xs.length - 1] + RW / 2, ...spX);
+      const wires = [ln(bx1, busY, bx2, busY, C.net, 1.6)];
+      if (!prevBus) for (const sx of spX) wires.push(ln(sx, spY, sx, busY, C.net, 1.6));
+      else wires.push(ln(trunkX, prevBus, trunkX, busY, C.net, 1.6));
+      if (wired) out.push(`<g data-net="fabric">${wires.join("")}</g>`);
+      prevBus = busY;
       // Fibre Channel: SAN A and SAN B run along under the network bus, with a drop to each rack's FC switch pair
       const sanA = hasFc ? busY + 12 : 0, top = y + 20 + (hasFc ? 18 : 0), bodyH = S.rack.u * UH;
       if (hasFc) { sanY.push(sanA, sanA + 6); for (const [j, sy] of [sanA, sanA + 6].entries()) out.push(ln(PAD + 6 + j * 6, sy, xs[xs.length - 1] + 30 + j * 8, sy, C.stor, 1.3, j ? "2 2" : "6 3"), T(xs[xs.length - 1] + 36 + j * 8, sy + 3, j ? "SAN B" : "SAN A", { size: 7, w: 600, fill: C.stor })); }
@@ -92,7 +102,7 @@ function draw({ d, r }      , c         )         {
         i = j + 1; }
       row.forEach((k, i) => {
         const x = xs[i], by = top + HEAD, fc = fleets && k.fi >= 0 ? fleetColor(k.fi) : "";
-        out.push(ln(x + RW / 2, busY, x + RW / 2, top, C.net));
+        if (wired) out.push(ln(x + RW / 2, busY, x + RW / 2, top, C.net));
         if (hasFc) out.push(ln(x + 22, sanA, x + 22, top, C.stor, 1.1, "6 3"), ln(x + 30, sanA + 6, x + 30, top, C.stor, 1.1, "2 2"));
         const here = { x, ix: x + 12, tor: []            , fc: []             }; rackAt.set(k.name, here);
         // the rack: frame, header, units
