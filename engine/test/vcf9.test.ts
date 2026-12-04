@@ -277,6 +277,27 @@ test("VCF 9 designer storage: hosts without local drives use external storage on
   assert.deepStrictEqual(apply(d0, [{ op: "update", id, values: { hosts: 5 } }]).notes, []);
 });
 
+test("VCF 9 designer host networks: a set per rack, the same in every rack, or one cluster shared across its racks", () => {
+  // the default design spreads its clusters over four fault-domain racks with Layer 3 at the leaf: a set of host networks per rack
+  let d = newDesign(); const id = d.sites[0].id, wl = wld(d);
+  const esx = (x: Design, cl?: string) => { const r = run(x), P = planOf2(x, r, layout(x, r)); return P.nets.filter(n => n.kind === "esx" && (!cl || n.parts?.some(p => p.cluster === cl))); };
+  assert.ok(esx(d, wl).length > 1, "a set per rack");
+  // the site's Host networks: the same VLANs and subnets in every rack
+  const same = ok(d, [{ op: "update", id, values: { hostNets: "site" } }]).design;
+  assert.equal(same.sites[0].topology, "l2"); assert.equal(esx(same, wl).length, 1, "one set for the site"); assert.equal(esx(same, wl)[0].rack, "");
+  assert.equal(ok(same, [{ op: "update", id, values: { hostNets: "rack" } }]).design.sites[0].topology, "l3");
+  assert.match(apply(d, [{ op: "update", id, values: { hostNets: "x" } }]).errors[0], /rack or site/);
+  // one cluster kept on one set across its racks, the site staying Layer 3 at the leaf; its VLANs then have to reach each rack
+  const sh = ok(d, [{ op: "update", id: wl, values: { netShare: true } }]).design, r = run(sh), P = planOf2(sh, r, layout(sh, r));
+  assert.equal(esx(sh, wl).length, 1, "one set across its racks"); assert.ok(esx(sh, wl)[0].rack.includes("+"), "over several racks");
+  assert.ok(P.warnings.some(w => /span.*with Layer 3 at the leaf.*VLANs must reach each of those racks/.test(w.t)));
+  assert.equal(walk(ok(sh, [{ op: "update", id: wl, values: { netShare: false } }]).design)[1].cl.netShare, undefined);
+  // the cards: Host networks at a site with several racks, the cluster's own tick box
+  const v = (x: Design) => ({ d: x, r: run(x), lib: { list: () => [], assign: () => null } });
+  assert.match(CARDS.find(c => c.id === "sites")!.render(v(d)), /Host networks.*A set per rack \(Layer 3 at the leaf\)/s);
+  assert.match(CARDS.find(c => c.id === "fleet")!.render(v(d)), /Same networks across its racks/);
+});
+
 test("VCF 9 designer storage: external storage systems as principal storage and external datastores", () => {
   const d0 = newDesign();
   // hosts without drives and no storage system: the checks ask for one

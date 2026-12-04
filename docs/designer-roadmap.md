@@ -666,6 +666,11 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
 - **FC switches** only in racks holding a cluster on Fibre Channel storage (intended change: other racks get 2U and 310 W back),
   asked first when a cluster turns to FC; declining is a Required check. FC storage cables straight to FC switch A and B.
 
+- **Host networks** (4 Dec, later): each site says plainly whether host networks are a set per rack (Layer 3 at the leaf) or the
+  same VLANs and subnets in every rack (Layer 2 or BGP-EVPN); a cluster at a Layer 3 site can keep one set across its racks, fault
+  domains included ("Same networks across its racks"), with the check that its VLANs must reach each rack. Object names say what
+  each object is for; component short names and environments are named in full with hover notes.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

@@ -99,7 +99,9 @@ function draw({ d, r }      , c         )         {
       prevBus = busY;
       // Fibre Channel: SAN A and SAN B run along under the network bus, with a drop to each rack's FC switch pair
       const top = y + 20, bodyH = S.rack.u * UH;
-      const nets = row.map(k => netsAt(S, k)), netH = Math.max(0, ...nets.map(n => n.length ? 16 + n.length * LH : 0));
+      // the same VLANs and subnets in every rack: listed once, under the site's first rack
+      const shareAll = S.topology !== "l3" && S.racks.length > 1;
+      const nets = row.map(k => shareAll && k !== S.racks[0] ? [] : netsAt(S, k)), netH = Math.max(0, ...nets.map(n => n.length ? 16 + n.length * LH : 0));
       // fault-domain racks: a dashed box round each run of them
       for (let i = 0; i < row.length;) { const k = row[i]; let j = i; while (k.fdSet !== undefined && j + 1 < row.length && row[j + 1].fdSet === k.fdSet) j++;
         if (k.fdSet !== undefined) out.push(R(xs[i] - 8, top - 6, xs[j] - xs[i] + RW + 16, HEAD + bodyH + 30, { fill: "none", stroke: C.mgmt, dash: "5 3", rx: 8 }), T(xs[i] - 2, top + HEAD + bodyH + 20, `vSAN fault domains ${row[i].fd}–${row[j].fd}`, { size: 9, w: 600, fill: C.mgmt }));
@@ -173,7 +175,7 @@ function draw({ d, r }      , c         )         {
         // the rack's networks, under it
         const ns = nets[i]; if (ns.length) {
           const ny = top + HEAD + bodyH + 34;
-          out.push(T(x, ny, `Networks in ${k.name}`, { size: 8, w: 600, fill: C.muted }));
+          out.push(T(x, ny, shareAll ? "Networks in every rack (the same VLANs and subnets)" : `Networks in ${k.name}`, { size: 8, w: 600, fill: C.muted }));
           if (netOn && deep) ns.forEach((n, j) => out.push(T(x + 4, ny + 10 + j * LH, NET_LABEL[n.kind], { size: 6.5 }), T(x + RW, ny + 10 + j * LH, `${n.vlan ? `VLAN ${n.vlan} · ` : ""}${n.cidr || "to plan"}`, { size: 6, fill: C.muted, anchor: "end" })));
           else ns.forEach((_, j) => out.push(`<rect x="${x + 4}" y="${ny + 5 + j * LH}" width="${Math.round(RW * (0.5 + ((j * 37) % 40) / 100))}" height="3.5" rx="1.7" fill="${C.line}" fill-opacity=".6"/>`));
         }

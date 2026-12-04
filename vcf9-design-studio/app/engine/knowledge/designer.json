@@ -159,7 +159,7 @@
             "tradeoff": "Scales rack by rack and keeps each broadcast domain in one rack; a cluster that spans racks needs its own VLANs and routable subnets in each rack."
           },
           "l2": {
-            "label": "Leaf/spine, VLANs across racks",
+            "label": "Leaf/spine, VLANs across racks (Layer 2 or BGP-EVPN)",
             "short": "The same VLANs in every rack (Layer 2 to the spine, or BGP-EVPN)",
             "tradeoff": "Clusters spread over racks keep one set of networks; the broadcast domain (or the EVPN fabric) spans racks."
           },

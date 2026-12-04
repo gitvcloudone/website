@@ -247,6 +247,7 @@ function one(d        , o    , added          )                {
     if ("edge" in v) { if (v.edge) w.cl.edge = true; else delete w.cl.edge; }
     // FC switches in the racks of a cluster on Fibre Channel storage: yes (the default, unset) or no (declined; the checks flag it)
     if ("fcSw" in v) { if (v.fcSw === false) w.cl.fcSw = false; else delete w.cl.fcSw; }
+    if ("netShare" in v) { if (v.netShare) w.cl.netShare = true; else delete w.cl.netShare; }
     for (const k of ["rack", "rack2"]         ) if (k in v) {
       const x = v[k];
       if (x === "" || x === null || x === undefined || x === "auto") delete w.cl[k];
@@ -352,6 +353,8 @@ export function load(raw         , fresh              )                         
 function siteRacks(d        , site       , v                         )                {
   const clear = (x         ) => x === "" || x === null || x === undefined || x === "auto";
   if ("topology" in v) { if (clear(v.topology)) delete site.topology; else if (!["single", "l3", "l2", "threetier"].includes(String(v.topology))) return "topology: auto, single, l3, l2 or threetier."; else site.topology = v.topology        ; }
+  // host networks: one set per rack (Layer 3 at the leaf) or the same VLANs and subnets in every rack (VLANs across racks)
+  if ("hostNets" in v) { if (v.hostNets === "rack") site.topology = "l3"; else if (v.hostNets === "site") site.topology = "l2"; else return "hostNets: rack or site."; }
   if ("hostsPerRack" in v) { if (clear(v.hostsPerRack)) delete site.hostsPerRack; else { const x = int(v.hostsPerRack, 1, 64); if (x === null || Number(v.hostsPerRack) < 1 || Number(v.hostsPerRack) > 64) return "Hosts per rack: Auto, or 1 to 64."; site.hostsPerRack = x; } }
   if ("rackU" in v) { if (clear(v.rackU)) delete site.rackU; else { const x = int(v.rackU, 4, 60); if (x === null || Number(v.rackU) < 4 || Number(v.rackU) > 60) return "Rack size: 4U to 60U."; site.rackU = x; } }
   // units kept, as older designs and copied settings say it: the default kit's components that fit, then spare units
