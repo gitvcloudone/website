@@ -45,6 +45,8 @@ export interface ClusterD {
   site?: string; site2?: string;
   /** a stretched vSAN cluster's witness site (Auto when unset: a witness site, else a third site with hosts; witness.ts) */
   witness?: string;
+  /** a cluster on Fibre Channel storage: whether the racks it's in carry an FC switch pair (unset: yes; false: declined, flagged) */
+  fcSw?: boolean;
 }
 export interface DomainD { id: string; kind: "mgmt" | "wld"; name?: string; policy?: PolicyAssign | null; clusters: ClusterD[]; site?: string; /** environment for DNS names ({env}), e.g. prod */ env?: string;
   /** NSX workload connectivity (the NSX card): model, transit gateway mode, VPC external and private transit gateway blocks */
@@ -157,19 +159,17 @@ export const extOf = (cl: ClusterD): ExtDs[] => cl.ext || [];
 export const extArrays = (cl: ClusterD): string[] => [...new Set([...extOf(cl).map(x => x.array), ...(cl.supp && !cl.ext ? [cl.supp.array] : [])])];
 /** a storage system's effective capacity: usable TiB times its data reduction (0: not entered) */
 export const effectiveTiB = (a: ArrayD) => a.usableTiB > 0 ? a.usableTiB * Math.max(1, a.reduction) : 0;
-/** Sites where a cluster uses Fibre Channel storage (principal or an external datastore; a stretched cluster's two sites). */
-const fcMemo = new WeakMap<Design, Set<string>>();
-export function fcSites(d: Design): Set<string> {
-  const m = fcMemo.get(d); if (m) return m;
-  const out = new Set<string>(), fc = (id: string) => { const a = d.arrays.find(x => x.id === id); return !!a && !STORAGE_PROTOCOLS[a.protocol].ip; };
-  for (const w of walk(d)) if ([storageOf(d, w.cl), ...extArrays(w.cl)].some(fc)) { const s1 = siteAt(d, w.fleet, w.inst, w.dom, w.cl); out.add(s1); if (w.cl.stretched) out.add(site2At(d, s1, w.cl)); }
-  fcMemo.set(d, out); return out;
+/** Whether a cluster uses Fibre Channel storage (an FC storage system as principal storage or for an external datastore). */
+export function usesFc(d: Design, cl: ClusterD): boolean {
+  const fc = (id: string) => { const a = d.arrays.find(x => x.id === id); return !!a && !STORAGE_PROTOCOLS[a.protocol].ip; };
+  return [storageOf(d, cl), ...extArrays(cl)].some(fc);
 }
-/** What each rack at a site holds besides servers: its kit, with an FC switch pair added on top when a cluster there uses Fibre
- *  Channel storage and the kit has none (auto: added, not typed). Without the design, the kit as set. */
-export function kitAt(d: Design | undefined, s: SiteD | undefined): KitItem[] {
-  const base = s?.reservedU !== undefined && !s.kit ? kitForUnits(s.reservedU) : kitOf(s);
-  return d && s && fcSites(d).has(s.id) && !base.some(k => k.kind === "fcsw") ? [{ kind: "fcsw", count: 2, auto: true }, ...base] : base;
+/** The FC switch pair a rack gets when a cluster in it uses Fibre Channel storage (and the site's kit has no FC switches of its own). */
+export const FC_PAIR: KitItem = { kind: "fcsw", count: 2, auto: true };
+/** What each rack at a site holds besides servers: its kit (the default when unset; an older design's units kept, as a kit). The FC
+ *  switch pair is added per rack, to the racks holding a cluster on Fibre Channel storage (network.ts). */
+export function kitAt(_d: Design | undefined, s: SiteD | undefined): KitItem[] {
+  return s?.reservedU !== undefined && !s.kit ? kitForUnits(s.reservedU) : kitOf(s);
 }
 export function rackOf(s: SiteD | undefined, d?: Design) {
   const u = s?.rackU ?? RACK.u, K = kitTotals(kitAt(d, s)), kept = Math.min(u - 1, K.u), budgetW = (s?.powerKw || 0) * 1000;

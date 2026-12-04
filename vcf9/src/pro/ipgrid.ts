@@ -12,7 +12,7 @@ import { newPlan } from "../design.ts";
 
 export type GridTab = "nets" | "addrs" | "objs" | "bgp";
 /** what the grid shows: which table, and its filters (per viewer, not part of the design) */
-export const grid = { tab: "nets" as GridTab, site: "", kind: "", q: "" };
+export const grid = { tab: "nets" as GridTab, site: "", kind: "", q: "", only: null as null | { keys: string[]; label: string } };
 /** the columns that take typing, in order, per table: what a pasted block fills across */
 export const EDIT_COLS: Record<"nets" | "addrs", string[]> = { nets: ["vlan", "cidr", "gw", "mtu"], addrs: ["ip"] };
 
@@ -20,6 +20,9 @@ const match = (q: string, ...xs: string[]) => !q || xs.some(x => x.toLowerCase()
 /** the rows each table shows now, filters applied, in order (paste walks these) */
 export function gridRows(P: PlanOut) {
   const q = grid.q.trim().toLowerCase(), netOf = new Map(P.nets.map(n => [n.key, n]));
+  // opened from a diagram: just the rows of what was clicked (its keys), until "Show all"
+  const only = grid.only ? new Set(grid.only.keys) : null;
+  if (only) return { nets: P.nets.filter(n => only.has(n.key)).length ? P.nets.filter(n => only.has(n.key)) : P.nets, addrs: P.addrs.filter(a => !!a.key && only.has(a.key)).length ? P.addrs.filter(a => !!a.key && only.has(a.key)) : P.addrs, netOf };
   const nets = P.nets.filter(n => (!grid.site || n.site === grid.site) && (!grid.kind || n.kind === grid.kind) && match(q, n.name, n.scope, n.rack, n.cidr, String(n.vlan ?? "")));
   const addrs = P.addrs.filter(a => { const n = netOf.get(a.net); return (!grid.site || n?.site === grid.site) && (!grid.kind || n?.kind === grid.kind) && match(q, a.component, a.fqdn, a.ip, n?.name || ""); });
   return { nets, addrs, netOf };
@@ -50,7 +53,8 @@ export const ipGrid: Panel = {
     const filters = grid.tab === "nets" || grid.tab === "addrs" ? `<span class="gf"><select data-grid="site" aria-label="Site"><option value="">All sites</option>${d.sites.filter(s => !s.witness).map(s => `<option value="${esc(s.id)}"${grid.site === s.id ? " selected" : ""}>${esc(s.name)}</option>`).join("")}</select>
       <select data-grid="kind" aria-label="Network type"><option value="">All networks</option>${kinds.map(k => `<option value="${k}"${grid.kind === k ? " selected" : ""}>${esc(NET_LABEL[k])}</option>`).join("")}</select>
       <input type="search" data-grid="q" value="${esc(grid.q)}" placeholder="Find: name, rack, subnet, IP" aria-label="Find"></span>` : "";
-    const fk = `${grid.site}|${grid.kind}|${grid.q}`;
+    const onlyBar = grid.only ? `<span class="gonly">Showing ${esc(grid.only.label)} <button type="button" class="link" data-grid-clear>Show all</button></span>` : "";
+    const fk = `${grid.site}|${grid.kind}|${grid.q}|${grid.only ? grid.only.keys.join(",") : ""}`;
     const body = P.skipped ? `<p class="hint">The plan is skipped: the outputs list every network, address and name with the values blank. Untick "Skip for now" in the settings to fill it in.</p>`
       : grid.tab === "nets" ? `<div class="tablewrap pgrid" data-grid-table="nets"><table><thead><tr><th>Site</th><th>Network</th><th class="n">Addresses</th><th>VLAN</th><th>Subnet</th><th>Gateway</th><th>MTU</th></tr></thead>${vbody(`pg:nets:${fk}`, nets.map(netRow), 7, 38)}</table></div>`
       : grid.tab === "addrs" ? `<div class="tablewrap pgrid" data-grid-table="addrs"><table><thead><tr><th>Site</th><th>Network</th><th>Component</th><th>FQDN</th><th>IP address</th></tr></thead>${vbody(`pg:addrs:${fk}`, addrs.map(addrRow), 5, 36)}</table></div>`
@@ -60,7 +64,7 @@ export const ipGrid: Panel = {
     return `<section class="card ipgrid" id="p-ipgrid"><header><h3>IP and DNS plan</h3><span class="hint">${P.skipped ? "skipped" : `${nf(P.nets.filter(n => n.cidr).length)} of ${nf(P.nets.length)} networks with a subnet · ${nf(P.addrs.filter(a => a.fqdn).length)} DNS names${bad ? ` · <b class="badc">${nf(bad)} value${bad === 1 ? "" : "s"} to fix</b>` : ""}`}</span></header>
       ${fold("pro:ipset", `<b>Settings</b> <span class="hint">· networks planned for you or entered by you, DNS and NTP, subnet sizes, naming${PL.mode === "manual" ? " · you enter the subnets" : ""}</span>`, () => ipplanSettings(v).replace(/^<section class="card" id="card-ipplan" data-card="ipplan"><header><h2>IP and DNS plan<\/h2>/, `<div class="ipset"><header>`).replace(/<\/section>$/, "</div>"), { def: true })}
       ${probs.length ? fold("pro:ipprobs", `<span class="${crit ? "crit" : "warn"}t">${nf(probs.length)} thing${probs.length === 1 ? "" : "s"} to check in the plan</span>`, () => `<ul class="warns">${probs.map(w => `<li class="${w.lvl}">${esc(w.t)}</li>`).join("")}</ul>`) : ""}
-      <div class="gtabs" role="tablist">${tabBtn("nets", "Networks", nets.length)}${tabBtn("addrs", "Addresses and DNS names", addrs.length)}${tabBtn("objs", "Object names", P.objects.length)}${tabBtn("bgp", "BGP", P.bgp.length)}${filters}</div>
+      <div class="gtabs" role="tablist">${tabBtn("nets", "Networks", nets.length)}${tabBtn("addrs", "Addresses and DNS names", addrs.length)}${tabBtn("objs", "Object names", P.objects.length)}${tabBtn("bgp", "BGP", P.bgp.length)}${grid.only ? onlyBar : filters}</div>
       ${grid.tab === "nets" || grid.tab === "addrs" ? `<p class="hint" style="margin:6px 0">Click a cell and type; Enter moves down. Paste a block copied from Excel into any cell: it fills down and across from there.${grid.tab === "nets" ? " Grey values are planned; the gateway follows the subnet (its first address) until you type one." : " Grey addresses are handed out in order; type one to fix it, and the rest go round it."}</p>` : ""}
       ${body}</section>`;
   },

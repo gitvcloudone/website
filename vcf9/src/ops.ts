@@ -15,7 +15,7 @@ import { fixHw } from "../../engine/src/hardware.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import type { StorageProtocol } from "../../engine/src/knowledge.ts";
 import type { Design, PolicyAssign, HostTypeD, SiteD, ExtDs, ClusterD } from "./design.ts";
-import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites, rackOf, arraySite, siteAt, extArrays, kitAt } from "./design.ts";
+import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites, rackOf, arraySite, siteAt, extArrays, kitAt, diskless, clName } from "./design.ts";
 import { parseCidr, ipNum, ipText, cidrText } from "./ipv4.ts";
 import { idOf, IDENTITY, STARTER_ROLES, scopes } from "./identity.ts";
 import { COMPONENTS, DEFAULT_KIT, kitForUnits, kitTotals } from "./components/catalog.ts";
@@ -33,7 +33,8 @@ export type Op =
   | { op: "remove"; id: string }
   | { op: "update"; id: string; values: Record<string, unknown> };
 
-export interface Applied { design: Design; errors: string[]; added: string[] }
+/** notes: what an operation changed besides what it asked for (said on the status line) */
+export interface Applied { design: Design; errors: string[]; added: string[]; notes: string[] }
 
 /** hosts in one cluster: a whole number from 1 to 96 (the vSphere cluster maximum); the checks say when it's below a minimum */
 export const HOSTS_MAX = 96;
@@ -55,11 +56,26 @@ export function checkPolicy(p: unknown, base: Record<string, unknown>): PolicyAs
 }
 
 export function apply(design: Design, ops: Op[]): Applied {
-  const d: Design = JSON.parse(JSON.stringify(design)), errors: string[] = [], added: string[] = [];
+  const d: Design = JSON.parse(JSON.stringify(design)), errors: string[] = [], added: string[] = [], notes: string[] = [];
   for (const o of ops) {
-    const e = one(d, o, added); if (e) errors.push(e);
+    const e = one(d, o, added); if (e) { errors.push(e); continue; }
+    // a host type without local drives can't run vSAN: a change of host type (a cluster's, the default, or a host type's drives)
+    // takes the clusters it leaves on vSAN to the external storage default
+    if (o.op === "update" && o.values && ["hostType", "defaultHost", "nvme"].some(k => k in o.values!)) notes.push(...noVsanWithoutDrives(d));
   }
-  return { design: d, errors, added };
+  return { design: d, errors, added, notes };
+}
+
+/** Clusters on vSAN whose hosts have no local drives: their vSAN choice and vSAN-only settings go, so they use the external storage
+ *  default (the first system at their site); what changed, in words. */
+function noVsanWithoutDrives(d: Design): string[] {
+  const out: string[] = [];
+  for (const w of walk(d)) {
+    const s = w.cl.storage; if ((s !== "esa" && s !== "osa") || !diskless(hostTypeOf(d, w.cl))) continue;
+    delete w.cl.storage; delete w.cl.stretched; delete w.cl.local; delete w.cl.fd; delete w.cl.witness;
+    out.push(`${clName(w.fleet, w.fi, w.ii, w.dom, w.ci)}: its hosts have no local drives, so vSAN was cleared and it uses external storage${storageOf(d, w.cl) ? "" : " (add a storage system in Hardware)"}.`);
+  }
+  return out;
 }
 
 function one(d: Design, o: Op, added: string[]): string | null {
@@ -228,6 +244,8 @@ function one(d: Design, o: Op, added: string[]): string | null {
     if ("hostType" in v) { if (v.hostType && !d.hostTypes.some(x => x.id === v.hostType)) return `No host type ${v.hostType}.`; if (v.hostType) w.cl.hostType = String(v.hostType); else delete w.cl.hostType; }
     if ("tier" in v) { if (v.tier) w.cl.tier = true; else delete w.cl.tier; }
     if ("edge" in v) { if (v.edge) w.cl.edge = true; else delete w.cl.edge; }
+    // FC switches in the racks of a cluster on Fibre Channel storage: yes (the default, unset) or no (declined; the checks flag it)
+    if ("fcSw" in v) { if (v.fcSw === false) w.cl.fcSw = false; else delete w.cl.fcSw; }
     for (const k of ["rack", "rack2"] as const) if (k in v) {
       const x = v[k];
       if (x === "" || x === null || x === undefined || x === "auto") delete w.cl[k];
@@ -246,6 +264,7 @@ function one(d: Design, o: Op, added: string[]): string | null {
     if ("storage" in v) {
       const s = String(v.storage ?? "");
       if (s && s !== "esa" && s !== "osa" && !d.arrays.some(a => a.id === s)) return `No storage ${s}.`;
+      if ((s === "esa" || s === "osa") && diskless(hostTypeOf(d, w.cl))) return `${hostTypeOf(d, w.cl).name} has no local drives, so this cluster can't use vSAN. Pick an external storage system.`;
       if (s) w.cl.storage = s; else delete w.cl.storage;
       if (s && s !== "esa" && s !== "osa") { delete w.cl.stretched; delete w.cl.local; delete w.cl.fd; delete w.cl.witness; }
     }

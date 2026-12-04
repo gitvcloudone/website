@@ -9,7 +9,8 @@ import { CARDS, PANELS } from "./cards/index.ts";
 import type { View } from "./ui.ts";
 import { setFold, vwinOf, setVwin, VBUF } from "./ui.ts";
 import { drawSections, resetFields } from "./patch.ts";
-import { lib, store as save, start, opFor, output as make, fillWorkbook as fill, openFile, formClick, tooltips } from "./app.ts";
+import { lib, store as save, start, opFor, output as make, fillWorkbook as fill, openFile, formClick, tooltips, ask } from "./app.ts";
+import { fcQuestion } from "./fcswitch.ts";
 import type { OutCtx } from "./app.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -21,11 +22,14 @@ const view = (): View => ({ d, r, lib });
 function status(t: string, bad = false) { const s = $("status"); s.textContent = t; s.classList.toggle("bad", bad); }
 
 /** Run operations: on success the design changes, is saved, and everything redraws. */
-export function run(ops: Op[], o: { form?: boolean; keep?: boolean } = {}) {
+export function run(ops: Op[], o: { form?: boolean; keep?: boolean; asked?: boolean } = {}): ReturnType<typeof apply> {
   const a = apply(d, ops);
   if (a.errors.length) { status(a.errors.join(" "), true); if (o.form !== false) { renderForm(); resetFields($("form")); } return a; }
+  // a cluster turning to Fibre Channel storage in racks without FC switches: ask first, then keep the change either way
+  const q = o.asked ? null : fcQuestion(d, r, a.design);
+  if (q) { ask(q.text, "Yes, add them", "No").then(yes => run(yes ? ops : [...ops, ...q.ids.map(id => ({ op: "update", id, values: { fcSw: false } }) as Op)], { ...o, asked: true })); return a; }
   if (!o.keep) { history.push(d); if (history.length > 60) history.shift(); }
-  d = a.design; r = evaluate(d); store(); status("");
+  d = a.design; r = evaluate(d); store(); status(a.notes.join(" "));
   if (o.form !== false) renderForm(); renderResults(); ($("undo") as HTMLButtonElement).disabled = !history.length;
   return a;
 }

@@ -3,5 +3,8 @@
 import type { Diagram } from "./types.ts";
 import { physical } from "./physical.ts";
 import { logical } from "./logical.ts";
+import { netlogical } from "./netlogical.ts";
+import { storagemap } from "./storagemap.ts";
+import { access } from "./access.ts";
 
-export const DIAGRAMS: Diagram[] = [physical, logical];
+export const DIAGRAMS: Diagram[] = [physical, logical, netlogical, storagemap, access];

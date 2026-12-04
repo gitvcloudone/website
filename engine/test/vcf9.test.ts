@@ -254,12 +254,37 @@ test("VCF 9 designer stretched clusters: the witness at a third site (Auto or ch
   assert.equal(t.clusters[1].failover!.status, "tight"); assert.ok(t.warnings.some(w => w.lvl === "warn" && /with a site down, the 4 hosts at the other site carry the whole cluster with no host to spare/.test(w.t)));
 });
 
+test("VCF 9 designer storage: hosts without local drives use external storage only; a change to such hosts clears vSAN", () => {
+  const d0 = newDesign(), id = wld(d0), v = (d: Design) => ({ d, r: run(d), lib: { list: () => [], assign: () => null } });
+  const fleetCard = CARDS.find(c => c.id === "fleet")!, picker = (d: Design) => (fleetCard.render(v(d)).match(/<select[^>]*aria-label="fl1-i1-wld01-cl01 principal storage"[^>]*>(.*?)<\/select>/s) || ["", ""])[1];
+  // the picker: no vSAN for hosts without drives; with no storage system yet, a pointer to Hardware
+  const nd = ok(d0, [{ op: "update", id, values: { hostType: "MX" } }]).design;
+  assert.doesNotMatch(picker(nd), /value="esa"|value="osa"/); assert.match(picker(nd), /Add a storage system in Hardware first/);
+  const a = ok(nd, [{ op: "add", kind: "array", name: "PowerStore", protocol: "nfs3" }]), wa = a.design;
+  assert.match(picker(wa), new RegExp(`value="${a.added[0]}" selected`), "the first system at the site is the default");
+  assert.match(picker(d0), /value="esa"/, "hosts with drives still offer vSAN");
+  // picking vSAN on them is refused
+  assert.match(apply(wa, [{ op: "update", id, values: { storage: "esa" } }]).errors[0], /has no local drives, so this cluster can't use vSAN/);
+  // a stretched vSAN cluster moved to hosts without drives: vSAN and its settings go, and the status says so
+  const st = ok(d0, [{ op: "add", kind: "site", name: "B" }, { op: "update", id, values: { storage: "esa", hosts: 8, stretched: true } }]).design;
+  const m = apply(st, [{ op: "update", id, values: { hostType: "MX" } }]); assert.deepStrictEqual(m.errors, []);
+  const cl = walk(m.design)[1].cl; assert.equal(cl.storage, undefined); assert.equal(cl.stretched, undefined);
+  assert.match(m.notes.join(" "), /fl1-i1-wld01-cl01: its hosts have no local drives, so vSAN was cleared/);
+  // the same through the design's default host type
+  const dd = apply(ok(d0, [{ op: "update", id, values: { storage: "esa" } }]).design, [{ op: "update", id: "settings", values: { defaultHost: "MX" } }]);
+  assert.deepStrictEqual(dd.errors, []); assert.equal(walk(dd.design)[1].cl.storage, undefined); assert.ok(dd.notes.length >= 1);
+  // nothing else moves: a valid design's ops leave no notes
+  assert.deepStrictEqual(apply(d0, [{ op: "update", id, values: { hosts: 5 } }]).notes, []);
+});
+
 test("VCF 9 designer storage: external storage systems as principal storage and external datastores", () => {
   const d0 = newDesign();
   // hosts without drives and no storage system: the checks ask for one
   const nd = run(ok(d0, [{ op: "update", id: wld(d0), values: { hostType: "MX" } }]).design);
   assert.ok(nd.warnings.some(w => w.lvl === "crit" && /needs external principal storage\. Add a storage system/.test(w.t)));
-  assert.ok(run(ok(d0, [{ op: "update", id: wld(d0), values: { hostType: "MX", storage: "esa" } }]).design).warnings.some(w => w.lvl === "crit" && /vSAN ESA needs local drives/.test(w.t)));
+  // a design saved with vSAN on hosts without drives (the picker no longer allows it) opens as it is, flagged
+  const sv = ok(d0, [{ op: "update", id: wld(d0), values: { hostType: "MX" } }]).design; walk(sv)[1].cl.storage = "esa";
+  assert.ok(run(sv).warnings.some(w => w.lvl === "crit" && /vSAN ESA needs local drives/.test(w.t)));
   const a = ok(d0, [{ op: "add", kind: "array", name: "", protocol: "iscsi" }]), id = a.added[0];
   const d = ok(a.design, [{ op: "update", id: wld(d0), values: { hostType: "MX" } }, { op: "update", id, values: { usableTiB: 5, reduction: 2 } }]).design;
   const r = run(d), c = r.clusters[1];

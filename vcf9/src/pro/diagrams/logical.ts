@@ -87,7 +87,7 @@ function draw({ d, r }: View, c: DrawCtx): string {
     const out: Chip[] = [], mgCl = dm.kind === "mgmt" && dm.clusters[0] === cl, pf = profOf(fi, inst);
     if (mgCl) {
       out.push({ name: "Management vCenter", fam: "infra", size: `${pf.vc} · ${spec(VCENTER[pf.vc])}`, addr: A(dm.id, "vcenter") });
-      out.push({ name: "Management NSX Manager", fam: "infra", n: pf.nsx[0], size: `${pf.nsx[0]} × ${pf.nsx[1]} · ${spec(NSXMGR[pf.nsx[1]])}`, addr: A(dm.id, "nsxVip") });
+      out.push({ name: "Management NSX Manager", fam: "infra", n: pf.nsx[0], size: `${pf.nsx[0]} × ${pf.nsx[1]} · ${spec(NSXMGR[pf.nsx[1]])}`, addr: [...A(dm.id, "nsxVip"), ...A(dm.id, "nsxNode")] });
       out.push({ name: "SDDC Manager", fam: "infra", addr: A(inst.id, "sddc") });
       out.push({ name: "VCF management services", fam: "infra", n: ii === 0 ? pf.workers[0] : undefined, size: ii === 0 ? `${pf.workers[0]} × ${spec([pf.workers[1], pf.workers[2]])}` : "instance components", addr: [...A(inst.id, "instSvc"), ...A(inst.id, "runtime")] });
       if (ii === 0) {
@@ -104,7 +104,7 @@ function draw({ d, r }: View, c: DrawCtx): string {
         if (w.kind !== "wld") return; const nm = domName(f, ii, w);
         const vc = o.mgmt.items.find(i => i.name.includes(`${nm}: vCenter`)), nx = o.mgmt.items.find(i => i.name.includes(`${nm}: NSX Manager`));
         out.push({ name: `${nm} vCenter`, fam: "infra", size: vc ? `${(vc.name.match(/\((\w+)\)/) || [])[1] || ""} · ${spec([vc.vcpu, vc.ram])}` : "", addr: A(w.id, "vcenter") });
-        if (nsxDedicated(f, w)) out.push({ name: `${nm} NSX Manager`, fam: "infra", n: 3, size: nx ? `3 × ${(nx.name.match(/\((\w+)\)/) || [])[1] || ""} · ${spec([nx.vcpu / 3, nx.ram / 3])}` : "", addr: A(w.id, "nsxVip") });
+        if (nsxDedicated(f, w)) out.push({ name: `${nm} NSX Manager`, fam: "infra", n: 3, size: nx ? `3 × ${(nx.name.match(/\((\w+)\)/) || [])[1] || ""} · ${spec([nx.vcpu / 3, nx.ram / 3])}` : "", addr: [...A(w.id, "nsxVip"), ...A(w.id, "nsxNode")] });
       });
     }
     // what else runs here: NSX Edges, add-ons, witness appliances
@@ -126,7 +126,9 @@ function draw({ d, r }: View, c: DrawCtx): string {
       const cxx = x0 + (i % k) * (CHW + CHG), cy = y + Math.floor(i / k) * (CHH + CHG), col = fam(ch.fam);
       const nm = `${ch.name}${ch.n && ch.n > 1 ? ` ×${ch.n}` : ""}`;
       const words = nm.split(" "), lines: string[] = [""]; for (const w0 of words) { const t = (lines[lines.length - 1] + " " + w0).trim(); if (t.length > 21 && lines[lines.length - 1]) lines.push(w0); else lines[lines.length - 1] = t; }
-      s.push(`<g><title>${esc(`${nm}${ch.size ? ` · ${ch.size}` : ""}`)}</title>`, R(cxx, cy, CHW, CHH, { fill: col, fo: 0.08, stroke: col, sw: 1.1, rx: 3 }), `<rect x="${cxx}" y="${cy}" width="${CHW}" height="3" rx="1.5" fill="${col}"/>`);
+      // a component with addresses opens its rows in the IP and DNS plan; one without falls through to its cluster
+      const keys = (ch.addr || []).map(z => z.key).filter((k): k is string => !!k);
+      s.push(`<g${keys.length ? ` data-jump="ip" data-addr="${esc(JSON.stringify(keys))}" data-label="${esc(nm)}" class="hot"` : ""}><title>${esc(`${nm}${ch.size ? ` · ${ch.size}` : ""}${keys.length ? " · Click for its names and addresses" : ""}`)}</title>`, R(cxx, cy, CHW, CHH, { fill: col, fo: 0.08, stroke: col, sw: 1.1, rx: 3 }), `<rect x="${cxx}" y="${cy}" width="${CHW}" height="3" rx="1.5" fill="${col}"/>`);
       lines.slice(0, 2).forEach((l, j) => s.push(T(cxx + CHW / 2, cy + (lines.length > 1 ? 15 : 20) + j * 11, cut(l, 24), { size: 9.2, w: 600, anchor: "middle", fill: C.ink })));
       if (visible(c, cxx, cy, CHW, CHH, 60)) {
         const a = ch.addr?.find(z => z.ip || z.fqdn);

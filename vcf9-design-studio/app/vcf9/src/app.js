@@ -201,3 +201,19 @@ export function formClick(b             , h      )          {
   else return false;
   return true;
 }
+
+/** Ask a yes/no question in the page (a dialog, not the browser's own): resolves true for yes. */
+export function ask(text        , yes = "Yes, add them", no = "No")                   {
+  return new Promise(res => {
+    const dlg = document.createElement("dialog"); dlg.className = "ask";
+    const p = document.createElement("p"); p.textContent = text;
+    const row = document.createElement("div"); row.className = "row askbtns";
+    const b1 = document.createElement("button"); b1.type = "button"; b1.textContent = yes;
+    const b2 = document.createElement("button"); b2.type = "button"; b2.className = "ghost"; b2.textContent = no;
+    row.append(b1, b2); dlg.append(p, row); document.body.append(dlg);
+    const done = (v         ) => { dlg.close(); dlg.remove(); res(v); };
+    b1.addEventListener("click", () => done(true)); b2.addEventListener("click", () => done(false));
+    dlg.addEventListener("cancel", (e) => { e.preventDefault(); done(false); });
+    dlg.showModal(); b1.focus();
+  });
+}

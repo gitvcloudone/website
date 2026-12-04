@@ -14,6 +14,7 @@ import { plan, NET_LABEL } from "../../ipplan.js";
 import { fleetColor } from "../../design.js";
 import { STORAGE_PROTOCOLS } from "../../../../engine/src/knowledge.js";
 import { kitLines } from "../../components/catalog.js";
+import { FC_PAIR } from "../../design.js";
 import { FACES, serverFace } from "../../components/faces.js";
 
 const FONT = `"Clarity City", "Segoe UI", Arial, sans-serif`;
@@ -66,7 +67,9 @@ function draw({ d, r }      , c         )         {
   for (const S of L.sites) {
     const sname = d.sites.find(x => x.id === S.id)?.name || S.name || "Site";
     // where each rack's ToR and FC switches are, for the storage cabling drawn after the racks
-    const rackAt = new Map                                                                (), sanY           = [], hasFc = S.arrays.some(a => a.fc);
+    const rackAt = new Map                                                                ();
+    // a rack holding a cluster on Fibre Channel storage has an FC switch pair on top of the site's kit
+    const kitFc = kitLines([FC_PAIR, ...S.kit]);
     const kit = kitLines(S.kit), pdus = kit.filter(x => x.u === 0).reduce((a, x) => a + x.count, 0), rows           = [];
     for (let i = 0; i < S.racks.length; i += PER) rows.push(S.racks.slice(i, i + PER));
     const perRow = Math.min(PER, Math.max(1, S.racks.length)), rowW = perRow * RW + (perRow - 1) * GAP;
@@ -95,8 +98,7 @@ function draw({ d, r }      , c         )         {
       if (wired) out.push(`<g data-net="fabric">${wires.join("")}</g>`);
       prevBus = busY;
       // Fibre Channel: SAN A and SAN B run along under the network bus, with a drop to each rack's FC switch pair
-      const sanA = hasFc ? busY + 12 : 0, top = y + 20 + (hasFc ? 18 : 0), bodyH = S.rack.u * UH;
-      if (hasFc) { sanY.push(sanA, sanA + 6); for (const [j, sy] of [sanA, sanA + 6].entries()) out.push(ln(PAD + 6 + j * 6, sy, xs[xs.length - 1] + 30 + j * 8, sy, C.stor, 1.3, j ? "2 2" : "6 3"), T(xs[xs.length - 1] + 36 + j * 8, sy + 3, j ? "SAN B" : "SAN A", { size: 7, w: 600, fill: C.stor })); }
+      const top = y + 20, bodyH = S.rack.u * UH;
       const nets = row.map(k => netsAt(S, k)), netH = Math.max(0, ...nets.map(n => n.length ? 16 + n.length * LH : 0));
       // fault-domain racks: a dashed box round each run of them
       for (let i = 0; i < row.length;) { const k = row[i]; let j = i; while (k.fdSet !== undefined && j + 1 < row.length && row[j + 1].fdSet === k.fdSet) j++;
@@ -105,13 +107,12 @@ function draw({ d, r }      , c         )         {
       row.forEach((k, i) => {
         const x = xs[i], by = top + HEAD, fc = fleets && k.fi >= 0 ? fleetColor(k.fi) : "";
         if (wired) out.push(ln(x + RW / 2, busY, x + RW / 2, top, C.net));
-        if (hasFc) out.push(ln(x + 22, sanA, x + 22, top, C.stor, 1.1, "6 3"), ln(x + 30, sanA + 6, x + 30, top, C.stor, 1.1, "2 2"));
         const here = { x, ix: x + 12, tor: []            , fc: []             }; rackAt.set(k.name, here);
         // the rack: frame, header, units
         out.push(R(x, top, RW, HEAD + bodyH + 6, { fill: C.bg, stroke: k.edge ? C.edge : C.ink, sw: 1.4, rx: 5 }));
         if (fc) out.push(`<rect x="${x + 1}" y="${top + 1}" width="${RW - 2}" height="4" rx="2" fill="${fc}"/>`);
         out.push(T(x + 8, top + 14, k.name, { w: 600, size: 10.5, fill: k.edge ? C.edge : C.ink }), T(x + RW - 8, top + 14, `${nf(k.hosts)} host${k.hosts === 1 ? "" : "s"}${k.fd ? ` · FD ${k.fd}` : ""}`, { anchor: "end", size: 9.5, fill: C.muted }),
-          T(x + 8, top + 25, `${k.u + S.rack.kept} of ${S.rack.u}U${k.w ? ` · ${nf(Math.round((k.w + S.rack.kitW) / 100) / 10)} kW` : ""}${k.group ? ` · ${k.group}` : ""}`.slice(0, 48), { size: 8, fill: C.muted }));
+          T(x + 8, top + 25, `${k.u + S.rack.kept + (k.fc ? S.fcU : 0)} of ${S.rack.u}U${k.w ? ` · ${nf(Math.round((k.w + S.rack.kitW + (k.fc ? S.fcW : 0)) / 100) / 10)} kW` : ""}${k.group ? ` · ${k.group}` : ""}`.slice(0, 48), { size: 8, fill: C.muted }));
         const deep = visible(c, x, top, RW, HEAD + bodyH + netH + 40);
         const ix = x + 12, iw = RW - 24;
         // vertical PDUs down both sides
@@ -120,7 +121,7 @@ function draw({ d, r }      , c         )         {
         if (hostsOn && deep) for (let u = 0; u < S.rack.u; u++) out.push(T(x + 8, by + u * UH + 7.8, String(S.rack.u - u), { size: 4.6, fill: C.muted, anchor: "end" }));
         let uy = by;
         // the rack kit, from the top: each component at its height
-        for (const it of kit) { if (!it.u) continue;
+        for (const it of k.fc ? kitFc : kit) { if (!it.u) continue;
           for (let n = 0; n < it.count; n++) {
             const lab = it.kind === "tor" ? `ToR ${String.fromCharCode(65 + n)}` : it.kind === "fcsw" ? `FC switch ${String.fromCharCode(65 + n)}` : it.count > 1 ? `${it.short} ${n + 1}` : it.kind === "oob" ? "Mgmt switch" : it.name;
             if (it.kind === "tor") here.tor.push(uy + it.u * UH / 2); if (it.kind === "fcsw") here.fc.push(uy + it.u * UH / 2);
@@ -185,15 +186,25 @@ function draw({ d, r }      , c         )         {
       const ay = y;
       S.arrays.forEach((a, i) => { const x = X0 + i * (RW + GAP);
         out.push(R(x, y, RW, 46, { fill: C.stor, fo: 0.08, stroke: C.stor, sw: 1.4 }), T(x + 8, y + 15, a.name, { w: 600, size: 10, fill: C.stor }), T(x + RW - 8, y + 15, a.short, { anchor: "end", size: 9.5, w: 600, fill: C.stor }),
-          T(x + 8, y + 30, `${a.protocol}${a.tib ? ` · ${nf(a.tib)} TiB usable` : ""} · ${a.ports} ports`, { size: 8.5, fill: C.muted }), T(x + 8, y + 41, `${a.fc ? "FC SAN A and B" : "on the fabric"} · ${a.users.length} cluster${a.users.length === 1 ? "" : "s"}`, { size: 8, fill: C.muted })); });
+          T(x + 8, y + 30, `${a.protocol}${a.tib ? ` · ${nf(a.tib)} TiB usable` : ""} · ${a.ports} ports`, { size: 8.5, fill: C.muted }), T(x + 8, y + 41, `${a.fc ? "FC switches A and B" : "on the fabric"} · ${a.users.length} cluster${a.users.length === 1 ? "" : "s"}`, { size: 8, fill: C.muted })); });
       // cabling: an IP system's data ports go half to ToR A and half to ToR B of the first rack holding a cluster that uses it; an FC
-      // system's ports go half to SAN A and half to SAN B
+      // system's ports go half to FC switch A and half to FC switch B in each rack holding a cluster that uses it (a rack whose FC
+      // switches were declined gets a red dashed line: nothing to plug into)
       S.arrays.forEach((a, i) => {
         const x = X0 + i * (RW + GAP), off = i * 5;
-        // FC: down from the system, left under the storage row, up the left margin to SAN A and SAN B
-        if (a.fc) { [0, 1].forEach(j => { const lx = PAD + 6 + j * 6, sy = sanY[j], bx = x + 20 + j * 10, by2 = ay + 52 + i * 4 + j * 2; if (sy === undefined) return;
-            out.push(`<path d="M ${bx} ${ay + 46} V ${by2} H ${lx} V ${sy}" fill="none" stroke="${C.stor}" stroke-width="1.3" stroke-dasharray="${j ? "2 2" : "6 3"}"/>`); });
-          out.push(T(x + RW, ay + 66, `${Math.ceil(a.ports / 2)} ports to SAN A, ${Math.floor(a.ports / 2)} to SAN B`, { size: 7, fill: C.muted, anchor: "end" })); return; }
+        if (a.fc) {
+          const rk = S.racks.filter(z => z.segs.some(g => a.users.some(u => u.cluster === g.cluster)));
+          const ok = rk.filter(z => (z.fc || S.kitFc) && (rackAt.get(z.name)?.fc.length || 0) >= 2), bare = rk.filter(z => !ok.includes(z));
+          ok.forEach((z, ri) => { const R0 = rackAt.get(z.name) ;
+            R0.fc.slice(0, 2).forEach((ty, j) => { const gx = R0.x - 6 - off - j * 3, sx = x + 20 + ri * 6 + j * 3, lane = ay - 6 - i * 3 - ri * 2 - j * 1.2;
+              out.push(`<path d="M ${sx} ${ay} V ${lane} H ${gx} V ${ty} H ${R0.ix}" fill="none" stroke="${C.stor}" stroke-width="1.3" stroke-dasharray="${j ? "2 2" : "6 3"}"/>`, `<circle cx="${R0.ix}" cy="${ty}" r="1.6" fill="${C.stor}"/>`); }); });
+          bare.forEach((z, ri) => { const R0 = rackAt.get(z.name); if (!R0) return; const sx = x + RW - 20 - ri * 6, lane = ay - 10 - i * 3 - ri * 2;
+            out.push(`<path d="M ${sx} ${ay} V ${lane} H ${R0.x - 4} V ${R0.tor[0] ?? lane}" fill="none" stroke="#c21d00" stroke-width="1.3" stroke-dasharray="3 3"/>`); });
+          const pa = ok.length ? Math.max(1, Math.ceil(a.ports / 2 / ok.length)) : 0;
+          out.push(T(x + RW, ay + 66, ok.length === 1 ? `${Math.ceil(a.ports / 2)} ports to FC switch A, ${Math.floor(a.ports / 2)} to FC switch B (${ok[0].name})` : ok.length ? `${pa} port${pa > 1 ? "s" : ""} to each FC switch in ${ok.map(z => z.name).join(", ")}` : "", { size: 7, fill: C.muted, anchor: "end" }));
+          if (bare.length) out.push(T(x + RW, ay + 76, `no FC switches in ${bare.map(z => z.name).join(", ")}`, { size: 7, w: 600, fill: "#c21d00", anchor: "end" }));
+          return;
+        }
         const k = S.racks.find(z => z.segs.some(g => a.users.some(u => u.cluster === g.cluster))) || S.racks[0], R0 = k ? rackAt.get(k.name) : undefined;
         if (!R0 || R0.tor.length < 1) return;
         // IP: up from the system, along the lane over the storage row, up the gap left of the rack, into ToR A and ToR B

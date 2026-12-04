@@ -653,6 +653,19 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
 - Later: Live Recovery replication between sites once the designer has DR (step 5 of the roadmap); the VCF Operations orchestrator
   as an add-on.
 
+### Step 6, part 21: more diagrams, click-through, storage fixes (built 4 Dec, on branch vcf-design-studio-pro)
+
+- **Network, Storage and Identity tabs** on the Pro page, laid out like VCF reference designs (our own drawing): management
+  networks per instance and the witness network; north/south per domain (centralized: Edge cluster, Tier-0, BGP to ToR A and B,
+  the transit gateway; distributed: the transit gateway on its external VLAN); host networking per cluster (switches and port
+  groups). Storage per site with each system's effective capacity, what's taken and left. Identity: the sign-in path through the
+  Identity Broker to vCenter, NSX Manager, VCF Operations and VCF Automation, the role matrix and break-glass (never a password).
+- **Click-through:** a component opens just its rows in the IP and DNS plan (Show all to clear); a network opens its row in
+  Networks, a Tier-0 the BGP list, a storage system its card in Storage, the identity parts Identity and access.
+- **Hosts without local drives:** external storage only (vSAN refused; moving a cluster to such hosts clears vSAN and says so).
+- **FC switches** only in racks holding a cluster on Fibre Channel storage (intended change: other racks get 2U and 310 W back),
+  asked first when a cluster turns to FC; declining is a Required check. FC storage cables straight to FC switch A and B.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

@@ -10,7 +10,8 @@ import type { Result } from "../engine.ts";
 import type { View } from "../ui.ts";
 import { esc, setFold, vwinOf, setVwin, VBUF } from "../ui.ts";
 import { drawSections, resetFields } from "../patch.ts";
-import { lib, store, start, opFor, output, fillWorkbook, openFile, formClick, tooltips, download, svgToPng, baseName } from "../app.ts";
+import { lib, store, start, opFor, output, fillWorkbook, openFile, formClick, tooltips, download, svgToPng, baseName, ask } from "../app.ts";
+import { fcQuestion } from "../fcswitch.ts";
 import type { OutCtx, Host } from "../app.ts";
 import { local } from "./adapter.ts";
 import type { EngineAdapter } from "./adapter.ts";
@@ -57,11 +58,14 @@ let took = 0;
 function afterEval(ms: number) { took = ms; }
 
 /** Run operations: on success the design changes, is saved, and what shows redraws. */
-function run(ops: Op[], o: { form?: boolean; keep?: boolean } = {}): Applied {
+function run(ops: Op[], o: { form?: boolean; keep?: boolean; asked?: boolean } = {}): Applied {
   const a = apply(d, ops);
   if (a.errors.length) { status(a.errors.join(" "), true); if (o.form !== false) { renderForm(); resetFields($("form")); } return a; }
+  // a cluster turning to Fibre Channel storage in racks without FC switches: ask first, then keep the change either way
+  const q = o.asked ? null : fcQuestion(d, r, a.design);
+  if (q) { ask(q.text, "Yes, add them", "No").then(yes => run(yes ? ops : [...ops, ...q.ids.map(id => ({ op: "update", id, values: { fcSw: false } }) as Op)], { ...o, asked: true })); return a; }
   if (!o.keep) { back.push(d); if (back.length > 100) back.shift(); fwd.length = 0; }
-  d = a.design; evaluate(); store(d); status("");
+  d = a.design; evaluate(); store(d); status(a.notes.join(" "));
   if (o.form !== false) renderForm(); renderRight();
   return a;
 }
@@ -148,7 +152,7 @@ function layersNote(t: Tab, z: number) {
   if (!layersEl || !t.diagram || t.diagram.layers.length < 2) { if (layersEl) layersEl.hidden = true; return; }
   const on = layerOn(t, z), next = t.diagram.layers.find(l => !on(l.id));
   layersEl.hidden = false;
-  layersEl.innerHTML = `${icon("layers")}${t.diagram.layers.map(l => `<span class="${on(l.id) ? "on" : ""}" title="${esc(l.hint)}${l.minZoom ? ` (from ${Math.round(l.minZoom * 100)}%)` : ""}">${esc(l.name)}</span>`).join(" · ")}${next ? `<span>Zoom to ${Math.round(next.minZoom * 100)}% for ${esc(next.name.toLowerCase())}</span>` : ""}`;
+  layersEl.innerHTML = `${icon("layers")}${t.diagram.layers.map(l => `<span class="${on(l.id) ? "on" : ""}" title="${esc(l.hint)}${l.minZoom ? ` (from ${Math.round(l.minZoom * 100)}%)` : ""}">${esc(l.name)}</span>`).join(" · ")}${next ? `<span>Zoom to ${Math.round(next.minZoom * 100)}% for ${esc(/^[A-Z][a-z]/.test(next.name) ? next.name[0].toLowerCase() + next.name.slice(1) : next.name)}</span>` : ""}`;
 }
 let shownTab = "", drawnFor: Result | null = null;
 function renderView(force = false) {
@@ -183,7 +187,27 @@ function renderAll() { renderHeader(); renderNav(); renderForm(); renderRight(tr
 
 // ---- going from the diagram to the form ----
 function jump(el: Element) {
-  const [kind, id] = ((el as HTMLElement).dataset.el || "").split(":"), sec = (el as HTMLElement).dataset.jump || "fleet";
+  const sec0 = (el as HTMLElement).dataset.jump || "fleet";
+  // a component: its rows in the IP and DNS plan (Addresses), the first one brought into view and lit
+  if (sec0 === "ip") {
+    // data-gt: which of the plan's lists (addresses by default; networks, BGP); data-addr: the rows to show (none: the whole list)
+    let keys: string[] = []; try { keys = JSON.parse((el as HTMLElement).dataset.addr || "[]"); } catch { keys = []; }
+    const gt = ((el as HTMLElement).dataset.gt || "addrs") as GridTab;
+    Object.assign(grid, { tab: gt, site: "", kind: "", q: "", only: keys.length ? { keys, label: (el as HTMLElement).dataset.label || "the component" } : null });
+    ui.tab = "ipplan"; keepUi(); renderTabs(); renderView(true);
+    requestAnimationFrame(() => { const row = [...document.querySelectorAll<HTMLElement>(".pgrid tr[data-row]")].find(tr => keys.includes(tr.dataset.row || ""));
+      if (row) { row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 1600); } });
+    return;
+  }
+  const [kind, id] = ((el as HTMLElement).dataset.el || "").split(":"), sec = sec0;
+  // a storage system (in Storage) or a whole section (Identity and access): open it, and light the system
+  if (kind === "arr" || kind === "sec") {
+    if (!ui.form) { ui.form = true; keepUi(); renderNav(); afterResize(); }
+    section(sec);
+    const target = kind === "arr" ? document.querySelector<HTMLElement>(`[data-array="${id}"]`) : null;
+    if (target) { target.scrollIntoView({ block: "center", behavior: "smooth" }); target.classList.add("flash"); setTimeout(() => target.classList.remove("flash"), 1600); }
+    return;
+  }
   const w = walk(d).find(x => kind === "cl" ? x.cl.id === id : kind === "dom" ? x.dom.id === id : x.inst.id === id); if (!w) return;
   setFold(`inst:${w.inst.id}`, true); setFold(`dom:${w.dom.id}`, true); if (kind === "cl") setFold(`cl:${id}`, true);
   // opening the form pane narrows the canvas from the left: move the diagram back so what was clicked stays under the pointer
@@ -330,7 +354,7 @@ function bind() {
   $("view").addEventListener("change", (e) => {
     const el = e.target as HTMLInputElement;
     if (el.dataset.tool) { onPin(e); return; }
-    if (el.dataset.grid === "site" || el.dataset.grid === "kind") { grid[el.dataset.grid] = el.value; renderView(true); return; }
+    if (el.dataset.grid === "site" || el.dataset.grid === "kind") { grid[el.dataset.grid] = el.value; grid.only = null; renderView(true); return; }
     if (el.dataset.grid) return;
     if (el.dataset.id) { if (sentByEnter.get(el) === el.value) { sentByEnter.delete(el); return; } const op = opFor(el); if (op) run([op]); return; }
     if (el.id === "ppwfile" && el.files && el.files[0]) { const f = el.files[0]; el.value = ""; fillWorkbook(f, outCtx()); }
@@ -339,6 +363,7 @@ function bind() {
     if ((e.target as HTMLElement).closest(".ctools")) { onTool(e); return; }
     const gt = (e.target as HTMLElement).closest<HTMLElement>("[data-grid-tab]");
     if (gt) { grid.tab = gt.dataset.gridTab as GridTab; renderView(true); return; }
+    if ((e.target as HTMLElement).closest("[data-grid-clear]")) { grid.only = null; renderView(true); return; }
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-op],[data-add],[data-remove],[data-act]"); if (!b) return;
     if (b.dataset.act === "project:save") { saveFile(); return; }
     // the plan's own buttons (keep, release, naming preset) and any card action; outputs live in the Export menu
@@ -349,7 +374,7 @@ function bind() {
   let findT = 0;
   $("view").addEventListener("input", (e) => {
     const el = e.target as HTMLInputElement; if (el.dataset.grid !== "q") return;
-    clearTimeout(findT); findT = setTimeout(() => { grid.q = el.value; renderView(true); }, 160) as unknown as number;
+    clearTimeout(findT); findT = setTimeout(() => { grid.q = el.value; grid.only = null; renderView(true); }, 160) as unknown as number;
   });
   // Enter in a grid cell: save it and move to the same column in the next row (Shift+Enter: the row above)
   $("view").addEventListener("keydown", (e) => {
