@@ -159,3 +159,10 @@ button { border-radius: 3px; letter-spacing: .2px; }
 .pgrid[data-grid-table="nets"] th:nth-child(6) { width: 150px; } .pgrid[data-grid-table="nets"] th:nth-child(7) { width: 80px; }
 .pgrid[data-grid-table="addrs"] th:nth-child(1) { width: 90px; } .pgrid[data-grid-table="addrs"] th:nth-child(5) { width: 170px; }
 .pgrid td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* the IP grid opened from a diagram: what it shows, and the way back to every row */
+.gonly { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+.pgrid tr.flash td { animation: flash 1.6s ease-out; }
+/* a component on a diagram that opens its addresses: a pointer, and a hint of a raise on hover */
+.canvas g.hot { cursor: pointer; }
+.canvas g.hot:hover rect { stroke-width: 2; }

@@ -204,3 +204,23 @@ test("Pro Logical diagram: sites as columns, every component deployed in the clu
   for (const n of [">Site 1<", ">B<", "Witness site", "Site affinity · Site 1", "Failover capacity · B", "vSphere HA", "vSAN witness", "Layer 2 and 3", "Synchronous"]) assert.ok(st.includes(n), n);
   for (const x of walk(t)) assert.ok(st.includes(`data-el="cl:${x.cl.id}"`), x.cl.id);
 });
+
+import { plan as planOf } from "../../vcf9/src/ipplan.ts";
+import { layout as layoutOf } from "../../vcf9/src/network.ts";
+import { grid, gridRows } from "../../vcf9/src/pro/ipgrid.ts";
+test("Pro Logical diagram: a component opens its own rows in the IP and DNS plan; one without addresses opens its cluster", () => {
+  const d = big(), r = run(d), P = planOf(d, r, layoutOf(d, r)), lg = DIAGRAMS.find(x => x.id === "logical")!;
+  const s = draw(lg, d, 0), keys = new Set(P.addrs.map(a => a.key).filter(Boolean));
+  const hits = [...s.matchAll(/data-jump="ip" data-addr="([^"]+)" data-label="([^"]+)"/g)].map(m => ({ keys: JSON.parse(m[1].replace(/&quot;/g, '"')) as string[], label: m[2] }));
+  assert.ok(hits.length >= 10, `components that open the plan: ${hits.length}`);
+  for (const h of hits) { assert.ok(h.keys.length, h.label); for (const k of h.keys) assert.ok(keys.has(k), `${h.label}: ${k} is a row in the plan`); }
+  // the management NSX Manager opens the VIP and every node; a vCenter opens its one row
+  const nsx = hits.find(h => h.label.startsWith("Management NSX Manager"))!, vc = hits.find(h => h.label === "Management vCenter")!;
+  assert.ok(nsx.keys.length >= 2 && vc.keys.length === 1);
+  // the grid then shows just those rows, and every row again once cleared
+  grid.only = { keys: nsx.keys, label: nsx.label };
+  try { assert.deepEqual(gridRows(P).addrs.map(a => a.key).sort(), [...nsx.keys].sort()); } finally { grid.only = null; }
+  assert.equal(gridRows(P).addrs.length, P.addrs.length);
+  // the VMs box has no address: it isn't a link of its own, so a click opens its cluster
+  assert.match(s, /<g><title>\d[\d,]* VMs/);
+});

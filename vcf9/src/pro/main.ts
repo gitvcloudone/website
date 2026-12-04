@@ -183,7 +183,18 @@ function renderAll() { renderHeader(); renderNav(); renderForm(); renderRight(tr
 
 // ---- going from the diagram to the form ----
 function jump(el: Element) {
-  const [kind, id] = ((el as HTMLElement).dataset.el || "").split(":"), sec = (el as HTMLElement).dataset.jump || "fleet";
+  const sec0 = (el as HTMLElement).dataset.jump || "fleet";
+  // a component: its rows in the IP and DNS plan (Addresses), the first one brought into view and lit
+  if (sec0 === "ip") {
+    let keys: string[] = []; try { keys = JSON.parse((el as HTMLElement).dataset.addr || "[]"); } catch { keys = []; }
+    if (!keys.length) return;
+    Object.assign(grid, { tab: "addrs" as GridTab, site: "", kind: "", q: "", only: { keys, label: (el as HTMLElement).dataset.label || "the component" } });
+    ui.tab = "ipplan"; keepUi(); renderTabs(); renderView(true);
+    requestAnimationFrame(() => { const row = [...document.querySelectorAll<HTMLElement>(".pgrid tr[data-row]")].find(tr => keys.includes(tr.dataset.row || ""));
+      if (row) { row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 1600); } });
+    return;
+  }
+  const [kind, id] = ((el as HTMLElement).dataset.el || "").split(":"), sec = sec0;
   const w = walk(d).find(x => kind === "cl" ? x.cl.id === id : kind === "dom" ? x.dom.id === id : x.inst.id === id); if (!w) return;
   setFold(`inst:${w.inst.id}`, true); setFold(`dom:${w.dom.id}`, true); if (kind === "cl") setFold(`cl:${id}`, true);
   // opening the form pane narrows the canvas from the left: move the diagram back so what was clicked stays under the pointer
@@ -330,7 +341,7 @@ function bind() {
   $("view").addEventListener("change", (e) => {
     const el = e.target as HTMLInputElement;
     if (el.dataset.tool) { onPin(e); return; }
-    if (el.dataset.grid === "site" || el.dataset.grid === "kind") { grid[el.dataset.grid] = el.value; renderView(true); return; }
+    if (el.dataset.grid === "site" || el.dataset.grid === "kind") { grid[el.dataset.grid] = el.value; grid.only = null; renderView(true); return; }
     if (el.dataset.grid) return;
     if (el.dataset.id) { if (sentByEnter.get(el) === el.value) { sentByEnter.delete(el); return; } const op = opFor(el); if (op) run([op]); return; }
     if (el.id === "ppwfile" && el.files && el.files[0]) { const f = el.files[0]; el.value = ""; fillWorkbook(f, outCtx()); }
@@ -339,6 +350,7 @@ function bind() {
     if ((e.target as HTMLElement).closest(".ctools")) { onTool(e); return; }
     const gt = (e.target as HTMLElement).closest<HTMLElement>("[data-grid-tab]");
     if (gt) { grid.tab = gt.dataset.gridTab as GridTab; renderView(true); return; }
+    if ((e.target as HTMLElement).closest("[data-grid-clear]")) { grid.only = null; renderView(true); return; }
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-op],[data-add],[data-remove],[data-act]"); if (!b) return;
     if (b.dataset.act === "project:save") { saveFile(); return; }
     // the plan's own buttons (keep, release, naming preset) and any card action; outputs live in the Export menu
@@ -349,7 +361,7 @@ function bind() {
   let findT = 0;
   $("view").addEventListener("input", (e) => {
     const el = e.target as HTMLInputElement; if (el.dataset.grid !== "q") return;
-    clearTimeout(findT); findT = setTimeout(() => { grid.q = el.value; renderView(true); }, 160) as unknown as number;
+    clearTimeout(findT); findT = setTimeout(() => { grid.q = el.value; grid.only = null; renderView(true); }, 160) as unknown as number;
   });
   // Enter in a grid cell: save it and move to the same column in the next row (Shift+Enter: the row above)
   $("view").addEventListener("keydown", (e) => {
