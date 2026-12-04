@@ -304,7 +304,7 @@ function help() {
   dl.innerHTML = `<header><h3>VCF Design Studio Pro</h3><button type="button" class="icon" aria-label="Close" onclick="this.closest('dialog').close()">✕</button></header>
     <p class="hint">The desktop version of VCF Design Studio: the same design, sizing and outputs as the <a href="/vcf9-design-studio/">classic page</a>, with a large diagram canvas. The design is saved in this browser and is the same one on both pages.</p>
     <table class="tbl"><tbody>
-      <tr><td>Move the diagram</td><td>drag, or the wheel; arrow keys</td></tr><tr><td>Zoom</td><td>Ctrl or ⌘ + wheel, a trackpad pinch, double-click, + and −</td></tr>
+      <tr><td>Move the diagram</td><td>drag with the left mouse button; a two-finger swipe on a trackpad; arrow keys</td></tr><tr><td>Zoom</td><td>the mouse wheel (around the pointer), a trackpad pinch, double-click, + and −</td></tr>
       <tr><td>Fit / 100%</td><td>0 / 1</td></tr><tr><td>More detail</td><td>zoom in: each layer appears at its zoom, or pick "Detail" to keep it on (downloads use the detail shown)</td></tr>
       <tr><td>Go to a domain or cluster</td><td>click it on the Logical diagram</td></tr><tr><td>Undo / Redo</td><td>Ctrl+Z / Ctrl+Shift+Z</td></tr>
       <tr><td>Save the design file</td><td>Ctrl+S</td></tr><tr><td>Hide or show the form</td><td>Ctrl+\\</td></tr><tr><td>Full screen</td><td>F</td></tr>

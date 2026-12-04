@@ -98,3 +98,32 @@ test("Pro physical diagram: rack elevations from the rack kit and the servers, w
   assert.ok(/>10\.10\.\d+\.\d+</.test(near), "addresses when zoomed in");
   assert.ok(!/>10\.10\.\d+\.\d+</.test(over), "not when zoomed out");
 });
+
+import { wheelZooms } from "../../vcf9/src/pro/canvas.ts";
+test("Pro canvas: the mouse wheel zooms; a trackpad swipe moves the diagram, a pinch zooms", () => {
+  const w = (o: Partial<Parameters<typeof wheelZooms>[0]>) => wheelZooms({ deltaX: 0, deltaY: 0, deltaMode: 0, ctrlKey: false, metaKey: false, ...o });
+  assert.equal(w({ deltaY: 100, wheelDeltaY: -120 }), true, "mouse wheel click (Chrome, Edge, Safari)");
+  assert.equal(w({ deltaY: 3, deltaMode: 1 }), true, "mouse wheel in lines (Firefox)");
+  assert.equal(w({ deltaY: 120 }), true, "mouse wheel without wheelDelta");
+  assert.equal(w({ deltaY: 4, wheelDeltaY: -12 }), false, "trackpad swipe");
+  assert.equal(w({ deltaX: 6, deltaY: 2 }), false, "trackpad swipe with a sideways part");
+  assert.equal(w({ deltaY: 2.5, ctrlKey: true }), true, "trackpad pinch");
+});
+
+import { DOM_PRINT } from "../../vcf9/src/pro/diagrams/physical.ts";
+test("Pro physical diagram: each workload domain its own colour; each cluster one labelled block; a domain's clusters outlined in a rack", () => {
+  let d = newDesign();
+  const A = (ops: Op[]) => { const a = apply(d, ops); assert.deepEqual(a.errors, []); d = a.design; return a; };
+  const inst = d.fleets[0].instances[0], w1 = inst.domains[1];
+  A([{ op: "add", kind: "cluster", to: w1.id, hosts: 4 }, { op: "add", kind: "domain", to: inst.id, hosts: 4 }]);
+  const ph = DIAGRAMS.find(x => x.id === "physical")!, s = draw(ph, d, 0).replace(/var\(--dom(\d)\)/g, (_, n) => DOM_PRINT[+n - 1]);
+  const page = draw(ph, d, 0);
+  assert.ok(page.includes("var(--dom1)") && page.includes("var(--dom2)"), "two workload domains, two colours from the theme");
+  assert.ok(!page.includes("var(--dom3)"));
+  for (const t of ["WLD-01 · cl01", "WLD-01 · cl02", "WLD-02 · cl01", "Management · cl01"]) assert.ok(page.includes(`>${t}<`), t);
+  assert.ok(/stroke-dasharray="4 2.5"/.test(page), "WLD-01's two clusters outlined together");
+  assert.ok(s.includes(`fill="${DOM_PRINT[1]}"`));
+  // the legend names each domain; zoomed in, every server says its domain and cluster
+  for (const n of ["Management", "WLD-01", "WLD-02"]) assert.ok(page.includes(`>${n}<`), `legend: ${n}`);
+  assert.ok(/WLD-02 · cl01 · M/.test(draw(ph, d, 1)));
+});
