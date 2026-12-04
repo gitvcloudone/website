@@ -48,10 +48,14 @@ export interface PlanNet {
 export const netsOfCluster = (nets: PlanNet[], clId: string) => nets.filter(n => n.parts?.some(p => p.cluster === clId));
 /** One address row; `pool` marks a range VCF hands out itself (vMotion, vSAN, TEPs, the management services range): no DNS record. */
 export interface PlanAddr { net: string; fqdn: string; ip: string; component: string; pool?: true;
+  /** stable key for typing this address (plan.ips); typed: the address was typed */
+  key?: string; typed?: true;
   /** what it is (a component key from ipRecords, "esx" or "pool") and whose: an instance, domain or cluster id; node: its place among several */
   comp?: string; owner?: string; node?: number }
 export interface BgpRow { cluster: string; clusterId: string; t0: string; asn: number; peerAsn: number; torA: string; torB: string; edges: string[]; vlans: string }
-export interface PlanOut { skipped: boolean; nets: PlanNet[]; addrs: PlanAddr[]; bgp: BgpRow[]; objects: ObjRow[]; warnings: Warning[]; missing: string[]; planned: Record<string, NetEntry> }
+export interface PlanOut { skipped: boolean; nets: PlanNet[]; addrs: PlanAddr[]; bgp: BgpRow[]; objects: ObjRow[]; warnings: Warning[]; missing: string[]; planned: Record<string, NetEntry>;
+  /** what's wrong with a value, by cell: "net:<key>:cidr" (or :gw, :vlan), "ip:<address key>" */
+  issues: Record<string, string> }
 
 /** an address to name and number: dom and rack are the {domain} and {rack} tokens; group and node give appliances of one cluster the
  *  same number and a letter each (nsx01a, nsx01b); range: an address range of that size instead of one address */
@@ -268,7 +272,7 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
     }
     for (const n of nets) {
       const t = P.nets[n.key] || {}, k = P.kept[n.key] || {}, p = planned[n.key] || {};
-      n.cidr = t.cidr || k.cidr || p.cidr || ""; n.vlan = t.vlan ?? k.vlan ?? p.vlan ?? null; n.gw = t.gw || k.gw || p.gw || (n.cidr && auto ? ipText(parseCidr(n.cidr)!.net + 1) : "");
+      n.cidr = t.cidr || k.cidr || p.cidr || ""; n.vlan = t.vlan ?? k.vlan ?? p.vlan ?? null; n.gw = t.gw || k.gw || p.gw || (n.cidr ? ipText(parseCidr(n.cidr)!.net + 1) : "");   // the first address, in either mode, unless typed
       n.mtu = t.mtu ?? k.mtu ?? n.mtu;
       n.src = t.cidr || t.vlan || t.gw || t.mtu ? "typed" : k.cidr ? "kept" : p.cidr || p.vlan ? "planned" : "";
     }
@@ -290,18 +294,21 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
     const label = nameFrom(P.pattern, P.sep, { customer: P.customer, env: x.env, component: short, location: x.loc, domain: x.dom, rack: x.rack || "", n: String(n).padStart(P.digits, "0"), node });
     return { label, fqdn: P.domain ? `${label}.${P.domain}` : label };
   };
+  // addresses typed for single components: given as typed, and skipped when the rest are handed out
+  const typedIp = P.ips || {}, typedNums = new Set(Object.values(typedIp).map(ipNum).filter((x): x is number => x !== null));
   const nextIp = new Map<string, number>();
   const ipFrom = (key: string, first = RESERVED + 1) => {
     const n = netByKey.get(key); if (skipped || !n || !n.cidr) return "";
-    const c = parseCidr(n.cidr)!, i = nextIp.get(key) ?? first; nextIp.set(key, i + 1);
+    const c = parseCidr(n.cidr)!; let i = nextIp.get(key) ?? first; while (typedNums.has(c.net + i)) i++; nextIp.set(key, i + 1);
     return i < sizeOf(c.prefix) - 1 ? ipText(c.net + i) : "";
   };
+  const ipOf = (net: string, key: string): { ip: string; typed?: true } => typedIp[key] && !skipped ? { ip: typedIp[key], typed: true } : { ip: ipFrom(net) };
   for (const x of recs) {
     if (x.range) { const a = ipFrom(x.net); for (let i = 1; i < x.range; i++) ipFrom(x.net); const n = netByKey.get(x.net), c = n?.cidr ? parseCidr(n.cidr) : null;
       addrs.push({ net: x.net, component: x.label, fqdn: "", ip: a && c ? `${a} to ${ipText(ipNum(a)! + x.range - 1)}` : "", pool: true, comp: x.comp, owner: x.owner }); continue; }
     for (let i = 0; i < Math.max(x.fqdn, x.ips); i++) {
-      const nm = i < x.fqdn ? nameOf(x) : { fqdn: "", label: "" };
-      addrs.push({ net: x.net, component: x.label, fqdn: skipped ? "" : nm.fqdn, ip: i < x.ips ? ipFrom(x.net) : "", comp: x.comp, owner: x.owner, ...(x.node !== undefined ? { node: x.node } : {}) });
+      const nm = i < x.fqdn ? nameOf(x) : { fqdn: "", label: "" }, key = `${x.owner}|${x.comp}|${x.node ?? ""}|${i}`, a = i < x.ips ? ipOf(x.net, key) : { ip: "" };
+      addrs.push({ net: x.net, component: x.label, fqdn: skipped ? "" : nm.fqdn, ip: a.ip, key, ...(a.typed ? { typed: true as const } : {}), comp: x.comp, owner: x.owner, ...(x.node !== undefined ? { node: x.node } : {}) });
     }
   }
   // ESX hosts: a name and a management address each, on their domain's ESX management network (by site, and rack group with Layer 3)
@@ -315,7 +322,8 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
       const spread = racksOf(o.name, n.site), rkOf = (h: number) => { if (p.rack) return p.rack; let k = h; for (const z of spread) { if (k < z.hosts) return z.rack; k -= z.hosts; } return spread[0]?.rack ?? ""; };
       for (let h = 0; h < p.hosts; h++) { const node = hostNo.get(p.cluster) || 0; hostNo.set(p.cluster, node + 1);
         const nm = nameOf({ comp: "esx", env: dm.env || "", loc: code(n.site), dom: dTok, rack: rkTok(rkOf(h)) });
-        addrs.push({ net: n.key, component: `ESX host (${o.name})`, fqdn: skipped ? "" : nm.fqdn, ip: ipFrom(n.key), comp: "esx", owner: p.cluster, node }); }
+        const key = `${p.cluster}|esx|${node}`, a = ipOf(n.key, key);
+        addrs.push({ net: n.key, component: `ESX host (${o.name})`, fqdn: skipped ? "" : nm.fqdn, ip: a.ip, key, ...(a.typed ? { typed: true as const } : {}), comp: "esx", owner: p.cluster, node }); }
     }
   })));
   // address pools VCF fills itself: vMotion, vSAN, host and Edge TEPs, IP storage
@@ -342,24 +350,53 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
   }
 
   // ---------- checks ----------
+  const issues: Record<string, string> = {};
+  const flag = (cell: string, w: Warning) => { warnings.push(w); if (!issues[cell]) issues[cell] = w.t; };
   if (!skipped) {
     const label = (n: PlanNet) => `${n.name} (${n.scope}${n.rack ? `, ${n.rack}` : ""}${n.site !== nets[0]?.site || d.sites.length > 1 ? `, ${n.siteName}` : ""})`;
     const ok = nets.filter(n => n.cidr).map(n => ({ n, s: parseCidr(n.cidr)! }));
     for (const { n, s } of ok) {
       const usable = sizeOf(s.prefix) - 2 - RESERVED;
-      if (usable < n.need) warnings.push({ lvl: "crit", t: `${label(n)}: ${n.cidr} is too small: ${n.need} addresses needed, ${Math.max(0, usable)} usable after the gateway and the switch pair.` });
-      else if (n.src === "typed" && usable < n.need * growth) warnings.push({ lvl: "warn", t: `${label(n)}: ${n.cidr} has little room to grow (${n.need} of ${usable}). VCF can't change an infrastructure subnet's mask later.` });
+      if (usable < n.need) flag(`net:${n.key}:cidr`, { lvl: "crit", t: `${label(n)}: ${n.cidr} is too small: ${n.need} addresses needed, ${Math.max(0, usable)} usable after the gateway and the switch pair.` });
+      else if (n.src === "typed" && usable < n.need * growth) flag(`net:${n.key}:cidr`, { lvl: "warn", t: `${label(n)}: ${n.cidr} has little room to grow (${n.need} of ${usable}). VCF can't change an infrastructure subnet's mask later.` });
       const g = n.gw ? ipNum(n.gw) : null;
-      if (n.gw && (g === null || g <= s.net || g >= s.net + sizeOf(s.prefix) - 1)) warnings.push({ lvl: "crit", t: `${label(n)}: gateway ${n.gw} isn't a usable address in ${n.cidr}.` });
-      for (const res of IPPLAN.reserved) if (overlaps(s, parseCidr(res.cidr)!)) warnings.push({ lvl: "crit", t: `${label(n)}: ${n.cidr} overlaps ${res.cidr}, reserved for ${res.use}.` });
+      if (n.gw && (g === null || g <= s.net || g >= s.net + sizeOf(s.prefix) - 1)) flag(`net:${n.key}:gw`, { lvl: "crit", t: `${label(n)}: gateway ${n.gw} isn't a usable address in ${n.cidr} (${ipText(s.net + 1)} to ${ipText(s.net + sizeOf(s.prefix) - 2)}).` });
+      for (const res of IPPLAN.reserved) if (overlaps(s, parseCidr(res.cidr)!)) flag(`net:${n.key}:cidr`, { lvl: "crit", t: `${label(n)}: ${n.cidr} overlaps ${res.cidr}, reserved for ${res.use}.` });
     }
-    for (let i = 0; i < ok.length; i++) for (let j = i + 1; j < ok.length; j++) if (overlaps(ok[i].s, ok[j].s))
-      warnings.push({ lvl: "crit", t: `${ok[i].n.cidr} (${label(ok[i].n)}) overlaps ${ok[j].n.cidr} (${label(ok[j].n)}).` });
+    // overlapping subnets: sorted by start, each compared with the ones it could reach (not every pair)
+    const byStart = [...ok].sort((a, b) => a.s.net - b.s.net);
+    for (let i = 0; i < byStart.length; i++) { const A = byStart[i], end = A.s.net + sizeOf(A.s.prefix);
+      for (let j = i + 1; j < byStart.length && byStart[j].s.net < end; j++) { const B = byStart[j], t = `${A.n.cidr} (${label(A.n)}) overlaps ${B.n.cidr} (${label(B.n)}).`;
+        flag(`net:${A.n.key}:cidr`, { lvl: "crit", t }); if (!issues[`net:${B.n.key}:cidr`]) issues[`net:${B.n.key}:cidr`] = t; } }
+    // a subnet typed at one site inside another site's address block
+    const blocks = d.sites.filter(S => S.block).map(S => ({ S, b: parseCidr(S.block!)! })).filter(x => x.b);
+    for (const { n, s } of ok) if (n.src === "typed") for (const { S, b } of blocks) if (S.id !== n.site && overlaps(s, b)) flag(`net:${n.key}:cidr`, { lvl: "warn", t: `${label(n)}: ${n.cidr} is inside ${S.name}'s address block ${S.block}.` });
+    // public addresses: fine when meant, often a typo
+    const PRIV = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"].map(x => parseCidr(x)!);
+    const pub = ok.filter(({ s }) => !PRIV.some(p => s.net >= p.net && s.net + sizeOf(s.prefix) <= p.net + sizeOf(p.prefix)));
+    if (pub.length) warnings.push({ lvl: "info", t: `${pub.length} network${pub.length === 1 ? " uses" : "s use"} public addresses (outside 10/8, 172.16/12, 192.168/16 and 100.64/10): ${pub.slice(0, 3).map(x => x.n.cidr).join(", ")}${pub.length > 3 ? "…" : ""}. Fine if meant; check for a typo.` });
+    // typed addresses: inside their network's subnet, a usable address, not the gateway or the switch pair's, and used once
+    const used = new Map<number, string>();
+    for (const n of nets) { const g = n.gw ? ipNum(n.gw) : null; if (g !== null) used.set(g, `the gateway of ${label(n)}`); }
+    for (const a of addrs) {
+      if (a.pool || !a.ip) continue;
+      const x = ipNum(a.ip); if (x === null) continue;
+      const who = `${a.component}${a.fqdn ? ` (${a.fqdn})` : ""}`, cell = `ip:${a.key}`;
+      if (a.typed) {
+        const n = netByKey.get(a.net), c = n?.cidr ? parseCidr(n.cidr) : null;
+        if (!c) flag(cell, { lvl: "warn", t: `${who}: ${a.ip} is typed, but its network has no subnet yet.` });
+        else if (x < c.net || x >= c.net + sizeOf(c.prefix)) flag(cell, { lvl: "crit", t: `${who}: ${a.ip} isn't in its network, ${n!.cidr} (${ipText(c.net + 1)} to ${ipText(c.net + sizeOf(c.prefix) - 2)}).` });
+        else if (x === c.net || x === c.net + sizeOf(c.prefix) - 1) flag(cell, { lvl: "crit", t: `${who}: ${a.ip} is ${n!.cidr}'s ${x === c.net ? "network" : "broadcast"} address.` });
+        else if (x === c.net + 2 || x === c.net + 3) flag(cell, { lvl: "crit", t: `${who}: ${a.ip} is kept for the top-of-rack pair (${ipText(c.net + 2)} and ${ipText(c.net + 3)}).` });
+      }
+      const prev = used.get(x);
+      if (prev) flag(cell, { lvl: "crit", t: `${who}: ${a.ip} is also ${prev}.` }); else used.set(x, who);
+    }
     // one subnet per VLAN at a site (the same ID in every rack is fine with Layer 3 at the leaf: each rack's VLANs are its own)
     for (const S of d.sites) {
       const by = new Map<number, PlanNet[]>();
       for (const n of nets) if (n.site === S.id && n.vlan) by.set(n.vlan, [...(by.get(n.vlan) || []), n]);
-      for (const [v, xs] of by) { const racks = new Set(xs.map(x => x.rack)); if (xs.length > 1 && !(siteTopo(S.id) === "l3" && racks.size === xs.length && new Set(xs.map(x => x.kind)).size === 1)) warnings.push({ lvl: "crit", t: `${S.name}: VLAN ${v} is used by ${xs.map(label).join(" and ")}.` }); }
+      for (const [v, xs] of by) { const racks = new Set(xs.map(x => x.rack)); if (xs.length > 1 && !(siteTopo(S.id) === "l3" && racks.size === xs.length && new Set(xs.map(x => x.kind)).size === 1)) { const t = `${S.name}: VLAN ${v} is used by ${xs.map(label).join(" and ")}.`; warnings.push({ lvl: "crit", t }); for (const x of xs) issues[`net:${x.key}:vlan`] ||= t; } }
     }
     // names: unique, DNS-safe lengths, no .local (VCF's containerized services don't support it)
     const seen = new Map<string, number>();
@@ -377,5 +414,5 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
   }
   // what "Keep these values" fixes: every network's values as they stand (typed fields stay typed and win over kept ones)
   const objects = OBJ.rows.map(x => skipped ? { ...x, name: "" } : x);
-  return { skipped, nets, addrs, bgp, objects, warnings, missing, planned: Object.fromEntries(nets.filter(n => n.cidr || n.vlan).map(n => [n.key, { ...(n.cidr ? { cidr: n.cidr } : {}), ...(n.vlan ? { vlan: n.vlan } : {}), ...(n.gw ? { gw: n.gw } : {}), mtu: n.mtu }])) };
+  return { skipped, nets, addrs, bgp, objects, warnings, missing, issues, planned: Object.fromEntries(nets.filter(n => n.cidr || n.vlan).map(n => [n.key, { ...(n.cidr ? { cidr: n.cidr } : {}), ...(n.vlan ? { vlan: n.vlan } : {}), ...(n.gw ? { gw: n.gw } : {}), mtu: n.mtu }])) };
 }

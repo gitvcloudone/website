@@ -119,6 +119,8 @@ export interface PlanD {
   asn: { nsx: number; tor: number; perRack: boolean }; bgp: Record<string, { asn?: number; peerAsn?: number }>;
   /** the smallest and largest subnets the plan gives a network, as prefix lengths (27 and 22 by default) */
   sizes: { smallest: number; largest: number };
+  /** addresses typed for single components (vCenter, an ESX host…), by address key (PlanAddr.key); the rest are handed out round them */
+  ips?: Record<string, string>;
 }
 export const newPlan = (): PlanD => ({ skip: false, mode: "auto", dns: "", ntp: "", domain: "", vcfNet: "separate", pattern: "{customer}{env}{component}{n}", sep: "", digits: 1, customer: "", names: {},
   fleetCode: "flt", objPattern: "{customer}{location}{domain}",

@@ -54,7 +54,8 @@ test("Pro page: its own address, noindex, the shared build, the font with its li
 });
 
 test("Pro registries: every card is in the side menu in order; tabs and diagrams have unique ids; layers go deeper as you zoom in", () => {
-  assert.deepEqual(NAV.map(n => n.card.id), CARDS.map(c => c.id));
+  assert.deepEqual(NAV.map(n => n.card.id), CARDS.map(c => c.id).filter(id => id !== "ipplan"), "every card but the IP and DNS plan, which is a tab");
+  assert.ok(TABS.some(t => t.id === "ipplan"));
   assert.equal(new Set(TABS.map(t => t.id)).size, TABS.length);
   for (const t of TABS) assert.ok(!!t.diagram !== !!t.panels, `${t.id}: a diagram or panels`);
   for (const dg of DIAGRAMS) {

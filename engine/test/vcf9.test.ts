@@ -357,6 +357,35 @@ test("IP plan: every network the design needs, carved per domain from the site's
   assert.equal(n2.addrs.find(a => a.component === "vCenter for Management")!.fqdn, "acme-vc-nyc-01.acme.com");
 });
 
+test("IP plan: your own subnets and addresses; the gateway follows the subnet; every address is checked", () => {
+  const d = ok(base(), [{ op: "update", id: "plan", values: { mode: "manual" } }]).design, P = planOf(d), esx = P.nets.find(n => n.kind === "esx")!, vm = P.nets.find(n => n.kind === "vmmgmt")!;
+  // with "I'll enter it" a typed subnet gets its gateway (the first address) until you type one
+  const a = ok(d, [{ op: "update", id: "plan", values: { net: { key: esx.key, cidr: "10.20.30.0/23" } } }, { op: "update", id: "plan", values: { net: { key: vm.key, cidr: "10.20.40.0/24" } } }]).design;
+  const A = planOf(a); assert.equal(A.nets.find(n => n.key === esx.key)!.gw, "10.20.30.1");
+  assert.equal(planOf(ok(a, [{ op: "update", id: "plan", values: { net: { key: esx.key, gw: "10.20.31.254" } } }]).design).nets.find(n => n.key === esx.key)!.gw, "10.20.31.254");
+  // a typed address for one component; the others are handed out round it
+  const vc = A.addrs.find(x => x.net === vm.key && x.key && !x.pool)!, host = A.addrs.find(x => x.comp === "esx" && x.net === esx.key)!;
+  const b = ok(a, [{ op: "update", id: "plan", values: { ip: { key: vc.key, ip: "10.20.40.4" } } }]).design, B = planOf(b);
+  assert.equal(B.addrs.find(x => x.key === vc.key)!.ip, "10.20.40.4"); assert.ok(B.addrs.find(x => x.key === vc.key)!.typed);
+  assert.equal(B.addrs.filter(x => x.ip === "10.20.40.4").length, 1, "no one else gets it");
+  assert.deepStrictEqual(Object.keys(B.issues), [], "nothing wrong");
+  // malformed values are refused with the reason
+  assert.match(apply(a, [{ op: "update", id: "plan", values: { ip: { key: vc.key, ip: "10.20.300.5" } } }]).errors[0], /four numbers from 0 to 255/);
+  assert.match(apply(a, [{ op: "update", id: "plan", values: { net: { key: esx.key, cidr: "10.20.30.7/24" } } }]).errors[0], /did you mean 10\.20\.30\.0\/24/);
+  // out of range, network, broadcast, the switch pair's, a gateway, used twice: each flagged on its cell
+  const bad = (ip: string, re: RegExp) => { const X = planOf(ok(a, [{ op: "update", id: "plan", values: { ip: { key: host.key, ip } } }]).design); assert.match(X.issues[`ip:${host.key}`] || "", re, ip); };
+  bad("10.20.50.9", /isn't in its network, 10\.20\.30\.0\/23/); bad("10.20.30.0", /network address/); bad("10.20.31.255", /broadcast address/);
+  bad("10.20.30.2", /top-of-rack pair/); bad("10.20.30.1", /also the gateway/);
+  const two = planOf(ok(a, [{ op: "update", id: "plan", values: { ip: { key: host.key, ip: "10.20.30.50" } } }, { op: "update", id: "plan", values: { ip: { key: A.addrs.filter(x => x.comp === "esx" && x.net === esx.key)[1].key, ip: "10.20.30.50" } } }]).design);
+  assert.ok(Object.values(two.issues).some(t => /10\.20\.30\.50 is also/.test(t)));
+  // overlapping subnets and VLAN clashes are flagged on their cells; public addresses get a note
+  const ov = planOf(ok(a, [{ op: "update", id: "plan", values: { net: { key: vm.key, cidr: "10.20.31.0/24", vlan: 7 } } }, { op: "update", id: "plan", values: { net: { key: esx.key, vlan: 7 } } }]).design);
+  assert.match(ov.issues[`net:${vm.key}:cidr`] || "", /overlaps/); assert.match(ov.issues[`net:${esx.key}:vlan`] || "", /VLAN 7 is used by/);
+  assert.ok(planOf(ok(a, [{ op: "update", id: "plan", values: { net: { key: vm.key, cidr: "8.8.8.0/24" } } }]).design).warnings.some(w => w.lvl === "info" && /public addresses/.test(w.t)));
+  // clearing a typed address gives the planned one back
+  assert.equal(planOf(ok(b, [{ op: "update", id: "plan", values: { ip: { key: vc.key, ip: "" } } }]).design).addrs.find(x => x.key === vc.key)!.typed, undefined);
+});
+
 test("IP plan: typed values stay, kept values don't move, manual mode plans nothing, and the checks catch mistakes", () => {
   const d = base(), P = planOf(d), esx = P.nets.find(n => n.kind === "esx")!, vmo = P.nets.find(n => n.kind === "vmotion")!;
   // typed: the planner works around it
@@ -378,7 +407,7 @@ test("IP plan: typed values stay, kept values don't move, manual mode plans noth
   assert.match(ws, /overlaps 198\.18\.0\.0\/15, reserved for VCF services runtime/); assert.match(ws, /198\.18\.0\.0\/24 \(ESX management.*overlaps 198\.18\.0\.0\/25/); assert.match(ws, /gateway 10\.0\.0\.1 isn't a usable address/); assert.match(ws, /don't support \.local/);
   // operations refuse bad input
   const err = (v: Record<string, unknown>) => apply(d, [{ op: "update", id: "plan", values: v }]).errors.join(" ");
-  assert.match(err({ net: { key: "x", cidr: "10.0.0.1/24" } }), /host bits/); assert.match(err({ dns: "dns.acme.com" }), /IP addresses/); assert.match(err({ pattern: "{customer}{component}" }), /needs \{n\}/);
+  assert.match(err({ net: { key: "x", cidr: "10.0.0.1/24" } }), /did you mean 10\.0\.0\.0\/24/); assert.match(err({ dns: "dns.acme.com" }), /IP addresses/); assert.match(err({ pattern: "{customer}{component}" }), /needs \{n\}/);
   assert.match(apply(d, [{ op: "update", id: "s1", values: { block: "10.0.0.0/28" } }]).errors[0], /\/26 or larger/);
 });
 

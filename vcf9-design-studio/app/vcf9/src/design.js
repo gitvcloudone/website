@@ -120,6 +120,8 @@ export const newSite = (id        , n        )        => ({ id, name: `Site ${n}
                                                                                                                
                                                                                                             
                                                
+                                                                                                                                         
+                               
  
 export const newPlan = ()        => ({ skip: false, mode: "auto", dns: "", ntp: "", domain: "", vcfNet: "separate", pattern: "{customer}{env}{component}{n}", sep: "", digits: 1, customer: "", names: {},
   fleetCode: "flt", objPattern: "{customer}{location}{domain}",

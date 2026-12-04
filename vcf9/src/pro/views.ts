@@ -2,7 +2,8 @@
 // panels (panels.ts); the outputs are in the header's Export menu (main.ts). A new tab is a line here: a diagram, or the panels a page shows, and an optional badge.
 import type { Panel, View } from "../ui.ts";
 import { nf } from "../ui.ts";
-import { clusterTable, licensing, checksPanel, planPanel } from "../panels.ts";
+import { clusterTable, licensing, checksPanel } from "../panels.ts";
+import { ipGrid } from "./ipgrid.ts";
 import { DIAGRAMS } from "./diagrams/index.ts";
 import type { Diagram } from "./diagrams/types.ts";
 
@@ -16,7 +17,7 @@ export const TABS: Tab[] = [
   ...DIAGRAMS.map(diagram => ({ id: diagram.id, title: diagram.title, diagram })),
   { id: "clusters", title: "Clusters", panels: [clusterTable] },
   { id: "licensing", title: "Licensing", panels: [licensing] },
-  { id: "ipplan", title: "IP and DNS plan", panels: [planPanel] },
+  { id: "ipplan", title: "IP and DNS plan", panels: [ipGrid] },
   { id: "checks", title: "Checks", panels: [checksPanel], badge: ({ r }) => {
     const crit = r.warnings.filter(w => w.lvl === "crit").length, warn = r.warnings.filter(w => w.lvl === "warn").length;
     return crit ? { t: nf(crit) } : warn ? { t: nf(warn), warn: true } : null;

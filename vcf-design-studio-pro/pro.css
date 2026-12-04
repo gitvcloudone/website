@@ -134,3 +134,28 @@ button { border-radius: 3px; letter-spacing: .2px; }
 .exportpop[hidden] { display: none; }
 .exportpop > .card { margin: 0; }
 .exportpop .row { margin: 4px 0; }
+/* the IP and DNS plan grid */
+.ipgrid .gtabs { display: flex; align-items: center; gap: 2px; border-bottom: 1px solid var(--line); margin-top: 6px; flex-wrap: wrap; }
+.ipgrid .gtabs .tab { background: none; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; padding: 8px 12px 6px; font-size: 13px; color: var(--muted); cursor: pointer; border-radius: 0; }
+.ipgrid .gtabs .tab.on { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+.ipgrid .gf { margin-left: auto; display: flex; gap: 6px; align-items: center; padding: 4px 0; }
+.ipgrid .gf select, .ipgrid .gf input { width: auto; font-size: 12.5px; padding: 4px 6px; height: auto; }
+.ipgrid .gf input[type=search] { width: 220px; }
+.pgrid table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.pgrid th { position: sticky; top: 0; background: var(--panel); z-index: 1; text-align: left; font-weight: 600; font-size: 12px; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.pgrid td { padding: 0 8px; border-bottom: 1px solid var(--line); height: 36px; }
+.pgrid td input { width: 100%; min-width: 70px; border: 1px solid transparent; background: transparent; padding: 5px 6px; font: 13px var(--body); border-radius: 2px; }
+.pgrid td input:hover { border-color: var(--line); }
+.pgrid td input:focus { border-color: var(--accent); background: var(--pane); outline: none; box-shadow: 0 0 0 2px var(--sel); }
+.pgrid td input::placeholder { color: var(--muted); opacity: .85; }
+.pgrid td input.bad { border-color: var(--crit); background: var(--crit-soft); }
+.pgrid tr:hover td { background: var(--sel); }
+.ipgrid .badc { color: var(--crit); font-weight: 600; }
+.ipgrid .critt { color: var(--crit); font-weight: 600; } .ipgrid .warnt { color: var(--warn); font-weight: 600; }
+.ipgrid .ipset > header { display: flex; justify-content: flex-end; }
+.pgrid table { table-layout: fixed; }
+.pgrid[data-grid-table="nets"] th:nth-child(1) { width: 90px; } .pgrid[data-grid-table="nets"] th:nth-child(3) { width: 90px; }
+.pgrid[data-grid-table="nets"] th:nth-child(4) { width: 90px; } .pgrid[data-grid-table="nets"] th:nth-child(5) { width: 170px; }
+.pgrid[data-grid-table="nets"] th:nth-child(6) { width: 150px; } .pgrid[data-grid-table="nets"] th:nth-child(7) { width: 80px; }
+.pgrid[data-grid-table="addrs"] th:nth-child(1) { width: 90px; } .pgrid[data-grid-table="addrs"] th:nth-child(5) { width: 170px; }
+.pgrid td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

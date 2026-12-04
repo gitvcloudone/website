@@ -51,6 +51,7 @@ export function opFor(el       )            {
   const id = el.dataset.id, key = el.dataset.key; if (!id || !key) return null;
   const v = valueOf(el); if (v === undefined) return null;
   if (el.dataset.t === "nic") { const [n, g] = String(v).split("x").map(Number); return { op: "update", id, values: { nics: n, nicGbps: g } }; }
+  if (el.dataset.t === "ip") return { op: "update", id: "plan", values: { ip: { key: el.dataset.ip, ip: el.value } } };
   if (el.dataset.t === "net") return { op: "update", id: "plan", values: { net: { key: el.dataset.net, [el.dataset.f ]: el.value } } };
   if (el.dataset.t === "bgp") return { op: "update", id: "plan", values: { bgp: { cluster: el.dataset.cl, [el.dataset.f ]: el.value } } };
   if (el.dataset.t === "bool" && key === "supp") return { op: "update", id, values: { supp: v ? {} : null } };

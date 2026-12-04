@@ -17,6 +17,10 @@ import { local } from "./adapter.js";
                                                   
 import { NAV } from "./nav.js";
 import { TABS, strip } from "./views.js";
+import { grid, gridRows, EDIT_COLS } from "./ipgrid.js";
+                                           
+import { plan } from "../ipplan.js";
+import { layout } from "../network.js";
 import { outputPanel } from "../panels.js";
                                       
 import { Canvas } from "./canvas.js";
@@ -238,6 +242,30 @@ function toggleExport(open = !exportEl || exportEl.hidden) {
   if (open) renderExport();
 }
 
+/** grid cells already saved by Enter, so leaving them doesn't save the same value twice */
+const sentByEnter = new WeakMap                          ();
+// ---- pasting a block into the IP and DNS grid ----
+/** Fill cells from a pasted block (rows by line, columns by tab) from the given cell, down the rows the grid shows and across its
+ *  typing columns. Each value is checked on its own: good ones go in as one change (one Undo), bad ones are skipped and named. */
+function pasteGrid(which                  , rowKey        , col        , text        )                               {
+  const lines = text.replace(/\r/g, "").replace(/\n+$/, "").split("\n").map(l => l.split("\t"));
+  const P = plan(d, r, layout(d, r)), rows = gridRows(P)[which], keys = rows.map(x => "key" in x && which === "nets" ? (x                   ).key : (x                    ).key || "");
+  const r0 = keys.indexOf(rowKey), cols = EDIT_COLS[which], c0 = cols.indexOf(col);
+  if (r0 < 0 || c0 < 0) return { ok: false, msg: "Couldn't find where to paste." };
+  let cur = d; const good       = [], skipped           = []; let over = 0;
+  lines.forEach((cells, i) => cells.forEach((raw, j) => {
+    const ri = r0 + i, cj = c0 + j, v = raw.trim(); if (ri >= keys.length || cj >= cols.length) { if (v) over++; return; }
+    const key = keys[ri]; if (!key) { if (v) skipped.push(`row ${i + 1}: an address VCF hands out itself`); return; }
+    const op     = which === "nets" ? { op: "update", id: "plan", values: { net: { key, [cols[cj]]: v } } } : { op: "update", id: "plan", values: { ip: { key, ip: v } } };
+    const a = apply(cur, [op]); if (a.errors.length) { skipped.push(`row ${i + 1}: ${a.errors[0]}`); return; }
+    cur = a.design; good.push(op);
+  }));
+  if (good.length) run(good);
+  const why = skipped.slice(0, 2).map(t => t.replace(/[.?!]$/, "")).join("; ");
+  const msg = `Pasted ${good.length} value${good.length === 1 ? "" : "s"}${skipped.length ? `; skipped ${skipped.length}: ${why}${skipped.length > 2 ? "…" : ""}` : ""}${over ? `; ${over} past the end of the table` : ""}.`;
+  return { ok: !skipped.length, msg };
+}
+
 // ---- events ----
 const host       = { d: () => d, r: () => r, run, status, renderForm, replace, openPicker: () => ($("openfile")                    ).click(),
   reveal: (el) => el.scrollIntoView({ block: "nearest", behavior: "smooth" }) };
@@ -303,14 +331,47 @@ function bind() {
   $("view").addEventListener("change", (e) => {
     const el = e.target                    ;
     if (el.dataset.tool) { onPin(e); return; }
-    if (el.dataset.id) { const op = opFor(el); if (op) run([op]); return; }
+    if (el.dataset.grid === "site" || el.dataset.grid === "kind") { grid[el.dataset.grid] = el.value; renderView(true); return; }
+    if (el.dataset.grid) return;
+    if (el.dataset.id) { if (sentByEnter.get(el) === el.value) { sentByEnter.delete(el); return; } const op = opFor(el); if (op) run([op]); return; }
     if (el.id === "ppwfile" && el.files && el.files[0]) { const f = el.files[0]; el.value = ""; fillWorkbook(f, outCtx()); }
   });
   $("view").addEventListener("click", (e) => {
     if ((e.target               ).closest(".ctools")) { onTool(e); return; }
-    const b = (e.target               ).closest             ("[data-act]"); if (!b) return;
+    const gt = (e.target               ).closest             ("[data-grid-tab]");
+    if (gt) { grid.tab = gt.dataset.gridTab           ; renderView(true); return; }
+    const b = (e.target               ).closest             ("[data-op],[data-add],[data-remove],[data-act]"); if (!b) return;
     if (b.dataset.act === "project:save") { saveFile(); return; }
+    // the plan's own buttons (keep, release, naming preset) and any card action; outputs live in the Export menu
+    if (formClick(b, host)) return;
     output(b.dataset.act , outCtx());
+  });
+  // the grid's filters: site and network type at once, the find box as you type
+  let findT = 0;
+  $("view").addEventListener("input", (e) => {
+    const el = e.target                    ; if (el.dataset.grid !== "q") return;
+    clearTimeout(findT); findT = setTimeout(() => { grid.q = el.value; renderView(true); }, 160)                     ;
+  });
+  // Enter in a grid cell: save it and move to the same column in the next row (Shift+Enter: the row above)
+  $("view").addEventListener("keydown", (e) => {
+    const el = e.target                    ; if (e.key !== "Enter" || !el.dataset.col || !el.closest(".pgrid")) return;
+    e.preventDefault();
+    const tr = el.closest("tr") , col = el.dataset.col, rowKey = tr.dataset.row;
+    let next = (e.shiftKey ? tr.previousElementSibling : tr.nextElementSibling)                      ;
+    while (next && next.classList.contains("vsp")) next = null;
+    const nextKey = next?.dataset.row;
+    el.dispatchEvent(new Event("change", { bubbles: true })); sentByEnter.set(el, el.value);   // the browser sends change again on leaving the cell
+    requestAnimationFrame(() => { const t = nextKey ? document.querySelector                  (`#view tr[data-row="${CSS.escape(nextKey)}"] input[data-col="${col}"]`)
+      : document.querySelector                  (`#view tr[data-row="${CSS.escape(rowKey || "")}"] input[data-col="${col}"]`); if (t) { t.focus(); t.select(); } });
+  });
+  // paste a block from Excel into a grid cell: it fills down the filtered rows and across the columns that take typing
+  $("view").addEventListener("paste", (e) => {
+    const el = e.target                    , tbl = el.closest             ("[data-grid-table]"); if (!el.dataset.col || !tbl) return;
+    const text = e.clipboardData?.getData("text/plain") || ""; if (!/[\t\n]/.test(text.trim())) return;   // one value: an ordinary paste
+    e.preventDefault();
+    const which = tbl.dataset.gridTable                    , rowKey = el.closest("tr") .dataset.row ;
+    const res = pasteGrid(which, rowKey, el.dataset.col, text);
+    status(res.msg, !res.ok);
   });
   // resizing the form pane
   const grip = $("grip");

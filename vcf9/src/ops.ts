@@ -16,7 +16,7 @@ import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import type { StorageProtocol } from "../../engine/src/knowledge.ts";
 import type { Design, PolicyAssign, HostTypeD, SiteD } from "./design.ts";
 import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites, rackOf, arraySite, siteAt } from "./design.ts";
-import { parseCidr, ipNum } from "./ipv4.ts";
+import { parseCidr, ipNum, ipText, cidrText } from "./ipv4.ts";
 import { idOf, IDENTITY, STARTER_ROLES, scopes } from "./identity.ts";
 import { COMPONENTS, DEFAULT_KIT, kitForUnits, kitTotals } from "./components/catalog.ts";
 import type { KitItem } from "./components/catalog.ts";
@@ -497,11 +497,18 @@ function planUpdate(d: Design, v: Record<string, unknown>): string | null {
   if (v.net && typeof v.net === "object") {
     const n = v.net as { key?: string; cidr?: unknown; vlan?: unknown; gw?: unknown }, key = String(n.key || ""); if (!key) return "net: which network?";
     const cur = { ...(P.nets[key] || {}) };
-    if ("cidr" in n) { const t = String(n.cidr ?? "").trim(); if (!t) delete cur.cidr; else { const c = parseCidr(t); if (!c) return `"${t}" isn't a subnet (a.b.c.d/nn).`; if (c.hostBits) return `${t} has host bits set.`; cur.cidr = t; } }
+    if ("cidr" in n) { const t = String(n.cidr ?? "").trim(); if (!t) delete cur.cidr; else { const c = parseCidr(t); if (!c) return `"${t}" isn't a subnet: four numbers from 0 to 255 and a prefix from /0 to /32 (a.b.c.d/nn).`; if (c.hostBits) return `${t} isn't a network address: did you mean ${cidrText(c)}?`; cur.cidr = cidrText(c); } }
     if ("vlan" in n) { const t = String(n.vlan ?? "").trim(); if (!t) delete cur.vlan; else { const x = Number(t); if (!Number.isInteger(x) || x < 1 || x > 4094) return "A VLAN ID is a whole number from 1 to 4094."; cur.vlan = x; } }
-    if ("gw" in n) { const t = String(n.gw ?? "").trim(); if (!t) delete cur.gw; else { if (ipNum(t) === null) return `"${t}" isn't an IPv4 address.`; cur.gw = t; } }
+    if ("gw" in n) { const t = String(n.gw ?? "").trim(); if (!t) delete cur.gw; else { if (ipNum(t) === null) return `"${t}" isn't an IPv4 address (four numbers from 0 to 255).`; cur.gw = ipText(ipNum(t)!); } }
     if ("mtu" in n) { const t = String(n.mtu ?? "").trim(); if (!t) delete cur.mtu; else { const x = Number(t); if (!Number.isInteger(x) || x < 1280 || x > 9216) return "MTU: a whole number from 1280 to 9216."; cur.mtu = x; } }
     P.nets = { ...P.nets }; if (Object.keys(cur).length) P.nets[key] = cur; else delete P.nets[key];
+  }
+  // a component's own address: { key, ip } ("" goes back to the planned one)
+  if (v.ip && typeof v.ip === "object") {
+    const o = v.ip as { key?: string; ip?: unknown }, key = String(o.key || ""); if (!key) return "ip: which address?";
+    const t = String(o.ip ?? "").trim(); P.ips = { ...(P.ips || {}) };
+    if (!t) delete P.ips[key]; else { const x = ipNum(t); if (x === null) return `"${t}" isn't an IPv4 address (four numbers from 0 to 255).`; P.ips[key] = ipText(x); }
+    if (!Object.keys(P.ips).length) delete P.ips;
   }
   if ("kept" in v) {
     if (v.kept === null) P.kept = {};
