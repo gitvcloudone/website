@@ -10,6 +10,7 @@ import { dsm } from "./dsm.js";
 import { vdefend } from "./vdefend.js";
 import { supervisor } from "./supervisor.js";
 import { witness } from "./witness.js";
+import { protection } from "./protection.js";
 
-export const ADDONS          = [opsNetworks, hcx, liveRecovery, avi, dsm, vdefend, supervisor, witness];
+export const ADDONS          = [opsNetworks, hcx, liveRecovery, avi, dsm, vdefend, supervisor, witness, protection];
                                                           

@@ -26,7 +26,7 @@ const cut = (s: string, n: number) => s.length > n ? s.slice(0, n - 1) + "…" :
 /** product families: our own palette (the page reads theme tokens, a download fixed colours) */
 export type Fam = "infra" | "ops" | "auto" | "sec" | "addon" | "edge" | "wld" | "stor";
 export const FAM_PRINT: Record<Fam, string> = { infra: "#0b6fa4", ops: "#3d7f24", auto: "#b05a00", sec: "#6a44bf", addon: "#a1286e", edge: "#c4520c", wld: "#0f8b8d", stor: "#8a6100" };
-export const FAM_NAME: Record<Fam, string> = { infra: "vCenter, NSX and VCF management", ops: "VCF Operations", auto: "VCF Automation and Supervisor", sec: "Identity and security", addon: "Add-on services", edge: "NSX Edge", wld: "Workload VMs", stor: "Storage and vSAN witness" };
+export const FAM_NAME: Record<Fam, string> = { infra: "vCenter, NSX and VCF management", ops: "VCF Operations", auto: "VCF Automation and Supervisor", sec: "Identity, security and recovery", addon: "Add-on services", edge: "NSX Edge", wld: "Workload VMs", stor: "Storage and vSAN witness" };
 const famOf = (name: string): Fam => /witness/i.test(name) ? "stor" : /Operations|Networks|Logs|collector|Cloud proxy/i.test(name) ? "ops" : /Automation|Supervisor|Kubernetes/i.test(name) ? "auto" : /vDefend|Security|Identity|SSP/i.test(name) ? "sec" : /Edge/.test(name) ? "edge" : "addon";
 
 interface Chip { name: string; fam: Fam; n?: number; size?: string; addr?: PlanAddr[] }
@@ -110,6 +110,11 @@ function draw({ d, r }: View, c: DrawCtx): string {
     // what else runs here: NSX Edges, add-ons, witness appliances
     for (const it of o.mgmt.items) {
       if (it.cat === "edge") { const m = it.name.match(/NSX Edge (\S+) \((\w+)\)(?: × (\d+))?/); const n = m && m[3] ? +m[3] : 1; out.push({ name: `NSX Edge ${m ? m[1] : ""}`, fam: "edge", n, size: `${n} × ${m ? m[2] : ""} · ${spec([it.vcpu / n, it.ram / n])}`, addr: A(cl.id, "edge") }); continue; }
+      // a vCenter's Protection and Recovery appliances (Disaster recovery): named for their domain, with their addresses
+      const pm = it.cat === "addon" && it.name.match(/^(.*): Protection and Recovery (scale-out )?appliance(?: × (\d+))?$/);
+      if (pm) { const v = r.dr.vcenters.find(x => x.domain === pm[1]), n = pm[3] ? +pm[3] : undefined, dn = pm[1].split(" · ").pop();
+        const ad = v ? A(v.domId, "pnr").filter(a => pm[2] ? (a.node || 0) > 0 : !a.node) : [];
+        out.push({ name: `${pm[2] ? "Protection and Recovery scale-out" : "Protection and Recovery"} for ${dn}`, fam: "sec", n, size: spec([it.vcpu, it.ram]) + (n ? " in all" : ""), addr: ad }); continue; }
       if (it.cat === "addon" || /^vSAN witness/.test(it.name)) { const m = it.name.match(/^(.*?)(?: × (\d+))?$/)!; const n = m[2] ? +m[2] : undefined; out.push({ name: m[1], fam: famOf(m[1]), n, size: spec([it.vcpu, it.ram]) + (n ? " in all" : ""), addr: /^vSAN witness/.test(it.name) ? P.addrs.filter(a => a.comp === "witness" && it.name.includes(byCl.get(a.owner || "")?.name || "\u0000")) : [] }); }
     }
     if (o.vms > 0 && !mgCl) out.push({ name: `${nf(o.vms)} VMs`, fam: "wld", size: `${nf(r.avgVm.vcpu)} vCPU · ${nf(r.avgVm.ram)} GiB each` });
@@ -277,6 +282,21 @@ function draw({ d, r }: View, c: DrawCtx): string {
   for (let k = 0; k + 1 < hostCols.length; k++) { const i = hostCols[k][1], j = hostCols[k + 1][1];
     if (pairs.get(`${i}-${j}`)) { const x1 = xc(i, i, 0).r, x2 = xc(j, j, 0).x; out.push(arrow(x1, x2, y + storH / 2 + 4, C.ink), T((x1 + x2) / 2, y + storH / 2 - 10, "Synchronous", { anchor: "middle", size: 8.5 }), T((x1 + x2) / 2, y + storH / 2 + 18, "(stretched)", { anchor: "middle", size: 8, fill: C.muted })); } }
   y += storH + 10;
+  // disaster recovery: each protection an arrow from its site to its recovery cluster's site, one line each (the Disaster recovery card)
+  const prs = r.dr.protections.filter(p => ci.has(p.fromSite) && ci.has(p.toSite));
+  if (prs.length && hostCols.length) {
+    const X = xs(first[hostCols[0][1]], last[hostCols[hostCols.length - 1][1]], 0), h = 30 + prs.length * 30, col = fam("sec");
+    out.push(R(X.x, y, X.r - X.x, h, { fill: col, fo: 0.04, stroke: col, sw: 1.2, rx: 3 }), T(X.x + 12, y + 18, "Disaster recovery · VCF Protection and Recovery", { size: 12.5, w: 600, fill: col }));
+    prs.forEach((p, k) => {
+      const i = colOf(p.fromSite), j = colOf(p.toSite), ay = y + 44 + k * 30, mid = (q: number) => (xc(q, q, 0).x + xc(q, q, 0).r) / 2;
+      const x1 = mid(i), x2 = i === j ? mid(j) + 120 : mid(j), dir = x2 >= x1 ? 1 : -1, dash = p.standby === "Pilot light" ? "5 4" : "";
+      const txt = `${p.from} to ${p.to.split(" · ").pop()} · ${p.method} · ${p.standby} · RPO ${p.rpo} min · ${nf(p.vms)} VMs`;
+      out.push(`<g data-jump="dr" data-el="pr:${esc(p.id)}" class="hot"><title>${esc(`${txt}${i === j ? " · both at the same site" : ""}`)}</title>`,
+        `<line x1="${x1}" y1="${ay}" x2="${x2 - dir * 7}" y2="${ay}" stroke="${col}" stroke-width="1.6"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`, `<path d="M ${x2} ${ay} l ${-8 * dir} -4.5 v 9 z" fill="${col}"/>`, `<circle cx="${x1}" cy="${ay}" r="3" fill="${col}"/>`,
+        T(Math.min(x1, x2) + 4, ay - 6, cut(txt, Math.max(30, Math.floor(Math.max(Math.abs(x2 - x1), 300) / 5))), { size: 9, fill: C.ink }), "</g>");
+    });
+    y += h + 10;
+  }
   // virtual networking: one band per instance, over its sites
   const vnet = d.fleets.flatMap((f, fi) => f.instances.map((inst, ii) => {
     const ib = instanceBox(f, fi, inst, ii); if (!ib) return null;

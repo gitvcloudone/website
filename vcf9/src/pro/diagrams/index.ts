@@ -6,5 +6,6 @@ import { logical } from "./logical.ts";
 import { netlogical } from "./netlogical.ts";
 import { storagemap } from "./storagemap.ts";
 import { access } from "./access.ts";
+import { drmap } from "./dr.ts";
 
-export const DIAGRAMS: Diagram[] = [physical, logical, netlogical, storagemap, access];
+export const DIAGRAMS: Diagram[] = [physical, logical, netlogical, storagemap, access, drmap];

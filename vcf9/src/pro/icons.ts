@@ -6,6 +6,7 @@ const P: Record<string, string> = {
   site: `<path d="M3 21h18"/><rect x="5" y="7" width="6" height="14"/><rect x="13" y="3" width="6" height="18"/><path d="M7 11h2M7 15h2M15 7h2M15 11h2M15 15h2"/>`,
   storage: `<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>`,
   fleet: `<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/>`,
+  shield: `<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/>`,
   key: `<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/>`,
   network: `<circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5v4M12 11.5L6.5 17M12 11.5l5.5 5.5"/>`,
   ip: `<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9v6M11 15V9h2.5a2 2 0 0 1 0 4H11"/>`,

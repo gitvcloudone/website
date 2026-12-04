@@ -202,10 +202,11 @@ function jump(el         ) {
   }
   const [kind, id] = ((el               ).dataset.el || "").split(":"), sec = sec0;
   // a storage system (in Storage) or a whole section (Identity and access): open it, and light the system
-  if (kind === "arr" || kind === "sec") {
+  // a DR protection: its row in Disaster recovery
+  if (kind === "arr" || kind === "sec" || kind === "pr") {
     if (!ui.form) { ui.form = true; keepUi(); renderNav(); afterResize(); }
     section(sec);
-    const target = kind === "arr" ? document.querySelector             (`[data-array="${id}"]`) : null;
+    const target = kind === "arr" ? document.querySelector             (`[data-array="${id}"]`) : kind === "pr" ? document.querySelector             (`#card-dr [data-row="${id}"]`) : null;
     if (target) { target.scrollIntoView({ block: "center", behavior: "smooth" }); target.classList.add("flash"); setTimeout(() => target.classList.remove("flash"), 1600); }
     return;
   }

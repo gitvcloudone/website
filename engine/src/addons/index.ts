@@ -9,6 +9,7 @@ import { dsm } from "./dsm.ts";
 import { vdefend } from "./vdefend.ts";
 import { supervisor } from "./supervisor.ts";
 import { witness } from "./witness.ts";
+import { protection } from "./protection.ts";
 
-export const ADDONS: AddOn[] = [opsNetworks, hcx, liveRecovery, avi, dsm, vdefend, supervisor, witness];
+export const ADDONS: AddOn[] = [opsNetworks, hcx, liveRecovery, avi, dsm, vdefend, supervisor, witness, protection];
 export type { AddOn, AddOnCtx, NsxSet } from "./types.ts";

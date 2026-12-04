@@ -15,17 +15,18 @@ import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import type { Result } from "./engine.ts";
 import { nsxDedicated } from "./engine.ts";
 import { witnessPlaces } from "./witness.ts";
+import { vrClusters } from "./dr.ts";
 import type { NetLayout } from "./network.ts";
 import { nameFrom, objectNames } from "./objects.ts";
 import { edgeOf, connOf } from "./nsx.ts";
 import type { ObjRow } from "./objects.ts";
 import { parseCidr, ipNum, ipText, sizeOf, overlaps, cidrText, prefixFor } from "./ipv4.ts";
 
-export type NetKind = "vmmgmt" | "vcfmgmt" | "esx" | "vmotion" | "vsan" | "tep" | "ipstor" | "etep" | "up1" | "up2" | "witness" | "dtgw";
+export type NetKind = "vmmgmt" | "vcfmgmt" | "esx" | "vmotion" | "vsan" | "tep" | "ipstor" | "etep" | "up1" | "up2" | "witness" | "dtgw" | "vr";
 export const NET_LABEL: Record<NetKind, string> = { vmmgmt: "VM management", vcfmgmt: "VCF management", esx: "ESX management", vmotion: "vMotion", vsan: "vSAN", tep: "Host TEP", ipstor: "IP storage",
-  etep: "Edge TEP", up1: "Edge uplink 1 (ToR A)", up2: "Edge uplink 2 (ToR B)", witness: "Witness management", dtgw: "Transit gateway external" };
+  etep: "Edge TEP", up1: "Edge uplink 1 (ToR A)", up2: "Edge uplink 2 (ToR B)", witness: "Witness management", dtgw: "Transit gateway external", vr: "vSphere Replication" };
 /** VLAN ID offsets within a cluster's block of ten */
-const VOFF: Record<NetKind, number> = { vmmgmt: 0, vcfmgmt: 0, esx: 0, vmotion: 1, vsan: 2, tep: 3, ipstor: 4, etep: 5, up1: 6, up2: 7, witness: 0, dtgw: 0 };
+const VOFF: Record<NetKind, number> = { vmmgmt: 0, vcfmgmt: 0, esx: 0, vmotion: 1, vsan: 2, tep: 3, ipstor: 4, etep: 5, up1: 6, up2: 7, witness: 0, dtgw: 0, vr: 8 };
 /** addresses kept at the start of a subnet: .1 gateway (VRRP address), .2 and .3 the top-of-rack pair */
 const RESERVED = 3;
 /** NSX Edge nodes per Edge cluster (an active/standby or active/active pair) */
@@ -33,7 +34,7 @@ const RESERVED = 3;
 const TOR_PEER = 10;
 /** short names for DNS, by component */
 export const NAME_DEFAULTS: Record<string, string> = { vcenter: "vcenter", nsxNode: "nsx", nsxVip: "nsxvip", sddc: "sddc", cloudProxy: "cproxy", ops: "ops", license: "lic",
-  fleetSvc: "fleet", instSvc: "vcfsvc", runtime: "runtime", idb: "idb", auto: "auto", autoRuntime: "autort", edge: "edge", esx: "esx", witness: "witness" };
+  fleetSvc: "fleet", instSvc: "vcfsvc", runtime: "runtime", idb: "idb", auto: "auto", autoRuntime: "autort", edge: "edge", esx: "esx", witness: "witness", pnr: "pnr" };
 /** each component's name in words and what it is, for the short-name fields (label and hover text) */
 export const NAME_INFO: Record<string, [string, string]> = {
   vcenter: ["vCenter", "Each domain's vCenter, one per domain."],
@@ -52,6 +53,7 @@ export const NAME_INFO: Record<string, [string, string]> = {
   edge: ["NSX Edge node", "Each NSX Edge node's management name."],
   esx: ["ESX host", "Each host's name; {n} counts the hosts in its cluster."],
   witness: ["vSAN witness", "A stretched cluster's witness appliance."],
+  pnr: ["VCF Protection and Recovery", "Each protected or recovery vCenter's Protection and Recovery appliance (Disaster recovery), and its scale-out appliances, lettered."],
 };
 const IPR = designer.tables.ipRecords.data as { records: { key: string; label: string; per: string; net: "vm" | "vcf"; when?: string; ips: [number, number]; nodes?: boolean }[];
   ranges: { key: string; label: string; per: string; net: "vm" | "vcf"; when?: string; size: number; min: number }[] };
@@ -122,6 +124,8 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
   };
   // vSAN witnesses (witness.ts): one at a third site with hosts is on that VCF instance's VM management network
   const places = witnessPlaces(d), witName = (id: string) => rOf.get(id)?.name || "";
+  // DR: Protection and Recovery appliances by vCenter's domain, and the clusters with a vSphere Replication network of their own
+  const pnrBy = new Map(r.dr.vcenters.map(x => [x.domId, x])), vrCl = vrClusters(d);
   const edgeBlk = new Map<string, string>();
   d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => {
     const mg = inst.domains[0], mgCl = mg.clusters[0], mgSite = siteAt(d, f, inst, mg, mgCl), prof = PROFILES[profOf(f, fi, inst)], ha = prof.ha ? 1 : 0;
@@ -156,6 +160,9 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
     }
     // Edge nodes' management addresses are on the VM management network
     for (const dm of inst.domains) for (const c of dm.clusters.filter(x => x.edge)) for (let i = 0; i < edgeOf(f, c).nodes; i++) { push({ owner: c.id, comp: "edge", node: i, label: `NSX Edge node ${i + 1} (${rOf.get(c.id)?.name || ""})`, ips: 1, fqdn: 1, net: vmKey, env: envOf(dm), loc: code(siteAt(d, f, inst, dm, c)), dom: domTok(dm) }); count(vmKey, 1); }
+    // Protection and Recovery: on the VM management network with its vCenter, the appliance and its scale-out ones (lettered)
+    for (const dm of inst.domains) { const x = pnrBy.get(dm.id); if (!x) continue; const k = 1 + x.scaleOut;
+      for (let i = 0; i < k; i++) { push({ owner: dm.id, comp: "pnr", node: i, nodes: k, group: `pnr:${dm.id}`, label: `Protection and Recovery ${i ? `scale-out appliance ${i}` : "appliance"} for ${domName(f, ii, dm)}`, ips: 1, fqdn: 1, net: vmKey, env: envOf(dm), loc: locOf(dm), dom: domTok(dm) }); count(vmKey, 1); } }
     for (const W of places) if (W.host?.w.inst === inst && rOf.has(W.w.cl.id)) { push({ owner: W.w.cl.id, comp: "witness", label: `vSAN witness for ${witName(W.w.cl.id)}`, ips: 1, fqdn: 1, net: vmKey, env: "", loc: code(W.site), dom: "" }); count(vmKey, 1); }
     add({ key: vmKey, kind: "vmmgmt", name: NET_LABEL.vmmgmt, scope: `${tag}${domName(f, ii, mg)}`, site: mgSite, rack: "", stretched: !!mgCl?.stretched, chunk: `${mg.id}@${mgSite}`, need: vmIps });
     if (vcfSep) add({ key: vcfKey, kind: "vcfmgmt", name: NET_LABEL.vcfmgmt, scope: `${tag}${domName(f, ii, mg)}`, site: mgSite, rack: "", stretched: !!mgCl?.stretched, chunk: `${mg.id}@${mgSite}`, need: vcfIps });
@@ -163,7 +170,7 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
     // cluster's are unique per site, VCF 9.1 stretched cluster model). With Layer 3 at the leaf, one set per rack, except that racks a
     // cluster spans share one set (its VLANs then have to reach each of those racks).
     inst.domains.forEach(dm => {
-      type Part = { cluster: string; name: string; rack: string; hosts: number; vsan: boolean; ipStor: boolean };
+      type Part = { cluster: string; name: string; rack: string; hosts: number; vsan: boolean; ipStor: boolean; vr: boolean };
       const bySite = new Map<string, Part[]>();
       dm.clusters.forEach(cl => {
         const o = rOf.get(cl.id); if (!o) return;
@@ -174,7 +181,7 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
           const hostsHere = o.stretched ? (si === 0 ? Math.ceil(o.hosts / 2) : Math.floor(o.hosts / 2)) : o.hosts;
           const rk = siteTopo(sid) === "l3" ? racksOf(o.name, sid) : [];
           const list = bySite.get(sid) || []; bySite.set(sid, list);
-          for (const z of (rk.length ? rk : [{ rack: "", hosts: hostsHere }])) list.push({ cluster: cl.id, name: o.name, rack: z.rack, hosts: z.hosts, vsan: !!o.vsan, ipStor });
+          for (const z of (rk.length ? rk : [{ rack: "", hosts: hostsHere }])) list.push({ cluster: cl.id, name: o.name, rack: z.rack, hosts: z.hosts, vsan: !!o.vsan, ipStor, vr: vrCl.has(cl.id) });
         });
       });
       for (const [sid, parts] of bySite) {
@@ -192,11 +199,13 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
           const cls = [...new Set(gp.map(p => p.name))];
           const base = { scope: `${tag}${domName(f, ii, dm)} · ${cls.join(", ")}`, site: sid, rack: racks.join(" + "), stretched: false, chunk: `${dm.id}@${sid}`,
             parts: gp.map(p => ({ cluster: p.cluster, rack: p.rack, hosts: p.hosts })) }, rk = g ? `:${g}` : "";
-          const sum = (pick: (p: Part) => boolean) => gp.filter(pick).reduce((a, p) => a + p.hosts, 0), n = sum(() => true), nv = sum(p => p.vsan), ns = sum(p => p.ipStor);
+          const sum = (pick: (p: Part) => boolean) => gp.filter(pick).reduce((a, p) => a + p.hosts, 0), n = sum(() => true), nv = sum(p => p.vsan), ns = sum(p => p.ipStor), nr = sum(p => p.vr);
           add({ ...base, key: `${dm.id}:esx:${sid}${rk}`, kind: "esx", name: NET_LABEL.esx, need: n });
           add({ ...base, key: `${dm.id}:vmotion:${sid}${rk}`, kind: "vmotion", name: NET_LABEL.vmotion, need: n });
           if (nv) add({ ...base, key: `${dm.id}:vsan:${sid}${rk}`, kind: "vsan", name: NET_LABEL.vsan, need: nv, parts: base.parts.filter(p => gp.find(q => q.cluster === p.cluster)!.vsan) });
           add({ ...base, key: `${dm.id}:tep:${sid}${rk}`, kind: "tep", name: NET_LABEL.tep, need: n * 2 });
+          // vSphere Replication on a network of its own (Disaster recovery): a VMkernel adapter on each host of a protected or recovery cluster
+          if (nr) add({ ...base, key: `${dm.id}:vr:${sid}${rk}`, kind: "vr", name: NET_LABEL.vr, need: nr, parts: base.parts.filter(p => gp.find(q => q.cluster === p.cluster)!.vr) });
           // IP storage: the hosts' VMkernel ports and each IP storage system's data interfaces in this network
           if (ns) { const arrs = [...new Set(gp.filter(p => p.ipStor).flatMap(p => ipArrays(p.cluster)))], k = `${dm.id}:ipstor:${sid}${rk}`;
             add({ ...base, key: k, kind: "ipstor", name: NET_LABEL.ipstor, need: ns + arrs.reduce((a, x) => a + arrayPorts(x), 0), parts: base.parts.filter(p => gp.find(q => q.cluster === p.cluster)!.ipStor) });
@@ -353,7 +362,7 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
     }
   })));
   // address pools VCF fills itself: vMotion, vSAN, host and Edge TEPs, IP storage
-  for (const n of nets.filter(z => ["vmotion", "vsan", "tep", "ipstor", "etep"].includes(z.kind))) {
+  for (const n of nets.filter(z => ["vmotion", "vsan", "tep", "ipstor", "etep", "vr"].includes(z.kind))) {
     // the pool starts after any addresses already given out here (an IP storage system's data interfaces)
     const taken = (nextIp.get(n.key) ?? RESERVED + 1) - (RESERVED + 1), c = n.cidr ? parseCidr(n.cidr) : null, first = c ? c.net + RESERVED + 1 + taken : 0;
     addrs.push({ net: n.key, component: `${n.name} pool (${n.scope})`, fqdn: "", ip: c && !skipped ? `${ipText(first)} to ${ipText(Math.min(first + n.need - taken - 1, c.net + sizeOf(c.prefix) - 2))}` : "", pool: true, comp: "pool" });

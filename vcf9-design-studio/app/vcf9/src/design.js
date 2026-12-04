@@ -79,7 +79,19 @@ export const FORMAT_VERSION = 1;
               
                                                                                
                       
+                                                                                    
+           
  
+/** Disaster recovery with VCF Protection and Recovery. Each protection sends a workload domain's or a cluster's VMs to one recovery
+ *  cluster in another VCF instance, so a domain can go to several clusters (fan-out) and a cluster can take several (fan-in); each VM
+ *  goes to one. method: vSphere Replication, vSAN snapshots and replication, or the storage arrays' replication. standby: warm (the
+ *  recovery cluster has the hosts to run them) or pilot light (it holds the replicas; hosts are added at failover). vms: how many
+ *  average VMs (unset: all the protected clusters hold). rpo and rto in minutes (rto 0: not set). repNet: vSphere Replication traffic
+ *  on a network of its own on the hosts, or on ESX management. */
+                                               
+                                                                                                                                                          
+                                                                          
+export const drOf = (d        )      => ({ protections: [], repNet: "own", ...(d.dr || {}) });
 /** Identity and access. mode: the Identity Broker in VCF management services (instance) or in the management vCenter (embedded);
  *  idp and provisioning: keys of engine/knowledge/identity.json ("" = not chosen); dir: a directory's connection (AD over LDAP,
  *  OpenLDAP), no passwords; roles: the customer's groups, each with a scope ("all", a fleet, instance or domain id) and access. */

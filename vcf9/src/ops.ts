@@ -9,12 +9,15 @@
 //   { op: "add", kind: "array", name, protocol }                 an external storage system
 //   { op: "add", kind: "site", name, witness }                    a site (or a witness site for vSAN witnesses)
 //   { op: "add", kind: "role", group, scope, access }             a role in the identity role matrix (starter: true adds the usual three)
+//   { op: "add", kind: "protection", from, to, method, standby }  a DR protection: a workload domain or cluster to a recovery cluster
 //   { op: "remove", id }                                         a fleet, instance, workload domain, cluster, unused host type or array
 //   { op: "update", id, values }                                 fields of the project, avgVm, policy, settings or anything by id
 import { fixHw } from "../../engine/src/hardware.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import type { StorageProtocol } from "../../engine/src/knowledge.ts";
-import type { Design, PolicyAssign, HostTypeD, SiteD, ExtDs, ClusterD } from "./design.ts";
+import type { Design, PolicyAssign, HostTypeD, SiteD, ExtDs, ClusterD, ProtectionD, DrMethod } from "./design.ts";
+import { drOf } from "./design.ts";
+import { scopeOf, METHODS } from "./dr.ts";
 import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites, rackOf, arraySite, siteAt, extArrays, kitAt, diskless, clName } from "./design.ts";
 import { parseCidr, ipNum, ipText, cidrText } from "./ipv4.ts";
 import { idOf, IDENTITY, STARTER_ROLES, scopes } from "./identity.ts";
@@ -30,6 +33,7 @@ export type Op =
   | { op: "add"; kind: "array"; name?: string; protocol?: string; site?: string; from?: string }
   | { op: "add"; kind: "site"; name?: string; witness?: boolean }
   | { op: "add"; kind: "role"; group?: string; scope?: string; access?: string; starter?: boolean }
+  | { op: "add"; kind: "protection"; from?: string; to?: string; method?: string; standby?: string }
   | { op: "remove"; id: string }
   | { op: "update"; id: string; values: Record<string, unknown> };
 
@@ -62,8 +66,30 @@ export function apply(design: Design, ops: Op[]): Applied {
     // a host type without local drives can't run vSAN: a change of host type (a cluster's, the default, or a host type's drives)
     // takes the clusters it leaves on vSAN to the external storage default
     if (o.op === "update" && o.values && ["hostType", "defaultHost", "nvme"].some(k => k in o.values!)) notes.push(...noVsanWithoutDrives(d));
+    // a removed domain or cluster takes the protections from or to it
+    if (o.op === "remove") notes.push(...dropProtections(d));
   }
   return { design: d, errors, added, notes };
+}
+
+/** Protections whose source or recovery cluster is gone: removed, said in words. */
+function dropProtections(d: Design): string[] {
+  if (!d.dr) return [];
+  const keep = d.dr.protections.filter(p => scopeOf(d, p.from).length && find(d, p.to)?.cl), n = d.dr.protections.length - keep.length;
+  d.dr.protections = keep;
+  return n ? [`${n} disaster recovery protection${n > 1 ? "s" : ""} went with it.`] : [];
+}
+const STANDBYS = ["warm", "pilot"];
+/** a protection's fields, checked (the Disaster recovery card and AI proposals send the same) */
+function protectionSet(d: Design, p: ProtectionD, v: Record<string, unknown>): string | null {
+  if ("from" in v) { if (!scopeOf(d, String(v.from)).length || find(d, String(v.from))?.dom?.kind !== "wld") return "Protect: a workload domain or one of its clusters."; p.from = String(v.from); }
+  if ("to" in v) { if (!find(d, String(v.to))?.cl) return "Recover to: a cluster."; p.to = String(v.to); }
+  if ("method" in v) { if (!METHODS[v.method as DrMethod]) return "Method: vr, vsan or array."; p.method = v.method as DrMethod; }
+  if ("standby" in v) { if (!STANDBYS.includes(String(v.standby))) return "Standby: warm or pilot."; p.standby = v.standby as "warm"; }
+  if ("vms" in v) { if (v.vms === "" || v.vms === null || v.vms === undefined) delete p.vms; else { const x = int(v.vms, 0, 1e6); if (x === null) return "VMs: a whole number, or empty for all."; p.vms = x; } }
+  if ("rpo" in v) { const x = int(v.rpo, 1, 10080); if (x === null) return "RPO: minutes, 1 to 10,080."; p.rpo = x; }
+  if ("rto" in v) { const x = int(v.rto, 0, 100000); if (x === null) return "RTO: minutes (0: not set)."; p.rto = x; }
+  return null;
 }
 
 /** Clusters on vSAN whose hosts have no local drives: their vSAN choice and vSAN-only settings go, so they use the external storage
@@ -101,6 +127,14 @@ function one(d: Design, o: Op, added: string[]): string | null {
       if (I.roles.length >= 50) return "Up to 50 roles.";
       const id = uid(d, "r"); I.roles.push({ id, group: str(o.group, 120), scope, access }); added.push(id); return null;
     }
+    if (o.kind === "protection") {
+      const D = d.dr = drOf(d); if (D.protections.length >= 100) return "Up to 100 protections.";
+      const p: ProtectionD = { id: uid(d, "p"), from: "", to: "", method: "vr", standby: "warm", rpo: 60, rto: 0 };
+      const e = protectionSet(d, p, { ...(o.from ? { from: o.from } : {}), ...(o.to ? { to: o.to } : {}), ...(o.method ? { method: o.method } : {}), ...(o.standby ? { standby: o.standby } : {}) });
+      if (e) return e;
+      if (!p.from || !p.to) return "A protection needs what to protect and where to recover it.";
+      D.protections.push(p); added.push(p.id); return null;
+    }
     if (o.kind === "array") {
       // a copy (the same system at another site: the next site with hosts unless one is given), or a new one at the first site
       const src = o.from ? d.arrays.find(a => a.id === o.from) : undefined; if (o.from && !src) return `No storage system ${o.from}.`;
@@ -124,6 +158,8 @@ function one(d: Design, o: Op, added: string[]): string | null {
     return "Unknown kind.";
   }
   if (o.op === "remove") {
+    const pi = d.dr ? d.dr.protections.findIndex(x => x.id === o.id) : -1;
+    if (pi >= 0) { d.dr!.protections.splice(pi, 1); return null; }
     const I = idOf(d), ri = I.roles.findIndex(x => x.id === o.id);
     if (ri >= 0) { I.roles.splice(ri, 1); d.identity = I; return null; }
     const si = d.sites.findIndex(x => x.id === o.id);
@@ -173,6 +209,9 @@ function one(d: Design, o: Op, added: string[]): string | null {
   }
   if (o.id === "plan") return planUpdate(d, v);
   if (o.id === "identity") return identityUpdate(d, v);
+  if (o.id === "dr") { const D = d.dr = drOf(d); if ("repNet" in v) { if (v.repNet !== "own" && v.repNet !== "esx") return "Replication network: own or esx."; D.repNet = v.repNet; } return null; }
+  const pr = d.dr?.protections.find(x => x.id === o.id);
+  if (pr) return protectionSet(d, pr, v);
   const role = idOf(d).roles.find(x => x.id === o.id);
   if (role) {
     d.identity = idOf(d); const rr = d.identity.roles.find(x => x.id === o.id)!;
@@ -344,6 +383,7 @@ export function load(raw: unknown, fresh: () => Design): { design: Design; note:
   out.plan.sizes = { ...newPlan().sizes, ...(out.plan.sizes || {}) };
   hostNetsByDomain(out);
   out.identity = idOf(out);
+  if (n.dr) { const D = drOf(out); out.dr = { repNet: D.repNet === "esx" ? "esx" : "own", protections: Array.isArray(D.protections) ? D.protections.filter(p => p && typeof p === "object" && p.id && p.from && p.to) : [] }; }
   out.nextId = Math.max(Number(n.nextId) || 1, d.nextId);
   return { design: out, note: "" };
 }

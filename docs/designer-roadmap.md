@@ -671,6 +671,29 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
   domains included ("Same networks across its racks"), with the check that its VLANs must reach each rack. Object names say what
   each object is for; component short names and environments are named in full with hover notes.
 
+### Step 6, part 22: disaster recovery (built 4 Dec, on branch vcf-design-studio-pro)
+
+- **Disaster recovery** in the side menu below Fleet design: a list of protections. Each sends a workload domain's (or one
+  cluster's) VMs to a recovery cluster in another VCF instance; fan-out (a domain to several clusters) and fan-in (several to one
+  cluster) both work, and each VM goes to one recovery cluster (a cluster in two protections that each take all its VMs is flagged).
+  Method: vSphere Replication, vSAN snapshots and replication, or array replication; warm standby or pilot light; VMs (all by
+  default), RPO and RTO.
+- **Checks:** the recovery cluster in the same VCF instance (Required); both at one site (Recommended); vSphere Replication RPO
+  outside 5 minutes to 24 hours; vSAN replication to a cluster not on vSAN ESA; array replication without storage systems or on
+  NFS 4.1. Each recovery cluster's room is checked with everything landing on it: warm standby in full, pilot light as replicas
+  with the hosts to add at failover.
+- **Intended change, only for designs with protections:** VCF Protection and Recovery 9.1 appliances on the management cluster
+  that runs each protected and recovery vCenter: 8 vCPU, 24 GB, about 800 GB each, plus a scale-out appliance (4 vCPU, 8 GB, about
+  110 GB) per further site pair or 5,000 VMs, up to 10 per vCenter (Protection and Recovery 9.1 system requirements and operational
+  limits, `engine/knowledge/addons.json` `protectionRecovery`). Replicas on a recovery cluster that isn't on vSAN count against its
+  storage system. Designs without protections don't move.
+- **IP plan:** each appliance on the VM management network with its vCenter; vSphere Replication on a host network of its own
+  (default; or on ESX management), per domain and site like the other host networks, with its port group.
+- **Outputs:** a Disaster recovery tab (sites, appliances, protected and recovery clusters, numbered arrows), a band on the Logical
+  diagram, an HLD section with the diagram and tables, a workbook sheet, and the licensing note (Advanced Cyber Compliance add-on).
+- Not changed: the classic VCF sizing pages' VMware Live Recovery add-on still sizes the 9.0 appliances (Site Recovery and vSphere
+  Replication); moving it to the 9.1 combined appliance changes customers' numbers, so it waits for David.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

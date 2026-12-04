@@ -201,10 +201,11 @@ function jump(el: Element) {
   }
   const [kind, id] = ((el as HTMLElement).dataset.el || "").split(":"), sec = sec0;
   // a storage system (in Storage) or a whole section (Identity and access): open it, and light the system
-  if (kind === "arr" || kind === "sec") {
+  // a DR protection: its row in Disaster recovery
+  if (kind === "arr" || kind === "sec" || kind === "pr") {
     if (!ui.form) { ui.form = true; keepUi(); renderNav(); afterResize(); }
     section(sec);
-    const target = kind === "arr" ? document.querySelector<HTMLElement>(`[data-array="${id}"]`) : null;
+    const target = kind === "arr" ? document.querySelector<HTMLElement>(`[data-array="${id}"]`) : kind === "pr" ? document.querySelector<HTMLElement>(`#card-dr [data-row="${id}"]`) : null;
     if (target) { target.scrollIntoView({ block: "center", behavior: "smooth" }); target.classList.add("flash"); setTimeout(() => target.classList.remove("flash"), 1600); }
     return;
   }

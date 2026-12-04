@@ -194,7 +194,7 @@ function draw({ d, r }      , c         )         {
     // port group key → the networks it carries and its colour
     const PG                                           = [
       ["esx-mgmt", "ESX management", "infra", () => kindNets("esx")], ["vm-mgmt", "VM management", "infra", () => [net.get(`${inst.id}:vmmgmt`) ].filter(Boolean)],
-      ["vcf-mgmt", "VCF management", "ops", () => [net.get(`${inst.id}:vcfmgmt`) ].filter(Boolean)], ["vmotion", "vMotion", "infra", () => kindNets("vmotion")],
+      ["vcf-mgmt", "VCF management", "ops", () => [net.get(`${inst.id}:vcfmgmt`) ].filter(Boolean)], ["vmotion", "vMotion", "infra", () => kindNets("vmotion")], ["replication", "vSphere Replication", "infra", () => kindNets("vr")],
       ["vsan", "vSAN", "stor", () => kindNets("vsan")], ["nfs", "NFS", "stor", () => kindNets("ipstor")], ["ip-storage", "IP storage", "stor", () => kindNets("ipstor")],
       ["uplink01", "Edge uplink 1", "edge", () => [net.get(`${cl.id}:up1`) ].filter(Boolean)], ["uplink02", "Edge uplink 2", "edge", () => [net.get(`${cl.id}:up2`) ].filter(Boolean)],
     ];

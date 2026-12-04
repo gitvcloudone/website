@@ -92,6 +92,12 @@ export const fileName = (d        ) => `VCF_Design_${customer(d)}.json`;
 /** How an output reports back: a one-line message, and a longer note (HTML) kept beside the outputs. */
                                                                                                                      
 
+/** The disaster recovery diagram for the design document (when the design has protections), drawn in full for print. */
+async function drPic(d        , r        )                  {
+  if (!r.dr.protections.length) return "";
+  const { drmap } = await import("./pro/diagrams/dr.js");
+  return drmap.draw({ d, r, lib: { list: () => [], assign: () => null } }, { on: () => true, view: null, print: true });
+}
 /** Make one output: "net:svg", "net:png", "out:xlsx", "out:docx", "out:pdf", "out:installer" or "out:ppw" (asks for the workbook). */
 export async function output(act        , { d, r, say, log, pickWorkbook }        ) {
   try {
@@ -102,6 +108,7 @@ export async function output(act        , { d, r, say, log, pickWorkbook }      
     if (act === "out:docx") {
       const { hldDocx } = await import("../../studio/src/export/docx.js"), images                                                            = {};
       try { const p = await svgToPng(pic); images.network = { png: p.png, w: p.w, h: p.h }; } catch { /* the document says the diagram downloads separately */ }
+      const drp = await drPic(d, r); if (drp) try { const p = await svgToPng(drp); images.dr = { png: p.png, w: p.w, h: p.h }; } catch { /* as above */ }
       download(`${base}.docx`, hldDocx(buildReport(d, r, L, today()), images), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"); say("Design document saved.");
     }
     if (act === "out:ppw") pickWorkbook();
@@ -114,7 +121,7 @@ export async function output(act        , { d, r, say, log, pickWorkbook }      
     if (act === "out:pdf") {
       const { hldHtml } = await import("../../studio/src/export/html.js"), h = buildReport(d, r, L, today());
       const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; document.body.appendChild(f);
-      const doc = f.contentDocument ; doc.open(); doc.write(reportPage(hldHtml(h, { network: pic }), `${h.customer}: ${h.title}`, { brand: h.brand, footer: `${h.customer}: ${h.title}` })); doc.close(); doc.title = base;
+      const doc = f.contentDocument ; doc.open(); doc.write(reportPage(hldHtml(h, { network: pic, ...(await drPic(d, r).then(x => x ? { dr: x } : {})) }), `${h.customer}: ${h.title}`, { brand: h.brand, footer: `${h.customer}: ${h.title}` })); doc.close(); doc.title = base;
       setTimeout(() => { f.contentWindow .focus(); f.contentWindow .print(); setTimeout(() => f.remove(), 60000); }, 300);
       say("Opening the print dialog: choose Save as PDF.");
     }
