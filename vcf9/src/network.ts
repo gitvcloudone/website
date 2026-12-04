@@ -5,10 +5,9 @@
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
 import type { Warning } from "../../engine/src/types.ts";
 import type { Design, Topology } from "./design.ts";
-import { walk, siteAt, site2At, hostSites, domName, fleetName, instName, fleetColor, rackOf, hostU, domLabel, storageOf, arrayName, arraySite, arrayPorts, extArrays } from "./design.ts";
+import { walk, siteAt, site2At, hostSites, domName, fleetName, instName, fleetColor, rackOf, hostU, domLabel, storageOf, arrayName, arraySite, arrayPorts, extArrays, kitAt } from "./design.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import { fdSites, spreads } from "./racks.ts";
-import { DEFAULT_KIT, kitForUnits } from "./components/catalog.ts";
 import type { KitItem } from "./components/catalog.ts";
 import type { Result } from "./engine.ts";
 
@@ -65,7 +64,7 @@ function layoutOf(d: Design, r: Result): NetLayout {
   const defs = [...hostSites(d).filter(x => used.has(x.id)), ...(used.has("_2") ? [{ id: "_2", name: "Second site (not defined)" }] : [])];
   const multi = defs.length > 1, letter = (i: number) => String.fromCharCode(65 + i);
   const sites: Site[] = defs.map(x => { const S = d.sites.find(y => y.id === x.id);
-    return { id: x.id, name: multi ? x.name : "", racks: [], topology: "single", label: "", auto: !S?.topology || S.topology === "auto", rack: rackOf(S), kit: S?.kit || (S?.reservedU !== undefined ? kitForUnits(S.reservedU) : DEFAULT_KIT), fdRacks: FS.get(x.id)?.racks || 0, arrays: [] }; });
+    return { id: x.id, name: multi ? x.name : "", racks: [], topology: "single", label: "", auto: !S?.topology || S.topology === "auto", rack: rackOf(S, d), kit: kitAt(d, S), fdRacks: FS.get(x.id)?.racks || 0, arrays: [] }; });
   const siteOf = (id: string) => sites.find(x => x.id === id) || sites[0];
   const two = cs.some(c => c.stretched);
   const htOf = (id: string) => d.hostTypes.find(x => x.id === id);

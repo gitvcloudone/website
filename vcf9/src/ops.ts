@@ -15,7 +15,7 @@ import { fixHw } from "../../engine/src/hardware.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import type { StorageProtocol } from "../../engine/src/knowledge.ts";
 import type { Design, PolicyAssign, HostTypeD, SiteD, ExtDs, ClusterD } from "./design.ts";
-import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites, rackOf, arraySite, siteAt, extArrays } from "./design.ts";
+import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites, rackOf, arraySite, siteAt, extArrays, kitAt } from "./design.ts";
 import { parseCidr, ipNum, ipText, cidrText } from "./ipv4.ts";
 import { idOf, IDENTITY, STARTER_ROLES, scopes } from "./identity.ts";
 import { COMPONENTS, DEFAULT_KIT, kitForUnits, kitTotals } from "./components/catalog.ts";
@@ -179,7 +179,7 @@ function one(d: Design, o: Op, added: string[]): string | null {
       if (list.length) site[k] = list.join(", "); else delete site[k];
     }
     if ("torAsn" in v) { if (v.torAsn === "" || v.torAsn === null || v.torAsn === undefined) delete site.torAsn; else { const x = asnOk(v.torAsn); if (x === null) return "ToR ASN: an AS number from 1 to 4294967294."; site.torAsn = x; } }
-    const e = siteRacks(site, v); if (e) return e;
+    const e = siteRacks(d, site, v); if (e) return e;
     if (hostSites(d).length === 0) return "A design needs at least one site for hosts.";
     return null;
   }
@@ -187,7 +187,7 @@ function one(d: Design, o: Op, added: string[]): string | null {
     const N = d.network;
     // topology and hosts per rack are per site: here they set every site with hosts
     const pick: Record<string, unknown> = {}; for (const k of ["topology", "hostsPerRack"]) if (k in v) pick[k] = v[k];
-    if (Object.keys(pick).length) for (const st of d.sites.filter(x => !x.witness)) { const e = siteRacks(st, pick); if (e) return e; }
+    if (Object.keys(pick).length) for (const st of d.sites.filter(x => !x.witness)) { const e = siteRacks(d, st, pick); if (e) return e; }
     if ("edgeRacks" in v) N.edgeRacks = !!v.edgeRacks;
     return null;
   }
@@ -327,7 +327,7 @@ export function load(raw: unknown, fresh: () => Design): { design: Design; note:
 }
 
 /** A site's fabric and racks: topology (auto clears it), hosts per rack ("" or auto: Auto), rack size, units kept, power per rack. */
-function siteRacks(site: SiteD, v: Record<string, unknown>): string | null {
+function siteRacks(d: Design, site: SiteD, v: Record<string, unknown>): string | null {
   const clear = (x: unknown) => x === "" || x === null || x === undefined || x === "auto";
   if ("topology" in v) { if (clear(v.topology)) delete site.topology; else if (!["single", "l3", "l2", "threetier"].includes(String(v.topology))) return "topology: auto, single, l3, l2 or threetier."; else site.topology = v.topology as "l3"; }
   if ("hostsPerRack" in v) { if (clear(v.hostsPerRack)) delete site.hostsPerRack; else { const x = int(v.hostsPerRack, 1, 64); if (x === null || Number(v.hostsPerRack) < 1 || Number(v.hostsPerRack) > 64) return "Hosts per rack: Auto, or 1 to 64."; site.hostsPerRack = x; } }
@@ -335,7 +335,7 @@ function siteRacks(site: SiteD, v: Record<string, unknown>): string | null {
   // units kept, as older designs and copied settings say it: the default kit's components that fit, then spare units
   if ("reservedU" in v) { if (clear(v.reservedU)) delete site.kit; else { const x = int(v.reservedU, 0, 20); if (x === null || Number(v.reservedU) < 0 || Number(v.reservedU) > 20) return "Units for switches and cabling: 0U to 20U."; site.kit = kitForUnits(x); } delete site.reservedU; }
   if ("kit" in v) { const e = kitOp(site, v.kit); if (e) return e; }
-  if (kitTotals(site.kit || DEFAULT_KIT).u >= rackOf(site).u) return "The rack has no room left for servers: take components out of the rack kit, or use a bigger rack.";
+  if (kitTotals(kitAt(d, site)).u >= rackOf(site).u) return "The rack has no room left for servers: take components out of the rack kit, or use a bigger rack.";
   if ("fdRacks" in v) { const x = v.fdRacks; if (x === "" || x === null || x === undefined || x === "auto") site.fdRacks = "auto"; else if (x === "off" || Number(x) === 0) site.fdRacks = 0;
     else { const k = int(x, 2, 16); if (k === null || Number(x) < 2 || Number(x) > 16) return "Fault-domain racks: Auto, off, or 2 to 16 racks."; site.fdRacks = k; } }
   if ("powerKw" in v) { if (clear(v.powerKw) || Number(v.powerKw) === 0) delete site.powerKw; else { const x = num(v.powerKw, 1, 100); if (x === null || Number(v.powerKw) < 1 || Number(v.powerKw) > 100) return "Power per rack: 1 to 100 kW, or empty for no limit."; site.powerKw = x; } }

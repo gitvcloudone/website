@@ -7,7 +7,7 @@ import data from "../../../engine/knowledge/components.json" with { type: "json"
 
                                                                                                                                                                         
 /** one line of a site's rack kit: a component and how many each rack holds; u, watts and name override the catalogue's */
-                                                                                                   
+                                                                                                                   
 
 export const COMPONENTS                            = Object.fromEntries(Object.entries(data.tables.rackComponents.data)
   .map(([kind, c]) => [kind, { kind, ...c }             ]));
@@ -15,10 +15,10 @@ export const DEFAULT_KIT            = data.tables.defaultKit.data.map(x => ({ ..
 export const KIT_SOURCE = data.tables.defaultKit.source;
 
 /** a kit line with the catalogue filled in */
-                                                                                                                                                    
+                                                                                                                                                                    
 export function kitLines(kit           )            {
   return kit.filter(x => x.count > 0).map(x => { const c = COMPONENTS[x.kind] || COMPONENTS.other;
-    return { kind: x.kind, count: x.count, name: x.name || c.name, short: x.name ? x.name.slice(0, 8) : c.short, u: x.u ?? c.u, watts: x.watts ?? c.watts, face: c.face, ...(c.ports ? { ports: c.ports } : {}) }; });
+    return { kind: x.kind, count: x.count, name: x.name || c.name, short: x.name ? x.name.slice(0, 8) : c.short, u: x.u ?? c.u, watts: x.watts ?? c.watts, face: c.face, ...(c.ports ? { ports: c.ports } : {}), ...(x.auto ? { auto: true } : {}) }; });
 }
 /** a site's kit: its own, else the default */
 export const kitOf = (s                   )            => s?.kit || DEFAULT_KIT;

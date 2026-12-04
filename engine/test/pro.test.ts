@@ -133,3 +133,24 @@ test("Pro canvas: clicks never zoom (no double-click zoom: quick separate clicks
   const src = readFileSync(join(ROOT, "vcf9/src/pro/canvas.ts"), "utf8");
   assert.ok(!/addEventListener\("dblclick"/.test(src));
 });
+
+import { rackOf, kitAt } from "../../vcf9/src/design.ts";
+test("Storage cabling: FC storage adds an FC switch pair to its site's racks; IP systems cable to the ToRs, FC ones to SAN A and B", () => {
+  let d = newDesign();
+  const A = (ops: Op[]) => { const a = apply(d, ops); assert.deepEqual(a.errors, []); d = a.design; return a; };
+  const w = d.fleets[0].instances[0].domains[1];
+  const nfs = A([{ op: "add", kind: "array", name: "PowerStore", protocol: "nfs3" }]).added[0];
+  A([{ op: "update", id: w.clusters[0].id, values: { ext: { add: nfs } } }]);
+  assert.equal(rackOf(d.sites[0], d).kept, 4, "IP storage only: no FC switches");
+  const fc = A([{ op: "add", kind: "array", name: "PureFA", protocol: "fc" }]).added[0];
+  const c2 = A([{ op: "add", kind: "cluster", to: w.id, hosts: 4 }]).added[0];
+  A([{ op: "update", id: c2, values: { storage: fc } }]);
+  assert.deepStrictEqual(kitAt(d, d.sites[0])[0], { kind: "fcsw", count: 2, auto: true });
+  assert.equal(rackOf(d.sites[0], d).kept, 6, "the FC pair takes 2U on top of the default 4U");
+  const ph = DIAGRAMS.find(x => x.id === "physical")!, s = draw(ph, d, 0);
+  for (const t of [">FC switch A<", ">FC switch B<", ">SAN A<", ">SAN B<", "ports to ToR A", "ports to SAN A", ">NFS 10 TiB<", ">FC principal<"]) assert.ok(s.includes(t), t);
+  assert.ok(/FC HBA to FC switch A and B/.test(draw(ph, d, 2)), "zoomed in, an FC cluster's servers say how they reach the SAN");
+  // a kit with its own FC switch line isn't given a second pair
+  A([{ op: "update", id: d.sites[0].id, values: { kit: { add: "fcsw" } } }]);
+  assert.equal(kitAt(d, d.sites[0]).filter(k => k.kind === "fcsw").length, 1);
+});

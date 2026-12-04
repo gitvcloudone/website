@@ -7,6 +7,7 @@ import designer from "../../engine/knowledge/designer.json" with { type: "json" 
 import ipplanK from "../../engine/knowledge/ipplan.json" with { type: "json" };
                                                           
                                                                      
+import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
 
 export const FORMAT = "vcf9-design-studio";
 import { kitOf, kitTotals, kitForUnits } from "./components/catalog.js";
@@ -155,8 +156,22 @@ export const extOf = (cl          )          => cl.ext || [];
 export const extArrays = (cl          )           => [...new Set([...extOf(cl).map(x => x.array), ...(cl.supp && !cl.ext ? [cl.supp.array] : [])])];
 /** a storage system's effective capacity: usable TiB times its data reduction (0: not entered) */
 export const effectiveTiB = (a        ) => a.usableTiB > 0 ? a.usableTiB * Math.max(1, a.reduction) : 0;
-export function rackOf(s                   ) {
-  const u = s?.rackU ?? RACK.u, K = kitTotals(s?.reservedU !== undefined && !s.kit ? kitForUnits(s.reservedU) : kitOf(s)), kept = Math.min(u - 1, K.u), budgetW = (s?.powerKw || 0) * 1000;
+/** Sites where a cluster uses Fibre Channel storage (principal or an external datastore; a stretched cluster's two sites). */
+const fcMemo = new WeakMap                     ();
+export function fcSites(d        )              {
+  const m = fcMemo.get(d); if (m) return m;
+  const out = new Set        (), fc = (id        ) => { const a = d.arrays.find(x => x.id === id); return !!a && !STORAGE_PROTOCOLS[a.protocol].ip; };
+  for (const w of walk(d)) if ([storageOf(d, w.cl), ...extArrays(w.cl)].some(fc)) { const s1 = siteAt(d, w.fleet, w.inst, w.dom, w.cl); out.add(s1); if (w.cl.stretched) out.add(site2At(d, s1, w.cl)); }
+  fcMemo.set(d, out); return out;
+}
+/** What each rack at a site holds besides servers: its kit, with an FC switch pair added on top when a cluster there uses Fibre
+ *  Channel storage and the kit has none (auto: added, not typed). Without the design, the kit as set. */
+export function kitAt(d                    , s                   )            {
+  const base = s?.reservedU !== undefined && !s.kit ? kitForUnits(s.reservedU) : kitOf(s);
+  return d && s && fcSites(d).has(s.id) && !base.some(k => k.kind === "fcsw") ? [{ kind: "fcsw", count: 2, auto: true }, ...base] : base;
+}
+export function rackOf(s                   , d         ) {
+  const u = s?.rackU ?? RACK.u, K = kitTotals(kitAt(d, s)), kept = Math.min(u - 1, K.u), budgetW = (s?.powerKw || 0) * 1000;
   // powerW: what's left for servers once the kit has its share (0: no power budget)
   return { u, kept, free: u - kept, budgetW, kitW: K.w, kitUnknown: K.unknown, powerW: budgetW ? Math.max(1, budgetW - K.w) : 0, hosts: s?.hostsPerRack || 0 };
 }

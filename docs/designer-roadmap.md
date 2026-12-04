@@ -603,6 +603,20 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
 - Later: draw.io export of the Pro diagrams (reuse the classic exporter), Clarity-style tables and banners, the add-on settings as
   their own Pro section.
 
+### Step 6, part 18: Pro storage, IP grid, Export (built 4 Dec, on branch vcf-design-studio-pro)
+
+- **External datastores** replace the "supplemental datastore": several per cluster, each on a storage system at the cluster's
+  site, sized in TiB. Storage systems show effective capacity (usable × data reduction), what's taken and what's left. Saved
+  percentage designs open with the TiB they come to (VM counts unchanged; only the storage-only headroom figure on clusters not
+  limited by storage reads lower).
+- **FC switch pair** (Brocade G720 class: 1U, 155 W typical) added on top of the ToRs in every rack at a site whose clusters use
+  Fibre Channel storage. **Intended change:** those racks give 2U and 310 W to it.
+- **Storage cabling** on the Pro Physical diagram: IP systems to ToR A and B; FC systems to SAN A and B, which drop to every rack's
+  FC switches; each cluster block carries its storage tag.
+- **IP and DNS plan as a full-width grid** in its tab (out of the left menu): paste from Excel, filters, Enter moves down, typed
+  addresses for single components, the gateway follows the subnet in both modes, every value checked on its cell.
+- **Export menu** in the Pro header replaces the Design output tab. No double-click zoom.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

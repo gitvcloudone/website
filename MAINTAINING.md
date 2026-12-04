@@ -92,6 +92,10 @@ VCF engine (`engine/src`) and knowledge files with the guided app and adds its o
 | Pro: add a tab, or a diagram | `TABS` in `vcf9/src/pro/views.ts` (a diagram, or the panels a page shows); a diagram is a module with the `Diagram` shape (`vcf9/src/pro/diagrams/types.ts`) and a line in `DIAGRAMS` (`diagrams/index.ts`) |
 | Pro: add detail that shows as you zoom in (semantic zoom) | The diagram's `layers` (each with the zoom it shows from) and `c.on(layer)` in its `draw`; keep the layout the same at every zoom and draw deep layers only where `visible()` |
 | Pro: a side-menu icon or count | `ICON` and `COUNT` in `vcf9/src/pro/nav.ts` (new cards appear on their own); icons in `vcf9/src/pro/icons.ts` |
+| Pro: the IP and DNS plan grid (filters, paste from Excel, Enter to move down) | `vcf9/src/pro/ipgrid.ts` (`ipGrid`, `gridRows`, `EDIT_COLS`); paste and keys in `vcf9/src/pro/main.ts` (`pasteGrid`); the cell checks are the plan's `issues` (`vcf9/src/ipplan.ts`) |
+| Pro: the Export menu (outputs from the header) | `toggleExport` / `renderExport` in `vcf9/src/pro/main.ts`; each output is still made by `output()` in `vcf9/src/app.ts` |
+| External datastores (TiB per cluster) and a storage system's effective capacity | Sizing in `vcf9/src/engine.ts` (`ext`, `arrays`); the form in `vcf9/src/cards/fleet.ts` (`storageCells`) and `cards/storage.ts`; operations in `vcf9/src/ops.ts` (`extOp`); older percentage designs convert in `convertOld` (`vcf9/src/app.ts`) |
+| FC switches added for Fibre Channel storage, and the storage cabling on the Pro Physical diagram | `kitAt` / `fcSites` in `vcf9/src/design.ts`; figures in `engine/knowledge/components.json` (`fcsw`); cabling in `vcf9/src/pro/diagrams/physical.ts` |
 | Pro: run the engine somewhere else (a server) | `vcf9/src/pro/adapter.ts` (`EngineAdapter`: the app takes a result now or later) |
 | Styles | `vcf9-design-studio/vcf9.css` (`designer.css` is the EVS designer's, copied) |
 
