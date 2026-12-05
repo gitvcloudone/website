@@ -4,7 +4,7 @@
 import { keyConnector, hostedConnector, openAiConnector, MODELS } from "./connector.ts";
 import type { Connector, Fetch } from "./connector.ts";
 
-export type ProviderId = "anthropic" | "openai" | "openrouter" | "xai" | "ollama" | "lmstudio" | "custom";
+export type ProviderId = "anthropic" | "openai" | "google" | "openrouter" | "xai" | "ollama" | "lmstudio" | "custom";
 export interface Guide { steps: string[]; cost: string; notes: string[]; links: [label: string, url: string][] }
 export interface Provider {
   id: ProviderId; name: string; blurb: string;
@@ -49,6 +49,22 @@ export const PROVIDERS: Provider[] = [
       notes: ["Choose a chat model that supports function calling; the list only shows chat models."],
       links: [["API keys", "https://platform.openai.com/api-keys"], ["Billing and limits FAQ", "https://community.openai.com/t/faq-getting-started-with-the-openai-api-quickstart-billing-verification-prepayment-credits-429-errors/1360980"]],
     }) },
+  // Gemini's OpenAI-compatible endpoint accepts calls from a web page with a key in the Authorization header (checked 4 Dec 2026
+  // from vcloudone.com: chat/completions and models both answer the browser)
+  { id: "google", name: "Google Gemini", blurb: "Gemini models with your own Google AI Studio API key.",
+    format: "openai", base: "https://generativelanguage.googleapis.com/v1beta/openai", key: "required", keyHint: "AIza…",
+    models: [["gemini-3.8-flash", "Gemini 3.8 Flash (fast; Google's pick for new projects)"], ["gemini-4-argon", "Gemini 4 Argon (most capable)"], ["gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite (fastest, lightest)"]],
+    tokens: "max_tokens", local: false, where: "Google",
+    guide: () => ({
+      steps: ["Sign in to Google AI Studio at aistudio.google.com with a Google account.",
+        "Choose Get API key, then Create API key (in a new or existing Google Cloud project), and copy it.",
+        "For customer designs, turn on billing for that project (Set up billing in AI Studio): Google doesn't use paid-tier prompts to improve its products.",
+        "Paste the key here, choose Load models (or keep Gemini 3.8 Flash), and choose Save."],
+      cost: "A free tier with daily limits, then pay per use once billing is on. Flash models are cheapest.",
+      notes: ["On the free tier, Google may use what you send to improve its products, and people may review it. Google's terms say not to send confidential information there: use a billed key for customer work.",
+        "Pick a model that supports function calling (Gemini 3 and later do)."],
+      links: [["Get a Gemini API key", "https://aistudio.google.com/apikey"], ["Gemini API terms", "https://ai.google.dev/gemini-api/terms"], ["Models", "https://ai.google.dev/gemini-api/docs/models"], ["OpenAI compatibility", "https://ai.google.dev/gemini-api/docs/openai"]],
+    }) },
   { id: "openrouter", name: "OpenRouter", blurb: "One key for many models: Claude, GPT, Gemini, Grok, Llama, Mistral, Qwen and more.",
     format: "openai", base: "https://openrouter.ai/api/v1", key: "required", keyPattern: /^sk-or-/, keyHint: "sk-or-…",
     models: [], tokens: "max_tokens", local: false, where: "OpenRouter, and the model maker it routes your request to",
@@ -58,8 +74,7 @@ export const PROVIDERS: Provider[] = [
         "Copy the key (it starts with sk-or-) and paste it here.",
         "Choose Load models: the list shows only models that support tools, which the copilot needs. Pick one and choose Save."],
       cost: "Pay per use from your OpenRouter credit, at each model's price. The key's credit limit caps what it can spend.",
-      notes: ["This is the way to use Google Gemini here: Gemini's own API doesn't reliably accept calls from a web page.",
-        "Check OpenRouter's privacy settings: some model makers may log or train on prompts."],
+      notes: ["Check OpenRouter's privacy settings: some model makers may log or train on prompts."],
       links: [["Create a key", "https://openrouter.ai/settings/keys"], ["Keys and limits", "https://openrouter.ai/docs/api_reference/authentication"], ["Models that support tools", "https://openrouter.ai/models?supported_parameters=tools"]],
     }) },
   { id: "xai", name: "xAI (Grok)", blurb: "Grok models with your own xAI API key.",
