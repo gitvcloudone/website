@@ -3,6 +3,7 @@
 // loaded with the first spreadsheet), the conversation with its questions, and applying or discarding the proposal. The section's
 // HTML is vcf9/src/ai/panel.ts; the model works only through vcf9/src/ai/tools.ts.
                                       
+import { lib } from "../app.js";
 import { loadAi, saveAi, connectorFor, modelOf, problem, listModels, testConnection, cfgOf } from "../../../studio/src/ai/providers.js";
                                                                       
 import { aiState as S } from "../ai/panel.js";
@@ -43,7 +44,7 @@ async function addFiles(list                   ) {
 
 function context() {
   const d = host.d();
-  if (!S.ctx) S.ctx = { base: d, draft: d, batches: [], files: S.files };
+  if (!S.ctx) S.ctx = { base: d, draft: d, batches: [], files: S.files, policies: lib };
   else if (!S.ctx.batches.length && S.ctx.base !== d) { S.ctx.base = d; S.ctx.draft = d; }
   S.ctx.files = S.files;
   return S.ctx;

@@ -182,3 +182,85 @@ test("Model picker: once models are loaded it's a dropdown with every model, wha
     Object.assign(aiState, { typeModel: false, models: {} }); assert.match(assistantHtml(), /id="pai-model"[^>]*placeholder="Load models, or type a model name"/);
   } finally { Object.assign(aiState, keep); }
 });
+
+// ---- every part of the design: disaster recovery, HCX, NSX, identity, the IP plan, sizing policies ----
+import { OPS_GUIDE, policyIds, designView, ipView } from "../../vcf9/src/ai/tools.ts";
+import { ASSISTANT_SYSTEM } from "../../vcf9/src/ai/assistant.ts";
+
+/** Two data centers: a fleet at the first with a workload domain, and a second VCF instance at the second with only its management. */
+function twoSites() {
+  const d0 = newDesign(), f = d0.fleets[0];
+  const a = apply(d0, [{ op: "add", kind: "site", name: "DC B" }]); const sB = a.added[0];
+  const b = apply(a.design, [{ op: "update", id: f.id, values: { site: d0.sites[0].id } }, { op: "add", kind: "instance", to: f.id }]); const i2 = b.added[0];
+  const c = apply(b.design, [{ op: "update", id: i2, values: { site: sB } }]); assert.deepEqual(c.errors, []);
+  const wld = walk(c.design).find(w => w.dom.kind === "wld")!;
+  return { d: c.design, sB, i2, wldDom: wld.dom.id, wldCl: wld.cl.id };
+}
+
+test("The assistant knows every part of the design: the operations guide covers every kind of change the form can make", () => {
+  const ops = readFileSync(new URL("../../vcf9/src/ops.ts", import.meta.url), "utf8");
+  const kinds = [...ops.matchAll(/\| \{ op: "add"; kind: "([a-zA-Z]+)"/g)].map(m => m[1]);
+  assert.ok(kinds.length >= 11); for (const k of kinds) assert.match(OPS_GUIDE, new RegExp(`"kind":"${k}"`), `add ${k}`);
+  // the update targets by name, and the fields of each area
+  for (const id of ["project", "avgVm", "settings", "network", "policy", "identity", "plan", "dr"]) assert.match(OPS_GUIDE, new RegExp(`"${id}"`), id);
+  for (const k of ["rpo", "standby", "repNet", "edgeCfg", "nsxCfg", "stretched", "witness", "ext", "kit", "fdRacks", "torAsn", "breakGlass", "provisioning", "vlanPerRack", "bgp", "neHa", "sourceName", "members", "tier", "lag", "vds"])
+    assert.match(OPS_GUIDE, new RegExp(`\\b${k}\\b`), k);
+  for (const k of ["Disaster recovery", "protection group", "HCX", "NSX", "Identity", "IP and DNS plan", "Stretched"]) assert.match(ASSISTANT_SYSTEM, new RegExp(k), k);
+  const names = TOOLS.map(t => t.name); for (const n of ["get_reference", "get_ip_plan"]) assert.ok(names.includes(n), n);
+});
+
+test("Disaster recovery: 'protect my cluster at the other site' becomes a protection to a recovery cluster there, sized by the engine", async () => {
+  const { d, i2, wldCl, sB } = twoSites(), ctx = ctxOf(d, []), swap = swapFor(d, true);
+  let step = 0, protId = "", recCl = "";
+  const conn = standIn((_req, last) => {
+    step++;
+    if (step === 1) return { calls: [{ name: "get_design", input: {} }, { name: "get_reference", input: {} }] };
+    if (step === 2) { const [view, ref] = last as [ReturnType<typeof designView>, { dr_methods: { id: string }[] }];
+      assert.deepEqual(view.disaster_recovery.protections, []); assert.deepEqual(ref.dr_methods.map(m => m.id).sort(), ["array", "vr", "vsan"]);
+      return { text: "There's no cluster at DC B to recover into, so I'll add one.", calls: [{ name: "propose_changes", input: { summary: "A recovery cluster at DC B and a protection of the workload cluster to it", ops: [
+        { op: "add", kind: "domain", to: i2, hosts: 4, as: "rec" },
+        { op: "add", kind: "protection", from: wldCl, to: "@rec.cluster", method: "vr", standby: "warm", as: "p" },
+        { op: "update", id: "@p", values: { rpo: 60 } }] } }] }; }
+    if (step === 3) { assert.equal(typeof last[0], "object", String(last[0])); protId = (last[0] as { new_ids: Record<string, string> }).new_ids.p; return { calls: [{ name: "get_design", input: {} }] }; }
+    if (step === 4) { const v = last[0] as ReturnType<typeof designView>, p = v.disaster_recovery.protections[0], t = v.disaster_recovery.recovery_clusters[0];
+      recCl = p.recovers_to_id; assert.notEqual(p.from_site, p.to_site, "it recovers at the other site");
+      return { calls: [{ name: "propose_changes", input: { summary: "Recovery cluster sized for warm standby", ops: [{ op: "update", id: recCl, values: { hosts: Math.max(t.hosts_needed, 4) } }] } }] }; }
+    if (step === 5) return { calls: [{ name: "check_design", input: {} }] };
+    return { text: "Proposed: a protection of the workload cluster to a new recovery cluster at DC B, vSphere Replication, warm standby, 60-minute RPO. Apply it when you're ready." };
+  });
+  const t = await turn(conn, "m", ctx, swap, [], { text: "Create a protection group to protect my workload cluster across sites." });
+  assert.match(t.reply, /Apply it/); assert.equal(ctx.batches.length, 2);
+  const a = apply(d, ctx.batches.flatMap(b => b.ops)); assert.deepEqual(a.errors, []);
+  const r = run(a.design), p = a.design.dr!.protections.find(x => x.id === protId)!;
+  assert.deepEqual([p.from, p.method, p.standby, p.rpo], [wldCl, "vr", "warm", 60]);
+  assert.equal(walk(a.design).find(w => w.cl.id === recCl)!.inst.site, sB);
+  const tg = r.dr.targets.find(x => x.id === recCl)!; assert.equal(tg.status, "ok", `recovery cluster ${tg.hosts} hosts, needs ${tg.need}`);
+  assert.ok(!r.warnings.some(w => w.lvl === "crit"), r.warnings.filter(w => w.lvl === "crit").map(w => w.t).join(" | "));
+});
+
+test("Sizing policies by id, HCX, NSX, identity and the IP plan: what the assistant reads and can change", () => {
+  const { d, wldDom, wldCl } = twoSites();
+  const vdi = { id: "vdi", name: "VDI", ver: 2, tier: "allowed" as const, values: { ...d.policy.values, cpuRatio: 6 } };
+  const ctx: ToolCtx = { ...ctxOf(d, []), policies: { list: () => [{ id: "vdi", name: "VDI", builtin: true, version: 2, tierMode: "allowed", values: vdi.values }], assign: (id: string) => id === "vdi" ? structuredClone(vdi) : null } };
+  // a policy by its id on a cluster, and back to inherit
+  const op = policyIds({ op: "update", id: wldCl, values: { policy: "vdi" } }, ctx) as unknown as { values: { policy: { name: string } } }; assert.equal(op.values.policy.name, "VDI");
+  assert.equal((policyIds({ op: "update", id: wldCl, values: { policy: "inherit" } }, ctx) as unknown as { values: { policy: null } }).values.policy, null);
+  assert.throws(() => policyIds({ op: "update", id: wldCl, values: { policy: "nope" } }, ctx), /No sizing policy nope/);
+  const ref = tool("get_reference").run({}, ctx) as { sizing_policies: { id: string }[]; identity_providers: { id: string }[]; rack_components: unknown[] };
+  assert.deepEqual(ref.sizing_policies.map(p => p.id), ["vdi"]); assert.ok(ref.identity_providers.some(p => p.id === "okta")); assert.ok(ref.rack_components.length > 3);
+  // one batch across the areas, checked like the form's edits
+  const out = tool("propose_changes").run({ summary: "Policy, NSX, HCX, identity and naming", ops: [
+    { op: "update", id: wldCl, values: { policy: "vdi", edge: true, edgeCfg: { nodes: 2, size: "large" } } },
+    { op: "update", id: wldDom, values: { nsxCfg: { conn: "centralized" } } },
+    { op: "add", kind: "hcx", source: "", target: wldDom, as: "h" }, { op: "update", id: "@h", values: { sourceName: "Legacy DC", ne: 2 } },
+    { op: "update", id: "identity", values: { mode: "instance", idp: "okta", provisioning: "scim" } }, { op: "add", kind: "role", starter: true },
+    { op: "update", id: "plan", values: { domain: "example.internal", vlanPerRack: "unique" } }] }, ctx) as { taken: number };
+  assert.equal(out.taken, 7);
+  const v = designView(ctx.draft), cl = v.fleets[0].instances[0].domains.flatMap(x => x.clusters).find(c => c.id === wldCl)!;
+  assert.deepEqual([cl.policy, cl.edge_cluster, cl.edge], ["VDI", true, { nodes: 2, size: "large" }]);
+  assert.equal(v.hcx[0].source_name, "Legacy DC"); assert.equal(v.identity.provider, "okta"); assert.equal(v.identity.roles.length, 3); assert.equal(v.ip_and_dns_plan.vlans_per_rack, "unique");
+  // the IP plan: networks with the keys the plan's net takes
+  const ip = ipView(ctx.draft); assert.ok(ip.networks.length > 3 && ip.networks.every(n => n.key));
+  const k = ip.networks[0].key, set = tool("propose_changes").run({ summary: "A subnet the architect gave", ops: [{ op: "update", id: "plan", values: { net: { key: k, cidr: "10.10.0.0/24", vlan: 1010 } } }] }, ctx) as { taken: number };
+  assert.equal(set.taken, 1); assert.equal(ipView(ctx.draft).networks.find(n => n.key === k)!.cidr, "10.10.0.0/24");
+});
