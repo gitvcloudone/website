@@ -11,6 +11,7 @@ import { supervisor } from "./supervisor.ts";
 import { witness } from "./witness.ts";
 import { protection } from "./protection.ts";
 import { federation } from "./federation.ts";
+import { hcxVcf9 } from "./hcxVcf9.ts";
 
-export const ADDONS: AddOn[] = [opsNetworks, hcx, liveRecovery, avi, dsm, vdefend, supervisor, witness, protection, federation];
+export const ADDONS: AddOn[] = [opsNetworks, hcx, liveRecovery, avi, dsm, vdefend, supervisor, witness, protection, federation, hcxVcf9];
 export type { AddOn, AddOnCtx, NsxSet } from "./types.ts";

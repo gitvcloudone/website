@@ -21,7 +21,8 @@ import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
 import { drOf } from "./design.js";
 import { scopeOf, METHODS } from "./dr.js";
 import { nsxManagers, GM_SIZES } from "./federation.js";
-                                               
+                                                     
+import { hcxDomains } from "./hcx.js";
 import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites, rackOf, arraySite, siteAt, extArrays, kitAt, diskless, clName } from "./design.js";
 import { parseCidr, ipNum, ipText, cidrText } from "./ipv4.js";
 import { idOf, IDENTITY, STARTER_ROLES, scopes } from "./identity.js";
@@ -39,6 +40,7 @@ import { COMPONENTS, DEFAULT_KIT, kitForUnits, kitTotals } from "./components/ca
                                                                                                    
                                                                                                     
                                                                                             
+                                                                
                                 
                                                                   
 
@@ -72,7 +74,7 @@ export function apply(design        , ops      )          {
     // takes the clusters it leaves on vSAN to the external storage default
     if (o.op === "update" && o.values && ["hostType", "defaultHost", "nvme"].some(k => k in o.values )) notes.push(...noVsanWithoutDrives(d));
     // a removed domain or cluster takes the protections from or to it
-    if (o.op === "remove") notes.push(...dropProtections(d), ...dropFederated(d));
+    if (o.op === "remove") notes.push(...dropProtections(d), ...dropFederated(d), ...dropHcx(d));
   }
   return { design: d, errors, added, notes };
 }
@@ -92,6 +94,27 @@ function dropFederated(d        )           {
   for (const F of d.federations) { const k = F.members.length; F.members = F.members.filter(id => !!find(d, id)?.dom); n += k - F.members.length;
     if (!inst(F.active)) F.active = ""; if (F.standby && !inst(F.standby)) delete F.standby; }
   return n ? [`${n} NSX Federation location${n > 1 ? "s" : ""} went with it.`] : [];
+}
+/** HCX pairs whose destination is gone go; a source domain that's gone becomes an outside environment */
+function dropHcx(d        )           {
+  if (!d.hcx) return [];
+  const has = (id        ) => !!find(d, id)?.dom, n = d.hcx.length; d.hcx = d.hcx.filter(x => has(x.target)); const gone = n - d.hcx.length;
+  for (const x of d.hcx) { if (x.source && !has(x.source)) x.source = ""; if (x.cluster && !find(d, x.cluster)?.cl) delete x.cluster; }
+  if (!d.hcx.length) delete d.hcx;
+  return gone ? [`${gone} HCX site pair${gone > 1 ? "s" : ""} went with it.`] : [];
+}
+function hcxSet(d        , x      , v                         )                {
+  const doms = new Set(hcxDomains(d).map(z => z[0]));
+  if ("name" in v) { const t = str(v.name, 40); if (t) x.name = t; else delete x.name; }
+  if ("sourceName" in v) { const t = str(v.sourceName, 60); if (t) x.sourceName = t; else delete x.sourceName; }
+  if ("source" in v) { const s0 = String(v.source ?? ""); if (s0 && !doms.has(s0)) return "Source: a domain, or an environment outside the design."; x.source = s0; }
+  if ("target" in v) { if (!doms.has(String(v.target))) return "Destination: a domain."; x.target = String(v.target); if (x.cluster && find(d, x.cluster)?.dom?.id !== x.target) delete x.cluster; }
+  if ("cluster" in v) { const c = String(v.cluster ?? ""); if (!c) delete x.cluster; else if (find(d, c)?.dom?.id !== x.target) return "Service mesh cluster: a cluster of the destination domain."; else x.cluster = c; }
+  if ("ne" in v) { const n = int(v.ne, 0, 16); if (n === null) return "Network Extension appliances: 0 to 16."; x.ne = n; }
+  if ("neHa" in v) x.neHa = !!v.neHa;
+  if ("wanOpt" in v) x.wanOpt = !!v.wanOpt;
+  if ("uplink" in v) { if (v.uplink !== "mgmt" && v.uplink !== "own") return "Uplink: mgmt or own."; x.uplink = v.uplink; }
+  return null;
 }
 /** a federation's fields, checked */
 function federationSet(d        , F             , v                         )                {
@@ -156,6 +179,13 @@ function one(d        , o    , added          )                {
       if (I.roles.length >= 50) return "Up to 50 roles.";
       const id = uid(d, "r"); I.roles.push({ id, group: str(o.group, 120), scope, access }); added.push(id); return null;
     }
+    if (o.kind === "hcx") {
+      // a pair from outside the design into the first workload domain (else the first domain), one Network Extension in an HA pair
+      const doms = hcxDomains(d), wl = walk(d).find(w => w.dom.kind === "wld")?.dom.id || doms[0]?.[0] || "";
+      const x       = { id: uid(d, "hx"), source: "", target: "", ne: 1, neHa: true, wanOpt: false, uplink: "mgmt" };
+      const e = hcxSet(d, x, { target: o.target || wl, ...(o.source ? { source: o.source } : {}) }); if (e) return e;
+      (d.hcx = d.hcx || []).push(x); added.push(x.id); return null;
+    }
     if (o.kind === "federation") {
       // Auto: every management domain's NSX Manager, the Global Manager in the first instance and the standby in the second
       const mg = nsxManagers(d).filter(m => m.dom.kind === "mgmt"), insts = [...new Set(mg.map(m => m.inst.id))];
@@ -194,6 +224,8 @@ function one(d        , o    , added          )                {
     return "Unknown kind.";
   }
   if (o.op === "remove") {
+    const hi = d.hcx ? d.hcx.findIndex(x => x.id === o.id) : -1;
+    if (hi >= 0) { d.hcx .splice(hi, 1); if (!d.hcx .length) delete d.hcx; return null; }
     const xi = d.federations ? d.federations.findIndex(x => x.id === o.id) : -1;
     if (xi >= 0) { d.federations .splice(xi, 1); if (!d.federations .length) delete d.federations; return null; }
     const pi = d.dr ? d.dr.protections.findIndex(x => x.id === o.id) : -1;
@@ -248,6 +280,8 @@ function one(d        , o    , added          )                {
   if (o.id === "plan") return planUpdate(d, v);
   if (o.id === "identity") return identityUpdate(d, v);
   if (o.id === "dr") { const D = d.dr = drOf(d); if ("repNet" in v) { if (v.repNet !== "own" && v.repNet !== "esx") return "Replication network: own or esx."; D.repNet = v.repNet; } return null; }
+  const hx = d.hcx?.find(x => x.id === o.id);
+  if (hx) return hcxSet(d, hx, v);
   const fx = d.federations?.find(x => x.id === o.id);
   if (fx) return federationSet(d, fx, v);
   const pr = d.dr?.protections.find(x => x.id === o.id);
@@ -426,6 +460,7 @@ export function load(raw         , fresh              )                         
   out.plan.sizes = { ...newPlan().sizes, ...(out.plan.sizes || {}) };
   hostNetsByDomain(out);
   out.identity = idOf(out);
+  if (Array.isArray(n.hcx)) out.hcx = n.hcx.filter(x => x && typeof x === "object" && x.id && x.target).map(x => ({ ...x, ne: Number(x.ne) || 0, neHa: !!x.neHa, wanOpt: !!x.wanOpt, uplink: x.uplink === "own" ? "own" : "mgmt", source: x.source || "" }));
   if (Array.isArray(n.federations)) out.federations = n.federations.filter(F => F && typeof F === "object" && F.id && Array.isArray(F.members)).map(F => ({ ...F, size: GM_SIZES.some(x => x[0] === F.size) ? F.size : "medium" }));
   if (n.dr) { const D = drOf(out); out.dr = { repNet: D.repNet === "esx" ? "esx" : "own", protections: Array.isArray(D.protections) ? D.protections.filter(p => p && typeof p === "object" && p.id && p.from && p.to) : [] }; }
   out.nextId = Math.max(Number(n.nextId) || 1, d.nextId);

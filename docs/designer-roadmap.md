@@ -730,6 +730,20 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
   cluster's RTEP; HLD paragraph and table; a workbook sheet. Sources: VCF 9.1 NSX Federation Requirements, Configure Edge Nodes for
   Stretched Networking, Features Supported in NSX Federation, and the 9.1 design's Global Manager models.
 
+### Step 6, part 25: Migration with HCX (built 4 Dec, on branch vcf-design-studio-pro)
+
+- A Migration (HCX) section below Disaster recovery: site pairs into the design, from an environment outside it (named) or from a
+  domain in it, to a destination domain, each with a service mesh: Network Extension appliances (HA pairs by default), optional WAN
+  Optimization, and its uplink on the management network (HCX Configuration 1) or a network of its own (Configuration 3).
+- **Intended change, only for designs with a site pair:** VCF Operations HCX 9.x appliances (addons.json `hcxVcf9`, from the VCF 9.1
+  HCX system requirements): an HCX Manager per vCenter (4 vCPU, 12 GB, 60 GB) on its management cluster; an Interconnect (8 vCPU, 6
+  GB), Network Extension appliances (8 vCPU, 3 GB each, HA counted) and WAN Optimization (16 vCPU, 32 GB, 172 GB) on the service mesh
+  cluster, at both sides when the source is in the design. The classic pages' HCX add-on is unchanged.
+- IP plan: the HCX Manager by name on VM management; each mesh appliance's management address there; the Interconnect's address on
+  its cluster's vMotion network; with its own uplink, an HCX uplink network per instance.
+- Checks: destination set, source and destination apart, WAN Optimization reservations, Network Extension without HA, the outside
+  source's appliances and license source, storage doubling during upgrades. Logical band and components, HLD section, workbook sheet.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

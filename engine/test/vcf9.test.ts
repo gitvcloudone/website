@@ -127,7 +127,7 @@ test("VCF 9 designer: cards and panels are modules in one list, each rendering i
   const d = newDesign(), r = run(d);
   const lib: PolicyLib = { list: () => [{ id: "general", name: "General purpose", builtin: true, version: 1, tierMode: "allowed", values: { ...POLICY_DEFAULTS } }], assign: () => null };
   const v = { d, r, lib };
-  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "policy", "sites", "storage", "fleet", "dr", "identity", "nsx", "ipplan"]);
+  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "policy", "sites", "storage", "fleet", "dr", "hcx", "identity", "nsx", "ipplan"]);
   // Sites and network: the fabric settings sit above the sites
   const sh = CARDS.find(c => c.id === "sites")!.render(v);
   assert.match(sh, /Sites and network/); assert.match(sh, /data-key="edgeRacks"/);
@@ -339,7 +339,7 @@ test("VCF 9 designer licensing: the panel shows VCF cores, vSAN included and to 
   const d = newDesign(), r = run(d), lib: PolicyLib = { list: () => [], assign: () => null };
   const html = PANELS.find(p => p.id === "licensing")!.render({ d, r, lib });
   assert.match(html, /VCF cores<\/span><span class="big">512<\/span>/); assert.match(html, /1 TiB per VCF core/); assert.match(html, /KB 313548/);
-  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "policy", "sites", "storage", "fleet", "dr", "identity", "nsx", "ipplan"]);
+  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "policy", "sites", "storage", "fleet", "dr", "hcx", "identity", "nsx", "ipplan"]);
 });
 
 // ---------- part 3: network, design document, workbook ----------
@@ -396,7 +396,7 @@ test("VCF 9 designer network: the drawing follows the topology, in page and prin
 
 test("VCF 9 designer output: the design document (Word, PDF) and the workbook from one model", () => {
   const d = newDesign(), r = run(d), L = layout(d, r), h = buildReport(d, r, L, "2026-12-02");
-  assert.deepStrictEqual(h.sections.map(s => s.id), ["summary", "assumptions", "hardware", "fleet", "identity", "storage", "capacity", "network", "nsx", "dr", "ipplan", "licensing", "mgmt", "checks", "sources"]);
+  assert.deepStrictEqual(h.sections.map(s => s.id), ["summary", "assumptions", "hardware", "fleet", "identity", "storage", "capacity", "network", "nsx", "dr", "hcx", "ipplan", "licensing", "mgmt", "checks", "sources"]);
   assert.equal(h.tool, "VCF Design Studio"); assert.equal(h.version, "VCF 9.1"); assert.match(h.summary, /8 hosts in 1 fleet and 2 clusters hold \d+ VMs/);
   assert.ok(h.sections.find(s => s.id === "network")!.blocks.some(b => b.t === "diagram" && b.id === "network"));
   assert.ok(JSON.stringify(h).includes("KB 313548")); assert.ok(JSON.stringify(h).includes("not affiliated with, endorsed by or supported by Broadcom"));

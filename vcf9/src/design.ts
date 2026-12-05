@@ -88,7 +88,14 @@ export interface Design {
   dr?: DrD;
   /** NSX Federation (the NSX card); missing: none */
   federations?: FederationD[];
+  /** HCX site pairs and their service meshes (the Migration card); missing: none */
+  hcx?: HcxD[];
 }
+/** An HCX site pair with its service mesh: VMs move (and networks extend) from a source to a workload domain in this design. source: ""
+ *  for an environment outside the design (named by sourceName), or a domain in it; target: the destination domain; cluster: where its
+ *  Interconnect and Network Extension appliances run (the target domain's first cluster when unset); ne: Network Extension appliances
+ *  (each HA group doubles them); wanOpt: WAN Optimization; uplink: the service mesh's uplink on the management network, or its own. */
+export interface HcxD { id: string; name?: string; source: string; sourceName?: string; target: string; cluster?: string; ne: number; neHa: boolean; wanOpt: boolean; uplink: "mgmt" | "own" }
 /** NSX Federation: NSX Managers in different VCF instances (each a Local Manager, a location) joined under one Global Manager cluster.
  *  members: the domains whose NSX Manager joins (a management domain, or a workload domain with its own NSX Manager; workload domains
  *  sharing an NSX Manager are one location); active: the VCF instance whose management domain runs the active Global Manager cluster
