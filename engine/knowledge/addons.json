@@ -27,7 +27,7 @@
       "source": "VCF Operations HCX 9.x (VCF 9.1 documentation): System Requirements, Virtual Hardware Requirements for Appliances; System Requirements for Scaling Out Deployments; About Licensing",
       "url": "https://techdocs.broadcom.com/us/en/vmware-cis/vcf/vcf-9-0-and-later/9-1/workload-mobility/vmware-hcx-user-guide-vcf-9-0/preparing-for-hcx-installations/system-requirements-for-hcx.html",
       "verified": "2026-12-04",
-      "notes": "One HCX appliance (HCX Manager) per vCenter at each side. A service mesh deploys one Interconnect (migration) and the Network Extension appliances (one or more per distributed switch or NSX transport zone; with HA, two per HA group, one active and one standby, both counted), and optionally WAN Optimization (use 100% CPU and memory reservation). Storage doubles during upgrades and redeploys. HCX services are entitled by the VCF license (vCenter 9.0 and later).",
+      "notes": "One HCX appliance (HCX Manager) per vCenter at each side. A service mesh deploys one Interconnect (migration) and the Network Extension appliances (one or more per distributed switch or NSX transport zone; with HA, two per HA group, one active and one standby, both counted). WAN Optimization is no longer part of HCX: it was removed in HCX 4.11.3 and VCF 9.0 (Broadcom KB 407101). Storage doubles during upgrades and redeploys. HCX services are entitled by the VCF license (vCenter 9.0 and later).",
       "data": {
         "manager": {
           "vcpu": 4,
@@ -43,11 +43,6 @@
           "vcpu": 8,
           "ramGB": 3,
           "diskGB": 6.5
-        },
-        "wanOptimization": {
-          "vcpu": 16,
-          "ramGB": 32,
-          "diskGB": 172
         }
       }
     },

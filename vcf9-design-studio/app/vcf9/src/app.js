@@ -147,9 +147,9 @@ export async function fillWorkbook(file      , { d, r, say, log }        ) {
 }
 
 /** Read a design file the user picked; the design, or a message saying why it can't be opened. */
-export async function openFile(f      )                                              {
+export async function openFile(f      )                                                             {
   let x; try { x = JSON.parse(await f.text()); } catch { return { note: "That file isn't a design file (it isn't JSON)." }; }
-  const l = load(x, newDesign); return l.note ? { note: l.note } : { design: convertOld(l.design) };
+  const l = load(x, newDesign); return l.note ? { note: l.note } : { design: convertOld(l.design), info: l.info };
 }
 
 /** The i buttons' tooltips, for the whole page. */

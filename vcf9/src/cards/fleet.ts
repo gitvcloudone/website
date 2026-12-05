@@ -145,6 +145,7 @@ function fleet(v: View, f: FleetD, fi: number) {
     const ih = v.r.clusters.filter(c => inst.domains.some(x => x.id === c.domId)).reduce((a, c) => a + c.hosts, 0);
     const body = () => `${f.instances.length > 1 ? `<div class="row" style="gap:8px;align-items:end;flex-wrap:wrap">
       ${siteSel(v, inst.id, "site", inst.site, siteAt(v.d, f), `${instName(inst, ii)} site`).replace('class="cc"', 'class="f"')}
+      ${selectIn("Racks", inst.id, "ownRacks", (inst.ownRacks || f.ownRacks) ? "own" : "", [["", "Auto: share the site's racks"], ["own", "Racks of its own"]], { aria: `${instName(inst, ii)} racks`, cls: inst.ownRacks ? "ovr" : "", tip: f.ownRacks ? "The fleet has racks of its own; its instances share them." : "Auto puts its clusters in racks with free units and power at its site, shared with other instances and fleets, and adds racks only when they are full. Racks of its own keeps its clusters apart, for separate ownership or power." })}
       ${ii > 0 ? `${selectIn("Deployment profile", inst.id, "profile", inst.profile || "Auto", [["Auto", `As the fleet (${r ? r.profile : f.profile})`], ...PROFILES.slice(1)], { tip: "An additional instance runs its own management appliances: its profile sets their size." })}<span style="margin-left:auto">${button("Remove instance", { "data-remove": inst.id }, "link")}</span>` : `<span class="hint">holds the fleet's management</span>`}</div>` : ""}
     ${inst.domains.map(dom => domain(v, f, fi, inst, ii, dom)).join("")}
     <div class="row" style="gap:10px;align-items:center">${button("+ Workload domain", { "data-add": "domain", "data-to": inst.id })}<span class="hint">its vCenter and NSX Manager run in ${esc(domName(f, ii, inst.domains[0]))}</span></div>`;
@@ -160,6 +161,7 @@ function fleet(v: View, f: FleetD, fi: number) {
       ${selectIn("Deployment profile", f.id, "profile", f.profile, PROFILES.map(([a, b]) => [a, a === "Auto" && r ? `Auto (${r.profile.replace(/^Auto \((.*)\)$/, "$1")})` : b]), { tip: "Broadcom's VCF 9.1 fleet sizing models. Auto: HA Small up to 100 hosts and 1,000 VMs, HA Medium up to 128 hosts and 4,000 VMs, else HA Large." })}
       <label class="f">Sizing policy${policySelect(v, f.id, f.policy, `${inh.pol.name}, global`, `${nm} sizing policy`)}</label>
       ${siteSel(v, f.id, "site", f.site, hostSites(v.d)[0]?.id || "", `${nm} site`).replace('class="cc"', 'class="f"')}
+      ${selectIn("Racks", f.id, "ownRacks", f.ownRacks ? "own" : "", [["", "Auto: share the site's racks"], ["own", "Racks of its own"]], { aria: `${nm} racks`, cls: f.ownRacks ? "ovr" : "", tip: "Auto puts the fleet's clusters in racks with free units and power at their site, shared with other fleets, and adds racks only when they are full. Racks of its own keeps the fleet apart." })}
     </div>
     <div class="row" style="gap:16px">${checkIn("Log Management", f.id, "logs", f.logs)}${checkIn("VCF Automation", f.id, "automation", f.automation)}</div>
     <div class="tree">${insts}</div>

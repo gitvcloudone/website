@@ -13,7 +13,8 @@ import { nsx } from "./nsx.js";
 import { sites } from "./sites.js";
 import { drCard } from "./dr.js";
 import { hcxCard } from "./hcx.js";
+import { federationCard } from "./federation.js";
 import { summary, clusterTable, licensing, checksPanel, networkPanel, outputPanel, planPanel } from "../panels.js";
 
-export const CARDS         = [project, hardware, policy, sites, storage, fleetCard, drCard, hcxCard, identity, nsx, ipplan];
+export const CARDS         = [project, hardware, policy, sites, storage, fleetCard, drCard, hcxCard, identity, nsx, federationCard, ipplan];
 export const PANELS          = [summary, outputPanel, networkPanel, planPanel, clusterTable, licensing, checksPanel];

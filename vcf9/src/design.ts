@@ -62,8 +62,9 @@ export interface DomainD { id: string; kind: "mgmt" | "wld"; name?: string; poli
   nsxCfg?: { conn?: "centralized" | "distributed" | `via:${string}`; tgwHa?: "aa" | "as"; ext?: string; priv?: string;
     /** a workload domain's NSX Manager: "mgmt" (the management domain's: Auto), "own", or another workload domain's id (joined) */
     mgr?: string } }
-export interface InstanceD { id: string; name?: string; profile?: string; domains: DomainD[]; site?: string }
-export interface FleetD { id: string; name?: string; profile: string; logs: boolean; automation: boolean; policy?: PolicyAssign | null; instances: InstanceD[]; site?: string }
+/** ownRacks: its clusters get racks of their own instead of sharing the site's racks with other instances and fleets (Auto) */
+export interface InstanceD { id: string; name?: string; profile?: string; domains: DomainD[]; site?: string; ownRacks?: boolean }
+export interface FleetD { id: string; name?: string; profile: string; logs: boolean; automation: boolean; policy?: PolicyAssign | null; instances: InstanceD[]; site?: string; ownRacks?: boolean }
 
 export interface Design {
   format: typeof FORMAT; formatVersion: number; nextId: number;
@@ -94,8 +95,8 @@ export interface Design {
 /** An HCX site pair with its service mesh: VMs move (and networks extend) from a source to a workload domain in this design. source: ""
  *  for an environment outside the design (named by sourceName), or a domain in it; target: the destination domain; cluster: where its
  *  Interconnect and Network Extension appliances run (the target domain's first cluster when unset); ne: Network Extension appliances
- *  (each HA group doubles them); wanOpt: WAN Optimization; uplink: the service mesh's uplink on the management network, or its own. */
-export interface HcxD { id: string; name?: string; source: string; sourceName?: string; target: string; cluster?: string; ne: number; neHa: boolean; wanOpt: boolean; uplink: "mgmt" | "own" }
+ *  (each HA group doubles them); uplink: the service mesh's uplink on the management network, or its own. */
+export interface HcxD { id: string; name?: string; source: string; sourceName?: string; target: string; cluster?: string; ne: number; neHa: boolean; uplink: "mgmt" | "own" }
 /** NSX Federation: NSX Managers in different VCF instances (each a Local Manager, a location) joined under one Global Manager cluster.
  *  members: the domains whose NSX Manager joins (a management domain, or a workload domain with its own NSX Manager; workload domains
  *  sharing an NSX Manager are one location); active: the VCF instance whose management domain runs the active Global Manager cluster

@@ -190,7 +190,7 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
     for (const x of hcxOf(d)) for (const S of [sideOf(d, x.target, x.cluster), x.source ? sideOf(d, x.source) : null]) {
       if (!S || !inst.domains.includes(S.dom)) continue;
       if (!hcxMgr.has(S.dom.id)) { hcxMgr.add(S.dom.id); push({ owner: S.dom.id, comp: "hcx", label: `HCX Manager for ${domName(f, ii, S.dom)}`, ips: 1, fqdn: 1, net: vmKey, env: envOf(S.dom), loc: locOf(S.dom), dom: domTok(S.dom) }); count(vmKey, 1); }
-      const nm = pairName(d, x), apps = 1 + neCount(x) + (x.wanOpt ? 1 : 0);
+      const nm = pairName(d, x), apps = 1 + neCount(x);
       push({ owner: x.id, comp: "hcxMesh", label: `HCX service mesh management for ${nm} (${apps} appliance${apps === 1 ? "" : "s"}${S.dom === sideOf(d, x.target, x.cluster)?.dom ? "" : ", source side"})`, ips: apps, fqdn: 0, net: vmKey, env: "", loc: "", dom: "" }); count(vmKey, apps);
       if (x.uplink === "own") hcxUp += apps;
       hcxIx.push({ x, mesh: S.meshCl });
@@ -202,7 +202,7 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
     add({ key: vmKey, kind: "vmmgmt", name: NET_LABEL.vmmgmt, scope: `${tag}${domName(f, ii, mg)}`, site: mgSite, rack: "", stretched: !!mgCl?.stretched, chunk: `${mg.id}@${mgSite}`, need: vmIps });
     if (vcfSep) add({ key: vcfKey, kind: "vcfmgmt", name: NET_LABEL.vcfmgmt, scope: `${tag}${domName(f, ii, mg)}`, site: mgSite, rack: "", stretched: !!mgCl?.stretched, chunk: `${mg.id}@${mgSite}`, need: vcfIps });
     if (hcxUp) { const k = `${inst.id}:hcxup`; add({ key: k, kind: "hcxup", name: NET_LABEL.hcxup, scope: `${tag}HCX service mesh uplinks`, site: mgSite, rack: "", stretched: false, chunk: `${mg.id}@${mgSite}`, need: hcxUp });
-      for (const x of hcxOf(d)) if (x.uplink === "own" && hcxIx.some(z => z.x === x)) { const apps = (1 + neCount(x) + (x.wanOpt ? 1 : 0)) * hcxIx.filter(z => z.x === x).length; recs.push({ owner: x.id, comp: "hcxUp", label: `HCX service mesh uplinks for ${pairName(d, x)}`, ips: apps, fqdn: 0, net: k, env: "", loc: "", dom: "" }); } }
+      for (const x of hcxOf(d)) if (x.uplink === "own" && hcxIx.some(z => z.x === x)) { const apps = (1 + neCount(x)) * hcxIx.filter(z => z.x === x).length; recs.push({ owner: x.id, comp: "hcxUp", label: `HCX service mesh uplinks for ${pairName(d, x)}`, ips: apps, fqdn: 0, net: k, env: "", loc: "", dom: "" }); } }
     // host networks: one set per domain and site, shared by all its clusters (a cluster's hosts are always on one network; a stretched
     // cluster's are unique per site, VCF 9.1 stretched cluster model). With Layer 3 at the leaf, one set per rack, except that racks a
     // cluster spans share one set (its VLANs then have to reach each of those racks).

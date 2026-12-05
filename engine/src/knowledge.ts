@@ -58,7 +58,7 @@ export const ADDON = {
 };
 /** VCF Operations HCX 9.x appliances ([vCPU, RAM GB, disk GB]; addons.json hcxVcf9): the designer's HCX section */
 const hx = ad.hcxVcf9.data;
-export const HCX9 = { manager: spec(hx.manager), ix: spec(hx.interconnect), ne: spec(hx.networkExtension), wan: spec(hx.wanOptimization) };
+export const HCX9 = { manager: spec(hx.manager), ix: spec(hx.interconnect), ne: spec(hx.networkExtension) };
 /** VCF Protection and Recovery 9.1: the appliance and a scale-out server ([vCPU, RAM GB, disk GB]) and their limits (addons.json) */
 const pr = ad.protectionRecovery.data;
 export const PNR = { appliance: spec(pr.appliance), scaleOut: spec(pr.scaleOut), vmsPerServer: pr.vmsPerServer, serversPerVcenter: pr.serversPerVcenter,

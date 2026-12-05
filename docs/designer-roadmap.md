@@ -716,7 +716,7 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
 
 ### Step 6, part 24: NSX Federation (built 4 Dec, on branch vcf-design-studio-pro)
 
-- In the NSX card: federations, each joining NSX Managers in different VCF instances (management domains' or workload domains' own;
+- In its own card, NSX Federation (below NSX in the menu; it moved out of the NSX card on 4 Dec): federations, each joining NSX Managers in different VCF instances (management domains' or workload domains' own;
   workload domains sharing an NSX Manager are one location). Add one: Auto joins every management domain's NSX Manager, the Global
   Manager in the first instance, the standby in the second.
 - **Intended change, only for designs with a federation:** three Global Manager nodes (NSX Manager appliances in the Global Manager
@@ -733,16 +733,40 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
 ### Step 6, part 25: Migration with HCX (built 4 Dec, on branch vcf-design-studio-pro)
 
 - A Migration (HCX) section below Disaster recovery: site pairs into the design, from an environment outside it (named) or from a
-  domain in it, to a destination domain, each with a service mesh: Network Extension appliances (HA pairs by default), optional WAN
-  Optimization, and its uplink on the management network (HCX Configuration 1) or a network of its own (Configuration 3).
+  domain in it, to a destination domain, each with a service mesh: Network Extension appliances (HA pairs by default) and its uplink on the management network (HCX Configuration 1) or a network of its own (Configuration 3).
 - **Intended change, only for designs with a site pair:** VCF Operations HCX 9.x appliances (addons.json `hcxVcf9`, from the VCF 9.1
   HCX system requirements): an HCX Manager per vCenter (4 vCPU, 12 GB, 60 GB) on its management cluster; an Interconnect (8 vCPU, 6
-  GB), Network Extension appliances (8 vCPU, 3 GB each, HA counted) and WAN Optimization (16 vCPU, 32 GB, 172 GB) on the service mesh
+  GB), and Network Extension appliances (8 vCPU, 3 GB each, HA counted) on the service mesh
   cluster, at both sides when the source is in the design. The classic pages' HCX add-on is unchanged.
 - IP plan: the HCX Manager by name on VM management; each mesh appliance's management address there; the Interconnect's address on
   its cluster's vMotion network; with its own uplink, an HCX uplink network per instance.
-- Checks: destination set, source and destination apart, WAN Optimization reservations, Network Extension without HA, the outside
+- Checks: destination set, source and destination apart, Network Extension without HA, the outside
   source's appliances and license source, storage doubling during upgrades. Logical band and components, HLD section, workbook sheet.
+- (4 Dec) WAN Optimization removed: it is no longer part of HCX (removed in HCX 4.11.3 and VCF 9.0, Broadcom KB 407101). **Intended
+  change:** designs that had it lose its appliance (16 vCPU, 32 GB, 172 GB) and one mesh uplink address per side; a saved design
+  loads without it and the status line says so.
+
+### Step 6, part 26: review fixes, 4 Dec evening (on branch vcf-design-studio-pro)
+
+- **Logical diagram:** laid out by instance, each filling its site columns from the top (a fleet at a site of its own starts at the
+  top, not under the others). VCF Operations and VCF Automation bands sit in the fleet's first instance, named "Fleet N · VCF
+  Operations"; instance boxes carry the fleet name. Cluster boxes show their sizing policy ("Sizing: General purpose", "(own
+  policy)" when set on the cluster; the source on hover). A fourth zoom layer, Addresses (250%), adds each DNS name's address; the
+  Network diagram's deepest layer is now "Gateways, BGP and addresses".
+- **Physical diagram:** external storage in a column right of the racks. Each rack's FC switch pair drops onto an FC bus under the
+  fabric bus; FC systems join it through an FC trunk, IP systems join the fabric. One line per system, labelled with its port count;
+  hops where a line crosses another without joining. Zoom adds ports (fabric A and B, or ToR A and B) and datastores. A rack with
+  FC clusters but no FC switches is named in red under the system. Racks sharing VLANs get one line, "Same VLANs and subnets in every
+  rack (Layer 2 or BGP-EVPN)", that opens the site's networks in the IP and DNS plan; Layer 3 racks keep their lists.
+- **Racks (intended change, no sizing change):** Auto shares a site's racks across instances and fleets, filling free units and
+  power before opening a rack; fault-domain racks are shared too. "Racks of its own" (per instance or fleet, Fleet design) keeps
+  the earlier layout; pinned clusters stay where picked. Rack headers list what each rack holds, in full on hover. Designs with
+  several instances or fleets at a site get fewer racks, so their power, elevations and per-rack networks change.
+- **Short names:** each field shows the first name it makes in the design, and a note where two components share a short name
+  (Broadcom's convention: the NSX Manager cluster takes nsx01, its nodes nsx01a, b and c).
+- **NSX Federation** has its own card and menu entry below NSX: shown with one instance (with how to add a second), a count in the
+  menu (red with a Required problem); the Logical band opens it.
+- **HCX:** WAN Optimization removed (see part 25).
 
 ## Proposed, not yet decided
 

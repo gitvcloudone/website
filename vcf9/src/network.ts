@@ -23,13 +23,17 @@ export interface Seg { cluster: string; hosts: number; kind: Kind; edge?: boolea
 /** an external storage system at a site: where any cluster using it is; fc: on a Fibre Channel SAN rather than the Ethernet fabric */
 export interface SiteArray { id: string; name: string; protocol: string; short: string; fc: boolean; tib: number; ports: number; users: { cluster: string; role: "principal" | "datastore" }[] }
 /** group: the fleet and instance the rack belongs to ("" when the design has one of each); edge: a dedicated NSX Edge rack */
-export interface Rack { name: string; segs: Seg[]; edge: boolean; hosts: number; own?: boolean; group: string;
+/** group: the fleet and instance it was opened for (its label); pool: who may share it ("" the whole site, else a fleet or instance
+ *  that keeps racks of its own) */
+export interface Rack { name: string; segs: Seg[]; edge: boolean; hosts: number; own?: boolean; group: string; pool?: string;
   /** the fleet's index (its colour), -1 for an empty rack; shared: other fleets or instances placed here by choice */
   fi: number; shared?: string[];
   /** rack units and watts in use, the units for servers; fdSet: the set of fault-domain racks it belongs to, fd its fault domain */
   u: number; w: number; free: number; fdSet?: number; fd?: number;
   /** fc: an FC switch pair was added here (a cluster in it uses Fibre Channel storage); pw: watts left for servers (0: no budget) */
-  fc?: boolean; pw: number }
+  fc?: boolean; pw: number;
+  /** mixed: a cluster from another pool was pinned here */
+  mixed?: boolean }
 /** a site's racks and its own fabric: with Auto, one rack is its top-of-rack pair, more racks get leaf/spine; a topology picked in the
  *  Network card applies to every site */
 export interface Site { id: string; name: string; racks: Rack[]; topology: Exclude<Topology, "auto">; label: string; auto: boolean;
@@ -82,13 +86,15 @@ function layoutOf(d: Design, r: Result): NetLayout {
   const baseOf = (id: string) => { const w = W.get(id)!; return one ? "" : `${fleetName(w.fleet, w.fi)}${w.fleet.instances.length > 1 ? ` · ${instName(w.inst, w.ii)}` : ""}`; };
   const mgmtSite = (id: string) => { const w = W.get(id)!; return siteAt(d, w.fleet, w.inst, w.inst.domains[0], w.inst.domains[0].clusters[0]); };
   const sname = (id: string) => d.sites.find(x => x.id === id)?.name || "";
+  // who a cluster shares racks with: the whole site (Auto), or only its own fleet or instance when that keeps racks of its own
+  const poolOf = (id: string) => { const w = W.get(id)!; return w.fleet.ownRacks ? `f:${w.fleet.id}` : w.inst.ownRacks ? `i:${w.inst.id}` : ""; };
   const groupAt = (id: string, site: string, stretchedPart: boolean) => { const b = baseOf(id), m = mgmtSite(id);
     return !stretchedPart && site !== m ? `${b ? b + " · " : ""}managed from ${sname(m)}` : b; };
   const newRack = (s: Site, group: string, fi: number, edge = false) => { const k: Rack = { name: `${pre(s)}Rack ${s.racks.length + 1}`, segs: [], edge, hosts: 0, group, fi, u: 0, w: 0, free: s.rack.free, pw: s.rack.powerW }; s.racks.push(k); return k; };
   const w: Warning[] = [], src = "VCF 9.1 physical network design";
   // what to place: one part per site (two for a stretched cluster), one per fault domain; each with its rack pick
   // fc: its hosts' racks get an FC switch pair (it uses Fibre Channel storage, the pair isn't declined, the site's kit has none)
-  interface Part { c: (typeof cs)[number]; site: Site; hosts: number; group: string; fi: number; seg: Omit<Seg, "hosts">; pin?: number | "own"; fresh?: boolean; hu: number; hw: number; spread?: number; fc?: boolean }
+  interface Part { c: (typeof cs)[number]; site: Site; hosts: number; group: string; pool: string; fi: number; seg: Omit<Seg, "hosts">; pin?: number | "own"; fresh?: boolean; hu: number; hw: number; spread?: number; fc?: boolean }
   const parts: Part[] = [], edges: Part[] = [];
   let noWatts = false;
   // external storage: each system at its own site (Storage card), listing every cluster that uses it
@@ -111,7 +117,7 @@ function layoutOf(d: Design, r: Result): NetLayout {
     const seg = { cluster: c.name, kind: c.kind as Kind, ...(edge ? { edge: true } : {}), ...nicOf(c.hostTypeId), u: hu, ...(stor ? { stor } : {}) };
     if (siteOf(p.s1).rack.powerW && !hw) noWatts = true;
     const fcOn = usesFc(d, cl) && cl.fcSw !== false;
-    const mk = (site: string, hosts: number, pin: number | "own" | undefined, sp = false, extra: Partial<Part> = {}): Part => ({ c, site: siteOf(site), hosts, group: groupAt(c.id, site, sp), fi: x.fi, seg, hu, hw, ...(pin !== undefined ? { pin } : {}), ...(fcOn && !siteOf(site).kitFc ? { fc: true } : {}), ...extra });
+    const mk = (site: string, hosts: number, pin: number | "own" | undefined, sp = false, extra: Partial<Part> = {}): Part => ({ c, site: siteOf(site), hosts, group: groupAt(c.id, site, sp), pool: poolOf(c.id), fi: x.fi, seg, hu, hw, ...(pin !== undefined ? { pin } : {}), ...(fcOn && !siteOf(site).kitFc ? { fc: true } : {}), ...extra });
     if (edge && N.edgeRacks && cl.rack === undefined) { edges.push(mk(p.s1, c.hosts, undefined)); continue; }
     if (c.stretched) { parts.push(mk(p.s1, Math.ceil(c.hosts / 2), cl.rack, true), mk(p.s2, Math.floor(c.hosts / 2), cl.rack2, true)); continue; }
     if ((cl.fd || 0) >= 3) { const each = Math.floor(c.hosts / cl.fd!); for (let i = 0; i < cl.fd!; i++) parts.push(mk(p.s1, each + (i < c.hosts % cl.fd! ? 1 : 0), undefined, false, { seg: { ...seg, fd: i + 1 }, fresh: true })); continue; }
@@ -129,7 +135,8 @@ function layoutOf(d: Design, r: Result): NetLayout {
     k.segs.push({ ...seg, hosts: m }); k.hosts += m; k.u += m * x.hu; k.w += m * x.hw; };
   // put a part's hosts in a rack and on into the next ones (creating racks as needed); returns how many went into the first
   const ordinary = (s: Site) => s.racks.filter(k => !k.edge);
-  const take = (k: Rack, x: Part) => { if (!k.segs.length) { k.group = x.group; k.fi = x.fi; } else if (k.group !== x.group && !(k.shared || []).includes(x.group)) k.shared = [...(k.shared || []), x.group]; };
+  // a rack's first part names it (its group and pool); others in it are listed (shared), and a part from another pool is there by a pin
+  const take = (k: Rack, x: Part) => { if (!k.segs.length) { k.group = x.group; k.fi = x.fi; k.pool = x.pool; } else { if (k.group !== x.group && !(k.shared || []).includes(x.group)) k.shared = [...(k.shared || []), x.group]; if ((k.pool ?? "") !== x.pool) k.mixed = true; } };
   const placeFrom = (x: Part, idx: number) => {
     let left = x.hosts, i = idx, first = 0, guard = 0;
     if (fits(x) < 1) { w.push({ lvl: "crit", t: `${x.c.name}: one host doesn't fit a rack at ${x.site.name || "the site"} (${x.site.rack.free}U for servers${x.site.rack.powerW ? `, ${x.site.rack.powerW / 1000} kW` : ""}).` }); return 0; }
@@ -146,7 +153,7 @@ function layoutOf(d: Design, r: Result): NetLayout {
   const fdSets = new Map<string, Rack[][]>();
   let setNo = 0;
   const spreadPart = (x: Part) => {
-    const n = x.spread!, key = `${x.site.id}|${x.group}`, sets = fdSets.get(key) || []; fdSets.set(key, sets);
+    const n = x.spread!, key = `${x.site.id}|${x.pool}`, sets = fdSets.get(key) || []; fdSets.set(key, sets);
     const cols = Math.min(n, x.hosts), each = Math.floor(x.hosts / cols), fdOn = x.c.vsan && x.hosts >= n && n >= 3;   // vSAN fault domains only for vSAN clusters
     if (fits(x) < 1) { w.push({ lvl: "crit", t: `${x.c.name}: one host doesn't fit a rack at ${x.site.name || "the site"} (${x.site.rack.free}U for servers${x.site.rack.powerW ? `, ${x.site.rack.powerW / 1000} kW` : ""}).` }); return; }
     for (let i = 0; i < cols; i++) {
@@ -170,7 +177,7 @@ function layoutOf(d: Design, r: Result): NetLayout {
   for (const x of parts) if (typeof x.pin !== "number") {
     if (x.spread) { spreadPart(x); continue; }
     const own = x.pin === "own" || x.fresh;
-    let k = own || x.hosts > fits(x) ? undefined : ordinary(x.site).find(r => !r.own && r.fdSet === undefined && (r.segs.length ? r.group === x.group && !r.shared : true) && room(r, x) >= x.hosts);
+    let k = own || x.hosts > fits(x) ? undefined : ordinary(x.site).find(r => !r.own && r.fdSet === undefined && (r.segs.length ? (r.pool ?? "") === x.pool && !r.mixed : true) && room(r, x) >= x.hosts);
     if (k) { put(k, x, x.hosts); continue; }
     const n0 = ordinary(x.site).length; placeFrom(x, n0);
     if (own) ordinary(x.site).slice(n0).forEach(r => { r.own = true; });
@@ -192,7 +199,7 @@ function layoutOf(d: Design, r: Result): NetLayout {
   if (noWatts) w.push({ lvl: "info", t: "A rack power budget is set, but some host types have no power figure (Hardware, Power per host): those hosts count only against the rack's units." });
   for (const s of sites) for (const k of s.racks) {
     if (!k.segs.length) w.push({ lvl: "info", t: `${k.name} is empty: a cluster was given a later rack number.` });
-    if (k.shared) w.push({ lvl: "info", t: `${k.name} holds ${[k.group, ...k.shared].map(g => g || "the design's one instance").join(" and ")}, as chosen in Fleet design.` });
+    if (k.mixed) w.push({ lvl: "info", t: `${k.name} holds ${[k.group, ...(k.shared || [])].map(g => g || "the design's one instance").join(" and ")}, as chosen in Fleet design.` });
   }
   const edgeOf = new Map(walk(d).map(x => [x.cl.id, !!x.cl.edge]));
   const racks = sites.reduce((a, s) => a + s.racks.length, 0);

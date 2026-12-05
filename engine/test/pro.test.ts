@@ -163,7 +163,11 @@ test("Storage cabling: FC switches only in racks with an FC cluster, asked first
   assert.ok(L.sites[0].racks.some(k => !k.fc), "racks without FC clusters keep their units");
   assert.deepStrictEqual(kitAt(d, d.sites[0]).filter(k => k.kind === "fcsw"), [], "not in the site's kit");
   const ph = DIAGRAMS.find(x => x.id === "physical")!, s = draw(ph, d, 0);
-  for (const t of [">FC switch A<", ">FC switch B<", "ports to ToR A", "to FC switch B (", ">NFS 10 TiB<", ">FC principal<"]) assert.ok(s.includes(t), t);
+  for (const t of [">FC switch A<", ">FC switch B<", ">NFS 10 TiB<", ">FC principal<", ">External storage<", ">PowerStore<", ">PureFA<", 'data-net="san"']) assert.ok(s.includes(t), t);
+  // the storage column: one line per system labelled with its ports, the IP system on the fabric, the FC one on the FC bus
+  assert.ok(s.indexOf(">PowerStore<") < s.indexOf(">PureFA<"), "IP systems first, then FC");
+  const deep = draw(ph, d, 1); for (const t of ["ports to ToR A", "on fabric B"]) assert.ok(deep.includes(t), `zoomed in: ${t}`);
+  assert.ok(!s.includes("ports to ToR A"), "port detail only when zoomed in");
   assert.ok(!s.includes(">SAN A<"), "no SAN lines across the top: FC storage cables straight to the FC switches");
   assert.ok(/FC HBA to FC switch A and B/.test(draw(ph, d, 2)), "zoomed in, an FC cluster's servers say how they reach the switches");
   assert.equal(fcQuestion(d, run(d), d), null, "nothing to ask once they're there");
@@ -171,7 +175,7 @@ test("Storage cabling: FC switches only in racks with an FC cluster, asked first
   A([{ op: "update", id: c2, values: { fcSw: false } }]);
   assert.ok(!layoutFc(d, run(d)).sites[0].racks.some(k => k.fc));
   assert.ok(layoutFc(d, run(d)).warnings.some(x => x.lvl === "crit" && /uses Fibre Channel storage, but .* no FC switches/.test(x.t)));
-  assert.match(draw(ph, d, 0), /no FC switches in /);
+  assert.match(draw(ph, d, 0), /No FC switches in Rack/);
   A([{ op: "update", id: c2, values: { fcSw: true } }]); assert.equal(walk(d).find(x => x.cl.id === c2)!.cl.fcSw, undefined);
   // a kit with FC switches of its own: every rack has them, nothing is added per rack and nothing asked
   A([{ op: "update", id: d.sites[0].id, values: { kit: { add: "fcsw" } } }]);
@@ -296,16 +300,23 @@ test("Pro object names: each row says its cluster and what it's for, and the ful
   } finally { grid.tab = "nets"; }
 });
 
-test("Pro diagrams: component boxes list every node's DNS name (no addresses) when zoomed in; addresses on hover", () => {
+test("Pro diagrams: component boxes list every node's DNS name when zoomed in, and its address one layer deeper", () => {
   let d = newDesign();
   d = apply(d, [{ op: "update", id: "plan", values: { domain: "acme.com", customer: "acme" } }, { op: "update", id: "s1", values: { block: "10.10.0.0/16", code: "nyc" } }]).design;
   const v = { d, r: run(d), lib };
   for (const id of ["logical", "network"]) {
     const dg = DIAGRAMS.find(x => x.id === id)!, s = dg.draw(v, { on: () => true, view: null, print: false });
-    const nsx = (s.match(/>([^<]*nsx[^<]*\.acme\.com)</g) || []).length;
+    const nsx = (s.match(/>([^<]*nsx[^<]*\.acme\.com[^<]*)</g) || []).length;
     assert.ok(nsx >= 4, `${id}: the NSX Manager VIP and its three nodes by name (${nsx})`);
-    assert.ok(!/<text[^>]*>[^<]*\b10\.10\.\d+\.\d+[^<]*<\/text>/.test(s.replace(/<title>[\s\S]*?<\/title>/g, "")) || id === "network", `${id}: no addresses in the boxes`);
+    assert.match(s.replace(/<title>[\s\S]*?<\/title>/g, ""), /\.acme\.com · 10\.10\.\d+\.\d+</, `${id}: the deepest layer adds each address`);
   }
+  // the logical diagram's DNS names layer: names only; the Addresses layer adds them, and the layout stays put
+  const lg = DIAGRAMS.find(x => x.id === "logical")!;
+  assert.deepEqual(lg.layers.map(l => l.name), ["Components", "Sizes", "DNS names", "Addresses"]);
+  const names = lg.draw(v, { on: (l: string) => l !== "ips", view: null, print: false }), adr = lg.draw(v, { on: () => true, view: null, print: false });
+  assert.ok(!/<text[^>]*>[^<]*\b10\.10\.\d+\.\d+[^<]*<\/text>/.test(names.replace(/<title>[\s\S]*?<\/title>/g, "")), "no addresses at DNS names");
+  assert.equal(names.match(/viewBox="[^"]*"/)![0], adr.match(/viewBox="[^"]*"/)![0], "same size at every layer");
+  assert.equal(DIAGRAMS.find(x => x.id === "network")!.layers.at(-1)!.name, "Gateways, BGP and addresses");
 });
 
 test("Distributed switches: shared in a domain is one switch with its port groups listed once; LAG and sharing are checked", () => {
@@ -350,4 +361,44 @@ test("Naming: switch between Simple and Broadcom's either way; any edit makes it
   const card = CARDS.find(c => c.id === "ipplan")!.render({ d, r: run(d), lib });
   assert.match(card, /data-act="plan:naming" data-preset="simple" aria-pressed="true"/);
   assert.match(card, /data-act="plan:naming" data-preset="broadcom" aria-pressed="false"/);
+});
+
+test("Short names: each field shows the first name it makes here; Broadcom's shared nsx short name says how cluster and nodes differ", async () => {
+  const { NAMING_PRESETS, plan } = await import("../../vcf9/src/ipplan.ts");
+  const { setFold } = await import("../../vcf9/src/ui.ts");
+  let d = newDesign(); d = apply(d, [{ op: "update", id: "plan", values: { domain: "acme.com" } }, { op: "update", id: "s1", values: { block: "10.10.0.0/16", code: "sfo" } }]).design;
+  d = apply(d, [{ op: "update", id: "plan", values: { ...NAMING_PRESETS.broadcom, namesReplace: true } }]).design;
+  const r = run(d), P = plan(d, r, layout(d, r)), host = (c: string) => P.addrs.filter(a => a.comp === c).map(a => a.fqdn.split(".")[0]);
+  assert.match(host("nsxVip")[0], /nsx01$/); assert.deepEqual(host("nsxNode").slice(0, 3).map(h => h.slice(-1)), ["a", "b", "c"], "the nodes add a letter");
+  setFold("ipplan:names", true); const card = CARDS.find(c => c.id === "ipplan")!.render({ d, r, lib }); setFold("ipplan:names", false);
+  assert.ok(card.includes(`For example: ${host("vcenter")[0]}`)); assert.ok(card.includes(`For example: ${host("nsxVip")[0]}`));
+  assert.match(card, /same as NSX Manager cluster address/); assert.match(card, /the cluster address takes nsx01, and each node adds a letter \(nsx01a/);
+  assert.match(card, /Not in this design yet/, "HCX Manager and the like, until there is one");
+});
+
+test("Physical: one line for the same VLANs in every rack (opens that site's networks); Layer 3 racks keep their own lists", () => {
+  const ph = DIAGRAMS.find(x => x.id === "physical")!;
+  let d = newDesign(); d = apply(d, [{ op: "update", id: d.sites[0].id, values: { topology: "l2", hostsPerRack: 4 } }]).design;
+  const s = draw(ph, d, 2);
+  assert.match(s, /Same VLANs and subnets in every rack \(Layer 2 or BGP-EVPN\)/); assert.match(s, new RegExp(`data-jump="ip" data-gt="nets" data-site="${d.sites[0].id}"`));
+  assert.doesNotMatch(s, /Networks in Rack|Networks in every rack/);
+  d = apply(d, [{ op: "update", id: d.sites[0].id, values: { topology: "l3" } }]).design;
+  const t = draw(ph, d, 2); assert.match(t, /Networks in Rack 1/); assert.doesNotMatch(t, /Same VLANs and subnets in every rack/);
+});
+
+test("Logical: instances fill each site column from the top; each fleet's Operations band sits in its first instance; clusters show their sizing policy", () => {
+  let d = newDesign(); d = apply(d, [{ op: "add", kind: "site", name: "Site B" }, { op: "add", kind: "fleet" }]).design;
+  const sb = d.sites.find(s => s.name === "Site B")!.id;
+  d = apply(d, [{ op: "update", id: d.fleets[1].id, values: { site: sb } }, { op: "add", kind: "instance", to: d.fleets[0].id }]).design;
+  const lg = DIAGRAMS.find(x => x.id === "logical")!, s = lg.draw({ d, r: run(d), lib }, { on: () => true, view: null, print: false });
+  const yOf = (t: string) => { const m = s.match(new RegExp(`<text x="[\\d.]+" y="([\\d.]+)"[^>]*>${t}<`)); assert.ok(m, t); return +m![1]; };
+  assert.equal(yOf("Fleet 2 · VCF Instance 1"), yOf("Fleet 1 · VCF Instance 1"), "Fleet 2 at Site B starts at the top, level with Fleet 1");
+  assert.ok(yOf("Fleet 1 · VCF Instance 2") > yOf("Fleet 1 · VCF Instance 1"));
+  assert.match(s, />Fleet 1 · VCF Operations</); assert.match(s, />Fleet 2 · VCF Operations</);
+  assert.equal((s.match(/· VCF Operations</g) || []).length, 2, "one band per fleet, in its first instance");
+  assert.match(s, /Sizing: General purpose/); assert.match(s, /<title>Sizing policy [^<]*from the design/);
+  const c2 = d.fleets[0].instances[0].domains[1].clusters[0].id;
+  const pol = { id: "x", name: "Dense", ver: 1, tier: "allowed", values: {} };
+  const own = apply(d, [{ op: "update", id: c2, values: { policy: pol } }]);
+  if (!own.errors.length) assert.match(lg.draw({ d: own.design, r: run(own.design), lib }, { on: () => true, view: null, print: false }), /Sizing: Dense \(own policy\)/);
 });

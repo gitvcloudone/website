@@ -40,7 +40,8 @@ export const logical: Diagram = {
   layers: [
     { id: "overview", name: "Components", minZoom: 0, hint: "sites, instances, domains, clusters and every component deployed" },
     { id: "sizes", name: "Sizes", minZoom: 1.1, hint: "each component's size and nodes" },
-    { id: "addresses", name: "DNS names", minZoom: 1.7, hint: "each component's DNS names (every node) from the IP plan; addresses on hover" },
+    { id: "addresses", name: "DNS names", minZoom: 1.7, hint: "each component's DNS names (every node) from the IP plan" },
+    { id: "ips", name: "Addresses", minZoom: 2.5, hint: "each DNS name with its address" },
   ],
   draw: (v, c) => draw(v, c),
 };
@@ -48,7 +49,7 @@ export const logical: Diagram = {
 function draw({ d, r }: View, c: DrawCtx): string {
   const C: Palette = c.print ? PRINT : PAGE, L = layout(d, r), P = plan(d, r, L);
   const fam = (k: Fam) => c.print ? FAM_PRINT[k] : `var(--fam-${k}, ${FAM_PRINT[k]})`;
-  const sizesOn = c.on("sizes"), adrOn = c.on("addresses");
+  const sizesOn = c.on("sizes"), adrOn = c.on("addresses"), ipOn = c.on("ips");
   const T = (x: number, y: number, s: string, o: { size?: number; w?: number; fill?: string; anchor?: string } = {}) =>
     `<text x="${x}" y="${y}" font-family='${FONT}' font-size="${o.size || 11}"${o.w ? ` font-weight="${o.w}"` : ""}${o.anchor ? ` text-anchor="${o.anchor}"` : ""} fill="${o.fill || C.ink}">${esc(s)}</text>`;
   const R = (x: number, y: number, w: number, h: number, o: { fill?: string; stroke?: string; rx?: number; dash?: string; sw?: number; fo?: number } = {}) =>
@@ -147,11 +148,11 @@ function draw({ d, r }: View, c: DrawCtx): string {
       s.push(`<g${keys.length ? ` data-jump="ip" data-addr="${esc(JSON.stringify(keys))}" data-label="${esc(nm)}" class="hot"` : ""}><title>${esc(`${nm}${ch.size ? ` · ${ch.size}` : ""}${(ch.addr || []).filter(z => z.fqdn || z.ip).slice(0, 12).map(z => `\n${z.fqdn || z.component}${z.ip ? ` ${z.ip}` : ""}`).join("")}${keys.length ? "\nClick for its names and addresses" : ""}`)}</title>`, R(cxx, cy, CHW, CHH, { fill: col, fo: 0.08, stroke: col, sw: 1.1, rx: 3 }), `<rect x="${cxx}" y="${cy}" width="${CHW}" height="3" rx="1.5" fill="${col}"/>`);
       lines.slice(0, 2).forEach((l, j) => s.push(T(cxx + CHW / 2, cy + (lines.length > 1 ? 15 : 20) + j * 11, cut(l, 24), { size: 9.2, w: 600, anchor: "middle", fill: C.ink })));
       if (visible(c, cxx, cy, CHW, CHH, 60)) {
-        // DNS names, every node's (up to four, then how many more); one name reads larger. Addresses are on hover.
-        const names = (ch.addr || []).map(z => z.fqdn).filter(Boolean);
-        if (adrOn && names.length === 1) s.push(T(cxx + CHW / 2, cy + 42, cut(names[0], 30), { size: 7, anchor: "middle", fill: C.muted }));
+        // DNS names, every node's (up to four, then how many more); one name reads larger. Zoomed further, each with its address.
+        const names = (ch.addr || []).filter(z => z.fqdn).map(z => ipOn && z.ip ? `${z.fqdn} · ${z.ip}` : z.fqdn);
+        if (adrOn && names.length === 1) s.push(T(cxx + CHW / 2, cy + 42, cut(names[0], ipOn ? 44 : 30), { size: ipOn ? 5.6 : 7, anchor: "middle", fill: C.muted }));
         else if (adrOn && names.length) { const shown = names.length > 4 ? names.slice(0, 3) : names;
-          shown.forEach((nm0, j) => s.push(T(cxx + CHW / 2, cy + 33 + j * 6.2, cut(nm0, 42), { size: 5.2, anchor: "middle", fill: C.muted })));
+          shown.forEach((nm0, j) => s.push(T(cxx + CHW / 2, cy + 33 + j * 6.2, cut(nm0, ipOn ? 54 : 42), { size: ipOn ? 4.4 : 5.2, anchor: "middle", fill: C.muted })));
           if (names.length > 4) s.push(T(cxx + CHW / 2, cy + 33 + 3 * 6.2, `+${names.length - 3} more`, { size: 5.2, anchor: "middle", fill: C.muted })); }
         else if (sizesOn && ch.size) s.push(T(cxx + CHW / 2, cy + 42, cut(ch.size, 30), { size: 7, anchor: "middle", fill: C.muted }));
         else if (!sizesOn) s.push(`<rect x="${cxx + 24}" y="${cy + 40}" width="${CHW - 48}" height="3.5" rx="1.7" fill="${C.line}" fill-opacity=".7"/>`);
@@ -182,7 +183,7 @@ function draw({ d, r }: View, c: DrawCtx): string {
         R(X.x, y, X.r - X.x, h, { fill: C.panel, stroke: col, sw: 1.4 }),
         T(X.x + 10, y + 17, `${dm.kind === "mgmt" && dm.clusters[0] === cl ? "Management domain cluster" : `${dm.kind === "mgmt" ? "Management" : domName(f, ii, dm)} cluster`} · ${short(o)}`, { w: 600, size: 11.5, fill: col }),
         T(X.r - 10, y + 17, `${nf(o.hosts)} hosts${stretched ? ` (${nf(Math.floor(o.hosts / 2))} + ${nf(Math.ceil(o.hosts / 2))})` : ""}`, { anchor: "end", size: 10 }),
-        T(X.x + 10, y + 31, cut(`${o.storage}${adrOn ? ` · ${o.name}` : ""}`, Math.floor((X.r - X.x) / 6)), { size: 9, fill: C.muted })];
+        `<g><title>${esc(`Sizing policy ${o.policy.pol.name}: ${o.policy.from === "cluster" ? "set on this cluster" : `from the ${o.policy.from === "global" ? "design (Sizing policy)" : o.policy.from}`}`)}</title>${T(X.x + 10, y + 31, cut(`${o.storage} · Sizing: ${o.policy.pol.name}${o.policy.from === "cluster" ? " (own policy)" : ""}${adrOn ? ` · ${o.name}` : ""}`, Math.floor((X.r - X.x) / 5.4)), { size: 9, fill: C.muted })}</g>`];
       let yy = y + 40;
       if (stretched) {
         // the site it prefers, the failover capacity at the other, and vSphere HA between them
@@ -232,18 +233,31 @@ function draw({ d, r }: View, c: DrawCtx): string {
       return s.join("");
     } };
   };
+  // a full-width band (VCF Automation, VCF Operations): its title in the middle, a line under it
+  const band = (a: number, b: number, h: number, col: string, title: string, sub: string, yy: number, s: string[], depth = 0) => {
+    const X = xs(a, b, depth); s.push(R(X.x, yy, X.r - X.x, h, { fill: col, fo: 0.06, stroke: col, sw: 1.4, rx: 3 }), T((X.x + X.r) / 2, yy + (sub ? 17 : h / 2 + 5), title, { anchor: "middle", size: 13, w: 600, fill: col }));
+    if (sub) s.push(T((X.x + X.r) / 2, yy + 31, cut(sub, Math.floor((X.r - X.x - 16) / 4.6)), { anchor: "middle", size: 9, fill: C.muted }));
+  };
   const ibCache = new Map<string, Box | null>();
   const instanceBox = (f: FleetD, fi: number, inst: InstanceD, ii: number): Box | null => { if (!ibCache.has(inst.id)) ibCache.set(inst.id, instanceBox0(f, fi, inst, ii)); return ibCache.get(inst.id)!; };
   const instanceBox0 = (f: FleetD, fi: number, inst: InstanceD, ii: number): Box | null => {
     const doms = inst.domains.map(dm => domainBox(f, fi, inst, ii, dm)).filter(Boolean) as Box[]; if (!doms.length) return null;
     const span = (x: Box) => x.flex !== undefined ? [first[x.flex], last[x.flex]] : [x.a, x.b];
     const a = Math.min(...doms.map(x => span(x)[0])), b = Math.max(...doms.map(x => span(x)[1])), rows = pack(doms);
-    const h = 36 + rowsH(rows, 10);
+    // the fleet's VCF Automation and VCF Operations run in its first instance: their bands sit in that instance, named for the fleet
+    const named = d.fleets.length > 1, fn = named ? `${fleetName(f, fi)} · ` : "", bands = ii === 0 ? (f.automation ? 46 : 0) + 46 : 0;
+    const h = 36 + bands + rowsH(rows, 10);
     return { h, a, b, draw: (y) => {
       const X = xs(a, b, 0), s: string[] = [R(X.x, y, X.r - X.x, h, { fill: C.panel, stroke: C.ink, sw: 1.6, rx: 3 }),
-        T(X.x + 12, y + 22, `VCF ${instName(inst, ii)}`.replace(/^VCF VCF /, "VCF "), { w: 600, size: 14 }),
+        T(X.x + 12, y + 22, `${fn}${`VCF ${instName(inst, ii)}`.replace(/^VCF VCF /, "VCF ")}`, { w: 600, size: 14 }),
         T(X.r - 12, y + 22, ii === 0 ? "runs the fleet's management components" : "", { anchor: "end", size: 9.5, fill: C.muted })];
-      drawRows(rows, y + 32, 10, s);
+      let yy = y + 32;
+      if (ii === 0) {
+        const where = "in this instance's management domain";
+        if (f.automation) { band(a, b, 38, fam("auto"), `${fn}VCF Automation`, `Self-service · ${where}`, yy, s, 1); yy += 46; }
+        band(a, b, 38, fam("ops"), `${fn}VCF Operations`, `Fleet management, monitoring${f.logs ? ", logs" : ""} and licensing · ${where}`, yy, s, 1); yy += 46;
+      }
+      drawRows(rows, yy, 10, s);
       return s.join("");
     } };
   };
@@ -251,28 +265,15 @@ function draw({ d, r }: View, c: DrawCtx): string {
   // ---------- the drawing, top to bottom ----------
   const out: string[] = [], top = 50;
   let y = top + 30;
-  const band = (a: number, b: number, h: number, col: string, title: string, sub: string, yy: number, s: string[]) => {
-    const X = xs(a, b, 0); s.push(R(X.x, yy, X.r - X.x, h, { fill: col, fo: 0.06, stroke: col, sw: 1.4, rx: 3 }), T((X.x + X.r) / 2, yy + (sub ? 17 : h / 2 + 5), title, { anchor: "middle", size: 13, w: 600, fill: col }));
-    if (sub) s.push(T((X.x + X.r) / 2, yy + 31, sub, { anchor: "middle", size: 9, fill: C.muted }));
-  };
-  // each fleet: its name, its VCF Automation and VCF Operations over its sites, its instances; fleets at other sites sit side by side
-  // (a fleet at a site of its own starts at the top of its column, not under the others)
-  const fleets: Box[] = [];
-  d.fleets.forEach((f, fi) => {
-    const insts = f.instances.map((inst, ii) => instanceBox(f, fi, inst, ii)).filter(Boolean) as Box[]; if (!insts.length) return;
-    const a = Math.min(...insts.map(x => x.a)), b = Math.max(...insts.map(x => x.b)), rows = pack(insts), named = d.fleets.length > 1;
-    const h = (named ? 20 : 0) + (f.automation ? 46 : 0) + 50 + rowsH(rows, 14) + 6;
-    fleets.push({ h, a, b, draw: (y0) => {
-      const s: string[] = []; let yy = y0;
-      if (named) { s.push(T(xs(a, b, 0).x, yy + 12, fleetName(f, fi), { w: 600, size: 13, fill: C.muted })); yy += 20; }
-      const where = `runs in ${instName(f.instances[0], 0)}'s management domain cluster`;
-      if (f.automation) { band(a, b, 38, fam("auto"), "VCF Automation", `Self-service · ${where}`, yy, s); yy += 46; }
-      band(a, b, 38, fam("ops"), "VCF Operations", `Fleet management, monitoring${f.logs ? ", logs" : ""} and licensing · ${where}`, yy, s); yy += 50;
-      drawRows(rows, yy, 14, s);
-      return s.join("");
-    } });
-  });
-  y = drawRows(pack(fleets), y, 0, out);
+  // the instances, each filling its site columns from the top (a skyline per slot): an instance at a site of its own starts at the
+  // top of its column, not under instances elsewhere; in design order, so each fleet's first instance (with its bands) comes first
+  const sky = sx.map(() => y);
+  d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => {
+    const bx = instanceBox(f, fi, inst, ii); if (!bx) return;
+    let yy = y; for (let k = bx.a; k <= bx.b; k++) yy = Math.max(yy, sky[k]);
+    out.push(bx.draw(yy, bx.a, bx.b)); for (let k = bx.a; k <= bx.b; k++) sky[k] = yy + bx.h + 14;
+  }));
+  y = Math.max(y + 14, ...sky) - 14;
   // witness sites: each witness level with the cluster it serves, joined to it by a dashed line
   cols.forEach((S, i) => { if (!S.witness) return;
     const ws = r.witnesses.filter(w => w.site === S.id), X = xc(i, i, 0); let next = top + 40;
@@ -305,7 +306,7 @@ function draw({ d, r }: View, c: DrawCtx): string {
     out.push(R(X.x, y, X.r - X.x, h, { fill: col, fo: 0.04, stroke: col, sw: 1.2, rx: 3 }), T(X.x + 12, y + 18, "NSX Federation · Global Manager and Local Managers", { size: 12.5, w: 600, fill: col }));
     feds.forEach(({ F, k, cs }, j) => { const ay = y + 44 + j * 30, mid = (q: number) => (xc(q, q, 0).x + xc(q, q, 0).r) / 2, x1 = mid(cs[0]), x2 = cs.length > 1 ? mid(cs[cs.length - 1]) : x1 + 160;
       const txt = `${F.name?.trim() || `Federation ${k + 1}`}: ${F.members.length} locations · Global Manager in ${iname(F.active)}, standby in ${iname(F.standby)}`;
-      out.push(`<g data-jump="nsx" data-el="sec:nsx" class="hot"><title>${esc(txt)}</title><line x1="${x1}" y1="${ay}" x2="${x2}" y2="${ay}" stroke="${col}" stroke-width="1.6"/>`, ...cs.map(q => `<circle cx="${mid(q)}" cy="${ay}" r="4" fill="${col}"/>`), T(x1 + 4, ay - 6, cut(txt, Math.max(40, Math.floor(Math.max(x2 - x1, 300) / 5))), { size: 9, fill: C.ink }), "</g>"); });
+      out.push(`<g data-jump="federation" data-el="fed:${esc(F.id)}" class="hot"><title>${esc(txt)}</title><line x1="${x1}" y1="${ay}" x2="${x2}" y2="${ay}" stroke="${col}" stroke-width="1.6"/>`, ...cs.map(q => `<circle cx="${mid(q)}" cy="${ay}" r="4" fill="${col}"/>`), T(x1 + 4, ay - 6, cut(txt, Math.max(40, Math.floor(Math.max(x2 - x1, 300) / 5))), { size: 9, fill: C.ink }), "</g>"); });
     y += h + 10;
   }
   // HCX: each site pair an arrow from its source (a site here, or outside the design at the left) to its destination's site
