@@ -716,7 +716,7 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
 
 ### Step 6, part 24: NSX Federation (built 4 Dec, on branch vcf-design-studio-pro)
 
-- In the NSX card: federations, each joining NSX Managers in different VCF instances (management domains' or workload domains' own;
+- In its own card, NSX Federation (below NSX in the menu; it moved out of the NSX card on 4 Dec): federations, each joining NSX Managers in different VCF instances (management domains' or workload domains' own;
   workload domains sharing an NSX Manager are one location). Add one: Auto joins every management domain's NSX Manager, the Global
   Manager in the first instance, the standby in the second.
 - **Intended change, only for designs with a federation:** three Global Manager nodes (NSX Manager appliances in the Global Manager

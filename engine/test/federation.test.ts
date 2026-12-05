@@ -10,6 +10,7 @@ import { design as run } from "../../vcf9/src/engine.ts";
 import { plan } from "../../vcf9/src/ipplan.ts";
 import { layout } from "../../vcf9/src/network.ts";
 import { CARDS } from "../../vcf9/src/cards/index.ts";
+import { NAV } from "../../vcf9/src/pro/nav.ts";
 import { DIAGRAMS } from "../../vcf9/src/pro/diagrams/index.ts";
 import { buildReport, workbookSheets } from "../../vcf9/src/report.ts";
 import { NSXMGR } from "../../engine/src/knowledge.ts";
@@ -59,11 +60,23 @@ test("Federation: Global Manager addresses on VM management, an RTEP network on 
   assert.equal(new Set(gm.map(a => a.fqdn)).size, 8);
   const rt = P.nets.filter(n => n.kind === "rtep"); assert.equal(rt.length, 2, "one per Edge cluster at a location"); for (const n of rt) assert.ok(n.vlan && n.cidr);
   const tep = P.nets.filter(n => n.kind === "etep"); assert.ok(rt.every(n => !tep.some(e => e.vlan === n.vlan)), "RTEP and TEP on separate VLANs");
-  const v = { d: S.d, r, lib }, card = CARDS.find(c => c.id === "nsx")!.render(v);
+  const v = { d: S.d, r, lib }, card = CARDS.find(c => c.id === "federation")!.render(v);
   assert.match(card, /NSX Federation/); assert.match(card, /data-key="member\./);
+  assert.doesNotMatch(CARDS.find(c => c.id === "nsx")!.render(v), /data-key="member\./, "federation has its own card now");
+  const nav = NAV.find(n => n.card.id === "federation")!; assert.deepEqual(nav.count(v), { t: "1", bad: false });
   const lg = DIAGRAMS.find(x => x.id === "logical")!.draw(v, { on: () => true, view: null, print: false });
-  assert.match(lg, /NSX Federation · Global Manager/); assert.match(lg, /NSX Global Manager \(active\)/);
+  assert.match(lg, /NSX Federation · Global Manager/); assert.match(lg, /data-jump="federation" data-el="fed:/); assert.match(lg, /NSX Global Manager \(active\)/);
   assert.match(DIAGRAMS.find(x => x.id === "network")!.draw(v, { on: () => true, view: null, print: false }), /Edge RTEP \(Federation\)/);
   const rep = JSON.stringify(buildReport(S.d, r, layout(S.d, r), "2026-12-04").sections.find(s => s.id === "nsx"));
   assert.match(rep, /Global Manager cluster of three nodes/); assert.ok(workbookSheets(S.d, r, layout(S.d, r)).some(s => s.name === "NSX Federation"));
+});
+
+test("NSX Federation: its own menu entry, shown with one instance (how to get a second), red when it has a problem", () => {
+  let d = newDesign(); const r = run(d), v = { d, r, lib };
+  const card = CARDS.find(c => c.id === "federation")!.render(v);
+  assert.match(card, /this design has one/); assert.match(card, /data-goto="fleet"/); assert.doesNotMatch(card, /\+ Federation/);
+  assert.equal(NAV.find(n => n.card.id === "federation")!.count(v), null);
+  const S = two(); S.A([{ op: "add", kind: "federation" }]); d = S.d; const id = d.federations![0].id;
+  const a = apply(d, [{ op: "update", id, values: { standby: d.federations![0].active } }]); assert.deepEqual(a.errors, []);
+  assert.deepEqual(NAV.find(n => n.card.id === "federation")!.count({ d: a.design, r: run(a.design), lib }), { t: "1", bad: true });
 });

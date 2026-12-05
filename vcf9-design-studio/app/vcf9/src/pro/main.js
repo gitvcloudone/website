@@ -203,10 +203,10 @@ function jump(el         ) {
   const [kind, id] = ((el               ).dataset.el || "").split(":"), sec = sec0;
   // a storage system (in Storage) or a whole section (Identity and access): open it, and light the system
   // a DR protection: its row in Disaster recovery
-  if (kind === "arr" || kind === "sec" || kind === "pr") {
+  if (kind === "arr" || kind === "sec" || kind === "pr" || kind === "fed") {
     if (!ui.form) { ui.form = true; keepUi(); renderNav(); afterResize(); }
     section(sec);
-    const target = kind === "arr" ? document.querySelector             (`[data-array="${id}"]`) : kind === "pr" ? document.querySelector             (`#card-dr [data-row="${id}"]`) : null;
+    const target = kind === "arr" ? document.querySelector             (`[data-array="${id}"]`) : kind === "pr" ? document.querySelector             (`#card-dr [data-row="${id}"]`) : kind === "fed" ? document.querySelector             (`#card-federation [data-row="${id}"]`) : null;
     if (target) { target.scrollIntoView({ block: "center", behavior: "smooth" }); target.classList.add("flash"); setTimeout(() => target.classList.remove("flash"), 1600); }
     return;
   }
@@ -315,7 +315,10 @@ function bind() {
     if (el.type === "number" && snap) { if (snap !== d) { back.push(snap); fwd.length = 0; } snap = d; }
     const op = opFor(el); if (op) run([op], { keep: el.type === "number" }); else renderForm();
   });
-  form.addEventListener("click", (e) => { const b = (e.target               ).closest             ("[data-op],[data-add],[data-remove],[data-act]"); if (b) formClick(b, host); });
+  form.addEventListener("click", (e) => {
+    // a link to another part of the form (data-goto: its card)
+    const g = (e.target               ).closest             ("[data-goto]"); if (g) { e.preventDefault(); section(g.dataset.goto ); return; }
+    const b = (e.target               ).closest             ("[data-op],[data-add],[data-remove],[data-act]"); if (b) formClick(b, host); });
   $("openfile").addEventListener("change", (e) => {
     const el = e.target                    , f = el.files && el.files[0]; el.value = ""; if (!f) return;
     openFile(f).then(x => { if (x.note) status(x.note, true); else replace(x.design , `Opened the design file.${x.info ? ` ${x.info}` : ""}`); });

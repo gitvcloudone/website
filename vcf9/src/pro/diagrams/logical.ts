@@ -305,7 +305,7 @@ function draw({ d, r }: View, c: DrawCtx): string {
     out.push(R(X.x, y, X.r - X.x, h, { fill: col, fo: 0.04, stroke: col, sw: 1.2, rx: 3 }), T(X.x + 12, y + 18, "NSX Federation · Global Manager and Local Managers", { size: 12.5, w: 600, fill: col }));
     feds.forEach(({ F, k, cs }, j) => { const ay = y + 44 + j * 30, mid = (q: number) => (xc(q, q, 0).x + xc(q, q, 0).r) / 2, x1 = mid(cs[0]), x2 = cs.length > 1 ? mid(cs[cs.length - 1]) : x1 + 160;
       const txt = `${F.name?.trim() || `Federation ${k + 1}`}: ${F.members.length} locations · Global Manager in ${iname(F.active)}, standby in ${iname(F.standby)}`;
-      out.push(`<g data-jump="nsx" data-el="sec:nsx" class="hot"><title>${esc(txt)}</title><line x1="${x1}" y1="${ay}" x2="${x2}" y2="${ay}" stroke="${col}" stroke-width="1.6"/>`, ...cs.map(q => `<circle cx="${mid(q)}" cy="${ay}" r="4" fill="${col}"/>`), T(x1 + 4, ay - 6, cut(txt, Math.max(40, Math.floor(Math.max(x2 - x1, 300) / 5))), { size: 9, fill: C.ink }), "</g>"); });
+      out.push(`<g data-jump="federation" data-el="fed:${esc(F.id)}" class="hot"><title>${esc(txt)}</title><line x1="${x1}" y1="${ay}" x2="${x2}" y2="${ay}" stroke="${col}" stroke-width="1.6"/>`, ...cs.map(q => `<circle cx="${mid(q)}" cy="${ay}" r="4" fill="${col}"/>`), T(x1 + 4, ay - 6, cut(txt, Math.max(40, Math.floor(Math.max(x2 - x1, 300) / 5))), { size: 9, fill: C.ink }), "</g>"); });
     y += h + 10;
   }
   // HCX: each site pair an arrow from its source (a site here, or outside the design at the left) to its destination's site
