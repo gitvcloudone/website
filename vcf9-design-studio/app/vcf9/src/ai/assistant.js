@@ -55,24 +55,53 @@ export function trim(h             , keep = KEEP)              {
   return h.slice(starts.find(i => h.length - i <= keep) ?? starts[starts.length - 1] ?? 0);
 }
 
+/** Every tool call answered in the very next message, as every API wants. A conversation can be left with calls unanswered (stopped
+ *  while a question waited, an error mid-step, a reply cut off); those get a short result saying they weren't run, so the next
+ *  message is accepted, whichever provider it goes to. */
+export function repair(h             )              {
+  const out              = [];
+  for (let i = 0; i < h.length; i++) {
+    const m = h[i]; out.push(m);
+    if (m.role !== "assistant" || typeof m.content === "string") continue;
+    const ids = m.content.filter(b => b.type === "tool_use").map(b => (b                  ).id); if (!ids.length) continue;
+    const nx = h[i + 1], blocks = nx && nx.role === "user" && Array.isArray(nx.content) ? nx.content : null;
+    const have = new Set((blocks || []).filter(b => b.type === "tool_result").map(b => (b                           ).tool_use_id));
+    const miss                 = ids.filter(id => !have.has(id)).map(id => ({ type: "tool_result", tool_use_id: id, content: "Not answered: the architect moved on.", is_error: true }));
+    if (!miss.length) continue;
+    // the results go first in the next message (a plain text message becomes text after them)
+    if (blocks) { out.push({ role: "user", content: [...miss, ...blocks] }); i++; }
+    else if (nx && nx.role === "user" && typeof nx.content === "string") { out.push({ role: "user", content: [...miss, { type: "text", text: nx.content }] }); i++; }
+    else out.push({ role: "user", content: miss });
+  }
+  // two user messages in a row (a repaired step followed by the new message) join into one
+  const joined              = [];
+  for (const m of out) { const last = joined[joined.length - 1];
+    if (last && last.role === "user" && m.role === "user") { const a = typeof last.content === "string" ? [{ type: "text"         , text: last.content }] : last.content, b = typeof m.content === "string" ? [{ type: "text"         , text: m.content }] : m.content; joined[joined.length - 1] = { role: "user", content: [...a, ...b] }; }
+    else joined.push(m); }
+  return joined;
+}
+
 /** One step of the conversation: the architect's message (with any files they chose to send), or their answer to the assistant's
  *  question. Runs the model and its tools until it answers, asks, or runs out of steps. */
 export async function turn(conn           , model        , ctx         , swap      , history             ,
   input                                                                        , signal              , onStep                          )                      {
   const msgs              = [...trim(history)];
+  // a question that's no longer waiting (stopped, or a new message instead of an answer): its call gets a result below (repair)
   if ("answer" in input) msgs.push({ role: "user", content: [...(input.to.results || []), { type: "tool_result", tool_use_id: input.to.id, content: swap.out(input.answer) }] });
   else {
     const files                 = (input.attach || []).filter(f => f.data && f.mime).map(f => ({ type: f.kind === "image" ? "image"          : "document"         , source: { type: "base64"         , media_type: f.mime , data: f.data  }, title: f.name }));
     msgs.push({ role: "user", content: files.length ? [...files, { type: "text", text: swap.out(input.text) }] : swap.out(input.text) });
   }
+  const fixed = repair(msgs); msgs.length = 0; msgs.push(...fixed);
   const steps           = [], usage = { input: 0, output: 0 };
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const res = await conn.send({ model, max_tokens: 4000, system: ASSISTANT_SYSTEM, messages: msgs, tools: toolSpecs() }, signal);
+    const res = await conn.send({ model, max_tokens: 8000, system: ASSISTANT_SYSTEM, messages: msgs, tools: toolSpecs() }, signal);
     usage.input += res.usage?.input_tokens || 0; usage.output += res.usage?.output_tokens || 0;
     msgs.push({ role: "assistant", content: res.content });
     const text = res.content.filter((b)                                               => b.type === "text").map(b => b.text).join("\n\n").trim();
     const calls = res.content.filter((b)                                                   => b.type === "tool_use");
-    if (res.stop_reason !== "tool_use" || !calls.length) return { history: msgs, reply: swap.back(text) || "(No answer.)", steps, question: null, usage };
+    // a reply cut off at its token limit can still carry calls: run them, so none is left unanswered
+    if (!calls.length) return { history: msgs, reply: swap.back(text) || "(No answer.)", steps, question: null, usage };
     // a question waits for the architect: the other calls in the same reply are answered now, the question when they answer
     const ask = calls.find(c => c.name === "ask_user");
     const results                 = calls.filter(c => c !== ask).map(c => {
