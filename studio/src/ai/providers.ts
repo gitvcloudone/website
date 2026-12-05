@@ -19,11 +19,11 @@ export interface Provider {
   guide: (origin: string) => Guide;
 }
 
-const LOCAL_NOTE = "Small local models often misuse the copilot's tools or invent numbers. Pick a model that supports tool use, and the larger the better: the sizing numbers still always come from the engine.";
+const LOCAL_NOTE = "Small local models often misuse the assistant's tools or invent numbers. Pick a model that supports tool use, and the larger the better: the sizing numbers still always come from the engine.";
 const CHROME_NOTE = "Your browser may ask to let this site reach devices on your local network. Choose Allow: that's how it talks to the AI app on this computer.";
 
 export const PROVIDERS: Provider[] = [
-  { id: "anthropic", name: "Claude (Anthropic)", blurb: "Claude models, called directly with your own API key. Recommended: the copilot was built and tested on Claude.",
+  { id: "anthropic", name: "Claude (Anthropic)", blurb: "Claude models, called directly with your own API key. Recommended: the assistant was built and tested on Claude.",
     format: "anthropic", base: "https://api.anthropic.com/v1", key: "required", keyPattern: /^sk-ant-/, keyHint: "sk-ant-…",
     models: MODELS, tokens: "max_tokens", local: false, where: "Anthropic",
     guide: () => ({
@@ -32,7 +32,7 @@ export const PROVIDERS: Provider[] = [
         "Optional but wise: set a monthly spend limit under Limits.",
         "Open API keys, choose Create key, and copy the key (it starts with sk-ant- and is shown once).",
         "Paste it here, pick a model and choose Save."],
-      cost: "Pay per use from your Console credit. A typical copilot question costs a few cents; Haiku is cheapest, Opus most capable.",
+      cost: "Pay per use from your Console credit. A typical question costs a few cents (the answer shows its cost); Haiku is cheapest, Opus most capable.",
       notes: [],
       links: [["Get an API key", "https://platform.claude.com/docs/en/get-api-key"], ["Claude Console", "https://platform.claude.com/"]],
     }) },
@@ -72,7 +72,7 @@ export const PROVIDERS: Provider[] = [
       steps: ["Sign in at openrouter.ai and add credit.",
         "Open Keys, choose Create key, and give it a credit limit (OpenRouter recommends a limit on every key).",
         "Copy the key (it starts with sk-or-) and paste it here.",
-        "Choose Load models: the list shows only models that support tools, which the copilot needs. Pick one and choose Save."],
+        "Choose Load models: the list shows only models that support tools, which the assistant needs. Pick one and choose Save."],
       cost: "Pay per use from your OpenRouter credit, at each model's price. The key's credit limit caps what it can spend.",
       notes: ["Check OpenRouter's privacy settings: some model makers may log or train on prompts."],
       links: [["Create a key", "https://openrouter.ai/settings/keys"], ["Keys and limits", "https://openrouter.ai/docs/api_reference/authentication"], ["Models that support tools", "https://openrouter.ai/models?supported_parameters=tools"]],
@@ -125,7 +125,7 @@ export const PROVIDERS: Provider[] = [
         "Choose Load models (or type the model name), then Save and Test connection."],
       cost: "Whatever the service charges.",
       notes: [`The service must accept calls from a web page at ${origin} (CORS). Many company gateways and Azure OpenAI don't; those will work through the vCloudOne AI service when it arrives.`,
-        "The model must support tool calling, or the copilot can only chat; drafting HLD sections still works."],
+        "The model must support tool calling, or the assistant can only chat; drafting HLD sections still works."],
       links: [],
     }) },
 ];

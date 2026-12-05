@@ -24,7 +24,7 @@ export const federationCard       = {
     }).join("");
     const can = insts.size >= 2;
     const empty = can ? "None. Add one to stretch networks and security across VCF instances."
-      : `NSX Federation joins NSX Managers in two or more VCF instances, and this design has one. Add an instance in <a href="#card-fleet" data-goto="fleet">VCF fleet design</a> to federate them.`;
+      : `NSX Federation joins NSX Managers in two or more VCF instances, and this design has one. Add an instance in <a href="#card-fleet" data-goto="fleet">Fleet design</a> to federate them.`;
     return frame("federation", "NSX Federation", `<span class="hint">Global Manager and locations${tip("Joins NSX Managers in different VCF instances under one Global Manager, for gateways, segments and security that span locations. Each location needs an Edge cluster with remote tunnel endpoints (RTEPs) for stretched networks. VCF 9.1: NSX Federation.")}</span>`, `
       ${blocks ? `<div class="hosts drprots">${blocks}</div>` : `<p class="hint" style="margin:0">${empty}</p>`}
       ${can ? `<div class="row">${button("+ Federation", { "data-op": JSON.stringify({ op: "add", kind: "federation" }) })}</div>` : ""}`);

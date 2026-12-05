@@ -3,7 +3,7 @@ import type { Panel } from "./ui.ts";
 import { esc, nf, fold, vbody } from "./ui.ts";
 import { layout, svg, PAGE } from "./network.ts";
 import { plan } from "./ipplan.ts";
-import { walk, domName } from "./design.ts";
+import { walk, domName, domLabel } from "./design.ts";
 
 export const summary: Panel = {
   id: "summary",
@@ -60,7 +60,7 @@ export const licensing: Panel = {
       <div class="headline">
         <div class="tile"><span class="k">VCF cores</span><span class="big">${nf(L.licCores)}</span><span class="d">${L.licCores > L.physCores ? `${nf(L.physCores)} physical, raised to 16 per CPU` : "16 cores per CPU minimum"}</span></div>
         <div class="tile"><span class="k">vSAN included</span><span class="big">${nf(L.entitled)} TiB</span><span class="d">1 TiB per VCF core</span></div>
-        <div class="tile${L.addOnTiB ? " warntile" : ""}"><span class="k">vSAN to add</span><span class="big">${nf(L.addOnTiB)} TiB</span><span class="d">raw ${nf(L.rawVsan, 1)} TiB past what's included</span></div>
+        <div class="tile${L.addOnTiB ? " warntile" : ""}"><span class="k">vSAN to add</span><span class="big">${nf(L.addOnTiB)} TiB</span><span class="d">${L.addOnTiB ? `raw ${nf(L.rawVsan, 1)} TiB, past the ${nf(L.entitled)} TiB included` : `raw ${nf(L.rawVsan, 1)} TiB, within the ${nf(L.entitled)} TiB included`}</span></div>
       </div>
       <div class="tablewrap"><table><thead><tr><th>Fleet</th><th class="n">Hosts</th><th class="n">Physical cores</th><th class="n">VCF cores</th><th class="n">vSAN raw TiB</th></tr></thead><tbody>${rows}</tbody></table></div>
       <div class="tablewrap"><table><thead><tr><th>Host type</th><th>CPUs</th><th class="n">VCF cores per host</th><th class="n">Hosts</th></tr></thead><tbody>${types}</tbody></table></div>
@@ -88,7 +88,7 @@ export const outputPanel: Panel = {
   render: ({ d, r }) => `<section class="card" id="p-output"><header><h3>Design output</h3><span class="hint" id="outmsg" role="status"></span></header>
     <div class="row" style="gap:8px;flex-wrap:wrap"><button type="button" data-act="out:docx">Design document (Word)</button><button type="button" data-act="out:pdf">Design document (PDF)</button><button type="button" class="ghost" data-act="out:xlsx">Excel workbook</button><button type="button" class="ghost" data-act="project:save">Design file</button></div>
     <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><button type="button" class="ghost" data-act="out:installer" title="The VCF Installer deployment spec (JSON) for the first instance's management domain: names, addresses, VLANs, switches, NSX and management components, no passwords.">VCF Installer spec (JSON)</button><button type="button" class="ghost" data-act="out:ppw" title="Pick your copy of Broadcom's VCF Planning and Preparation Workbook (9.1.x). The design's names, addresses, VLANs and BGP go into its input cells; a filled copy downloads. The file stays on this computer.">Fill my Planning and Preparation Workbook</button><input type="file" id="ppwfile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
-      ${(() => { const w = walk(d).filter(x => x.ci === 0 && x.dom.kind === "wld"); return w.length > 1 ? `<label class="cc"><span class="hint">Workload domain sheets</span><select data-id="plan" data-key="ppwWld" data-t="str" aria-label="Workload domain for the workbook">${w.map(x => `<option value="${esc(x.dom.id)}"${(d.plan?.ppwWld || w[0].dom.id) === x.dom.id ? " selected" : ""}>${esc(domName(x.fleet, x.ii, x.dom))}</option>`).join("")}</select></label>` : ""; })()}
+      ${(() => { const w = walk(d).filter(x => x.ci === 0 && x.dom.kind === "wld"); return w.length > 1 ? `<label class="cc"><span class="hint">Workload domain sheets</span><select data-id="plan" data-key="ppwWld" data-t="str" aria-label="Workload domain for the workbook">${w.map(x => `<option value="${esc(x.dom.id)}"${(d.plan?.ppwWld || w[0].dom.id) === x.dom.id ? " selected" : ""}>${esc(domLabel(d, x.fleet, x.ii, x.dom))}</option>`).join("")}</select></label>` : ""; })()}
       <span class="hint">Your own copy from Broadcom; it never leaves this computer.</span></div>
     <div id="ppwlog"></div>
     ${r.warnings.some(w => w.lvl === "crit") ? `<p class="hint" style="margin:0">The document lists the checks still to fix.</p>` : ""}</section>`,

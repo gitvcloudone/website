@@ -72,7 +72,7 @@ function kitEditor(s       , d        ) {
       return `<tr class="autokit" title="Added to each rack that holds a cluster on Fibre Channel storage, not to every rack. Add a Fibre Channel switch line of your own to put them in every rack, or to set their height, power or count."><td>${esc(c.name)} <span class="hint">(only racks with FC storage clusters)</span></td><td>${k.count}</td><td>${c.u}</td><td>${c.watts ?? "?"}</td><td></td></tr>`; }).join("")}${rows}</tbody></table>
     <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center"><select data-id="${esc(s.id)}" data-key="kit.add" aria-label="${esc(s.name)}: add a rack component" style="width:auto"><option value="" selected>+ Add a component</option>${opts("")}</select>
       ${own ? button("Default kit", { "data-op": JSON.stringify({ op: "update", id: s.id, values: { kit: { reset: true } } }), title: "Back to a ToR pair, a management switch and a patch panel" }, "link") : ""}
-      <span class="hint">Each rack keeps ${R.kept}U${R.kitW ? ` and ${R.kitW.toLocaleString("en-US")} W` : ""}${R.kitUnknown ? " (a component has no power figure)" : ""}.</span></div>`;
+      <span class="hint">The rack kit takes ${R.kept}U${R.kitW ? ` and ${R.kitW.toLocaleString("en-US")} W` : ""} in each rack${R.kitUnknown ? " (a component has no power figure)" : ""}.</span></div>`;
 }
 
 /** Host networks at a site: a set per rack (Layer 3 at the leaf) or the same VLANs and subnets in every rack; a plain view of the topology */

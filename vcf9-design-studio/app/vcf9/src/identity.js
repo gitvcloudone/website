@@ -5,7 +5,7 @@
 import { IDENTITY } from "../../engine/src/knowledge.js";
                                                          
                                                             
-import { fleetName, instName, domName, newIdentity } from "./design.js";
+import { fleetName, instName, domName, newIdentity, instDomName } from "./design.js";
 
 export { IDENTITY };
 export const ACCESS                              = [["admin", "Administrator"], ["operator", "Operator"], ["readonly", "Read-only"]];
@@ -27,7 +27,7 @@ export function scopes(d        )                     {
     f.instances.forEach((inst, ii) => {
       const pre = `${many ? fn + " · " : ""}`;
       if (f.instances.length > 1) out.push([inst.id, `${pre}${instName(inst, ii)}`]);
-      inst.domains.forEach(dm => out.push([dm.id, `${pre}${f.instances.length > 1 ? instName(inst, ii) + " · " : ""}${domName(f, ii, dm)}`]));
+      inst.domains.forEach(dm => out.push([dm.id, `${pre}${instDomName(f, ii, dm)}`]));
     });
   });
   return out;

@@ -5,13 +5,13 @@
 // vMotion dedicated; Configuration 3: a dedicated uplink); About Licensing.
                                                          
                                                          
-import { find, walk, instName, domName } from "./design.js";
+import { find, walk, instName, domName, instDomName } from "./design.js";
 
 export const hcxOf = (d        )         => d.hcx || [];
 /** a pair's name: its own, else "HCX 1" */
 export const pairName = (d        , x      ) => x.name?.trim() || `HCX ${hcxOf(d).indexOf(x) + 1}`;
 /** domains to migrate into or out of: [id, label] */
-export const hcxDomains = (d        )                     => walk(d).filter(w => w.ci === 0).map(w => [w.dom.id, `${d.fleets.length > 1 ? `${(w.fleet.name || "").trim() || `Fleet ${w.fi + 1}`} · ` : ""}${w.fleet.instances.length > 1 ? `${instName(w.inst, w.ii)} · ` : ""}${domName(w.fleet, w.ii, w.dom)}`]                    );
+export const hcxDomains = (d        )                     => walk(d).filter(w => w.ci === 0).map(w => [w.dom.id, `${d.fleets.length > 1 ? `${(w.fleet.name || "").trim() || `Fleet ${w.fi + 1}`} · ` : ""}${instDomName(w.fleet, w.ii, w.dom)}`]                    );
 
 /** One side of a pair in the design: the domain, the management cluster that runs its HCX Manager, the cluster for its service mesh */
                                                                          

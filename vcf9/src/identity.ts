@@ -4,7 +4,7 @@
 import { IDENTITY } from "../../engine/src/knowledge.ts";
 import type { Warning } from "../../engine/src/types.ts";
 import type { Design, IdentityD, RoleD } from "./design.ts";
-import { fleetName, instName, domName, newIdentity } from "./design.ts";
+import { fleetName, instName, domName, newIdentity, instDomName } from "./design.ts";
 
 export { IDENTITY };
 export const ACCESS: [RoleD["access"], string][] = [["admin", "Administrator"], ["operator", "Operator"], ["readonly", "Read-only"]];
@@ -26,7 +26,7 @@ export function scopes(d: Design): [string, string][] {
     f.instances.forEach((inst, ii) => {
       const pre = `${many ? fn + " · " : ""}`;
       if (f.instances.length > 1) out.push([inst.id, `${pre}${instName(inst, ii)}`]);
-      inst.domains.forEach(dm => out.push([dm.id, `${pre}${f.instances.length > 1 ? instName(inst, ii) + " · " : ""}${domName(f, ii, dm)}`]));
+      inst.domains.forEach(dm => out.push([dm.id, `${pre}${instDomName(f, ii, dm)}`]));
     });
   });
   return out;

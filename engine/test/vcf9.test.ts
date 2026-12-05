@@ -15,6 +15,7 @@ import { design as run, policyAt, autoProfile, POLICY_MIN_R6 } from "../../vcf9/
 import { CARDS, PANELS } from "../../vcf9/src/cards/index.ts";
 import { setFold, VBUF } from "../../vcf9/src/ui.ts";
 import { plan as planOf2 } from "../../vcf9/src/ipplan.ts";
+import { evenRacks } from "../../vcf9/src/racks.ts";
 import { DIAGRAMS } from "../../vcf9/src/pro/diagrams/index.ts";
 import type { PolicyLib } from "../../vcf9/src/ui.ts";
 import { build } from "../../studio/build.mjs";
@@ -839,7 +840,7 @@ test("NSX Manager per workload domain: the management domain's (Auto), its own, 
   const items = (x: Design) => run(x).clusters[0].mgmt.items.map(i => i.name).join(" | ");
   // Auto: both on the management NSX Manager, using its Edges; a note that its upgrades reach every domain on it
   assert.doesNotMatch(items(d), /WLD-0\d: NSX Manager/); assert.deepStrictEqual([nsxMgrOf(f, w1).mode, nsxMgrOf(f, w1).auto, connOf(f, w2).via?.id], ["mgmt", true, m.id]);
-  assert.ok(nsxChecks(d).some(x => x.lvl === "info" && /WLD-02 shares Management's NSX Manager.*upgrades and patches/.test(x.t)));
+  assert.ok(nsxChecks(d).some(x => x.lvl === "info" && /WLD-02 shares? Management's NSX Manager.*upgrades and patches/.test(x.t)));
   // WLD-01 its own (sized for itself and WLD-02 joining it: 140 hosts, large), WLD-02 joins it: one more NSX Manager, not two
   const j = ok(d, [{ op: "update", id: w1.id, values: { nsxCfg: { mgr: "own" } } }, { op: "update", id: w2.id, values: { nsxCfg: { mgr: w1.id } } }]).design, J = walk(j)[0].fleet;
   assert.match(items(j), /WLD-01: NSX Manager \(large\) × 3/); assert.doesNotMatch(items(j), /WLD-02: NSX Manager/);
@@ -1003,10 +1004,14 @@ test("Racks as fault domains: a new design spreads every cluster over 4 racks, m
   // the same protection and usable capacity as without them (4 hosts: one host's rebuild reserve either way)
   const off = run(flat()), bare = (t: string) => t.replace(/ \(Auto[^)]*\)$/, ""); assert.deepStrictEqual(r.clusters.map(c => [bare(c.protection), +c.usableTiB.toFixed(3)]), off.clusters.map(c => [bare(c.protection), +c.usableTiB.toFixed(3)]));
   assert.equal(r.lic.licCores, off.lic.licCores);
-  // 16 workload hosts: RAID-6 needs 6 fault domains, so Auto takes 7; the 4-host management cluster has one host in each of 4 of them
+  // 16 workload hosts: RAID-6 needs 6 fault domains and one to spare, so at least 7; 16 don't split evenly over 7, so Auto takes 8
+  // (2 hosts in each); the 4-host management cluster has one host in each of 4 of them
   const big = ok(d, [{ op: "update", id: walk(d)[1].cl.id, values: { hosts: 16 } }]).design, rb = run(big), Lb = layout(big, rb);
-  assert.equal(Lb.sites[0].fdRacks, 7); assert.deepStrictEqual(Lb.sites[0].racks.map(k => k.hosts), [3, 3, 3, 3, 3, 3, 2], "evened out: a cluster's extra hosts go to the roomiest racks");
-  assert.deepStrictEqual(rb.clusters.map(c => c.fd), [0, 7]); assert.match(rb.clusters[1].protection, /RAID-6/);
+  assert.equal(Lb.sites[0].fdRacks, 8); assert.deepStrictEqual(Lb.sites[0].racks.map(k => k.hosts), [3, 3, 3, 3, 2, 2, 2, 2], "evened out: management goes to the roomiest racks");
+  assert.deepStrictEqual(rb.clusters.map(c => c.fd), [0, 8]); assert.match(rb.clusters[1].protection, /RAID-6/);
+  assert.ok(!rb.warnings.some(w => /don't split evenly/.test(w.t)), "Auto's own choice passes its checks");
+  // Auto picks the count that splits the most clusters evenly, the fewest racks on a tie
+  assert.equal(evenRacks(7, [16]), 8); assert.equal(evenRacks(7, [24, 24, 8]), 8); assert.equal(evenRacks(7, [21]), 7); assert.equal(evenRacks(7, [4, 6]), 7); assert.equal(evenRacks(4, [17]), 4);
   // vSAN keeps one fault domain free to rebuild: less usable than with racks off
   assert.ok(rb.clusters[1].usableTiB < run(ok(big, [{ op: "update", id: "s1", values: { fdRacks: 0 } }]).design).clusters[1].usableTiB);
   // a typed number of racks, off, and bad input
@@ -1076,7 +1081,10 @@ test("Names: fleet, instance, domain and cluster each counted from 01 in its par
   assert.deepStrictEqual(run(d).clusters.map(c => c.name), ["fl1-i1-mgmt-cl01", "fl1-i1-wld01-cl01", "fl1-i1-wld02-cl01", "fl1-i2-mgmt-cl01", "fl1-i2-wld01-cl01", "fl2-i1-mgmt-cl01", "fl2-i1-wld01-cl01", "fl2-i1-wld01-cl02"]);
   // labels: the instance named wherever a fleet has several; a workload domain says who manages it
   const W = walk(d).filter(x => x.ci === 0), lab = W.map(x => domLabel(d, x.fleet, x.ii, x.dom));
-  assert.deepStrictEqual(lab, ["Fleet 1 · Instance 1 · Management", "Fleet 1 · Instance 1 · WLD-01", "Fleet 1 · Instance 1 · WLD-02", "Fleet 1 · Instance 2 · Instance 2 management", "Fleet 1 · Instance 2 · WLD-01", "Fleet 2 · Management", "Fleet 2 · WLD-01"]);
+  assert.deepStrictEqual(lab, ["Fleet 1 · Instance 1 · Management", "Fleet 1 · Instance 1 · WLD-01", "Fleet 1 · Instance 1 · WLD-02", "Fleet 1 · Instance 2 management", "Fleet 1 · Instance 2 · WLD-01", "Fleet 2 · Management", "Fleet 2 · WLD-01"]);
+  // an additional instance's management domain is named after its instance, and the label doesn't say the instance twice
+  const named = ok(d, [{ op: "update", id: d.fleets[0].instances[1].id, values: { name: "Dallas" } }]).design, nw = walk(named).find(x => x.ii === 1 && x.fi === 0 && x.dom.kind === "mgmt")!;
+  assert.equal(domLabel(named, nw.fleet, nw.ii, nw.dom), "Fleet 1 · Dallas management");
   const lib: PolicyLib = { list: () => [], assign: () => null }, fc = CARDS.find(c => c.id === "fleet")!.render({ d, r: run(d), lib });
   assert.match(fc, /Fleet 1 · Instance 2 ·<\/span> <b class="dn">WLD-01<\/b>/); assert.match(fc, />Managed by Instance 2 management</); assert.match(fc, /data-act="tree:fold"/);
   assert.match(fc, /<details data-fold="inst:[^"]+" class="instb tnode" data-inst="[^"]+" open>/); assert.match(fc, /<details data-fold="cl:[^"]+" class="clb cw" data-cl="[^"]+" open><summary class="clh"><b>fl2-i1-wld01-cl02<\/b>/);
@@ -1212,10 +1220,12 @@ test("Racks fill without gaps (David's five-site design, 4 Dec): own fault domai
   d = ok(d, [{ op: "update", id: c2, values: { fd: 4 } }, { op: "update", id: ukDom.id, values: { site: uk } }, { op: "add", kind: "cluster", to: ukDom.id, hosts: 22 }]).design;
   const L = layout(d, run(d)), O = L.sites[0], U = L.sites[1];
   assert.ok(!O.racks.some(k => !k.segs.length), "no empty racks");
-  assert.equal(O.racks.length, 11, "7 fault-domain racks for the site, 4 shared by the two clusters with 4 of their own (was 22)");
+  // Auto: at least 7 for RAID-6; 24 and 8 hosts split evenly over 8, so 8 (4 December: 7, with 24 hosts uneven over them)
+  assert.equal(O.fdRacks, 8); assert.equal(O.racks.length, 12, "8 fault-domain racks for the site, 4 shared by the two clusters with 4 of their own (was 22)");
+  assert.ok(!run(d).warnings.some(x => /don't split evenly/.test(x.t)), "no uneven split from Auto");
   const own = O.racks.filter(k => k.segs.some(g => g.fd && k.fdSet !== undefined && g.cluster.endsWith("cl01")));
   assert.equal(own.length, 4); for (const k of own) assert.equal(k.segs.length, 2, "both 4-fault-domain clusters in each of their racks");
-  const spread = O.racks.filter(k => k.segs.some(g => g.kind === "mgmt")); assert.ok(spread.every(k => k.hosts >= 18), "the site's fault-domain racks filled evenly");
+  const spread = O.racks.filter(k => k.segs.some(g => g.kind === "mgmt")); assert.ok(spread.every(k => k.hosts >= 16 && k.hosts <= 17), "the site's fault-domain racks filled evenly");
   assert.deepEqual(U.racks.map(k => k.hosts), [19, 6, 19], "racks off: the two clusters' 3 left over share a rack (was 4 racks)");
   const off = ok(d, [{ op: "update", id: "s1", values: { fdRacks: 0 } }]).design, Lo = layout(off, run(off)).sites[0];
   assert.equal(Lo.racks.length, 11); assert.ok(Lo.racks[0].segs[0].kind === "mgmt", "management at the top left");
@@ -1247,4 +1257,38 @@ test("DNS and NTP servers: typed naturally, at most two DNS servers (VCF's limit
   const html = card.render(view(own));
   assert.ok(html.includes(`data-id="${s2}" data-key="dns"`) && html.includes(`data-id="${own.sites[0].id}" data-key="ntp"`)); assert.match(html, /Default DNS servers/); assert.match(html, /Each site has its own/);
   const one = card.render(view(newDesign())); assert.doesNotMatch(one, /Default DNS servers/); assert.ok(!one.includes(`data-key="dns" data-t="str" value="" placeholder="Default`));
+});
+
+test("Review fixes (5 Dec): licensing, workbook sheet names, labels, grouped notes, storage capacity, DR shortfall, wording", async () => {
+  // two instances, each with a WLD-01; NSX notes for several domains; a storage system with no capacity entered; a short recovery cluster
+  let d = flat(); const f = d.fleets[0];
+  d = ok(d, [{ op: "add", kind: "site", name: "Dallas" }, { op: "add", kind: "instance", to: f.id }]).design;
+  const s2 = d.sites[1].id, i2 = d.fleets[0].instances[1].id;
+  const a = ok(d, [{ op: "update", id: i2, values: { site: s2 } }, { op: "add", kind: "domain", to: i2, hosts: 4 }, { op: "add", kind: "domain", to: d.fleets[0].instances[0].id, hosts: 4 }, { op: "add", kind: "array", name: "PowerStore", protocol: "fc" }]);
+  d = a.design; const arr = a.added[2], wld1 = walk(d).find(x => x.ii === 0 && x.dom.kind === "wld")!, rec = walk(d).find(x => x.ii === 1 && x.dom.kind === "wld")!;
+  d = ok(d, [{ op: "update", id: walk(d).filter(x => x.ii === 0 && x.dom.kind === "wld")[1].cl.id, values: { storage: arr } }, { op: "add", kind: "protection", from: wld1.dom.id, to: rec.cl.id }]).design;
+  const r = run(d), lib: PolicyLib = { list: () => [], assign: () => null }, v = { d, r, lib };
+  // licensing: within what's included reads so
+  const lic = PANELS.find(p => p.id === "licensing")!.render(v);
+  assert.match(lic, /raw [\d.,]+ TiB, within the [\d,]+ TiB included/); assert.doesNotMatch(lic, /past what's included/);
+  // the workbook's workload domain list names the instance (two WLD-01s)
+  const out = PANELS.find(p => p.id === "output")!.render(v), opts = [...out.matchAll(/<option value="[^"]+"[^>]*>([^<]+)<\/option>/g)].map(m => m[1]);
+  assert.deepEqual(opts.filter(o => /WLD/.test(o)), ["Instance 1 · WLD-01", "Instance 1 · WLD-02", "Instance 2 · WLD-01"]);
+  // no "Instance 2 · Instance 2 management", and the fleet only named when there are several
+  const all = JSON.stringify(r.warnings) + CARDS.map(c => c.render(v)).join("");
+  assert.doesNotMatch(all, /Instance 2 · Instance 2 management/); assert.doesNotMatch(JSON.stringify(r.warnings), /Fleet 1 · /);
+  // repeated NSX notes are one line each
+  assert.equal(r.warnings.filter(w => /external IP block/.test(w.t)).length, 1); assert.match(r.warnings.find(w => /external IP block/.test(w.t))!.t, /still needed for .+, .+ and .+\. Set it in NSX\./);
+  assert.equal(r.warnings.filter(w => /shares? Instance 1 · Management's NSX Manager/.test(w.t)).length, 1);
+  // a storage system in use with no capacity entered is flagged for review
+  assert.ok(r.warnings.some(w => w.lvl === "warn" && /PowerStore: its clusters take [\d.]+ TiB, but its usable capacity isn't entered/.test(w.t)));
+  // a short recovery cluster: a button sets the hosts it needs
+  const dr = CARDS.find(c => c.id === "dr")!.render(v), t = r.dr.targets[0];
+  if (t.status === "short") { assert.ok(dr.includes(`Set to ${t.need} hosts`)); const fixed = ok(d, [JSON.parse(dr.match(/data-op="([^"]+)"[^>]*>Set to/)![1].replace(/&quot;/g, '"'))]).design; assert.equal(run(fixed).dr.targets[0].status === "short", false); }
+  // wording: limited by, the rack kit, the section's name, the assistant
+  const fc = CARDS.find(c => c.id === "fleet")!.render(v); assert.match(fc, /hosts · limited by (CPU|memory|storage|management)/); assert.doesNotMatch(fc, /hosts · (cpu|ram) ·/);
+  assert.match(CARDS.find(c => c.id === "sites")!.render(v), /The rack kit takes \d+U/);
+  assert.doesNotMatch(CARDS.map(c => c.render(v)).join(""), /VCF fleet design/);
+  const prov = readFileSync(new URL("../../studio/src/ai/providers.ts", import.meta.url), "utf8"); assert.doesNotMatch(prov, /copilot/);
+  assert.match(readFileSync(new URL("../../vcf-design-studio-pro/pro.css", import.meta.url), "utf8"), /\.strip \.st span \{[^}]*line-clamp: 2/);
 });

@@ -1,8 +1,9 @@
 // Racks as vSAN fault domains, per site. With it on (new designs: Auto), every cluster at the site that isn't stretched, pinned to a
 // rack or given fault domains of its own spreads its hosts over the same racks: rack 1 holds fault domain 1 of each cluster, rack 2
-// fault domain 2, and so on. Auto takes the most racks any vSAN cluster there needs to keep its protection with one fault domain to
-// spare (Broadcom, vSAN fault domains: engine/knowledge/designer.json faultDomains); a typed number sets more (or fewer). A cluster
-// with fewer hosts than racks puts one host in each rack: each host is then its own fault domain, so vSAN needs no fault domains set.
+// fault domain 2, and so on. Auto takes at least the racks any vSAN cluster there needs to keep its protection with one fault domain to
+// spare (Broadcom, vSAN fault domains: engine/knowledge/designer.json faultDomains), and of the counts just above that, the one that
+// splits the most clusters evenly (evenRacks); a typed number sets more (or fewer). A cluster with fewer hosts than racks puts one
+// host in each rack: each host is then its own fault domain, so vSAN needs no fault domains set.
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
 import type { Design, FleetD, InstanceD, DomainD, ClusterD } from "./design.ts";
 import { walk, siteAt, storageOf, POLICY_DEFAULTS } from "./design.ts";
@@ -27,21 +28,34 @@ export const spreads = (d: Design, cl: ClusterD) => !cl.stretched && cl.rack ===
 export interface FdSite { on: boolean; auto: boolean; racks: number; why: string }
 /** Each site's fault-domain racks: on or off, Auto or typed, how many, and why. */
 export function fdSites(d: Design): Map<string, FdSite> {
-  const need = new Map<string, { n: number; who: string }>();
+  const need = new Map<string, { n: number; who: string; hosts: number[] }>();
   for (const w of walk(d)) {
     if (!spreads(d, w.cl)) continue;
-    const s = siteAt(d, w.fleet, w.inst, w.dom, w.cl), n = Math.min(fdNeed(d, w.fleet, w.dom, w.cl), w.cl.hosts), cur = need.get(s);
-    if (n && (!cur || n > cur.n)) need.set(s, { n, who: w.cl.id });
+    const s = siteAt(d, w.fleet, w.inst, w.dom, w.cl), n = Math.min(fdNeed(d, w.fleet, w.dom, w.cl), w.cl.hosts), cur = need.get(s) || { n: 0, who: "", hosts: [] };
+    if (!n) continue;
+    cur.hosts.push(w.cl.hosts); if (n > cur.n) { cur.n = n; cur.who = w.cl.id; } need.set(s, cur);
   }
   const out = new Map<string, FdSite>();
   for (const s of d.sites) {
     if (s.witness) continue;
     const v = s.fdRacks;
     if (v === 0) { out.set(s.id, { on: false, auto: false, racks: 0, why: "off" }); continue; }
-    const auto = v === undefined || v === "auto", n = auto ? need.get(s.id)?.n || 0 : v as number;
+    const auto = v === undefined || v === "auto", N = need.get(s.id), n = auto ? (N ? evenRacks(N.n, N.hosts) : 0) : v as number;
     out.set(s.id, { on: n >= 2, auto, racks: n >= 2 ? n : 0, why: auto ? (n >= 2 ? "what the site's vSAN clusters need" : "no vSAN cluster to spread") : "typed" });
   }
   return out;
+}
+
+/** Auto's rack count at a site: at least what its most demanding vSAN cluster needs, and among the next few counts the one that splits the
+ *  most clusters evenly (equal hosts in each fault domain, as Broadcom asks), the fewest racks on a tie. A cluster with fewer hosts than
+ *  racks puts one host in each rack and needs no fault domains set. */
+export function evenRacks(need: number, hosts: number[]): number {
+  let best = need, worst = Infinity;
+  for (let n = need; n <= Math.min(16, need + 8); n++) {
+    const uneven = hosts.filter(T => T > n && T % n !== 0).length;
+    if (uneven < worst) { worst = uneven; best = n; if (!uneven) break; }
+  }
+  return best;
 }
 
 /** A cluster's vSAN fault domains: its own (Fleet design), else its site's fault-domain racks when it has at least as many hosts as there

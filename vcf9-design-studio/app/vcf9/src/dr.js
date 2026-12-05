@@ -5,10 +5,10 @@
 import { PNR } from "../../engine/src/knowledge.js";
                                                                         
                                                    
-import { drOf, find, walk, clName, siteAt, domName, instName } from "./design.js";
+import { drOf, find, walk, clName, siteAt, domName, instName, instDomName } from "./design.js";
 
 // a domain with its instance when the fleet has several (as engine.ts instDom; kept here so this module needs nothing from the engine)
-function instDom(f        , ii        , dom         ) { const i = instName(f.instances[ii], ii), n = domName(f, ii, dom); return f.instances.length > 1 && !n.startsWith(i) ? `${i} · ${n}` : n; }
+const instDom = (f        , ii        , dom         ) => instDomName(f, ii, dom);
 
 export const METHODS                                                                  = {
   vr: { label: "vSphere Replication", short: "vSphere Replication", tip: "Host-based replication of each VM, on any storage, RPO from 5 minutes to 24 hours. Runs in the Protection and Recovery appliance." },
