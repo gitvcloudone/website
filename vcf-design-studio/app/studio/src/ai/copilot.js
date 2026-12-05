@@ -4,6 +4,7 @@
 // come back. No DOM: the connector is passed in, so tests use a stand-in API.
                                                            
                                                                          
+import { dropThinking } from "./connector.js";
 import { TOOLS, toolSpecs } from "./tools.js";
                                                       
                                             
@@ -32,7 +33,8 @@ export function trimHistory(h             , keep = KEEP)              {
   if (h.length <= keep) return h;
   const starts = h.map((m, i) => (m.role === "user" && typeof m.content === "string" ? i : -1)).filter(i => i >= 0);
   const from = starts.find(i => h.length - i <= keep) ?? starts[starts.length - 1] ?? 0;
-  return h.slice(from);
+  // the older turns go, so the thinking in the kept ones no longer matches what came before it (Claude's preserved thinking)
+  return from ? dropThinking(h.slice(from)) : h;
 }
 
 /** One question to the copilot. `history` is the API-level conversation so far (stand-in names). */

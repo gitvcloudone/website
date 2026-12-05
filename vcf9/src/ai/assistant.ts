@@ -4,7 +4,8 @@
 // passed in, so tests use a stand-in API.
 import type { Design } from "../design.ts";
 import { newPlan } from "../design.ts";
-import type { Connector, AiMessage, ContentBlock } from "../../../studio/src/ai/connector.ts";
+import type { Connector, AiMessage, ContentBlock, AiRequest } from "../../../studio/src/ai/connector.ts";
+import { dropThinking, boundElsewhere } from "../../../studio/src/ai/connector.ts";
 import { TOOLS, toolSpecs, outline } from "./tools.ts";
 import { apply } from "../ops.ts";
 import type { ToolCtx } from "./tools.ts";
@@ -13,7 +14,7 @@ import type { AiFile } from "./files.ts";
 export const ASSISTANT_SYSTEM = `You are the AI assistant in VCF Design Studio Pro, a tool for designing VMware Cloud Foundation (VCF 9.1) deployments on the customer's own hardware. You work with an experienced architect: you build or change the design from what they tell you and the files they add (RVTools exports, Broadcom's Planning and Preparation Workbook, spreadsheets, documents).
 
 How you work:
-- "The design now" at the end of these instructions is the design as it stands, with your proposed changes, refreshed with every message and after every proposal. When the architect names a site, fleet, instance, domain or cluster (by its name, its vSphere name or loosely), match it there and use its id; if two could match, ask. It replaces anything you read earlier in the conversation. For more detail (settings, DR, identity, the IP plan) use get_design, get_ip_plan and get_reference; read the files with list_files and read_file. Never guess.
+- "The design now" comes with the architect's message and after your changes whenever the design changed: the latest one is the design as it stands, with your proposed changes. When the architect names a site, fleet, instance, domain or cluster (by its name, its vSphere name or loosely), match it there and use its id; if two could match, ask. It replaces anything you read earlier in the conversation. For more detail (settings, DR, identity, the IP plan) use get_design, get_ip_plan and get_reference; read the files with list_files and read_file. Never guess.
 - Every number you state (hosts, cores, racks, capacity, VM counts) must come from a tool result in this conversation. Never work out sizing yourself: for a workload, call hosts_for_workload with the totals read_file gives, then set that many hosts.
 - Change the design only with propose_changes. Changes go to a draft that the architect reviews and applies; never say a change was made, say it's proposed.
 - If you need something only the architect knows (which file is which site or region, which site is the main one, how many fleets or instances, names), call ask_user with a short question and a few options. Ask one question at a time. Don't ask what the files or the design already answer, and don't ask about details with a sensible default: use the default and say so.
@@ -59,15 +60,21 @@ export function swapFor(d: Design, on: boolean): Swap {
 const backDeep = <T>(v: T, w: Swap): T => typeof v === "string" ? w.back(v) as T : Array.isArray(v) ? v.map(x => backDeep(x, w)) as T
   : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, backDeep(x, w)])) as T : v;
 
-/** The instructions with the design as it is now (the draft, with the proposed changes), names swapped for stand-ins. */
-export const systemFor = (ctx: ToolCtx, swap: Swap) => `${ASSISTANT_SYSTEM}\n\nThe design now (ids in brackets):\n${swap.out(outline(ctx.draft))}`;
+/** The design as it is now (the draft, with the proposed changes), names swapped for stand-ins, when it changed since it was last sent
+ *  in this conversation (else null). It goes in a new message at the end, never in the instructions: Claude's thinking is bound to
+ *  everything before it, so the instructions and earlier messages stay exactly as they were sent. */
+export const DESIGN_NOW = "The design now (ids in brackets):";
+export function designNow(ctx: ToolCtx, swap: Swap): string | null {
+  const o = swap.out(outline(ctx.draft)); if (o === ctx.shown) return null;
+  ctx.shown = o; return `${DESIGN_NOW}\n${o}`;
+}
 
 /** The architect changed the design in the form since the conversation's draft was made. With nothing proposed, the draft is the
  *  design now. With a proposal waiting, it's replayed on the design now; if part of it no longer fits, the draft stays and the note
  *  says why (Apply still tries it on the design now). note: for the architect; tell: for the assistant, with the next message. */
 export function rebase(ctx: ToolCtx, now: Design): { note: string; tell: string } | null {
   if (ctx.base === now) return null;
-  const tell = "The architect changed the design in the form since you last saw it: the design now is above.";
+  const tell = "The architect changed the design in the form since you last saw it: the design now is in this message.";
   if (!ctx.batches.length) { ctx.base = now; ctx.draft = now; return { note: "", tell }; }
   const a = apply(now, ctx.batches.flatMap(b => b.ops));
   if (a.errors.length) return { note: `You changed the design while a proposal was waiting, and part of it no longer fits: ${a.errors.slice(0, 2).join(" ")}`, tell: `${tell} Part of your proposal no longer fits it: ${a.errors.slice(0, 2).join(" ")}` };
@@ -76,27 +83,32 @@ export function rebase(ctx: ToolCtx, now: Design): { note: string; tell: string 
 }
 
 /** Reads that a newer one of the same kind replaces (the design, the IP plan, the checks, the choices): the older results shrink to a
- *  line, so a long conversation doesn't resend them with every request. The design now is always in the instructions. */
+ *  line, so a long conversation doesn't resend them with every request. Returns the first message it changed (-1: none), so the
+ *  thinking after it can go (it no longer matches what came before it). */
 const SUPERSEDED = new Set(["get_design", "get_ip_plan", "check_design", "get_reference"]);
-export const REPLACED = "(An earlier read, replaced by a newer one. The design now is in the instructions.)";
-export function compact(h: AiMessage[]): AiMessage[] {
+export const REPLACED = "(An earlier read, replaced by a newer one. The latest \"The design now\" has the design.)";
+export function compact(h: AiMessage[]): number {
   const nameOf = new Map<string, string>(), key = (id: string, input: unknown) => `${nameOf.get(id)}|${JSON.stringify(input ?? {})}`;
   const inputOf = new Map<string, unknown>(), latest = new Map<string, string>();
   for (const m of h) if (m.role === "assistant" && Array.isArray(m.content)) for (const b of m.content) if (b.type === "tool_use") { nameOf.set(b.id, b.name); inputOf.set(b.id, b.input); }
   // the newest result of each kind (and, for the IP plan, each site asked for) stays
   for (const m of h) if (m.role === "user" && Array.isArray(m.content)) for (const b of m.content)
     if (b.type === "tool_result" && SUPERSEDED.has(nameOf.get(b.tool_use_id) || "") && !b.is_error) latest.set(key(b.tool_use_id, inputOf.get(b.tool_use_id)), b.tool_use_id);
-  for (const m of h) if (m.role === "user" && Array.isArray(m.content)) m.content = m.content.map(b =>
-    b.type === "tool_result" && SUPERSEDED.has(nameOf.get(b.tool_use_id) || "") && !b.is_error && latest.get(key(b.tool_use_id, inputOf.get(b.tool_use_id))) !== b.tool_use_id && b.content !== REPLACED
-      ? { ...b, content: REPLACED } : b);
-  return h;
+  let first = -1;
+  h.forEach((m, i) => { if (m.role !== "user" || !Array.isArray(m.content)) return;
+    const stale = (b: ContentBlock) => b.type === "tool_result" && SUPERSEDED.has(nameOf.get(b.tool_use_id) || "") && !b.is_error && latest.get(key(b.tool_use_id, inputOf.get(b.tool_use_id))) !== b.tool_use_id && b.content !== REPLACED;
+    if (!m.content.some(stale)) return;
+    h[i] = { ...m, content: m.content.map(b => stale(b) ? { ...(b as Extract<ContentBlock, { type: "tool_result" }>), content: REPLACED } : b) }; if (first < 0) first = i; });
+  return first;
 }
 
 /** Older turns dropped (whole user turns only, so tool calls stay paired with their results). */
 export function trim(h: AiMessage[], keep = KEEP): AiMessage[] {
   if (h.length <= keep) return h;
   const starts = h.map((m, i) => (m.role === "user" && (typeof m.content === "string" || m.content.some(b => b.type === "text")) && !(Array.isArray(m.content) && m.content.some(b => b.type === "tool_result")) ? i : -1)).filter(i => i >= 0);
-  return h.slice(starts.find(i => h.length - i <= keep) ?? starts[starts.length - 1] ?? 0);
+  const from = starts.find(i => h.length - i <= keep) ?? starts[starts.length - 1] ?? 0;
+  // older turns gone: the thinking in the kept ones no longer matches what came before it
+  return from ? dropThinking(h.slice(from)) : h;
 }
 
 /** Every tool call answered in the very next message, as every API wants. A conversation can be left with calls unanswered (stopped
@@ -125,22 +137,33 @@ export function repair(h: AiMessage[]): AiMessage[] {
   return joined;
 }
 
+/** Send; if Claude's API refuses thinking bound to a different conversation (one made before this fix, say), send once more asking it
+ *  to drop that thinking, and keep asking for the rest of the conversation. */
+async function sendSafe(conn: Connector, req: AiRequest, ctx: ToolCtx, signal?: AbortSignal) {
+  try { return await conn.send(ctx.recover ? { ...req, recover: true } : req, signal); }
+  catch (e) { if (ctx.recover || !boundElsewhere(e)) throw e; ctx.recover = true; return await conn.send({ ...req, recover: true }, signal); }
+}
+
 /** One step of the conversation: the architect's message (with any files they chose to send), or their answer to the assistant's
  *  question. Runs the model and its tools until it answers, asks, or runs out of steps. */
 export async function turn(conn: Connector, model: string, ctx: ToolCtx, swap: Swap, history: AiMessage[],
   input: { text: string; attach?: AiFile[] } | { answer: string; to: Question }, signal?: AbortSignal, onStep?: (label: string) => void): Promise<TurnResult> {
   const msgs: AiMessage[] = [...trim(history)];
+  // the design now, when it changed since it was last sent (a new conversation, the architect's edits, an applied proposal)
+  const now = designNow(ctx, swap), nowBlock: ContentBlock[] = now ? [{ type: "text", text: now }] : [];
   // a question that's no longer waiting (stopped, or a new message instead of an answer): its call gets a result below (repair)
-  if ("answer" in input) msgs.push({ role: "user", content: [...(input.to.results || []), { type: "tool_result", tool_use_id: input.to.id, content: swap.out(input.answer) }] });
+  if ("answer" in input) msgs.push({ role: "user", content: [...(input.to.results || []), { type: "tool_result", tool_use_id: input.to.id, content: swap.out(input.answer) }, ...nowBlock] });
   else {
     const files: ContentBlock[] = (input.attach || []).filter(f => f.data && f.mime).map(f => ({ type: f.kind === "image" ? "image" as const : "document" as const, source: { type: "base64" as const, media_type: f.mime!, data: f.data! }, title: f.name }));
-    msgs.push({ role: "user", content: files.length ? [...files, { type: "text", text: swap.out(input.text) }] : swap.out(input.text) });
+    msgs.push({ role: "user", content: files.length || now ? [...nowBlock, ...files, { type: "text", text: swap.out(input.text) }] : swap.out(input.text) });
   }
-  const fixed = repair(msgs); msgs.length = 0; msgs.push(...fixed);
+  // a call left unanswered gets a result; if that rewrote a message already sent, the thinking after it goes
+  const fixed = repair(msgs), changed = fixed.findIndex((m, i) => m !== msgs[i]);
+  msgs.length = 0; msgs.push(...(changed >= 0 && changed < fixed.length - 1 ? dropThinking(fixed, changed) : fixed));
   const steps: string[] = [], usage: Usage = { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 };
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    compact(msgs);
-    const res = await conn.send({ model, max_tokens: 8000, system: systemFor(ctx, swap), messages: msgs, tools: toolSpecs(), cache: { staticSystem: ASSISTANT_SYSTEM.length } }, signal);
+    const c = compact(msgs); if (c >= 0) { const kept = dropThinking(msgs, c); msgs.length = 0; msgs.push(...kept); }
+    const res = await sendSafe(conn, { model, max_tokens: 8000, system: ASSISTANT_SYSTEM, messages: msgs, tools: toolSpecs(), cache: { staticSystem: ASSISTANT_SYSTEM.length } }, ctx, signal);
     const u = res.usage; usage.input += u?.input_tokens || 0; usage.output += u?.output_tokens || 0; usage.cacheWrite += u?.cache_creation_input_tokens || 0; usage.cacheRead += u?.cache_read_input_tokens || 0;
     msgs.push({ role: "assistant", content: res.content });
     const text = res.content.filter((b): b is Extract<ContentBlock, { type: "text" }> => b.type === "text").map(b => b.text).join("\n\n").trim();
@@ -160,7 +183,9 @@ export async function turn(conn: Connector, model: string, ctx: ToolCtx, swap: S
       const q: Question = { id: ask.id, question: swap.back(String(ask.input?.question || "")), options: (Array.isArray(ask.input?.options) ? ask.input!.options as unknown[] : []).map(x => swap.back(String(x))).slice(0, 6) };
       return { history: msgs, reply: swap.back(text), steps, question: { ...q, ...(results.length ? { results } : {}) }, usage };
     }
-    msgs.push({ role: "user", content: results });
+    // the design after the changes, when they changed it
+    const after = designNow(ctx, swap);
+    msgs.push({ role: "user", content: after ? [...results, { type: "text", text: after }] : results });
   }
   return { history: msgs, reply: "I ran out of steps on that one. Ask me to carry on, or narrow it down.", steps, question: null, usage };
 }

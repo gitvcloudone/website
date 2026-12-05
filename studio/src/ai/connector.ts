@@ -13,7 +13,9 @@ export interface AiMessage { role: "user" | "assistant"; content: string | Conte
 export interface ToolSpec { name: string; description: string; input_schema: Record<string, unknown> }
 /** cache: ask the provider to keep what repeats between requests (Claude's prompt caching; others ignore it). staticSystem: how many
  *  characters at the start of the system prompt never change; the rest (the design as it is now) changes now and then. */
-export interface AiRequest { model: string; max_tokens: number; system: string; messages: AiMessage[]; tools?: ToolSpec[]; cache?: { staticSystem: number } }
+/** recover: Claude's API drops thinking that no longer matches what came before it instead of refusing the request (a conversation
+ *  that hit "bound to a different conversation"; the beta header thinking-binding-controls-2026-08-01 is sent with it) */
+export interface AiRequest { model: string; max_tokens: number; system: string; messages: AiMessage[]; tools?: ToolSpec[]; cache?: { staticSystem: number }; recover?: boolean }
 /** usage: input tokens read fresh, and (Claude with caching) written to and read from the cache */
 export interface AiUsage { input_tokens: number; output_tokens: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number }
 export interface AiResponse { content: ContentBlock[]; stop_reason: string; usage?: AiUsage }
@@ -43,7 +45,9 @@ export async function failure(res: Response, plug: "key" | "hosted", name = "the
 /** The request as Claude's API takes it. With cache: cache points after the tools, the unchanging instructions, the rest of the
  *  system prompt and the conversation so far, so the next request reads them from the cache (a tenth of the input price). */
 export function anthropicBody(req: AiRequest): Record<string, unknown> {
-  const { cache, ...rest } = req; if (!cache) return rest;
+  const { cache, recover, ...base } = req;
+  const rest: Record<string, unknown> & typeof base = recover ? { ...base, thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } } } : base;
+  if (!cache) return rest;
   const cc = { cache_control: { type: "ephemeral" } }, cut = Math.max(0, Math.min(cache.staticSystem, req.system.length));
   const system = [{ type: "text", text: req.system.slice(0, cut), ...cc }, ...(cut < req.system.length ? [{ type: "text", text: req.system.slice(cut), ...cc }] : [])].filter(b => b.text);
   const tools = req.tools?.map((t, i, a) => i === a.length - 1 ? { ...t, ...cc } : t);
@@ -54,6 +58,19 @@ export function anthropicBody(req: AiRequest): Record<string, unknown> {
     return { ...m, content: blocks.map((b, j) => j === at ? { ...b, ...cc } : b) }; });
   return { ...rest, system, ...(tools ? { tools } : {}), messages };
 }
+
+/** Claude's preserved thinking: each thinking block is bound to everything before it (system, tools, earlier messages), so a change
+ *  there makes the API refuse the request ("bound to a different conversation"). Conversations here are append-only; where older
+ *  messages are dropped or shortened, the thinking after the change goes too (leaving out the newest run of thinking is allowed).
+ *  https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks */
+export const THINKING_BINDING = "thinking-binding-controls-2026-08-01";
+const THINKING = new Set(["thinking", "redacted_thinking"]);
+export function dropThinking(h: AiMessage[], from = 0): AiMessage[] {
+  return h.map((m, i) => i < from || m.role !== "assistant" || typeof m.content === "string" || !m.content.some(b => THINKING.has(b.type)) ? m
+    : { ...m, content: m.content.filter(b => !THINKING.has(b.type)) });
+}
+/** The API refused a thinking block bound to a different conversation (matched by Anthropic's documented message) */
+export const boundElsewhere = (e: unknown) => /bound to a different conversation/i.test(String((e as Error)?.message || e));
 
 /** Claude's prices in US dollars per million tokens (https://platform.claude.com/docs/en/about-claude/pricing, verified 5 Dec 2026):
  *  input, output; a cache write costs 1.25 times the input price (5-minute cache) and a cache read 0.1 times. */
@@ -73,7 +90,7 @@ export function keyConnector(key: string, doFetch: Fetch = (u, i) => fetch(u, i)
       try {
         res = await doFetch(API, { method: "POST", signal, headers: {
           "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01",
-          "anthropic-dangerous-direct-browser-access": "true" }, body: JSON.stringify(anthropicBody(req)) });
+          "anthropic-dangerous-direct-browser-access": "true", ...(req.recover ? { "anthropic-beta": THINKING_BINDING } : {}) }, body: JSON.stringify(anthropicBody(req)) });
       } catch (e) { if ((e as Error).name === "AbortError") throw e; throw new Error("Couldn't reach the Claude API. Check your connection."); }
       if (!res.ok) throw await failure(res, "key");
       return await res.json() as AiResponse;

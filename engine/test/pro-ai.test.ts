@@ -267,24 +267,31 @@ test("Sizing policies by id, HCX, NSX, identity and the IP plan: what the assist
 
 // ---- the design as it is now, with every message ----
 import { outline } from "../../vcf9/src/ai/tools.ts";
-import { rebase, systemFor } from "../../vcf9/src/ai/assistant.ts";
+import { rebase, designNow, DESIGN_NOW } from "../../vcf9/src/ai/assistant.ts";
 
-test("The assistant always sees the design now: every request carries it, refreshed after each proposal, by the names the architect sees", async () => {
+/** the text of a message's blocks (or the message itself) */
+const textOf = (m: { content: unknown }) => typeof m.content === "string" ? m.content : (m.content as { type: string; text?: string; content?: string }[]).map(b => b.text ?? b.content ?? "").join("\n");
+
+test("The assistant always sees the design now: it comes with the message and after each change, by the names the architect sees; the instructions never change", async () => {
   const { d, wldCl } = twoSites(), ctx = ctxOf(d, []), swap = swapFor(d, true);
   const w = walk(d).find(x => x.cl.id === wldCl)!, name = clName(w.fleet, w.fi, w.ii, w.dom, w.ci);
   const o = outline(d); assert.match(o, new RegExp(`cluster ${name} \\(vSphere [a-z0-9-]+\\) \\[${wldCl}\\] \\d+ hosts`)); assert.match(o, /DC B \[s\d+\]/); assert.match(o, /Totals: \d+ hosts/);
-  // the architect names the cluster; the model finds its id in the instructions without reading, and sees its own change next round
-  const systems: string[] = [];
-  const conn = standIn((req) => { systems.push(req.system as string);
-    if (systems.length === 1) { const id = new RegExp(`cluster ${name} .*?\\[(c\\d+)\\]`).exec(req.system as string)![1];
+  // the architect names the cluster; the model finds its id in the message without reading, and sees its own change next round
+  const conn = standIn((req) => { const last = textOf(req.messages[req.messages.length - 1]);
+    if (req.messages.length === 1) { const id = new RegExp(`cluster ${name} .*?\\[(c\\d+)\\]`).exec(last)![1];
       return { calls: [{ name: "propose_changes", input: { summary: "Two more hosts", ops: [{ op: "update", id, values: { hosts: w.cl.hosts + 2 } }] } }] }; }
     return { text: "Proposed two more hosts. Apply it when you're ready." }; });
   await turn(conn, "m", ctx, swap, [], { text: `Add two hosts to ${name}.` });
-  assert.match(systems[0], new RegExp(`\\[${wldCl}\\] ${w.cl.hosts} hosts`)); assert.match(systems[1], new RegExp(`\\[${wldCl}\\] ${w.cl.hosts + 2} hosts`), "refreshed after the proposal");
-  assert.ok(systems[0].startsWith(ASSISTANT_SYSTEM) && systems[0].includes("The design now"));
+  const [r1, r2] = conn.requests, m1 = textOf(r1.messages[0]), m2 = textOf(r2.messages[r2.messages.length - 1]);
+  assert.ok(m1.startsWith(DESIGN_NOW) && m1.includes(`[${wldCl}] ${w.cl.hosts} hosts`) && m1.endsWith(`Add two hosts to ${name}.`));
+  assert.ok(m2.includes(`${DESIGN_NOW}`) && m2.includes(`[${wldCl}] ${w.cl.hosts + 2} hosts`), "refreshed after the change");
+  assert.ok(conn.requests.every(r => r.system === ASSISTANT_SYSTEM), "the instructions are the same on every request");
+  // the next message carries no outline when nothing changed since it was sent
+  await turn(conn, "m", ctx, swap, [...conn.requests[1].messages, { role: "assistant", content: [{ type: "text", text: "ok" }] }], { text: "Thanks." });
+  assert.ok(!textOf(conn.requests[2].messages[conn.requests[2].messages.length - 1]).includes(DESIGN_NOW));
   // stand-in names apply to it too
   const named = apply(d, [{ op: "update", id: "project", values: { customer: "Contoso Bank" } }, { op: "update", id: "plan", values: { domain: "contoso.example" } }]).design;
-  const sys = systemFor(ctxOf(named, []), swapFor(named, true)); assert.ok(!/contoso/i.test(sys), "no real names in what's sent");
+  const sent = designNow(ctxOf(named, []), swapFor(named, true))!; assert.ok(sent.startsWith(DESIGN_NOW) && !/contoso/i.test(sent), "no real names in what's sent");
 });
 
 test("Edits in the form while talking: the draft follows them, and a waiting proposal is replayed on top (or the architect is told it no longer fits)", () => {
@@ -349,5 +356,56 @@ test("Old reads shrink once a newer one replaces them; files and other results s
   assert.ok(results.slice(2).every(r => r.content !== REPLACED));
   // what went to the model: caching asked, the instructions marked as the part that never changes
   assert.ok(conn.requests.every(r => r.cache?.staticSystem === ASSISTANT_SYSTEM.length));
-  assert.equal(compact(structuredClone(t.history)).length, t.history.length);
+  assert.equal(compact(structuredClone(t.history)), -1, "nothing left to shrink");
+});
+
+// ---- Claude's preserved thinking: the conversation stays append-only ----
+import { dropThinking, boundElsewhere, keyConnector } from "../../studio/src/ai/connector.ts";
+import { trim } from "../../vcf9/src/ai/assistant.ts";
+
+test("Preserved thinking: every request extends the last one as it was sent, thinking goes back as it came, and only what follows a shortened read loses its thinking", async () => {
+  const { d } = twoSites(), ctx = ctxOf(d, []), swap = swapFor(d, true);
+  let k = 0;
+  const conn = standIn(() => { k++;
+    if (k === 1) return { calls: [{ name: "get_design", input: {} }] };
+    if (k === 2) return { calls: [{ name: "propose_changes", input: { summary: "Name", ops: [{ op: "update", id: "project", values: { notes: "x" } }] } }] };
+    if (k === 3) return { text: "Done." };
+    if (k === 4) return { calls: [{ name: "check_design", input: {} }] };
+    return { text: "Still done." }; });
+  // the stand-in's replies carry a thinking block, as Claude's do
+  const send = conn.send.bind(conn);
+  conn.send = async (req, sig) => { const r = await send(req, sig); return { ...r, content: [{ type: "thinking", thinking: `t${k}`, signature: `s${k}` } as never, ...r.content] }; };
+  const t1 = await turn(conn, "m", ctx, swap, [], { text: "Do it." });
+  await turn(conn, "m", ctx, swap, t1.history, { text: "Check it." });
+  const R = conn.requests;
+  for (let i = 1; i < R.length; i++) {
+    assert.equal(R[i].system, R[0].system); assert.deepEqual(R[i].tools, R[0].tools);
+    assert.deepEqual(R[i].messages.slice(0, R[i - 1].messages.length), R[i - 1].messages, `request ${i + 1} extends request ${i}`);
+  }
+  assert.ok(R[R.length - 1].messages.some(m => Array.isArray(m.content) && m.content.some(b => (b as { type: string }).type === "thinking" && (b as { signature?: string }).signature === "s1")), "thinking goes back as it came");
+  // a shortened read (a newer one of the same kind came) takes the thinking after it, and only that
+  const h = [{ role: "user" as const, content: "a" }, { role: "assistant" as const, content: [{ type: "thinking", thinking: "1", signature: "1" } as never, { type: "text" as const, text: "b" }] },
+    { role: "user" as const, content: "c" }, { role: "assistant" as const, content: [{ type: "thinking", thinking: "2", signature: "2" } as never, { type: "text" as const, text: "d" }] }];
+  const out = dropThinking(h, 2); assert.equal(out[1], h[1], "thinking before the change stays"); assert.deepEqual(out[3].content, [{ type: "text", text: "d" }]);
+  // dropping older turns takes the thinking of the turns kept
+  const long = Array.from({ length: 50 }, (_, i) => i % 2 ? { role: "assistant" as const, content: [{ type: "thinking", thinking: "t", signature: "s" } as never, { type: "text" as const, text: "ok" }] } : { role: "user" as const, content: `q${i}` });
+  const kept = trim(long); assert.ok(kept.length < long.length && kept.every(m => typeof m.content === "string" || !m.content.some(b => (b as { type: string }).type === "thinking")));
+});
+
+test("Preserved thinking: a conversation Claude's API refuses as bound to a different conversation is sent once more with its thinking dropped, and stays that way", async () => {
+  const { d } = twoSites(), ctx = ctxOf(d, []), seen: AiRequest[] = [];
+  const err = "the AI service couldn't use that request. messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation.";
+  const conn = { label: "x", async send(req: AiRequest) { seen.push(req); if (!req.recover) throw new Error(err); return { content: [{ type: "text", text: "ok" }], stop_reason: "end_turn" } as AiResponse; } } as Connector;
+  const t = await turn(conn, "m", ctx, swapFor(d, true), [], { text: "Hi." });
+  assert.equal(t.reply, "ok"); assert.deepEqual(seen.map(r => !!r.recover), [false, true]); assert.ok(ctx.recover);
+  await turn(conn, "m", ctx, swapFor(d, true), t.history, { text: "Again." }); assert.equal(seen[2].recover, true, "the rest of the conversation keeps it");
+  assert.ok(boundElsewhere(new Error(err))); assert.ok(!boundElsewhere(new Error("overloaded")));
+  // what goes to Claude: the beta header and the setting that drops the stale thinking
+  const calls: { url: string; init: RequestInit }[] = [];
+  const kc = keyConnector("sk-ant-x", async (url, init) => { calls.push({ url, init }); return new Response(JSON.stringify({ content: [], stop_reason: "end_turn" }), { status: 200 }); });
+  await kc.send({ model: "claude-sonnet-5-5", max_tokens: 10, system: "s", messages: [{ role: "user", content: "hi" }], recover: true });
+  await kc.send({ model: "claude-sonnet-5-5", max_tokens: 10, system: "s", messages: [{ role: "user", content: "hi" }] });
+  const [a, b] = calls.map(c => ({ h: c.init.headers as Record<string, string>, body: JSON.parse(String(c.init.body)) }));
+  assert.equal(a.h["anthropic-beta"], "thinking-binding-controls-2026-08-01"); assert.deepEqual(a.body.thinking, { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } }); assert.ok(!("recover" in a.body));
+  assert.equal(b.h["anthropic-beta"], undefined); assert.ok(!("thinking" in b.body), "nothing changes for a conversation that doesn't need it");
 });
