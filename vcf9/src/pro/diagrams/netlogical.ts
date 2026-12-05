@@ -38,7 +38,7 @@ export const netlogical: Diagram = {
   layers: [
     { id: "overview", name: "Networks", minZoom: 0, hint: "management networks, north/south connectivity and host networking" },
     { id: "vlans", name: "VLANs and subnets", minZoom: 1.1, hint: "each network's VLAN and subnet" },
-    { id: "details", name: "Gateways and BGP", minZoom: 1.7, hint: "DNS names of every component, gateways, ASNs, BGP peers, distributed port group names and MTUs" },
+    { id: "details", name: "Gateways, BGP and addresses", minZoom: 1.7, hint: "DNS names and addresses of every component, gateways, ASNs, BGP peers, distributed port group names and MTUs" },
   ],
   draw: (v, c) => draw(v, c),
 };
@@ -94,12 +94,12 @@ function draw({ d, r }: View, c: DrawCtx): string {
       const list = [...(b.vip ? [b.vip] : []), ...b.all].map(a => `${a.fqdn || a.component}${a.ip ? ` ${a.ip}` : ""}`);
       s.push(`<g${b.keys.length ? ` data-jump="ip" data-gt="addrs" data-addr="${esc(JSON.stringify(b.keys))}" data-label="${esc(`${b.name}${b.sub ? ` (${b.sub})` : ""}`)}"` : ""}><title>${esc(`${b.name}${b.n > 1 ? ` ×${b.n}` : ""}${b.sub ? ` · ${b.sub}` : ""}\n${list.slice(0, 12).join("\n")}${list.length > 12 ? `\n+${list.length - 12} more` : ""}${b.keys.length ? "\nClick for its names and addresses" : ""}`)}</title>`, R(cx, cy, CHW, CHH, { fill: f, fo: 0.08, stroke: f, rx: 3 }), T(cx + CHW / 2, cy + 14, cut(b.name + (b.n > 1 ? ` ×${b.n}` : ""), 25), { anchor: "middle", size: 8.8, w: 600 }));
       if (b.sub) s.push(T(cx + CHW / 2, cy + 25, cut(b.sub, 28), { anchor: "middle", size: 8, fill: C.muted }));
-      // DNS names, every node's (the cluster's own name first), up to four; addresses are on hover
-      const names = [...(b.vip ? [b.vip] : []), ...b.all].map(a => a.fqdn).filter(Boolean);
+      // DNS names and addresses, every node's (the cluster's own name first), up to four
+      const names = [...(b.vip ? [b.vip] : []), ...b.all].filter(a => a.fqdn).map(a => `${a.fqdn}${a.ip ? ` · ${a.ip}` : ""}`);
       if (dt && visible(c, cx, cy, CHW, CHH)) {
-        if (names.length <= 1) s.push(T(cx + CHW / 2, cy + 42, cut(names[0] || "name to plan", 34), { anchor: "middle", size: 7, fill: C.muted }));
+        if (names.length <= 1) s.push(T(cx + CHW / 2, cy + 42, cut(names[0] || "name to plan", 44), { anchor: "middle", size: 5.6, fill: C.muted }));
         else { const shown = names.length > 4 ? names.slice(0, 3) : names;
-          shown.forEach((nm0, j) => s.push(T(cx + CHW / 2, cy + 33 + j * 6.2, cut(nm0, 44), { anchor: "middle", size: 5.2, fill: C.muted })));
+          shown.forEach((nm0, j) => s.push(T(cx + CHW / 2, cy + 33 + j * 6.2, cut(nm0, 54), { anchor: "middle", size: 4.4, fill: C.muted })));
           if (names.length > 4) s.push(T(cx + CHW / 2, cy + 33 + 3 * 6.2, `+${names.length - 3} more`, { anchor: "middle", size: 5.2, fill: C.muted })); }
       }
       s.push("</g>"); });

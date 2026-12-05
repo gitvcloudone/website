@@ -746,6 +746,28 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
   change:** designs that had it lose its appliance (16 vCPU, 32 GB, 172 GB) and one mesh uplink address per side; a saved design
   loads without it and the status line says so.
 
+### Step 6, part 26: review fixes, 4 Dec evening (on branch vcf-design-studio-pro)
+
+- **Logical diagram:** laid out by instance, each filling its site columns from the top (a fleet at a site of its own starts at the
+  top, not under the others). VCF Operations and VCF Automation bands sit in the fleet's first instance, named "Fleet N · VCF
+  Operations"; instance boxes carry the fleet name. Cluster boxes show their sizing policy ("Sizing: General purpose", "(own
+  policy)" when set on the cluster; the source on hover). A fourth zoom layer, Addresses (250%), adds each DNS name's address; the
+  Network diagram's deepest layer is now "Gateways, BGP and addresses".
+- **Physical diagram:** external storage in a column right of the racks. Each rack's FC switch pair drops onto an FC bus under the
+  fabric bus; FC systems join it through an FC trunk, IP systems join the fabric. One line per system, labelled with its port count;
+  hops where a line crosses another without joining. Zoom adds ports (fabric A and B, or ToR A and B) and datastores. A rack with
+  FC clusters but no FC switches is named in red under the system. Racks sharing VLANs get one line, "Same VLANs and subnets in every
+  rack (Layer 2 or BGP-EVPN)", that opens the site's networks in the IP and DNS plan; Layer 3 racks keep their lists.
+- **Racks (intended change, no sizing change):** Auto shares a site's racks across instances and fleets, filling free units and
+  power before opening a rack; fault-domain racks are shared too. "Racks of its own" (per instance or fleet, Fleet design) keeps
+  the earlier layout; pinned clusters stay where picked. Rack headers list what each rack holds, in full on hover. Designs with
+  several instances or fleets at a site get fewer racks, so their power, elevations and per-rack networks change.
+- **Short names:** each field shows the first name it makes in the design, and a note where two components share a short name
+  (Broadcom's convention: the NSX Manager cluster takes nsx01, its nodes nsx01a, b and c).
+- **NSX Federation** has its own card and menu entry below NSX: shown with one instance (with how to add a second), a count in the
+  menu (red with a Required problem); the Logical band opens it.
+- **HCX:** WAN Optimization removed (see part 25).
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

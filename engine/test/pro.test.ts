@@ -300,16 +300,23 @@ test("Pro object names: each row says its cluster and what it's for, and the ful
   } finally { grid.tab = "nets"; }
 });
 
-test("Pro diagrams: component boxes list every node's DNS name (no addresses) when zoomed in; addresses on hover", () => {
+test("Pro diagrams: component boxes list every node's DNS name when zoomed in, and its address one layer deeper", () => {
   let d = newDesign();
   d = apply(d, [{ op: "update", id: "plan", values: { domain: "acme.com", customer: "acme" } }, { op: "update", id: "s1", values: { block: "10.10.0.0/16", code: "nyc" } }]).design;
   const v = { d, r: run(d), lib };
   for (const id of ["logical", "network"]) {
     const dg = DIAGRAMS.find(x => x.id === id)!, s = dg.draw(v, { on: () => true, view: null, print: false });
-    const nsx = (s.match(/>([^<]*nsx[^<]*\.acme\.com)</g) || []).length;
+    const nsx = (s.match(/>([^<]*nsx[^<]*\.acme\.com[^<]*)</g) || []).length;
     assert.ok(nsx >= 4, `${id}: the NSX Manager VIP and its three nodes by name (${nsx})`);
-    assert.ok(!/<text[^>]*>[^<]*\b10\.10\.\d+\.\d+[^<]*<\/text>/.test(s.replace(/<title>[\s\S]*?<\/title>/g, "")) || id === "network", `${id}: no addresses in the boxes`);
+    assert.match(s.replace(/<title>[\s\S]*?<\/title>/g, ""), /\.acme\.com · 10\.10\.\d+\.\d+</, `${id}: the deepest layer adds each address`);
   }
+  // the logical diagram's DNS names layer: names only; the Addresses layer adds them, and the layout stays put
+  const lg = DIAGRAMS.find(x => x.id === "logical")!;
+  assert.deepEqual(lg.layers.map(l => l.name), ["Components", "Sizes", "DNS names", "Addresses"]);
+  const names = lg.draw(v, { on: (l: string) => l !== "ips", view: null, print: false }), adr = lg.draw(v, { on: () => true, view: null, print: false });
+  assert.ok(!/<text[^>]*>[^<]*\b10\.10\.\d+\.\d+[^<]*<\/text>/.test(names.replace(/<title>[\s\S]*?<\/title>/g, "")), "no addresses at DNS names");
+  assert.equal(names.match(/viewBox="[^"]*"/)![0], adr.match(/viewBox="[^"]*"/)![0], "same size at every layer");
+  assert.equal(DIAGRAMS.find(x => x.id === "network")!.layers.at(-1)!.name, "Gateways, BGP and addresses");
 });
 
 test("Distributed switches: shared in a domain is one switch with its port groups listed once; LAG and sharing are checked", () => {
@@ -377,4 +384,21 @@ test("Physical: one line for the same VLANs in every rack (opens that site's net
   assert.doesNotMatch(s, /Networks in Rack|Networks in every rack/);
   d = apply(d, [{ op: "update", id: d.sites[0].id, values: { topology: "l3" } }]).design;
   const t = draw(ph, d, 2); assert.match(t, /Networks in Rack 1/); assert.doesNotMatch(t, /Same VLANs and subnets in every rack/);
+});
+
+test("Logical: instances fill each site column from the top; each fleet's Operations band sits in its first instance; clusters show their sizing policy", () => {
+  let d = newDesign(); d = apply(d, [{ op: "add", kind: "site", name: "Site B" }, { op: "add", kind: "fleet" }]).design;
+  const sb = d.sites.find(s => s.name === "Site B")!.id;
+  d = apply(d, [{ op: "update", id: d.fleets[1].id, values: { site: sb } }, { op: "add", kind: "instance", to: d.fleets[0].id }]).design;
+  const lg = DIAGRAMS.find(x => x.id === "logical")!, s = lg.draw({ d, r: run(d), lib }, { on: () => true, view: null, print: false });
+  const yOf = (t: string) => { const m = s.match(new RegExp(`<text x="[\\d.]+" y="([\\d.]+)"[^>]*>${t}<`)); assert.ok(m, t); return +m![1]; };
+  assert.equal(yOf("Fleet 2 · VCF Instance 1"), yOf("Fleet 1 · VCF Instance 1"), "Fleet 2 at Site B starts at the top, level with Fleet 1");
+  assert.ok(yOf("Fleet 1 · VCF Instance 2") > yOf("Fleet 1 · VCF Instance 1"));
+  assert.match(s, />Fleet 1 · VCF Operations</); assert.match(s, />Fleet 2 · VCF Operations</);
+  assert.equal((s.match(/· VCF Operations</g) || []).length, 2, "one band per fleet, in its first instance");
+  assert.match(s, /Sizing: General purpose/); assert.match(s, /<title>Sizing policy [^<]*from the design/);
+  const c2 = d.fleets[0].instances[0].domains[1].clusters[0].id;
+  const pol = { id: "x", name: "Dense", ver: 1, tier: "allowed", values: {} };
+  const own = apply(d, [{ op: "update", id: c2, values: { policy: pol } }]);
+  if (!own.errors.length) assert.match(lg.draw({ d: own.design, r: run(own.design), lib }, { on: () => true, view: null, print: false }), /Sizing: Dense \(own policy\)/);
 });
