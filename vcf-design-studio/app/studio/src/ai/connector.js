@@ -7,7 +7,9 @@
                           
                                   
                                                                                   
-                                                                                      
+                                                                                     
+                                                                                                
+                                                                                                                 
                                                                                            
                                                                                                       
                                                                                                                            
@@ -68,7 +70,8 @@ export function hostedConnector(url        , doFetch        = (u, i) => fetch(u,
 
 // ---------- OpenAI-style chat completions (OpenAI, OpenRouter, xAI, Ollama, LM Studio, custom) ----------
                                                                                                                             
-                                                                                                                                         
+                                                                                                                                                                   
+                                                                                                                                                    
                                                                                                                                            
 
 /** Our request → an OpenAI chat-completions request. Tool results become "tool" messages; tool calls carry JSON arguments. */
@@ -83,7 +86,12 @@ export function toOpenAi(req           , tokens                                 
       messages.push({ role: "assistant", content: text, ...(calls.length ? { tool_calls: calls } : {}) });   // "" not null: Ollama rejects null content
     } else {
       for (const b of m.content) if (b.type === "tool_result") messages.push({ role: "tool", tool_call_id: b.tool_use_id, content: b.is_error ? `Error: ${b.content}` : b.content });
-      if (text) messages.push({ role: "user", content: text });
+      // files sent along: images as image parts, PDFs as file parts (providers that don't take them say so)
+      const files = m.content.filter((b)                                                             => b.type === "image" || b.type === "document");
+      if (files.length) messages.push({ role: "user", content: [...(text ? [{ type: "text"         , text }] : []), ...files.map(f => f.type === "image"
+        ? { type: "image_url"         , image_url: { url: `data:${f.source.media_type};base64,${f.source.data}` } }
+        : { type: "file"         , file: { filename: f.title || "document.pdf", file_data: `data:${f.source.media_type};base64,${f.source.data}` } })] });
+      else if (text) messages.push({ role: "user", content: text });
     }
   }
   const out            = { model: req.model, messages, [tokens]: req.max_tokens };

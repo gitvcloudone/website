@@ -1186,3 +1186,14 @@ test("Racks: fault-domain racks are shared by the instances and fleets at a site
   d = ok(d, [{ op: "update", id: d.fleets[0].instances[1].id, values: { ownRacks: true } }]).design;
   const T = layout(d, run(d)).sites[0]; assert.equal(T.racks.length, 8); assert.equal(new Set(T.racks.map(k => k.fdSet)).size, 2);
 });
+
+test("hostsFor: the engine's own host count for a workload on a cluster, agreeing with its VMs-that-fit", async () => {
+  const { hostsFor } = await import("../../vcf9/src/engine.ts");
+  const d = newDesign(), r = run(d), c = r.clusters.find(x => x.kind === "wld")!, a = d.avgVm;
+  const at = (n: number) => hostsFor(r, c.id, { vms: n, vcpu: n * a.vcpu, ramGiB: n * a.ram, usedTiB: n * a.stor / 1024 })!;
+  assert.ok(at(c.vms).hosts <= c.hosts, `${c.vms} VMs fit its ${c.hosts} hosts`);
+  assert.ok(at(c.vms * 3).hosts > c.hosts, "three times as many need more hosts");
+  assert.ok(at(0).hosts >= at(0).floor && at(0).hosts >= 3);
+  assert.ok(["CPU", "RAM", "Storage", "Minimum"].includes(at(c.vms * 3).limiter));
+  assert.equal(hostsFor(r, "nope", { vms: 1, vcpu: 1, ramGiB: 1, usedTiB: 0 }), null);
+});
