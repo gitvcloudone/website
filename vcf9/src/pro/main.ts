@@ -193,7 +193,8 @@ function jump(el: Element) {
     // data-gt: which of the plan's lists (addresses by default; networks, BGP); data-addr: the rows to show (none: the whole list)
     let keys: string[] = []; try { keys = JSON.parse((el as HTMLElement).dataset.addr || "[]"); } catch { keys = []; }
     const gt = ((el as HTMLElement).dataset.gt || "addrs") as GridTab;
-    Object.assign(grid, { tab: gt, site: "", kind: "", q: "", only: keys.length ? { keys, label: (el as HTMLElement).dataset.label || "the component" } : null });
+    // data-site: one site's rows (the physical diagram's "same VLANs and subnets in every rack" line)
+    Object.assign(grid, { tab: gt, site: (el as HTMLElement).dataset.site || "", kind: "", q: "", only: keys.length ? { keys, label: (el as HTMLElement).dataset.label || "the component" } : null });
     ui.tab = "ipplan"; keepUi(); renderTabs(); renderView(true);
     requestAnimationFrame(() => { const row = [...document.querySelectorAll<HTMLElement>(".pgrid tr[data-row]")].find(tr => keys.includes(tr.dataset.row || ""));
       if (row) { row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 1600); } });

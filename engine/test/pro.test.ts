@@ -163,7 +163,11 @@ test("Storage cabling: FC switches only in racks with an FC cluster, asked first
   assert.ok(L.sites[0].racks.some(k => !k.fc), "racks without FC clusters keep their units");
   assert.deepStrictEqual(kitAt(d, d.sites[0]).filter(k => k.kind === "fcsw"), [], "not in the site's kit");
   const ph = DIAGRAMS.find(x => x.id === "physical")!, s = draw(ph, d, 0);
-  for (const t of [">FC switch A<", ">FC switch B<", "ports to ToR A", "to FC switch B (", ">NFS 10 TiB<", ">FC principal<"]) assert.ok(s.includes(t), t);
+  for (const t of [">FC switch A<", ">FC switch B<", ">NFS 10 TiB<", ">FC principal<", ">External storage<", ">PowerStore<", ">PureFA<", 'data-net="san"']) assert.ok(s.includes(t), t);
+  // the storage column: one line per system labelled with its ports, the IP system on the fabric, the FC one on the FC bus
+  assert.ok(s.indexOf(">PowerStore<") < s.indexOf(">PureFA<"), "IP systems first, then FC");
+  const deep = draw(ph, d, 1); for (const t of ["ports to ToR A", "on fabric B"]) assert.ok(deep.includes(t), `zoomed in: ${t}`);
+  assert.ok(!s.includes("ports to ToR A"), "port detail only when zoomed in");
   assert.ok(!s.includes(">SAN A<"), "no SAN lines across the top: FC storage cables straight to the FC switches");
   assert.ok(/FC HBA to FC switch A and B/.test(draw(ph, d, 2)), "zoomed in, an FC cluster's servers say how they reach the switches");
   assert.equal(fcQuestion(d, run(d), d), null, "nothing to ask once they're there");
@@ -171,7 +175,7 @@ test("Storage cabling: FC switches only in racks with an FC cluster, asked first
   A([{ op: "update", id: c2, values: { fcSw: false } }]);
   assert.ok(!layoutFc(d, run(d)).sites[0].racks.some(k => k.fc));
   assert.ok(layoutFc(d, run(d)).warnings.some(x => x.lvl === "crit" && /uses Fibre Channel storage, but .* no FC switches/.test(x.t)));
-  assert.match(draw(ph, d, 0), /no FC switches in /);
+  assert.match(draw(ph, d, 0), /No FC switches in Rack/);
   A([{ op: "update", id: c2, values: { fcSw: true } }]); assert.equal(walk(d).find(x => x.cl.id === c2)!.cl.fcSw, undefined);
   // a kit with FC switches of its own: every rack has them, nothing is added per rack and nothing asked
   A([{ op: "update", id: d.sites[0].id, values: { kit: { add: "fcsw" } } }]);
@@ -363,4 +367,14 @@ test("Short names: each field shows the first name it makes here; Broadcom's sha
   assert.ok(card.includes(`For example: ${host("vcenter")[0]}`)); assert.ok(card.includes(`For example: ${host("nsxVip")[0]}`));
   assert.match(card, /same as NSX Manager cluster address/); assert.match(card, /the cluster address takes nsx01, and each node adds a letter \(nsx01a/);
   assert.match(card, /Not in this design yet/, "HCX Manager and the like, until there is one");
+});
+
+test("Physical: one line for the same VLANs in every rack (opens that site's networks); Layer 3 racks keep their own lists", () => {
+  const ph = DIAGRAMS.find(x => x.id === "physical")!;
+  let d = newDesign(); d = apply(d, [{ op: "update", id: d.sites[0].id, values: { topology: "l2", hostsPerRack: 4 } }]).design;
+  const s = draw(ph, d, 2);
+  assert.match(s, /Same VLANs and subnets in every rack \(Layer 2 or BGP-EVPN\)/); assert.match(s, new RegExp(`data-jump="ip" data-gt="nets" data-site="${d.sites[0].id}"`));
+  assert.doesNotMatch(s, /Networks in Rack|Networks in every rack/);
+  d = apply(d, [{ op: "update", id: d.sites[0].id, values: { topology: "l3" } }]).design;
+  const t = draw(ph, d, 2); assert.match(t, /Networks in Rack 1/); assert.doesNotMatch(t, /Same VLANs and subnets in every rack/);
 });
