@@ -95,7 +95,7 @@ function layoutOf(d        , r        )            {
   const w            = [], src = "VCF 9.1 physical network design";
   // what to place: one part per site (two for a stretched cluster), one per fault domain; each with its rack pick
   // fc: its hosts' racks get an FC switch pair (it uses Fibre Channel storage, the pair isn't declined, the site's kit has none)
-                                                                                                                                                                                                                                      
+                                                                                                                                                                                                                                                       
   const parts         = [], edges         = [];
   let noWatts = false;
   // external storage: each system at its own site (Storage card), listing every cluster that uses it
@@ -121,7 +121,8 @@ function layoutOf(d        , r        )            {
     const mk = (site        , hosts        , pin                            , sp = false, extra                = {})       => ({ c, site: siteOf(site), hosts, group: groupAt(c.id, site, sp), pool: poolOf(c.id), fi: x.fi, seg, hu, hw, ...(pin !== undefined ? { pin } : {}), ...(fcOn && !siteOf(site).kitFc ? { fc: true } : {}), ...extra });
     if (edge && N.edgeRacks && cl.rack === undefined) { edges.push(mk(p.s1, c.hosts, undefined)); continue; }
     if (c.stretched) { parts.push(mk(p.s1, Math.ceil(c.hosts / 2), cl.rack, true), mk(p.s2, Math.floor(c.hosts / 2), cl.rack2, true)); continue; }
-    if ((cl.fd || 0) >= 3) { const each = Math.floor(c.hosts / cl.fd ); for (let i = 0; i < cl.fd ; i++) parts.push(mk(p.s1, each + (i < c.hosts % cl.fd  ? 1 : 0), undefined, false, { seg: { ...seg, fd: i + 1 }, fresh: true })); continue; }
+    // fault domains of its own: a set of that many fault-domain racks, shared with every cluster at the site that has as many
+    if ((cl.fd || 0) >= 3) { parts.push(mk(p.s1, c.hosts, undefined, false, { spread: cl.fd , ownFd: true })); continue; }
     const S = siteOf(p.s1);
     if (S.fdRacks >= 2 && spreads(d, cl)) { parts.push(mk(p.s1, c.hosts, undefined, false, { spread: S.fdRacks })); continue; }
     parts.push(mk(p.s1, c.hosts, cl.rack));
@@ -153,36 +154,50 @@ function layoutOf(d        , r        )            {
   // them (one host per rack when it has fewer hosts than racks), each share into its fault domain's rack in the first set with room
   const fdSets = new Map                  ();
   let setNo = 0;
+  // a cluster over a set of n fault-domain racks: its hosts split as evenly as they can (a host more in the columns with the most room
+  // left; one host per rack, in the roomiest racks, when it has fewer hosts than racks), each column's share into that fault domain's
+  // rack in the first set with room, a new set only when the ones open are full. Sets are kept per site, pool and size, so clusters with
+  // as many fault domains (the site's, or their own) share them.
   const spreadPart = (x      ) => {
-    const n = x.spread , key = `${x.site.id}|${x.pool}`, sets = fdSets.get(key) || []; fdSets.set(key, sets);
-    const cols = Math.min(n, x.hosts), each = Math.floor(x.hosts / cols), fdOn = x.c.vsan && x.hosts >= n && n >= 3;   // vSAN fault domains only for vSAN clusters
+    const n = x.spread , key = `${x.site.id}|${x.pool}|${n}`, sets = fdSets.get(key) || []; fdSets.set(key, sets);
+    const fdOn = x.c.vsan && n >= 3 && (x.ownFd || x.hosts >= n);   // vSAN fault domains only for vSAN clusters
     if (fits(x) < 1) { w.push({ lvl: "crit", t: `${x.c.name}: one host doesn't fit a rack at ${x.site.name || "the site"} (${x.site.rack.free}U for servers${x.site.rack.powerW ? `, ${x.site.rack.powerW / 1000} kW` : ""}).` }); return; }
-    for (let i = 0; i < cols; i++) {
-      let left = each + (i < x.hosts % cols ? 1 : 0), si = 0;
+    const colRoom = (i        ) => sets.reduce((a, set) => a + room(set[i], x), 0);
+    const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => colRoom(b) - colRoom(a) || a - b);
+    const cols = Math.min(n, x.hosts), base = Math.floor(x.hosts / cols), extra = x.hosts % cols;
+    order.slice(0, cols).forEach((i, j) => {
+      let left = base + (j < extra ? 1 : 0), si = 0;
       while (left > 0) {
-        if (!sets[si]) { setNo++; sets[si] = Array.from({ length: n }, (_, j) => { const k = newRack(x.site, x.group, x.fi); k.fdSet = setNo; k.fd = j + 1; return k; }); }
+        if (!sets[si]) { setNo++; sets[si] = Array.from({ length: n }, (_, k) => { const r = newRack(x.site, x.group, x.fi); r.fdSet = setNo; r.fd = k + 1; return r; }); }
         const k = sets[si][i], m = Math.min(left, room(k, x));
         if (m > 0) { put(k, x, m, { ...x.seg, ...(fdOn ? { fd: i + 1 } : {}) }); left -= m; }
         si++;
       }
-    }
+    });
   };
   // 1. clusters given a rack number go there first
   for (const x of parts) if (typeof x.pin === "number") {
     const first = placeFrom(x, x.pin - 1);
     if (first < x.hosts) w.push({ lvl: "info", t: `${x.c.name}: ${x.hosts} hosts don't fit ${pre(x.site)}Rack ${x.pin} (room for ${first}); the rest go in the next rack${x.hosts - first > fits(x) ? "s" : ""}.` });
   }
-  // 2. the rest, in the design's order (each instance's management domain first, so it's at the top left of its racks): spread over
-  //    the site's fault-domain racks; else a rack of its own when chosen (and for each fault domain of its own), else the first rack of
-  //    its group (or an empty one) where it fits whole, else new racks; a cluster bigger than a rack spans the fewest racks it can
-  for (const x of parts) if (typeof x.pin !== "number") {
-    if (x.spread) { spreadPart(x); continue; }
-    const own = x.pin === "own" || x.fresh;
-    let k = own || x.hosts > fits(x) ? undefined : ordinary(x.site).find(r => !r.own && r.fdSet === undefined && (r.segs.length ? (r.pool ?? "") === x.pool && !r.mixed : true) && room(r, x) >= x.hosts);
-    if (k) { put(k, x, x.hosts); continue; }
-    const n0 = ordinary(x.site).length; placeFrom(x, n0);
-    if (own) ordinary(x.site).slice(n0).forEach(r => { r.own = true; });
+  // 2. the rest: first those spread over fault-domain racks (the site's, or their own), in the design's order; then the others, each
+  //    instance's management clusters first (at the top left of their racks), then the biggest first, so racks fill with fewer gaps:
+  //    a rack of its own when chosen; else the first rack of its pool with room for it whole, else a new one; a cluster bigger than a
+  //    rack fills whole racks of its own and its remainder goes in like a cluster of that size (the fewest racks it can span)
+  const rest = parts.filter(x => typeof x.pin !== "number");
+  for (const x of rest) if (x.spread && !x.ownFd) spreadPart(x);
+  const fill = rest.filter(x => !x.spread).map((x, i) => ({ x, i })).sort((a, b) => (a.x.c.kind === "mgmt" ? 0 : 1) - (b.x.c.kind === "mgmt" ? 0 : 1) || (a.x.c.kind === "mgmt" ? a.i - b.i : b.x.hosts - a.x.hosts || a.i - b.i)).map(z => z.x);
+  const into = (x      , hosts        ) => ordinary(x.site).find(r => !r.own && r.fdSet === undefined && (r.segs.length ? (r.pool ?? "") === x.pool && !r.mixed : true) && room(r, x) >= hosts);
+  for (const x of fill) {
+    const own = x.pin === "own" || x.fresh, cap = fits(x);
+    if (own || cap < 1) { const n0 = ordinary(x.site).length; placeFrom(x, n0); if (own) ordinary(x.site).slice(n0).forEach(r => { r.own = true; }); continue; }
+    const whole = Math.floor(x.hosts / cap), left = x.hosts - whole * cap;
+    if (whole && !left) { placeFrom(x, ordinary(x.site).length); continue; }
+    for (let j = 0; j < whole; j++) put(newRack(x.site, "", -1), x, cap);
+    const k = into(x, left); if (k) put(k, x, left); else put(newRack(x.site, "", -1), x, left);
   }
+  // clusters with fault domains of their own, after the others (management stays at the top left)
+  for (const x of rest) if (x.ownFd) spreadPart(x);
   // 3. dedicated NSX Edge racks, after the others
   const edgeRack = (st      , g        , fi        ) => { const k = newRack(st, g, fi, true); k.name = `${pre(st)}Edge rack ${st.racks.filter(x => x.edge).length}`; return k; };
   for (const x of edges) {
@@ -190,6 +205,11 @@ function layoutOf(d        , r        )            {
     let left = x.hosts, k = edgeRack(x.site, x.group, x.fi);
     while (left > 0) { if (room(k, x) < 1) k = edgeRack(x.site, x.group, x.fi); const m = Math.min(left, room(k, x)); put(k, x, m); left -= m; }
   }
+  // clusters with fault domains of their own (the note on traffic across racks still applies to them)
+  const ownFdNames = new Set(parts.filter(x => x.ownFd).map(x => x.c.name));
+  // fault-domain racks a set opened that nothing landed in: dropped, and the racks numbered again
+  for (const S of sites) { const before = S.racks.length; S.racks = S.racks.filter(k => k.fdSet === undefined || k.segs.length);
+    if (S.racks.length !== before) { let n = 0; for (const k of S.racks) if (!k.edge) k.name = `${pre(S)}Rack ${++n}`; } }
   // a cluster on Fibre Channel storage whose racks have no FC switches (the pair was declined): its hosts can't reach the storage
   for (const c of cs) { const cl = W.get(c.id) .cl; if (!usesFc(d, cl) || cl.fcSw !== false) continue;
     const bare = sites.flatMap(S => S.kitFc ? [] : S.racks.filter(k => !k.fc && k.segs.some(g => g.cluster === c.name)).map(k => k.name));
@@ -215,7 +235,7 @@ function layoutOf(d        , r        )            {
   const busiest = new Map                ();
   for (const s of sites) for (const k of s.racks) { const m = new Map                (); for (const g of k.segs) m.set(g.gbps, (m.get(g.gbps) || 0) + g.hosts * Math.ceil(g.nics / 2)); for (const [g, p] of m) busiest.set(g, Math.max(busiest.get(g) || 0, p)); }
   for (const s of sites) if (s.topology === "single" && s.racks.length > 1) w.push({ lvl: "crit", t: `Single rack${s.name ? ` at ${s.name}` : ""}: the hosts need ${s.racks.length} racks${s.fdRacks ? ` (${s.fdRacks} fault-domain racks)` : ""}. Pick a leaf/spine or three-tier topology for the site${s.fdRacks ? ", or turn racks as fault domains off" : ", or give racks more room"}.` });
-  for (const s of sites) if (s.topology === "l3") for (const x of spans) { const n = s.racks.filter(k => k.segs.some(g => g.cluster === x.cluster)); if (n.length > 1 && !n.some(k => k.fdSet !== undefined)) w.push({ lvl: "info", t: `${x.cluster} spans ${n.length} racks (${n.map(k => k.name).join(", ")}): with Layer 3 at the leaf, the spine links carry its vSAN and vMotion traffic (${src}).` }); }
+  for (const s of sites) if (s.topology === "l3") for (const x of spans) { const n = s.racks.filter(k => k.segs.some(g => g.cluster === x.cluster)); if (n.length > 1 && (ownFdNames.has(x.cluster) || !n.some(k => k.fdSet !== undefined))) w.push({ lvl: "info", t: `${x.cluster} spans ${n.length} racks (${n.map(k => k.name).join(", ")}): with Layer 3 at the leaf, the spine links carry its vSAN and vMotion traffic (${src}).` }); }
   for (const s of sites) if ((s.topology === "l2" || s.topology === "threetier") && s.racks.length > 1) w.push({ lvl: "info", t: `${s.name ? s.name + ": " : ""}${s.label}: the same VLANs reach every rack, so each network's broadcast domain spans racks. Keep the uplinks sized for vSAN and vMotion between racks (${src}).` });
   for (const s of sites) if (s.fdRacks) w.push({ lvl: "info", t: `${s.name ? s.name + ": racks" : "Racks"} as vSAN fault domains: ${s.fdRacks} racks${FS.get(s.id)?.auto ? " (Auto: what its vSAN clusters need, with one fault domain to spare)" : ""}. Each cluster spreads its hosts over them; vSAN keeps one fault domain's capacity free to rebuild after losing a rack.` });
   if (N.edgeRacks && !edges.length) w.push({ lvl: "warn", t: "Dedicated NSX Edge racks are on, but no cluster runs NSX Edges. Tick \"Runs NSX Edges\" on the Edge cluster in VCF fleet design." });
