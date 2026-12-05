@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // RVTools parsing (pure: takes sheet rows as arrays of objects, as SheetJS sheet_to_json gives them).
                                         

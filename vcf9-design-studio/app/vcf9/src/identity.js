@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Identity and access: VCF Single Sign-On through the Identity Broker (VCF 9.1). The mode, the identity provider and how users and
 // groups reach VCF, a directory's connection details (what the Planning and Preparation Workbook asks for), the customer's role

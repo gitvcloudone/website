@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The IP and DNS plan as the desktop app shows it: one full-width page. The plan's settings (DNS, NTP, naming, subnet sizes) fold away
 // at the top; below, the networks, addresses and DNS names, object names and BGP as grids. Click a cell and type; Enter moves down.

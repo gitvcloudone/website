@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Avi Load Balancer: a 3-node controller cluster per instance, and the Service Engines on the cluster picked for them (else the first
 // workload cluster of the first instance), reserved 1:1.

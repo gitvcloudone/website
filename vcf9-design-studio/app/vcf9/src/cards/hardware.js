@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Hardware: the host types clusters are built from. Four templates to start (S, M, L and M without local storage), each editable, and
 // any number of your own. Values come from the hardware catalogue (engine/knowledge/hardware.json): balanced memory only.

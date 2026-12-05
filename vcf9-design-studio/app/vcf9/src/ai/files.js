@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // What the AI assistant can read: files the architect adds, read in this browser and kept for this visit only. Each becomes something
 // the assistant's tools can describe without sending the file: an RVTools export (its workload totals, worked out here by the

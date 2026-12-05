@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Sites and network: dedicated NSX Edge racks and one ToR ASN per rack for the design, then each site with its own fabric and racks
 // (topology, rack size, rack kit, power, hosts per rack, racks as fault domains: VCF 9.1 physical network design; the drawing and

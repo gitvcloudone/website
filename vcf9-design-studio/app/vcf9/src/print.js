@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The design document as a printable page (the PDF is the browser printing it): the same page styles as the EVS designer's reports,
 // with the vCloudOne header and "Page X of Y" footer on every page. Copied from evs-sizing/report.js (reportPage), typed.

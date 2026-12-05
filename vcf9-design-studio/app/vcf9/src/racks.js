@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Racks as vSAN fault domains, per site. With it on (new designs: Auto), every cluster at the site that isn't stretched, pinned to a
 // rack or given fault domains of its own spreads its hosts over the same racks: rack 1 holds fault domain 1 of each cluster, rack 2

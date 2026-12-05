@@ -463,7 +463,8 @@ function help() {
       <tr><td>Go to a domain or cluster</td><td>click it on the Logical diagram</td></tr><tr><td>Undo / Redo</td><td>Ctrl+Z / Ctrl+Shift+Z</td></tr>
       <tr><td>Save the design file</td><td>Ctrl+S</td></tr><tr><td>Hide or show the form</td><td>Ctrl+\\</td></tr><tr><td>Full screen</td><td>F</td></tr>
     </tbody></table>
-    <p class="hint">Independent tool, not affiliated with or endorsed by Broadcom. Clarity City font: SIL Open Font License (<a href="fonts/OFL.txt">licence</a>).</p>`;
+    <p class="hint">© 2026 David Chung (vCloudOne). All rights reserved. Free to use; the code and data may not be copied or redistributed.</p>
+    <p class="hint">Independent tool, not affiliated with or endorsed by Broadcom. Clarity City font: SIL Open Font License (<a href="fonts/OFL.txt">license</a>).</p>`;
   dl.showModal();
 }
 

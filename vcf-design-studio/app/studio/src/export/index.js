@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The exporters: every downloadable output of a design, registered in one list. Each says what feature
 // flag gates it, its file name and how to build it. Pure builders (no DOM); the page adds the two

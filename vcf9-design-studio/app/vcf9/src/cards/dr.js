@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Disaster recovery: VCF Protection and Recovery 9.1. Each protection sends a workload domain's or a cluster's VMs to a recovery
 // cluster in another VCF instance (fan-out: a domain to several clusters; fan-in: several to one cluster), by vSphere Replication, vSAN

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // VCF Protection and Recovery 9.1 appliances on a cluster: the designer decides how many each vCenter needs (vcf9/src/engine.ts, from
 // the design's protections) and lists them on the management cluster that runs that vCenter. One appliance per vCenter, plus a

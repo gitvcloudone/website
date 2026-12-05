@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The HLD as a Word document (.docx), written directly as WordprocessingML: no library, works offline,
 // tested in Node. Headings use Word's built-in styles, so the navigation pane and the table of contents work.

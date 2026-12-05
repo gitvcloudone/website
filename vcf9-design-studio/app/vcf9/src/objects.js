@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Object names: the names VCF gives the vSphere and NSX objects it builds (domain, datacenter, cluster, datastores, distributed switches
 // and their port groups, Edge clusters and Tier-0 gateways, vSAN witness appliances), from the object prefix (plan.objPattern) and the

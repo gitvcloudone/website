@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The AI assistant's tools in VCF Design Studio Pro: read the design, read the architect's files, size a workload with the engine,
 // check the design, and propose changes. A proposal is a list of the same operations the form sends (ops.ts), applied to a draft

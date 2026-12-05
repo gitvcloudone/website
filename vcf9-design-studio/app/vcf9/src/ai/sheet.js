@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // A workbook through SheetJS, as the AI assistant's file reader wants it (files.ts Book). SheetJS is passed in: the page loads this
 // site's own copy (assets/vendor) when the first spreadsheet is added; tests use the npm package.

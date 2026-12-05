@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Expert view: every setting on one page, in the order of the guided steps, beside the live summary.
 // Topology is a tree; the selected instance, domain or cluster opens its settings next to it.

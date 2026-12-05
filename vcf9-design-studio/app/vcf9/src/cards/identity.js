@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Identity and access: VCF Single Sign-On through the Identity Broker. The mode (Broadcom recommends instance mode for production),
 // the identity provider and provisioning, a directory's connection (what the Planning and Preparation Workbook asks for; never a

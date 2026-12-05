@@ -443,3 +443,12 @@ test("dropdowns open on the first click: redraws keep controls and leave an open
   assert.match(patch, /if \(listOpen\(a\)\) \{ hold\(a, b\); return; \}/); assert.match(patch, /matches\(":open"\)/);
   assert.match(patch, /export function patchInner/);
 });
+
+test("Copyright: the LICENSE, a notice on every VCF Design Studio page and in the help, and a header on every built file and style", () => {
+  const C = "© 2026 David Chung (vCloudOne). All rights reserved.", LIC = readFileSync(join(ROOT, "LICENSE"), "utf8");
+  assert.match(LIC, /^Copyright \(c\) 2026 David Chung \(vCloudOne\)\. All rights reserved\./); assert.match(LIC, /may not:/); assert.match(LIC, /SheetJS .*Apache License 2\.0/); assert.match(LIC, /Clarity City font/);
+  for (const p of ["vcf-design-studio/index.html", "vcf-design-studio-ai/index.html", "vcf9-design-studio/index.html", "vcf-design-studio-pro/index.html"]) assert.ok(readFileSync(join(ROOT, p), "utf8").includes(C), p);
+  assert.ok(readFileSync(join(ROOT, "vcf9/src/pro/main.ts"), "utf8").includes(C), "the help dialog");
+  for (const p of ["vcf-design-studio-pro/pro.css", "vcf9-design-studio/designer.css", "vcf9-design-studio/vcf9.css", "vcf-design-studio/studio.css"]) assert.match(readFileSync(join(ROOT, p), "utf8"), /^\/\* Copyright \(c\) 2026 David Chung/, p);
+  for (const p of ["vcf9-design-studio/app/vcf9/src/pro/main.js", "vcf9-design-studio/app/vcf9/src/engine.js", "vcf-design-studio/app/studio/src/main.js"]) assert.match(readFileSync(join(ROOT, p), "utf8"), /^\/\/ Copyright \(c\) 2026 David Chung \(vCloudOne\)\. All rights reserved\./, p);
+});

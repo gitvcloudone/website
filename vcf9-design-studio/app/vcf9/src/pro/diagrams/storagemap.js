@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Storage diagram: what each cluster stores on, per site. Each cluster's principal storage (vSAN ESA or OSA with its policy, or a storage
 // system) and its external datastores, joined to the storage systems at the site, which show their effective capacity (usable × data

@@ -15,7 +15,7 @@ export const APPS = {
   studio: { sources: ["engine/src", "engine/knowledge", "studio/src"], out: "vcf-design-studio/app" },
   vcf9: { sources: ["engine/src", "engine/knowledge", "studio/src/export", "studio/src/ai/connector.ts", "studio/src/ai/providers.ts", "vcf9/src"], out: "vcf9-design-studio/app" },
 };
-const BANNER = "// Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.\n";
+const BANNER = "// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.\n// Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.\n";
 
 // a source is a folder (every file in it) or one file
 const walk = (d) => statSync(d).isFile() ? [d] : readdirSync(d).flatMap(f => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p]; });

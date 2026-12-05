@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Every change to a design is an operation: add, remove or update something named by its id. The cards send these; an import or the
 // AI assistant (later, as a card in front of the designer) sends the same ones, so whatever builds a design goes through the same checks

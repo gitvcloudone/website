@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The design document: one content model (the shape the guided app's HLD uses), rendered as Word, PDF (print) and on screen by the
 // shared exporters in studio/src/export, and the same figures as an Excel workbook. Pure functions; the page adds the diagram pictures.

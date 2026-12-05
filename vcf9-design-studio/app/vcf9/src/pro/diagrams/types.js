@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // What a diagram on the Pro canvas is. A diagram draws the whole design as one SVG at a fixed size; zooming in shows its detail layers
 // (semantic zoom): each layer appears from its own zoom level, or always when pinned. The canvas tells the diagram the zoom and the

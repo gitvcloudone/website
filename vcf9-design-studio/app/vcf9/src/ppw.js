@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Filling the user's own copy of Broadcom's VCF Planning and Preparation Workbook (9.1.x) from the design: the workbook's input
 // cells have Excel names (input_mgmt_vc_fqdn, mgmt_vcf_management_network_chosen and so on), so a value goes to the cell its

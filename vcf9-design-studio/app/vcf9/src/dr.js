@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Disaster recovery (VCF Protection and Recovery 9.1): what each protection covers, the methods and their rules, and the appliances
 // each vCenter needs. Pure functions of the design; the engine (engine.ts) adds the appliances to the management clusters and checks

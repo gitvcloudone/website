@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Best-practice rules: the checks behind engine/knowledge/rules.json (one function per rule id), the
 // scorecard per pillar, accepted deviations (a reason each; never required to fix), and the decision and

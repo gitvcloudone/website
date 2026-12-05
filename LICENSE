@@ -1,0 +1,23 @@
+Copyright (c) 2026 David Chung (vCloudOne). All rights reserved.
+
+This repository holds the vCloudOne website (vcloudone.com) and its tools, including
+VCF Design Studio, VCF Design Studio Pro and the EVS and VMC designers: their source code,
+built files, knowledge and data files, tests, styles, diagrams and text.
+
+You may use the published tools at vcloudone.com, free of charge, to design and size your
+own environments. The designs, documents and files you make with them are yours.
+
+Without written permission from David Chung, you may not:
+- copy, modify, translate or redistribute any part of this repository or of the code and
+  data the website sends to your browser;
+- use them to build, train or offer another product or service;
+- remove or change this notice or the copyright notices in the files.
+
+Viewing this repository or the website's files does not grant a license to them.
+
+Third-party components keep their own licenses: SheetJS (assets/vendor, Apache License 2.0)
+and the Clarity City font (SIL Open Font License, vcf-design-studio-pro/fonts/OFL.txt).
+VMware, VCF and related names are trademarks of Broadcom. vCloudOne and its tools are
+independent and not affiliated with or endorsed by Broadcom.
+
+Permission requests: contact David Chung through vcloudone.com.

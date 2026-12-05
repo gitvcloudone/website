@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Logical diagram, laid out like a VCF reference blueprint (our own drawing). Sites are columns. Each fleet's VCF Automation and VCF Operations run across the sites it covers;
 // each VCF instance is a box over its sites, with its domains and clusters inside; every component deployed is drawn in the cluster that

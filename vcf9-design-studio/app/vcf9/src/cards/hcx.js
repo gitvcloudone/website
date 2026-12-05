@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Migration (HCX): site pairs into this design, each with a service mesh. A pair migrates (and extends networks) from an environment
 // outside the design, or from a domain in it, to a destination domain; its Interconnect and Network Extension appliances run on a

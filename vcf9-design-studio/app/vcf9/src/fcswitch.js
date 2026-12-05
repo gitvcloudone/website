@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Fibre Channel switches when a cluster turns to Fibre Channel storage: the racks it's in need an FC switch pair. Before the change is
 // kept, the page asks whether to add one to those racks; "no" keeps the racks as they are (the cluster's fcSw is false, and the checks

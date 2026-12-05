@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // VCF Operations HCX 9.x appliances on a cluster (the VCF 9.1 designer's HCX section): an HCX Manager per vCenter on its management
 // cluster, and each service mesh's Interconnect and Network Extension appliances on its deployment cluster

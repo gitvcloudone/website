@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // One cluster: usable capacity per host, vSAN policy, minimum hosts, and the host count for a load.
 import { TIB, GIB, TB, TIER_MAX_GIB, PROFILES, VSAN_POL as POL, ADDON } from "./knowledge.js";

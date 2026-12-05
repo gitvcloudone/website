@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Architecture diagrams from the design: a layout model of boxes and links, laid out here once, then
 // rendered as SVG (on the page, in the HLD, and as PNG) and as an editable draw.io file. Pure functions

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // VCF Design Studio (VCF 9.1): the design file. One versioned JSON object holds every choice; cards and the engine read it, and every
 // change goes through apply() (ops.ts), so a person, an import or an AI assistant all change a design the same way.

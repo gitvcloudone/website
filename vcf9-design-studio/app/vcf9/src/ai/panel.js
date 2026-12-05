@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The AI assistant's section in VCF Design Studio Pro (the left menu's first entry): setting up a provider, the files added, the
 // conversation, a question waiting for an answer, and the proposal with its effect and Apply. HTML from state (no DOM), so tests

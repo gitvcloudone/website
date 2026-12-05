@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The settings the AI may change: design choices only, each with its allowed values and the same op
 // builder the forms use. Customer facts (workload, project, DNS and NTP, addresses, ASNs, identity

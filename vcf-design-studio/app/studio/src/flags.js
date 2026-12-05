@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Feature flags, editions and entitlements: the one place that decides which features are on, and for whom.
 // Two editions run on the same code: "classic" (VCF Design Studio, no AI) and "ai" (VCF Design Studio:

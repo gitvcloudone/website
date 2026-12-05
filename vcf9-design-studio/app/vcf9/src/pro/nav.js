@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The side menu: the design's cards (cards/index.ts, in their order), each with an icon and an optional count beside it. A new card
 // appears here on its own (with the document icon); give it an icon or a count by adding a line to ICON or COUNT.

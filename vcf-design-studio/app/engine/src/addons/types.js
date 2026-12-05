@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // What an add-on is to the engine: the appliances it adds, at the points of sizing where they belong. Each add-on is one module in
 // index.ts's list; the engine (fleet.ts) calls every add-on's hooks in list order, so adding one is a new module and a line there.

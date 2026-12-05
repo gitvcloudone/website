@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The physical network: racks, top-of-rack switches and the fabric above them, from the design's clusters and the Network card's
 // choices. Pure functions: layout() places hosts in racks and lists the checks; svg() draws it for the page, the report and downloads.
