@@ -87,7 +87,14 @@ export const CONTROLLERS = { aa: "Active/active", alua: "Active/standby (ALUA)" 
                       
                                                                                     
            
+                                                     
+                              
  
+/** NSX Federation: NSX Managers in different VCF instances (each a Local Manager, a location) joined under one Global Manager cluster.
+ *  members: the domains whose NSX Manager joins (a management domain, or a workload domain with its own NSX Manager; workload domains
+ *  sharing an NSX Manager are one location); active: the VCF instance whose management domain runs the active Global Manager cluster
+ *  (three nodes); standby: the instance with the standby cluster ("": none); size: the Global Manager nodes' form factor. */
+                                                                                                                                                    
 /** Disaster recovery with VCF Protection and Recovery. Each protection sends a workload domain's or a cluster's VMs to one recovery
  *  cluster in another VCF instance, so a domain can go to several clusters (fan-out) and a cluster can take several (fan-in); each VM
  *  goes to one. method: vSphere Replication, vSAN snapshots and replication, or the storage arrays' replication. standby: warm (the

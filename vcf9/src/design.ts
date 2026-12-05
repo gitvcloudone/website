@@ -86,7 +86,14 @@ export interface Design {
   identity: IdentityD;
   /** disaster recovery (the Disaster recovery card); missing: no protections yet */
   dr?: DrD;
+  /** NSX Federation (the NSX card); missing: none */
+  federations?: FederationD[];
 }
+/** NSX Federation: NSX Managers in different VCF instances (each a Local Manager, a location) joined under one Global Manager cluster.
+ *  members: the domains whose NSX Manager joins (a management domain, or a workload domain with its own NSX Manager; workload domains
+ *  sharing an NSX Manager are one location); active: the VCF instance whose management domain runs the active Global Manager cluster
+ *  (three nodes); standby: the instance with the standby cluster ("": none); size: the Global Manager nodes' form factor. */
+export interface FederationD { id: string; name?: string; members: string[]; active: string; standby?: string; size: "medium" | "large" | "xlarge" }
 /** Disaster recovery with VCF Protection and Recovery. Each protection sends a workload domain's or a cluster's VMs to one recovery
  *  cluster in another VCF instance, so a domain can go to several clusters (fan-out) and a cluster can take several (fan-in); each VM
  *  goes to one. method: vSphere Replication, vSAN snapshots and replication, or the storage arrays' replication. standby: warm (the

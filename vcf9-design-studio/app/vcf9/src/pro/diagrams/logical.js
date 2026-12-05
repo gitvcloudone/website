@@ -18,6 +18,7 @@ import { layout, PAGE, PRINT } from "../../network.js";
 import { plan } from "../../ipplan.js";
                                                 
 import { witnessPlaces } from "../../witness.js";
+import { fedsOf, nsxManagers } from "../../federation.js";
 import { PROFILES, VCENTER, NSXMGR, STORAGE_PROTOCOLS } from "../../../../engine/src/knowledge.js";
 
 const PAD = 24, COLW = 480, WCOLW = 250, CG = 64, CHW = 122, CHH = 58, CHG = 6;
@@ -111,6 +112,11 @@ function draw({ d, r }      , c         )         {
     // what else runs here: NSX Edges, add-ons, witness appliances
     for (const it of o.mgmt.items) {
       if (it.cat === "edge") { const m = it.name.match(/NSX Edge (\S+) \((\w+)\)(?: × (\d+))?/); const n = m && m[3] ? +m[3] : 1; out.push({ name: `NSX Edge ${m ? m[1] : ""}`, fam: "edge", n, size: `${n} × ${m ? m[2] : ""} · ${spec([it.vcpu / n, it.ram / n])}`, addr: A(cl.id, "edge") }); continue; }
+      // a federation's Global Manager cluster (active or standby): three nodes and the cluster address
+      const gmm = it.name.match(/^(.*): NSX Global Manager, (active|standby) \((\w+)\)/);
+      if (gmm) { const k = fedsOf(d).findIndex((F, i) => (F.name?.trim() || `Federation ${i + 1}`) === gmm[1]), F = fedsOf(d)[k];
+        const ad = F ? [...A(F.id, "gmVip").filter(a => a.component.includes(`(${gmm[2]})`)), ...A(F.id, "gm").filter(a => gmm[2] === "active" ? (a.node || 0) < 3 : (a.node || 0) >= 3)] : [];
+        out.push({ name: `NSX Global Manager (${gmm[2]})`, fam: "infra", n: 3, size: `3 × ${gmm[3]} · ${spec([it.vcpu / 3, it.ram / 3])} · ${gmm[1]}`, addr: ad }); continue; }
       // a vCenter's Protection and Recovery appliances (Disaster recovery): named for their domain, with their addresses
       const pm = it.cat === "addon" && it.name.match(/^(.*): Protection and Recovery (scale-out )?appliance(?: × (\d+))?$/);
       if (pm) { const v = r.dr.vcenters.find(x => x.domain === pm[1]), n = pm[3] ? +pm[3] : undefined, dn = pm[1].split(" · ").pop();
@@ -287,6 +293,17 @@ function draw({ d, r }      , c         )         {
   for (let k = 0; k + 1 < hostCols.length; k++) { const i = hostCols[k][1], j = hostCols[k + 1][1];
     if (pairs.get(`${i}-${j}`)) { const x1 = xc(i, i, 0).r, x2 = xc(j, j, 0).x; out.push(arrow(x1, x2, y + storH / 2 + 4, C.ink), T((x1 + x2) / 2, y + storH / 2 - 10, "Synchronous", { anchor: "middle", size: 8.5 }), T((x1 + x2) / 2, y + storH / 2 + 18, "(stretched)", { anchor: "middle", size: 8, fill: C.muted })); } }
   y += storH + 10;
+  // NSX Federation: each federation a line through the sites of its locations, the Global Managers named
+  const fm = new Map(nsxManagers(d).map(m => [m.domId, m])), feds = fedsOf(d).map((F, k) => ({ F, k, cs: [...new Set(F.members.map(id => fm.get(id)).filter((m)                             => !!m).map(m => colOf(siteAt(d, m.f, m.inst, m.dom, m.dom.clusters[0]))))].sort((a, b) => a - b) })).filter(x => x.cs.length);
+  if (feds.length && hostCols.length) {
+    const lo = Math.min(...feds.flatMap(x => x.cs)), hi = Math.max(...feds.flatMap(x => x.cs)), X = xs(first[lo], last[hi], 0), h = 30 + feds.length * 30, col = fam("infra");
+    const iname = (id         ) => { for (const f of d.fleets) { const i = f.instances.findIndex(z => z.id === id); if (i >= 0) return instName(f.instances[i], i); } return "none"; };
+    out.push(R(X.x, y, X.r - X.x, h, { fill: col, fo: 0.04, stroke: col, sw: 1.2, rx: 3 }), T(X.x + 12, y + 18, "NSX Federation · Global Manager and Local Managers", { size: 12.5, w: 600, fill: col }));
+    feds.forEach(({ F, k, cs }, j) => { const ay = y + 44 + j * 30, mid = (q        ) => (xc(q, q, 0).x + xc(q, q, 0).r) / 2, x1 = mid(cs[0]), x2 = cs.length > 1 ? mid(cs[cs.length - 1]) : x1 + 160;
+      const txt = `${F.name?.trim() || `Federation ${k + 1}`}: ${F.members.length} locations · Global Manager in ${iname(F.active)}, standby in ${iname(F.standby)}`;
+      out.push(`<g data-jump="nsx" data-el="sec:nsx" class="hot"><title>${esc(txt)}</title><line x1="${x1}" y1="${ay}" x2="${x2}" y2="${ay}" stroke="${col}" stroke-width="1.6"/>`, ...cs.map(q => `<circle cx="${mid(q)}" cy="${ay}" r="4" fill="${col}"/>`), T(x1 + 4, ay - 6, cut(txt, Math.max(40, Math.floor(Math.max(x2 - x1, 300) / 5))), { size: 9, fill: C.ink }), "</g>"); });
+    y += h + 10;
+  }
   // disaster recovery: each protection an arrow from its site to its recovery cluster's site, one line each (the Disaster recovery card)
   const prs = r.dr.protections.filter(p => ci.has(p.fromSite) && ci.has(p.toSite));
   if (prs.length && hostCols.length) {

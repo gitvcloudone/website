@@ -3,11 +3,12 @@
 // gateway and VPC IP blocks; each Edge cluster's nodes, size and Tier-0 mode. What isn't chosen follows Broadcom's VCF 9.1 design
 // (vcf9/src/nsx.ts). Edge clusters are marked in the Fleet design card.
                                      
-import { frame, textIn, selectIn, numIn, esc, tip } from "../ui.js";
+import { frame, textIn, selectIn, numIn, esc, tip, button } from "../ui.js";
 import { domName, clName, newPlan, domLabel } from "../design.js";
 import { edgeOf, connOf, nsxMgrOf, EDGE_SIZES } from "../nsx.js";
 import { layout } from "../network.js";
 import { plan } from "../ipplan.js";
+import { fedsOf, nsxManagers, gmInstances, GM_SIZES } from "../federation.js";
 
 export const nsx       = {
   id: "nsx", title: "NSX",
@@ -51,6 +52,28 @@ export const nsx       = {
       <h3 class="sub" style="margin:0">Edge clusters${tip("Two or more Edge nodes per Edge cluster, each on its own host. An active/active Tier-0 (Broadcom's recommendation) scales to eight; active/standby, needed for stateful services, runs on two. Edge VMs count against their cluster's capacity.")}</h3>
       ${edges.length ? edges.join("")
         : `<p class="hint" style="margin:0">No Edge clusters. Mark a cluster as an Edge cluster in Fleet design to give a domain centralized connectivity.</p>`}
-      ${bgp.size ? `<p class="hint" style="margin:0">Each Tier-0 peers with both top-of-rack switches over its two uplink VLANs, with BFD. The IP and DNS plan panel lists the peer addresses.</p>` : ""}`);
+      ${bgp.size ? `<p class="hint" style="margin:0">Each Tier-0 peers with both top-of-rack switches over its two uplink VLANs, with BFD. The IP and DNS plan panel lists the peer addresses.</p>` : ""}
+      ${federationHtml(v)}`);
   },
 };
+
+/** NSX Federation: each federation's locations (NSX Managers in different VCF instances), its Global Manager clusters and their size */
+function federationHtml(v                                  ) {
+  const d = v.d, M = nsxManagers(d), I = gmInstances(d), F = fedsOf(d), insts = new Set(M.map(m => m.inst.id));
+  const blocks = F.map((x, k) => {
+    const nm = x.name?.trim() || `Federation ${k + 1}`;
+    const locs = M.map(m => `<label class="toggle"><input type="checkbox" data-id="${esc(x.id)}" data-key="member.${esc(m.domId)}" data-t="bool"${x.members.includes(m.domId) ? " checked" : ""}> ${esc(m.label)}</label>`).join("");
+    return `<div class="hostcard drprot" data-row="${esc(x.id)}"><div class="row" style="justify-content:space-between;gap:8px"><b>${esc(nm)}</b><span class="hint">${x.members.length} location${x.members.length === 1 ? "" : "s"}</span><button type="button" class="link" data-remove="${esc(x.id)}" aria-label="Remove ${esc(nm)}">Remove</button></div>
+      <div class="grid">
+        ${textIn("Name", x.id, "name", x.name || "", { placeholder: nm, max: 40 })}
+        ${selectIn("Global Manager size", x.id, "size", x.size, GM_SIZES, { tip: "The Global Manager nodes are NSX Manager appliances in the Global Manager role. Pick the form factor for the federation's scale (Broadcom: check the configuration maximums; VCF-NSX-GM-RCMD-CFG-002)." })}
+        ${selectIn("Global Manager (active)", x.id, "active", x.active, [...(x.active ? [] : [["", "Choose an instance"]                    ]), ...I], { tip: "Three Global Manager nodes and a cluster address on the VM management network of this instance's management domain (VCF-NSX-GM-RCMD-CFG-001, 003, 005)." })}
+        ${selectIn("Standby Global Manager", x.id, "standby", x.standby || "", [["", "None"], ...I], { tip: "A second cluster of three in another VCF instance, so global management survives losing the first (VCF-NSX-GM-RCMD-CFG-008)." })}
+      </div>
+      <div><span class="hint">Locations (NSX Managers; workload domains sharing one are one location)</span><div class="row" style="gap:4px 14px;flex-wrap:wrap">${locs}</div></div></div>`;
+  }).join("");
+  const can = insts.size >= 2;
+  return `<h3 class="sub" style="margin:0">NSX Federation${tip("Joins NSX Managers in different VCF instances under one Global Manager, for gateways, segments and security that span locations. Each location needs an Edge cluster with remote tunnel endpoints (RTEPs) for stretched networks. VCF 9.1: NSX Federation.")}</h3>
+    ${blocks ? `<div class="hosts drprots">${blocks}</div>` : `<p class="hint" style="margin:0">${can ? "None. Add one to stretch networks and security across VCF instances." : "Needs two or more VCF instances (Fleet design)."}</p>`}
+    ${can ? `<div class="row">${button("+ Federation", { "data-op": JSON.stringify({ op: "add", kind: "federation" }) })}</div>` : ""}`;
+}

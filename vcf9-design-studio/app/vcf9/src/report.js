@@ -21,6 +21,7 @@ import { plan } from "./ipplan.js";
                                            
 import { newPlan, drOf, CONTROLLERS } from "./design.js";
 import { POLICY_FIELDS } from "./cards/policy.js";
+import { fedsOf, nsxManagers, gmInstances, GM_SIZES } from "./federation.js";
 import { idOf, kindOf, IDENTITY, scopeLabel, accessLabel } from "./identity.js";
 
 export const TOOL = "VCF Design Studio";
@@ -197,6 +198,12 @@ function drSection(d        , r        )          {
   ]);
 }
 
+/** NSX Federation: each federation's locations and Global Managers */
+function fedRows(d        )                        {
+  const M = new Map(nsxManagers(d).map(m => [m.domId, m.label])), I = new Map(gmInstances(d));
+  return fedsOf(d).map((F, k) => [F.name?.trim() || `Federation ${k + 1}`, F.members.map(id => M.get(id) || id).join("; "), I.get(F.active) || "To be defined", F.standby ? I.get(F.standby) || "" : "None", GM_SIZES.find(x => x[0] === F.size)?.[1] || F.size]);
+}
+
 /** NSX: each domain's connectivity and VPC blocks, each Edge cluster's nodes, size and Tier-0. */
 function nsxTables(d        ) {
   const doms                        = [], edges                        = [], many = d.fleets.length > 1;
@@ -217,6 +224,8 @@ function nsxSection(d        )          {
     p("A workload domain can share the management domain's NSX Manager, or another workload domain's, and use the Edge clusters of any domain on that NSX Manager (VCF 9.1 domain models). Upgrades and patches of a shared NSX Manager affect every domain on it."),
     table(["Domain", "NSX Manager", "Connectivity", "Transit gateway", "External IP block", "Private transit gateway block"], T.doms),
     ...(T.edges.length ? [table(["Edge cluster", "Domain", "Edge nodes", "Size", "Tier-0"], T.edges, [2]), p("Each Edge node runs on its own host; the Edge VMs are counted in their cluster's management load. Configure Enhanced Datapath Standard on each Edge cluster's distributed switch where its NICs support it, for the best Edge throughput (VCF-VDS-COM-RCMD-CFG-003).")] : [p("No NSX Edge clusters.")]),
+    ...(fedRows(d).length ? [p("NSX Federation joins NSX Managers in different VCF instances (Local Managers) under a Global Manager cluster of three nodes, with a cluster address, on the VM management network of one instance's management domain, and a standby cluster in a second instance (VCF 9.1 design, High Availability with Standby NSX Global Manager Model). Stretched Tier-0 and Tier-1 gateways and segments are made on the Global Manager; each location needs an Edge cluster with remote tunnel endpoints (RTEPs) on their own VLAN and subnet, with no NAT between locations and round trips under 500 ms. VPCs stay local to each location."),
+      table(["Federation", "Locations", "Global Manager", "Standby", "Size"], fedRows(d))] : []),
   ]);
 }
 
@@ -261,6 +270,7 @@ export function workbookSheets(d        , r        , L           )          {
       ...(T.edges.length ? [{ name: "NSX Edge clusters", head: ["Edge cluster", "Domain", "Edge nodes", "Size", "Tier-0"], rows: T.edges }] : [])])(nsxTables(d))),
     ...((T => [{ name: "Identity and access", head: ["Setting", "Value"], rows: [...T.main, ...T.glass.map(([k, v]) => [`Break-glass: ${k}`, v])] },
       { name: "Roles", head: ["Group", "Scope", "Access"], rows: T.roles }])(identityTables(d))),
+    ...(fedRows(d).length ? [{ name: "NSX Federation", head: ["Federation", "Locations", "Global Manager", "Standby", "Size"], rows: fedRows(d) }] : []),
     ...(r.dr.protections.length ? [{ name: "Disaster recovery", head: ["#", "Protect", "Recover to", "From site", "To site", "Method", "Standby", "VMs", "RPO (min)", "RTO (min)"],
       rows: r.dr.protections.map((x, i) => [i + 1, x.from, x.to, d.sites.find(s => s.id === x.fromSite)?.name || "", d.sites.find(s => s.id === x.toSite)?.name || "", x.method, x.standby, x.vms, x.rpo, x.rto || ""]) }] : []),
     { name: "Sources", head: ["Source"], rows: sources().map(s => [s]) },

@@ -18,6 +18,7 @@ import { edgeOf, nsxChecks, nsxMgrOf } from "./nsx.ts";
 import { fdOf, fdSites } from "./racks.ts";
 import { witnessPlaces } from "./witness.ts";
 import { pnrPlan, scopeOf, whereName, METHODS, STANDBY } from "./dr.ts";
+import { gmPlan, federationChecks } from "./federation.ts";
 import { drOf, siteAt as siteOfCl } from "./design.ts";
 import { PNR } from "../../engine/src/knowledge.ts";
 
@@ -174,6 +175,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
   const types: HostType[] = d.hostTypes, places = witnessPlaces(d);
   // Protection and Recovery appliances: on the management cluster that runs each protected or recovery vCenter (dr.ts)
   const pnr = pnrPlan(d, prev?.pv), pnrOn = new Map<string, { name: string; scaleOut: number }[]>();
+  const gmOn = gmPlan(d);
   for (const v of pnr) { const w = find(d, v.domId)!; const l = pnrOn.get(v.mgmtCl) || []; l.push({ name: instDom(w.fleet, w.ii!, w.dom!), scaleOut: v.scaleOut }); pnrOn.set(v.mgmtCl, l); }
   // what DR needs from each cluster's sizing: its cluster, load, settings, the average VM and its hosts
   const sized = new Map<string, { c: SizedCluster; load: Load; s: Settings; mg: MgmtDefault; one: Load; T: number; ii: number; fi: number }>();
@@ -213,7 +215,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
               storage: vs ? pr : arr ? STORAGE_PROTOCOLS[arr.protocol].kind : "nfs", ...(arr ? { array: arr.id } : {}), topo: st ? "stretched" : "standard", ...(fd ? { fd } : {}),
               nPlus: Math.max(0, Math.round(n(v.haSpare, 1))), policy: prot, local: cl.local || "auto", comp: Math.max(1, n(v.compression, 1.25)), dedupe: 1,
               opsRes: n(v.vsanSlack, 10), rebuild: true, maxHosts: 96, fixedHosts: cl.hosts, auto: false, vdefend: false,
-              tierOn: !!cl.tier, tierDrives: 1, tierPct: 100, supOn: false, supSize: "small", ...(hosted.has(cl.id) ? { witnesses: hosted.get(cl.id) } : {}), ...(pnrOn.has(cl.id) ? { pnr: pnrOn.get(cl.id) } : {}) };
+              tierOn: !!cl.tier, tierDrives: 1, tierPct: 100, supOn: false, supSize: "small", ...(hosted.has(cl.id) ? { witnesses: hosted.get(cl.id) } : {}), ...(pnrOn.has(cl.id) ? { pnr: pnrOn.get(cl.id) } : {}), ...(gmOn.has(cl.id) ? { gm: gmOn.get(cl.id) } : {}) };
             return c;
           }) };
       };
@@ -318,7 +320,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
     return { id: a.id, name: arrayName(a), protocol: STORAGE_PROTOCOLS[a.protocol].label, effectiveTiB, principalTiB, dsTiB, usedTiB, leftTiB, needTiB, usableTiB: a.usableTiB, reduction: a.reduction, clusters: [...new Set([...pc, ...dc].map(c => c.name))] };
   });
   const order = { crit: 0, warn: 1, info: 2 };
-  warnings.push(...identityChecks(d), ...nsxChecks(d));
+  warnings.push(...identityChecks(d), ...nsxChecks(d), ...federationChecks(d));
   if (!d.plan?.skip && !d.plan?.domain) warnings.push({ lvl: "info", t: "No DNS domain yet, so names are host names only. Set it in the IP and DNS plan's Settings to get full names (FQDNs)." });   // identity and access: no sizing effect (the instance broker runs on the VCF services runtime)
   warnings.sort((a, b) => order[a.lvl] - order[b.lvl]);
   const lim: Record<string, number> = {}; for (const c of clusters) if (c.kind === "wld") lim[c.limiter] = (lim[c.limiter] || 0) + c.hosts;

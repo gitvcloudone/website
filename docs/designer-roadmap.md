@@ -714,6 +714,22 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
 - DNS names can be typed per component in Addresses and DNS names (a host name gets the DNS domain; a full name stays), pasted from
   Excel with the addresses; repeated names are flagged. With no DNS domain the column says Host name, and Checks notes it.
 
+### Step 6, part 24: NSX Federation (built 4 Dec, on branch vcf-design-studio-pro)
+
+- In the NSX card: federations, each joining NSX Managers in different VCF instances (management domains' or workload domains' own;
+  workload domains sharing an NSX Manager are one location). Add one: Auto joins every management domain's NSX Manager, the Global
+  Manager in the first instance, the standby in the second.
+- **Intended change, only for designs with a federation:** three Global Manager nodes (NSX Manager appliances in the Global Manager
+  role, sized medium, large or extra large) on the management cluster of the active instance, and three more on the standby's.
+- IP plan: each Global Manager cluster's address and nodes on its instance's VM management network (VCF-NSX-GM-RCMD-CFG-001, 003,
+  005); an RTEP network on each Edge cluster at a federated location, apart from its TEPs.
+- Checks: two or more instances (Required), one federation per NSX Manager, active and standby in different instances, no standby
+  (Recommended, VCF-NSX-GM-RCMD-CFG-008), an Edge cluster at each location, four hosts for anti-affinity
+  (VCF-NSX-GM-RCMD-CFG-006); a note on 500 ms round trips, no NAT, separate TEP and RTEP VLANs, RTEP MTU, and VPCs staying local.
+- Logical diagram: a Federation band and Global Manager components; Network diagram: Global Managers on VM management and each Edge
+  cluster's RTEP; HLD paragraph and table; a workbook sheet. Sources: VCF 9.1 NSX Federation Requirements, Configure Edge Nodes for
+  Stretched Networking, Features Supported in NSX Federation, and the 9.1 design's Global Manager models.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

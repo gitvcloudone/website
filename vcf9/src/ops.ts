@@ -10,6 +10,7 @@
 //   { op: "add", kind: "site", name, witness }                    a site (or a witness site for vSAN witnesses)
 //   { op: "add", kind: "role", group, scope, access }             a role in the identity role matrix (starter: true adds the usual three)
 //   { op: "add", kind: "protection", from, to, method, standby }  a DR protection: a workload domain or cluster to a recovery cluster
+//   { op: "add", kind: "federation", members, active, standby }  an NSX Federation (Auto: every management domain's NSX Manager)
 //   { op: "remove", id }                                         a fleet, instance, workload domain, cluster, unused host type or array
 //   { op: "update", id, values }                                 fields of the project, avgVm, policy, settings or anything by id
 import { fixHw } from "../../engine/src/hardware.ts";
@@ -18,6 +19,8 @@ import type { StorageProtocol } from "../../engine/src/knowledge.ts";
 import type { Design, PolicyAssign, HostTypeD, SiteD, ExtDs, ClusterD, ProtectionD, DrMethod } from "./design.ts";
 import { drOf } from "./design.ts";
 import { scopeOf, METHODS } from "./dr.ts";
+import { nsxManagers, GM_SIZES } from "./federation.ts";
+import type { FederationD } from "./design.ts";
 import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites, rackOf, arraySite, siteAt, extArrays, kitAt, diskless, clName } from "./design.ts";
 import { parseCidr, ipNum, ipText, cidrText } from "./ipv4.ts";
 import { idOf, IDENTITY, STARTER_ROLES, scopes } from "./identity.ts";
@@ -34,6 +37,7 @@ export type Op =
   | { op: "add"; kind: "site"; name?: string; witness?: boolean }
   | { op: "add"; kind: "role"; group?: string; scope?: string; access?: string; starter?: boolean }
   | { op: "add"; kind: "protection"; from?: string; to?: string; method?: string; standby?: string }
+  | { op: "add"; kind: "federation"; members?: string[]; active?: string; standby?: string }
   | { op: "remove"; id: string }
   | { op: "update"; id: string; values: Record<string, unknown> };
 
@@ -67,7 +71,7 @@ export function apply(design: Design, ops: Op[]): Applied {
     // takes the clusters it leaves on vSAN to the external storage default
     if (o.op === "update" && o.values && ["hostType", "defaultHost", "nvme"].some(k => k in o.values!)) notes.push(...noVsanWithoutDrives(d));
     // a removed domain or cluster takes the protections from or to it
-    if (o.op === "remove") notes.push(...dropProtections(d));
+    if (o.op === "remove") notes.push(...dropProtections(d), ...dropFederated(d));
   }
   return { design: d, errors, added, notes };
 }
@@ -78,6 +82,30 @@ function dropProtections(d: Design): string[] {
   const keep = d.dr.protections.filter(p => scopeOf(d, p.from).length && find(d, p.to)?.cl), n = d.dr.protections.length - keep.length;
   d.dr.protections = keep;
   return n ? [`${n} disaster recovery protection${n > 1 ? "s" : ""} went with it.`] : [];
+}
+/** Federation members and Global Manager instances that are gone: dropped, said in words. */
+function dropFederated(d: Design): string[] {
+  if (!d.federations) return [];
+  // a member that's still a domain stays (if it lost its own NSX Manager, the checks say so)
+  const inst = (id?: string) => !!id && !!find(d, id)?.inst && !find(d, id)?.dom; let n = 0;
+  for (const F of d.federations) { const k = F.members.length; F.members = F.members.filter(id => !!find(d, id)?.dom); n += k - F.members.length;
+    if (!inst(F.active)) F.active = ""; if (F.standby && !inst(F.standby)) delete F.standby; }
+  return n ? [`${n} NSX Federation location${n > 1 ? "s" : ""} went with it.`] : [];
+}
+/** a federation's fields, checked */
+function federationSet(d: Design, F: FederationD, v: Record<string, unknown>): string | null {
+  const isInst = (id: unknown) => !!id && !!find(d, String(id))?.inst && !find(d, String(id))?.dom;
+  if ("name" in v) { const t = str(v.name, 40); if (t) F.name = t; else delete F.name; }
+  if ("members" in v) { if (!Array.isArray(v.members)) return "members: a list of NSX Managers."; const ok = new Set(nsxManagers(d).map(m => m.domId)), bad = v.members.find(x => !ok.has(String(x)));
+    if (bad !== undefined) return `${bad} isn't a domain with its own NSX Manager.`; F.members = [...new Set(v.members.map(String))]; }
+  // member: { <domain id>: true | false } joins or leaves one location (the card's checkboxes)
+  if ("member" in v && v.member && typeof v.member === "object") for (const [id, on] of Object.entries(v.member as Record<string, unknown>)) {
+    if (on && !nsxManagers(d).some(m => m.domId === id)) return `${id} isn't a domain with its own NSX Manager.`;
+    F.members = on ? [...new Set([...F.members, id])] : F.members.filter(x => x !== id); }
+  if ("active" in v) { if (!isInst(v.active)) return "Global Manager: a VCF instance."; F.active = String(v.active); }
+  if ("standby" in v) { if (!v.standby) delete F.standby; else if (!isInst(v.standby)) return "Standby Global Manager: a VCF instance, or none."; else F.standby = String(v.standby); }
+  if ("size" in v) { if (!GM_SIZES.some(x => x[0] === v.size)) return "Global Manager size: medium, large or xlarge."; F.size = v.size as "large"; }
+  return null;
 }
 const STANDBYS = ["warm", "pilot"];
 /** a protection's fields, checked (the Disaster recovery card and AI proposals send the same) */
@@ -127,6 +155,13 @@ function one(d: Design, o: Op, added: string[]): string | null {
       if (I.roles.length >= 50) return "Up to 50 roles.";
       const id = uid(d, "r"); I.roles.push({ id, group: str(o.group, 120), scope, access }); added.push(id); return null;
     }
+    if (o.kind === "federation") {
+      // Auto: every management domain's NSX Manager, the Global Manager in the first instance and the standby in the second
+      const mg = nsxManagers(d).filter(m => m.dom.kind === "mgmt"), insts = [...new Set(mg.map(m => m.inst.id))];
+      const F: FederationD = { id: uid(d, "x"), members: [], active: "", size: "medium" };
+      const e = federationSet(d, F, { members: o.members || mg.map(m => m.domId), active: o.active || insts[0] || "", ...(o.standby || insts[1] ? { standby: o.standby || insts[1] } : {}) }); if (e) return e;
+      (d.federations = d.federations || []).push(F); added.push(F.id); return null;
+    }
     if (o.kind === "protection") {
       const D = d.dr = drOf(d); if (D.protections.length >= 100) return "Up to 100 protections.";
       const p: ProtectionD = { id: uid(d, "p"), from: "", to: "", method: "vr", standby: "warm", rpo: 60, rto: 0 };
@@ -158,6 +193,8 @@ function one(d: Design, o: Op, added: string[]): string | null {
     return "Unknown kind.";
   }
   if (o.op === "remove") {
+    const xi = d.federations ? d.federations.findIndex(x => x.id === o.id) : -1;
+    if (xi >= 0) { d.federations!.splice(xi, 1); if (!d.federations!.length) delete d.federations; return null; }
     const pi = d.dr ? d.dr.protections.findIndex(x => x.id === o.id) : -1;
     if (pi >= 0) { d.dr!.protections.splice(pi, 1); return null; }
     const I = idOf(d), ri = I.roles.findIndex(x => x.id === o.id);
@@ -210,6 +247,8 @@ function one(d: Design, o: Op, added: string[]): string | null {
   if (o.id === "plan") return planUpdate(d, v);
   if (o.id === "identity") return identityUpdate(d, v);
   if (o.id === "dr") { const D = d.dr = drOf(d); if ("repNet" in v) { if (v.repNet !== "own" && v.repNet !== "esx") return "Replication network: own or esx."; D.repNet = v.repNet; } return null; }
+  const fx = d.federations?.find(x => x.id === o.id);
+  if (fx) return federationSet(d, fx, v);
   const pr = d.dr?.protections.find(x => x.id === o.id);
   if (pr) return protectionSet(d, pr, v);
   const role = idOf(d).roles.find(x => x.id === o.id);
@@ -386,6 +425,7 @@ export function load(raw: unknown, fresh: () => Design): { design: Design; note:
   out.plan.sizes = { ...newPlan().sizes, ...(out.plan.sizes || {}) };
   hostNetsByDomain(out);
   out.identity = idOf(out);
+  if (Array.isArray(n.federations)) out.federations = n.federations.filter(F => F && typeof F === "object" && F.id && Array.isArray(F.members)).map(F => ({ ...F, size: GM_SIZES.some(x => x[0] === F.size) ? F.size : "medium" }));
   if (n.dr) { const D = drOf(out); out.dr = { repNet: D.repNet === "esx" ? "esx" : "own", protections: Array.isArray(D.protections) ? D.protections.filter(p => p && typeof p === "object" && p.id && p.from && p.to) : [] }; }
   out.nextId = Math.max(Number(n.nextId) || 1, d.nextId);
   return { design: out, note: "" };

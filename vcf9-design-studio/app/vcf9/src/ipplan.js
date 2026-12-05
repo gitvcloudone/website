@@ -17,17 +17,18 @@ import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
 import { nsxDedicated } from "./engine.js";
 import { witnessPlaces } from "./witness.js";
 import { vrClusters } from "./dr.js";
+import { fedsOf, nsxManagers } from "./federation.js";
                                               
 import { nameFrom, objectNames } from "./objects.js";
 import { edgeOf, connOf } from "./nsx.js";
                                            
 import { parseCidr, ipNum, ipText, sizeOf, overlaps, cidrText, prefixFor } from "./ipv4.js";
 
-                                                                                                                                                
+                                                                                                                                                         
 export const NET_LABEL                          = { vmmgmt: "VM management", vcfmgmt: "VCF management", esx: "ESX management", vmotion: "vMotion", vsan: "vSAN", tep: "Host TEP", ipstor: "IP storage",
-  etep: "Edge TEP", up1: "Edge uplink 1 (ToR A)", up2: "Edge uplink 2 (ToR B)", witness: "Witness management", dtgw: "Transit gateway external", vr: "vSphere Replication" };
+  etep: "Edge TEP", up1: "Edge uplink 1 (ToR A)", up2: "Edge uplink 2 (ToR B)", witness: "Witness management", dtgw: "Transit gateway external", vr: "vSphere Replication", rtep: "Edge RTEP (Federation)" };
 /** VLAN ID offsets within a cluster's block of ten */
-const VOFF                          = { vmmgmt: 0, vcfmgmt: 0, esx: 0, vmotion: 1, vsan: 2, tep: 3, ipstor: 4, etep: 5, up1: 6, up2: 7, witness: 0, dtgw: 0, vr: 8 };
+const VOFF                          = { vmmgmt: 0, vcfmgmt: 0, esx: 0, vmotion: 1, vsan: 2, tep: 3, ipstor: 4, etep: 5, up1: 6, up2: 7, witness: 0, dtgw: 0, vr: 8, rtep: 9 };
 /** addresses kept at the start of a subnet: .1 gateway (VRRP address), .2 and .3 the top-of-rack pair */
 const RESERVED = 3;
 /** NSX Edge nodes per Edge cluster (an active/standby or active/active pair) */
@@ -35,7 +36,7 @@ const RESERVED = 3;
 const TOR_PEER = 10;
 /** short names for DNS, by component */
 export const NAME_DEFAULTS                         = { vcenter: "vcenter", nsxNode: "nsx", nsxVip: "nsxvip", sddc: "sddc", cloudProxy: "cproxy", ops: "ops", license: "lic",
-  fleetSvc: "fleet", instSvc: "vcfsvc", runtime: "runtime", idb: "idb", auto: "auto", autoRuntime: "autort", edge: "edge", esx: "esx", witness: "witness", pnr: "pnr" };
+  fleetSvc: "fleet", instSvc: "vcfsvc", runtime: "runtime", idb: "idb", auto: "auto", autoRuntime: "autort", edge: "edge", esx: "esx", witness: "witness", pnr: "pnr", gm: "gm", gmVip: "gmvip" };
 /** each component's name in words and what it is, for the short-name fields (label and hover text) */
 export const NAME_INFO                                   = {
   vcenter: ["vCenter", "Each domain's vCenter, one per domain."],
@@ -54,6 +55,8 @@ export const NAME_INFO                                   = {
   edge: ["NSX Edge node", "Each NSX Edge node's management name."],
   esx: ["ESX host", "Each host's name; {n} counts the hosts in its cluster."],
   witness: ["vSAN witness", "A stretched cluster's witness appliance."],
+  gm: ["NSX Global Manager node", "Each NSX Federation Global Manager node, three in a cluster, lettered (active and standby clusters)."],
+  gmVip: ["NSX Global Manager cluster address", "The virtual address and name each Global Manager cluster answers on."],
   pnr: ["VCF Protection and Recovery", "Each protected or recovery vCenter's Protection and Recovery appliance (Disaster recovery), and its scale-out appliances, lettered."],
 };
 const IPR = designer.tables.ipRecords.data                                                                                                                                       
@@ -174,6 +177,12 @@ function planOf(d        , r        , L           )          {
     }
     // Edge nodes' management addresses are on the VM management network
     for (const dm of inst.domains) for (const c of dm.clusters.filter(x => x.edge)) for (let i = 0; i < edgeOf(f, c).nodes; i++) { push({ owner: c.id, comp: "edge", node: i, label: `NSX Edge node ${i + 1} (${rOf.get(c.id)?.name || ""})`, ips: 1, fqdn: 1, net: vmKey, env: envOf(dm), loc: code(siteAt(d, f, inst, dm, c)), dom: domTok(dm) }); count(vmKey, 1); }
+    // NSX Federation Global Manager clusters in this instance's management domain: a VIP and three nodes on VM management
+    // (VCF-NSX-GM-RCMD-CFG-001, 003, 005), active and standby each named for their federation
+    fedsOf(d).forEach((F, k) => { for (const role of ["active", "standby"]         ) { if ((role === "active" ? F.active : F.standby) !== inst.id) continue;
+      const g = `gm:${F.id}:${role}`, fn = F.name?.trim() || `Federation ${k + 1}`, mgD = inst.domains[0];
+      push({ owner: F.id, comp: "gmVip", label: `NSX Global Manager cluster address (${role}) for ${fn}`, ips: 1, fqdn: 1, net: vmKey, env: envOf(mgD), loc: locOf(mgD), dom: domTok(mgD), group: g }); count(vmKey, 1);
+      for (let i = 0; i < 3; i++) { push({ owner: F.id, comp: "gm", node: role === "active" ? i : 3 + i, nodes: 3, label: `NSX Global Manager ${role} node ${String.fromCharCode(65 + i)} for ${fn}`, ips: 1, fqdn: 1, net: vmKey, env: envOf(mgD), loc: locOf(mgD), dom: domTok(mgD), group: g }); count(vmKey, 1); } } });
     // Protection and Recovery: on the VM management network with its vCenter, the appliance and its scale-out ones (lettered)
     for (const dm of inst.domains) { const x = pnrBy.get(dm.id); if (!x) continue; const k = 1 + x.scaleOut;
       for (let i = 0; i < k; i++) { push({ owner: dm.id, comp: "pnr", node: i, nodes: k, group: `pnr:${dm.id}`, label: `Protection and Recovery ${i ? `scale-out appliance ${i}` : "appliance"} for ${domName(f, ii, dm)}`, ips: 1, fqdn: 1, net: vmKey, env: envOf(dm), loc: locOf(dm), dom: domTok(dm) }); count(vmKey, 1); } }
@@ -243,6 +252,13 @@ function planOf(d        , r        , L           )          {
         add({ ...base, key: `${cl.id}:up2`, kind: "up2", name: NET_LABEL.up2, need: en + 1, prefix: 28 });
       });
     });
+    // NSX Federation: each Edge cluster at a federated location gets an RTEP network for stretched gateways and segments, apart from
+    // its TEPs (Configure Edge Nodes for Stretched Networking)
+    const fedDoms = new Set(fedsOf(d).flatMap(F => nsxManagers(d).filter(m => F.members.includes(m.domId)).flatMap(m => m.peers.map(p => p.id))));
+    for (const dm of inst.domains) if (fedDoms.has(dm.id)) for (const c of dm.clusters.filter(x => x.edge)) {
+      const o = rOf.get(c.id); if (!o) continue; const s1 = siteAt(d, f, inst, dm, c);
+      add({ key: `${c.id}:rtep`, kind: "rtep", name: NET_LABEL.rtep, scope: `${tag}${domName(f, ii, dm)} · ${o.name}`, site: s1, rack: "", stretched: o.stretched, chunk: `${dm.id}@${s1}`, need: edgeOf(f, c).nodes });
+    }
     // distributed connectivity: the transit gateway's external VLAN, routable; the VPC external IP block comes from it (VCF 9.1
     // Distributed VLAN Connectivity Model, REQD-CFG-004). A /24, as the Planning and Preparation Workbook lays it out.
     for (const dm of inst.domains) if (connOf(f, dm).conn === "distributed") {
@@ -381,7 +397,7 @@ function planOf(d        , r        , L           )          {
     }
   })));
   // address pools VCF fills itself: vMotion, vSAN, host and Edge TEPs, IP storage
-  for (const n of nets.filter(z => ["vmotion", "vsan", "tep", "ipstor", "etep", "vr"].includes(z.kind))) {
+  for (const n of nets.filter(z => ["vmotion", "vsan", "tep", "ipstor", "etep", "vr", "rtep"].includes(z.kind))) {
     // the pool starts after any addresses already given out here (an IP storage system's data interfaces)
     const taken = (nextIp.get(n.key) ?? RESERVED + 1) - (RESERVED + 1), c = n.cidr ? parseCidr(n.cidr) : null, first = c ? c.net + RESERVED + 1 + taken : 0;
     addrs.push({ net: n.key, component: `${n.name} pool (${n.scope})`, fqdn: "", ip: c && !skipped ? `${ipText(first)} to ${ipText(Math.min(first + n.need - taken - 1, c.net + sizeOf(c.prefix) - 2))}` : "", pool: true, comp: "pool" });

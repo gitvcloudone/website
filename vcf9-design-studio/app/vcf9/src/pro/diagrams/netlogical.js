@@ -31,7 +31,7 @@ const COMP                                = {
   vcenter: ["vCenter", "infra"], nsxNode: ["NSX Manager", "infra"], nsxVip: ["", "infra"], sddc: ["SDDC Manager", "infra"], cloudProxy: ["VCF Operations collector", "ops"],
   ops: ["VCF Operations", "ops"], fleetSvc: ["Fleet management services", "ops"], idb: ["VCF Identity Broker", "sec"], license: ["VCF License Server", "infra"],
   auto: ["VCF Automation", "auto"], autoRuntime: ["VCF Automation runtime", "auto"], instSvc: ["VCF management services", "infra"], runtime: ["VCF services runtime", "infra"],
-  edge: ["NSX Edge nodes", "edge"], witness: ["vSAN witness", "stor"], pnr: ["Protection and Recovery", "sec"], mgmtSvcRange: ["Management services range", "infra"], autoRange: ["VCF Automation range", "auto"],
+  edge: ["NSX Edge nodes", "edge"], witness: ["vSAN witness", "stor"], pnr: ["Protection and Recovery", "sec"], gm: ["NSX Global Manager", "infra"], gmVip: ["", "infra"], mgmtSvcRange: ["Management services range", "infra"], autoRange: ["VCF Automation range", "auto"],
 };
 
 export const netlogical          = {
@@ -73,13 +73,16 @@ function draw({ d, r }      , c         )         {
   /** the boxes on a network: one per kind of component, with how many */
   const boxesOn = (key        ) => {
     const m = new Map                                                                                                                          ();
-    const vips = new Map((addrByNet.get(key) || []).filter(a => a.comp === "nsxVip").map(a => [a.owner || "", a]));
+    // a cluster's own address: the NSX Manager VIP (by domain), the Global Manager cluster address (by federation and role)
+    const roleOf = (a          ) => /standby/.test(a.component) ? "standby" : "active";
+    const vips = new Map((addrByNet.get(key) || []).filter(a => a.comp === "nsxVip" || a.comp === "gmVip").map(a => [a.comp === "gmVip" ? `${a.owner}|${roleOf(a)}` : a.owner || "", a]));
     for (const a of addrByNet.get(key) || []) {
       if (a.comp === "pool" || a.comp === "esx") continue;
       const k = a.comp || "", [nm0, fm] = COMP[k] || [a.component.replace(/ for .*$/, ""), "infra"       ]; if (!nm0) continue;
-      const sub = (k === "vcenter" || k === "nsxNode" || k === "pnr") && /for (.+)$/.test(a.component) ? a.component.match(/for (.+)$/) [1] : "", key = `${nm0}|${sub}`;
+      const fr = (k === "vcenter" || k === "nsxNode" || k === "pnr" || k === "gm") && /for (.+)$/.test(a.component) ? a.component.match(/for (.+)$/) [1] : "";
+      const sub = k === "gm" ? `${roleOf(a)} · ${fr}` : fr, key = `${nm0}|${sub}`;
       const g = m.get(key); if (g) { g.n++; g.all.push(a); if (a.key) g.keys.push(a.key); }
-      else { const vip = k === "nsxNode" ? vips.get(a.owner || "") : undefined; m.set(key, { name: nm0, sub, fam: fm, n: 1, a, all: [a], keys: [...(vip?.key ? [vip.key] : []), ...(a.key ? [a.key] : [])], ...(vip ? { vip } : {}) }); }
+      else { const vip = k === "nsxNode" ? vips.get(a.owner || "") : k === "gm" ? vips.get(`${a.owner}|${roleOf(a)}`) : undefined; m.set(key, { name: nm0, sub, fam: fm, n: 1, a, all: [a], keys: [...(vip?.key ? [vip.key] : []), ...(a.key ? [a.key] : [])], ...(vip ? { vip } : {}) }); }
     }
     return [...m.values()];
   };
@@ -163,13 +166,16 @@ function draw({ d, r }      , c         )         {
         }
         // the Edge cluster, running the Tier-0, and its Edge nodes
         s.push(R(x + 16, y0 + 108, w - 32, 86, { fill: col, fo: 0.04, stroke: col, dash: "4 3", rx: 3 }),
-          T(x + 24, y0 + 122, `${viaEdge ? `${instDom(f, ii, cn.via )}'s ` : ""}Edge cluster ${short(o)} · ${E.nodes} × ${E.size}`, { size: 8.5, w: 600, fill: col }));
+          // kept left of the Tier-0 in the middle (a shared Edge cluster's label names its domain, and is longer)
+          T(x + 24, y0 + 122, cut(`${viaEdge ? `${instDom(f, ii, cn.via )}'s ` : ""}Edge cluster ${short(o)} · ${E.nodes} × ${E.size}`, Math.floor((w / 2 - 50) / 5)), { size: 8.5, w: 600, fill: col }));
         if (dt && b) s.push(T(x + w - 24, y0 + 122, `NSX ASN ${b.asn}`, { size: 8, fill: C.muted, anchor: "end" }));
         s.push(ln(mx, y0 + 145, mx, y0 + 205, ic, 1.4), link("bgp", [], "Tier-0 BGP", `${router(mx, y0 + 132, col)}${T(mx + 20, y0 + 136, `Tier-0 · ${E.t0 === "aa" ? "active/active" : "active/standby"}`, { size: 9.5, w: 600 })}`));
         const nn = Math.min(E.nodes, 8), nw = Math.min(70, (w - 48) / nn - 6), n0 = mx - (nn * (nw + 6) - 6) / 2;
         for (let i = 0; i < nn; i++) { const ex = n0 + i * (nw + 6); s.push(R(ex, y0 + 154, nw, 18, { fill: col, fo: 0.12, stroke: col, rx: 2, sw: 0.9 }), T(ex + nw / 2, y0 + 166, nw > 50 ? `Edge node ${i + 1}` : `${i + 1}`, { anchor: "middle", size: 7.5, fill: C.ink }));
           if (dt && b?.edges[i]) s.push(T(ex + nw / 2, y0 + 182, cut(b.edges[i].replace(", ", " / "), Math.floor(nw / 3.4)), { anchor: "middle", size: 6, fill: C.muted })); }
         if (vl && etep) s.push(T(x + 24, y0 + 190, `Edge TEP · ${vlanOf(etep)}`, { size: 7.5, fill: C.muted }));
+        // NSX Federation: the Edge cluster's remote tunnel endpoints, for gateways and segments stretched to other locations
+        { const rt = net.get(`${edgeCl.id}:rtep`); if (rt) s.push(link("nets", [rt.key], "Edge RTEP", T(x + w - 24, y0 + 190, `Edge RTEP (Federation)${vl ? ` · ${vlanOf(rt)}` : ""}`, { size: 7.5, fill: C.muted, anchor: "end" }))); }
         // the transit gateway and the VPC blocks
         s.push(router(mx, y0 + 218, ic), T(mx + 20, y0 + 214, `Transit gateway · ${haLabel(cn.tgwHa).toLowerCase()}`, { size: 9.5, w: 600 }), T(mx + 20, y0 + 227, "centralized (on the Edges)", { size: 8.5, fill: C.muted }));
         s.push(ln(mx, y0 + 231, mx, y0 + 248, ic, 1.2), R(x + 16, y0 + 248, w - 32, 38, { fill: ic, fo: 0.05, stroke: ic, dash: "4 3", rx: 3 }), T(mx, y0 + 264, "VPCs: created in VCF Automation", { anchor: "middle", size: 9.5, w: 600, fill: ic }));
