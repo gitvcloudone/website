@@ -9,7 +9,7 @@
 import { IPPLAN, PROFILES } from "../../engine/src/knowledge.ts";
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
 import type { Warning } from "../../engine/src/types.ts";
-import type { Design, FleetD, InstanceD, DomainD, ClusterD, NetEntry } from "./design.ts";
+import type { Design, FleetD, InstanceD, DomainD, ClusterD, NetEntry, PlanD } from "./design.ts";
 import { walk, siteAt, site2At, domName, fleetName, instName, newPlan, storageOf, wldNo, domToken, siteServers, siteTorAsn, arrayName, arrayPorts, extArrays } from "./design.ts";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
 import type { Result } from "./engine.ts";
@@ -58,7 +58,19 @@ export const NAME_INFO: Record<string, [string, string]> = {
 const IPR = designer.tables.ipRecords.data as { records: { key: string; label: string; per: string; net: "vm" | "vcf"; when?: string; ips: [number, number]; nodes?: boolean }[];
   ranges: { key: string; label: string; per: string; net: "vm" | "vcf"; when?: string; size: number; min: number }[] };
 export const MTU = designer.tables.mtu.data as Record<string, number>;
-export const NAMING_PRESETS = designer.tables.namingPresets.data as Record<string, { pattern: string; sep: string; digits: number; fleetCode: string; objPattern: string; names: Record<string, string> }>;
+export type NamingPreset = { pattern: string; sep: string; digits: number; fleetCode: string; objPattern: string; names: Record<string, string> };
+/** naming conventions to switch between: Simple (what a new design starts with) and Broadcom's (the Planning and Preparation Workbook) */
+export const NAMING_PRESETS: Record<string, NamingPreset> = {
+  simple: (() => { const p = newPlan(); return { pattern: p.pattern, sep: p.sep, digits: p.digits, fleetCode: p.fleetCode, objPattern: p.objPattern, names: {} }; })(),
+  ...(designer.tables.namingPresets.data as Record<string, NamingPreset>),
+};
+export const NAMING_LABEL: Record<string, string> = { simple: "Simple", broadcom: "Broadcom's (Planning and Preparation Workbook)" };
+/** which convention a plan follows: a preset's id when every setting matches it, else "custom" */
+export function namingOf(P: Pick<PlanD, "pattern" | "sep" | "digits" | "fleetCode" | "objPattern" | "names">): string {
+  const same = (a: Record<string, string>, b: Record<string, string>) => { const k = new Set([...Object.keys(a), ...Object.keys(b)]); return [...k].every(x => (a[x] || "") === (b[x] || "")); };
+  for (const [id, B] of Object.entries(NAMING_PRESETS)) if (P.pattern === B.pattern && P.sep === B.sep && P.digits === B.digits && P.fleetCode === B.fleetCode && P.objPattern === B.objPattern && same(P.names || {}, B.names)) return id;
+  return "custom";
+}
 
 export interface PlanNet {
   key: string; kind: NetKind; name: string; scope: string; site: string; siteName: string; rack: string; stretched: boolean; chunk: string;

@@ -6,7 +6,7 @@
 import { frame, textIn, selectIn, checkIn, button, esc, nf, tip, fold, vbody } from "../ui.js";
 import { walk, domName, domLabel, newPlan } from "../design.js";
 import { layout } from "../network.js";
-import { plan, NAME_DEFAULTS, NAME_INFO } from "../ipplan.js";
+import { plan, NAME_DEFAULTS, NAME_INFO, namingOf } from "../ipplan.js";
 
 export const ipplan       = {
   id: "ipplan", title: "IP and DNS plan",
@@ -45,7 +45,11 @@ export const ipplan       = {
         ${P.pattern.includes("{customer}") ? textIn("Customer", "plan", "customer", P.customer, { placeholder: "acme", max: 20 }) : ""}
         ${P.pattern.includes("{location}") ? textIn("Fleet code", "plan", "fleetCode", P.fleetCode, { placeholder: "flt", max: 12, tip: "Stands in for {location} on fleet-wide components (VCF Operations, fleet management services, Identity Broker, License Server), which serve every site." }) : ""}
       </div>
-      <div class="row" style="gap:8px;flex-wrap:wrap">${button("Use Broadcom's naming", { "data-act": "plan:preset", "data-preset": "broadcom", title: "The convention in Broadcom's Planning and Preparation Workbook: sfo-m01-vc01, sfo-m01-nsx01a, flt-ops01a, sfo01-m01-r01-esx01" })}<span class="hint">As in the Planning and Preparation Workbook. Set each site's DNS code (sfo, sfo01) to match.</span></div>
+      ${(() => { const cur = namingOf(P);
+        // switch conventions either way; Custom is what any edit to the pattern or a short name makes (switching away asks first)
+        const opt = (id        , label        , title        ) => `<button type="button" data-act="plan:naming" data-preset="${id}" aria-pressed="${cur === id}" title="${esc(title)}">${esc(label)}</button>`;
+        return `<div class="seg" role="group" aria-label="Naming"><span class="k">Naming</span>${opt("simple", "Simple", "The starting convention: {customer}{env}{component}{n}, for example acmevcenter1")}${opt("broadcom", "Broadcom's", "The convention in Broadcom's Planning and Preparation Workbook: sfo-m01-vc01, sfo-m01-nsx01a, flt-ops01a, sfo01-m01-r01-esx01")}<button type="button" disabled aria-pressed="${cur === "custom"}" title="Any edit to the pattern or a short name">Custom</button></div>
+          <p class="hint" style="margin:-6px 0 0">${cur === "broadcom" ? "As in the Planning and Preparation Workbook. Set each site's DNS code (sfo, sfo01) to match." : cur === "custom" ? "Your own pattern or short names. Pick Simple or Broadcom's to switch back (it asks first)." : "Edit the pattern or a short name to make your own."}</p>`; })()}
       <p class="hint" style="margin:0">For example: ${pv.map(esc).join(", ")}${esx ? `, ${esc(esx.fqdn)}` : ""}.</p>
       <div class="grid"><span class="span2">${textIn("Object name prefix", "plan", "objPattern", P.objPattern, { placeholder: "{location}-{domain}", max: 80, tip: "Starts the names of the objects VCF builds: domain, datacenter, cluster, datastores, distributed switches and distributed port groups, Edge clusters and Tier-0 gateways. Tokens: {customer} {env} {location} {domain}, joined with hyphens." })}</span></div>
       ${(() => { const o = out.objects, pick = (k        ) => o.find(x => x.kind === k)?.name; const ex = [pick("Cluster"), pick("Datastore (principal)"), o.find(x => x.kind === "Distributed port group")?.name].filter(Boolean); return ex.length ? `<p class="hint" style="margin:0">Objects: ${ex.map(x => esc(x )).join(", ")}. The IP and DNS plan panel lists them all.</p>` : ""; })()}

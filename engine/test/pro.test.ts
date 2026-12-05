@@ -335,3 +335,19 @@ test("External storage controllers: active/active or ALUA, in the design documen
   A([{ op: "update", id: a, values: { controllers: "alua" } }]);
   assert.match(hld(), /Active\/standby \(ALUA\)/); assert.match(hld(), /Multipathing: PowerStore: one controller owns each volume/);
 });
+
+test("Naming: switch between Simple and Broadcom's either way; any edit makes it Custom", async () => {
+  const { namingOf, NAMING_PRESETS } = await import("../../vcf9/src/ipplan.ts");
+  const { newPlan } = await import("../../vcf9/src/design.ts");
+  let d = newDesign(); const P = () => ({ ...newPlan(), ...d.plan });
+  assert.equal(namingOf(P()), "simple");
+  d = apply(d, [{ op: "update", id: "plan", values: { ...NAMING_PRESETS.broadcom, namesReplace: true } }]).design;
+  assert.equal(namingOf(P()), "broadcom");
+  d = apply(d, [{ op: "update", id: "plan", values: { names: { vcenter: "vcsa" } } }]).design;
+  assert.equal(namingOf(P()), "custom");
+  d = apply(d, [{ op: "update", id: "plan", values: { ...NAMING_PRESETS.simple, namesReplace: true } }]).design;
+  assert.equal(namingOf(P()), "simple", "back to where it started");
+  const card = CARDS.find(c => c.id === "ipplan")!.render({ d, r: run(d), lib });
+  assert.match(card, /data-act="plan:naming" data-preset="simple" aria-pressed="true"/);
+  assert.match(card, /data-act="plan:naming" data-preset="broadcom" aria-pressed="false"/);
+});
