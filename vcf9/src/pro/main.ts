@@ -317,7 +317,7 @@ function bind() {
   form.addEventListener("click", (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>("[data-op],[data-add],[data-remove],[data-act]"); if (b) formClick(b, host); });
   $("openfile").addEventListener("change", (e) => {
     const el = e.target as HTMLInputElement, f = el.files && el.files[0]; el.value = ""; if (!f) return;
-    openFile(f).then(x => { if (x.note) status(x.note, true); else replace(x.design!, "Opened the design file."); });
+    openFile(f).then(x => { if (x.note) status(x.note, true); else replace(x.design!, `Opened the design file.${x.info ? ` ${x.info}` : ""}`); });
   });
   $("side").addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-sec],[data-ui]"); if (!b) return;

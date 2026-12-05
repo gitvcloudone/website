@@ -46,12 +46,12 @@ test("HCX: a pair between two domains here puts a mesh at both sides; one HCX Ma
 });
 
 test("HCX: addresses (Manager by name, mesh on management, Interconnect on vMotion, a dedicated uplink network), card, diagrams, HLD", () => {
-  const S = mk(); const id = S.A([{ op: "add", kind: "hcx" }]).added[0]; S.A([{ op: "update", id, values: { uplink: "own", wanOpt: true, sourceName: "Old DC" } }]);
+  const S = mk(); const id = S.A([{ op: "add", kind: "hcx" }]).added[0]; S.A([{ op: "update", id, values: { uplink: "own", sourceName: "Old DC" } }]);
   const r = run(S.d), P = plan(S.d, r, layout(S.d, r));
   const mgr = P.addrs.find(a => a.comp === "hcx")!; assert.match(mgr.fqdn, /hcx.*\.acme\.com$/); assert.match(mgr.net, /:vmmgmt$/);
   assert.ok(P.addrs.some(a => a.comp === "hcxMesh" && /:vmmgmt$/.test(a.net)));
   assert.ok(P.addrs.some(a => a.comp === "hcxVmo" && /:vmotion:/.test(a.net)), "the Interconnect on vMotion");
-  const up = P.nets.find(n => n.kind === "hcxup")!; assert.equal(up.need, 4, "Interconnect, two Network Extension, WAN Optimization"); assert.ok(up.vlan && up.cidr);
+  const up = P.nets.find(n => n.kind === "hcxup")!; assert.equal(up.need, 3, "Interconnect and two Network Extension"); assert.ok(up.vlan && up.cidr);
   const v = { d: S.d, r, lib }, card = CARDS.find(c => c.id === "hcx")!.render(v); assert.match(card, /data-key="neHa"/); assert.match(card, /Old DC/);
   const lg = DIAGRAMS.find(x => x.id === "logical")!.draw(v, { on: () => true, view: null, print: false });
   assert.match(lg, /Migration · VCF Operations HCX/); assert.match(lg, /HCX Manager/);
@@ -59,4 +59,15 @@ test("HCX: addresses (Manager by name, mesh on management, Interconnect on vMoti
   assert.ok(workbookSheets(S.d, r, layout(S.d, r)).some(s => s.name === "HCX"));
   assert.equal(apply(S.d, [{ op: "update", id, values: { ne: 40 } }]).errors.length, 0, "clamped");
   assert.equal(apply(S.d, [{ op: "update", id, values: { uplink: "wifi" } }]).errors.length, 1);
+});
+
+test("HCX: WAN Optimization is gone (HCX 4.11.3 and VCF 9.0, KB 407101); a saved pair that had it loads without it and says so", () => {
+  assert.equal((HCX9 as Record<string, unknown>).wan, undefined, "no WAN Optimization size in the knowledge");
+  const S = mk(); S.A([{ op: "add", kind: "hcx" }]);
+  const saved = JSON.parse(JSON.stringify(S.d)); saved.hcx[0].wanOpt = true;
+  const l = load(saved, newDesign); assert.equal(l.note, ""); assert.match(l.info || "", /WAN Optimization was taken off/);
+  assert.equal("wanOpt" in l.design.hcx![0], false);
+  const r = run(l.design); assert.ok(!hcxItems(r).some(i => /WAN/.test(i.name)));
+  const v = { d: l.design, r, lib }; assert.doesNotMatch(CARDS.find(c => c.id === "hcx")!.render(v), /data-key="wanOpt"/);
+  assert.equal(load(JSON.parse(JSON.stringify(S.d)), newDesign).info, undefined, "nothing to say when there was none");
 });

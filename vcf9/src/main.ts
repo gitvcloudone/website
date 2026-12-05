@@ -131,7 +131,7 @@ function bind() {
   form.addEventListener("change", (e) => {
     const el = e.target as HTMLInputElement;
     if (el.id === "openfile" && el.files && el.files[0]) {
-      openFile(el.files[0]).then(x => { if (x.note) status(x.note, true); else replace(x.design!, "Opened the design file."); });
+      openFile(el.files[0]).then(x => { if (x.note) status(x.note, true); else replace(x.design!, `Opened the design file.${x.info ? ` ${x.info}` : ""}`); });
       return;
     }
     if (!el.dataset.id) return;

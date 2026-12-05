@@ -111,7 +111,6 @@ function hcxSet(d: Design, x: HcxD, v: Record<string, unknown>): string | null {
   if ("cluster" in v) { const c = String(v.cluster ?? ""); if (!c) delete x.cluster; else if (find(d, c)?.dom?.id !== x.target) return "Service mesh cluster: a cluster of the destination domain."; else x.cluster = c; }
   if ("ne" in v) { const n = int(v.ne, 0, 16); if (n === null) return "Network Extension appliances: 0 to 16."; x.ne = n; }
   if ("neHa" in v) x.neHa = !!v.neHa;
-  if ("wanOpt" in v) x.wanOpt = !!v.wanOpt;
   if ("uplink" in v) { if (v.uplink !== "mgmt" && v.uplink !== "own") return "Uplink: mgmt or own."; x.uplink = v.uplink; }
   return null;
 }
@@ -181,7 +180,7 @@ function one(d: Design, o: Op, added: string[]): string | null {
     if (o.kind === "hcx") {
       // a pair from outside the design into the first workload domain (else the first domain), one Network Extension in an HA pair
       const doms = hcxDomains(d), wl = walk(d).find(w => w.dom.kind === "wld")?.dom.id || doms[0]?.[0] || "";
-      const x: HcxD = { id: uid(d, "hx"), source: "", target: "", ne: 1, neHa: true, wanOpt: false, uplink: "mgmt" };
+      const x: HcxD = { id: uid(d, "hx"), source: "", target: "", ne: 1, neHa: true, uplink: "mgmt" };
       const e = hcxSet(d, x, { target: o.target || wl, ...(o.source ? { source: o.source } : {}) }); if (e) return e;
       (d.hcx = d.hcx || []).push(x); added.push(x.id); return null;
     }
@@ -437,7 +436,8 @@ function one(d: Design, o: Op, added: string[]): string | null {
 }
 
 /** A saved design or file: checked and brought to this version. Unknown or broken input gives a new design and says why. */
-export function load(raw: unknown, fresh: () => Design): { design: Design; note: string } {
+/** note: why the file can't be opened (a fresh design comes back); info: what loading changed, for the status line */
+export function load(raw: unknown, fresh: () => Design): { design: Design; note: string; info?: string } {
   const x = raw as Partial<Design> | null;
   if (!x || typeof x !== "object" || x.format !== "vcf9-design-studio") return { design: fresh(), note: "Not a VCF Design Studio design file." };
   if (!(Number(x.formatVersion) >= 1)) return { design: fresh(), note: "This design file has no version." };
@@ -459,11 +459,14 @@ export function load(raw: unknown, fresh: () => Design): { design: Design; note:
   out.plan.sizes = { ...newPlan().sizes, ...(out.plan.sizes || {}) };
   hostNetsByDomain(out);
   out.identity = idOf(out);
-  if (Array.isArray(n.hcx)) out.hcx = n.hcx.filter(x => x && typeof x === "object" && x.id && x.target).map(x => ({ ...x, ne: Number(x.ne) || 0, neHa: !!x.neHa, wanOpt: !!x.wanOpt, uplink: x.uplink === "own" ? "own" : "mgmt", source: x.source || "" }));
+  // WAN Optimization left HCX in 4.11.3 and VCF 9.0 (KB 407101): a pair that had it loads without it, and the status line says so
+  let info = "";
+  if (Array.isArray(n.hcx)) { if (n.hcx.some(x => x && (x as unknown as Record<string, unknown>).wanOpt)) info = "WAN Optimization was taken off the HCX site pairs: it is no longer part of HCX (removed in HCX 4.11.3 and VCF 9.0).";
+    out.hcx = n.hcx.filter(x => x && typeof x === "object" && x.id && x.target).map(x => { const { wanOpt: _w, ...y } = x as HcxD & { wanOpt?: unknown }; return { ...y, ne: Number(y.ne) || 0, neHa: !!y.neHa, uplink: y.uplink === "own" ? "own" : "mgmt", source: y.source || "" }; }); }
   if (Array.isArray(n.federations)) out.federations = n.federations.filter(F => F && typeof F === "object" && F.id && Array.isArray(F.members)).map(F => ({ ...F, size: GM_SIZES.some(x => x[0] === F.size) ? F.size : "medium" }));
   if (n.dr) { const D = drOf(out); out.dr = { repNet: D.repNet === "esx" ? "esx" : "own", protections: Array.isArray(D.protections) ? D.protections.filter(p => p && typeof p === "object" && p.id && p.from && p.to) : [] }; }
   out.nextId = Math.max(Number(n.nextId) || 1, d.nextId);
-  return { design: out, note: "" };
+  return { design: out, note: "", ...(info ? { info } : {}) };
 }
 
 /** A site's fabric and racks: topology (auto clears it), hosts per rack ("" or auto: Auto), rack size, units kept, power per rack. */

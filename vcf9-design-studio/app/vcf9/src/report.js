@@ -204,14 +204,14 @@ function drSection(d        , r        )          {
 /** HCX: each site pair, its service mesh and networks */
 function hcxRows(d        )                        {
   const L = new Map(hcxDomains(d)), cl = (id         ) => { for (const f of d.fleets) for (const [ii, i] of f.instances.entries()) for (const m of i.domains) { const ci = m.clusters.findIndex(c => c.id === id); if (ci >= 0) return clName(f, d.fleets.indexOf(f), ii, m, ci); } return ""; };
-  return hcxOf(d).map(x => [pairName(d, x), x.source ? L.get(x.source) || "" : x.sourceName?.trim() || "Outside this design", L.get(x.target) || "", cl(x.cluster) || "Auto (first cluster)", neCount(x) ? `${neCount(x)}${x.neHa ? " (HA pairs)" : ""}` : "None", x.wanOpt ? "Yes" : "No", x.uplink === "own" ? "Its own network" : "Management network"]);
+  return hcxOf(d).map(x => [pairName(d, x), x.source ? L.get(x.source) || "" : x.sourceName?.trim() || "Outside this design", L.get(x.target) || "", cl(x.cluster) || "Auto (first cluster)", neCount(x) ? `${neCount(x)}${x.neHa ? " (HA pairs)" : ""}` : "None", x.uplink === "own" ? "Its own network" : "Management network"]);
 }
 function hcxSection(d        )          {
   const rows = hcxRows(d);
   if (!rows.length) return sec("hcx", "Migration (HCX)", [p("No HCX site pairs in this design.")]);
   return sec("hcx", "Migration (HCX)", [
-    p(`VCF Operations HCX moves VMs into this design and can extend their networks during the move. Each side runs an HCX Manager per vCenter (${HCX9.manager[0]} vCPU, ${HCX9.manager[1]} GB RAM, ${HCX9.manager[2]} GB) on its management domain, and a service mesh on a cluster: an Interconnect for migration (${HCX9.ix[0]} vCPU, ${HCX9.ix[1]} GB), Network Extension appliances (${HCX9.ne[0]} vCPU, ${HCX9.ne[1]} GB each; with HA, an active and a standby per group) and optional WAN Optimization (${HCX9.wan[0]} vCPU, ${HCX9.wan[1]} GB, ${HCX9.wan[2]} GB, with a full CPU and memory reservation). Storage doubles during upgrades and redeploys. HCX services are included with the VCF license.`),
-    table(["Site pair", "From", "To", "Service mesh cluster", "Network Extension", "WAN Optimization", "Uplink"], rows),
+    p(`VCF Operations HCX moves VMs into this design and can extend their networks during the move. Each side runs an HCX Manager per vCenter (${HCX9.manager[0]} vCPU, ${HCX9.manager[1]} GB RAM, ${HCX9.manager[2]} GB) on its management domain, and a service mesh on a cluster: an Interconnect for migration (${HCX9.ix[0]} vCPU, ${HCX9.ix[1]} GB), Network Extension appliances (${HCX9.ne[0]} vCPU, ${HCX9.ne[1]} GB each; with HA, an active and a standby per group). WAN Optimization is no longer part of HCX (removed in HCX 4.11.3 and VCF 9.0, Broadcom KB 407101). Storage doubles during upgrades and redeploys. HCX services are included with the VCF license.`),
+    table(["Site pair", "From", "To", "Service mesh cluster", "Network Extension", "Uplink"], rows),
     p("Networks: the HCX Manager and each service mesh appliance take an address on the management network; the Interconnect also takes one on the hosts' vMotion network, and replication shares management unless the hosts have a vSphere Replication network. With its own uplink network, each appliance takes one more address there. The source side's addresses and firewall rules are planned with its environment."),
   ]);
 }
@@ -288,7 +288,7 @@ export function workbookSheets(d        , r        , L           )          {
       ...(T.edges.length ? [{ name: "NSX Edge clusters", head: ["Edge cluster", "Domain", "Edge nodes", "Size", "Tier-0"], rows: T.edges }] : [])])(nsxTables(d))),
     ...((T => [{ name: "Identity and access", head: ["Setting", "Value"], rows: [...T.main, ...T.glass.map(([k, v]) => [`Break-glass: ${k}`, v])] },
       { name: "Roles", head: ["Group", "Scope", "Access"], rows: T.roles }])(identityTables(d))),
-    ...(hcxRows(d).length ? [{ name: "HCX", head: ["Site pair", "From", "To", "Service mesh cluster", "Network Extension", "WAN Optimization", "Uplink"], rows: hcxRows(d) }] : []),
+    ...(hcxRows(d).length ? [{ name: "HCX", head: ["Site pair", "From", "To", "Service mesh cluster", "Network Extension", "Uplink"], rows: hcxRows(d) }] : []),
     ...(fedRows(d).length ? [{ name: "NSX Federation", head: ["Federation", "Locations", "Global Manager", "Standby", "Size"], rows: fedRows(d) }] : []),
     ...(r.dr.protections.length ? [{ name: "Disaster recovery", head: ["#", "Protect", "Recover to", "From site", "To site", "Method", "Standby", "VMs", "RPO (min)", "RTO (min)"],
       rows: r.dr.protections.map((x, i) => [i + 1, x.from, x.to, d.sites.find(s => s.id === x.fromSite)?.name || "", d.sites.find(s => s.id === x.toSite)?.name || "", x.method, x.standby, x.vms, x.rpo, x.rto || ""]) }] : []),
