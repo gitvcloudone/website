@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // How each kind of rack component looks in a rack elevation (the Pro Physical diagram): a plain labelled box when zoomed out, its
 // front panel (ports, drive bays) when zoomed in. A component in the catalogue (engine/knowledge/components.json) names its face; a

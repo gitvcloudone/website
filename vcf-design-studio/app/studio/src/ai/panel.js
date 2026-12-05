@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The copilot panel and the AI-drafts card: HTML from state (no DOM), so tests can render them.
 // The page (main.ts) owns the state and the events; `aiView` is what the screens read.

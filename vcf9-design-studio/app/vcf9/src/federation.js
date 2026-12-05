@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // NSX Federation (VCF 9.1): NSX Managers in different VCF instances joined under one Global Manager cluster, with a standby cluster in
 // another instance. Pure functions of the design: the NSX Managers that can join, the Global Manager appliances each management

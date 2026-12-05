@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // IP and DNS plan: the prerequisites only the customer has (DNS and NTP servers, the DNS domain), the naming pattern, and every
 // network's subnet, VLAN and gateway: planned from each site's block ("Plan it for me") or typed ("I'll enter it"); typed values

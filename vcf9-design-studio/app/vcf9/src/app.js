@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // What every VCF Design Studio page shares, whatever its layout (the classic page, main.ts; the Pro desktop app, pro/main.ts): the
 // sizing policy library, the design saved in this browser, turning a control into an operation, and the outputs (diagram downloads,

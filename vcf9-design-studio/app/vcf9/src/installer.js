@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The VCF Installer deployment spec (JSON) for the first instance's management domain, in the shape of the VCF Installer API 9.1.1
 // SddcSpec (developer.broadcom.com/xapis/vcf-installer-api/9.1.1/data-structures/SddcSpec/, checked 2026-12-02). It holds what the

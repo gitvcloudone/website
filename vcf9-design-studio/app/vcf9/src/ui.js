@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Small HTML helpers the cards share. Every control names what it changes, and main.ts turns that into an operation (ops.ts):
 //   data-id + data-key (+ data-t: int, num, str, bool, policy, nic) on inputs and selects: { op: "update", id, values: { key: value } }

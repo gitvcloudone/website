@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Storage: the external storage systems clusters can use, as principal storage or external datastores. Each is named by the user
 // ("External storage" when not) on one protocol; the protocol decides how VCF builds it. Each cluster picks its principal storage (vSAN

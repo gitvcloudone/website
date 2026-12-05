@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Host networking (VCF 9.1+), design level: each cluster's switch model, NIC speed, MTU and host TEP
 // addressing, and the VMkernel networks that follow from them with the addresses each needs.

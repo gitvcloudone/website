@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // IP / VLAN / DNS plan, design level: every network the design needs (from host networking and NSX), the
 // addresses each needs at today's size and with room to grow, the DNS records, and checks on what's

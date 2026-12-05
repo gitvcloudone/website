@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The HLD as HTML: shown on the Design output page, and printed from there to PDF (print styles in
 // studio.css show only this). Diagrams come in as SVG markup. A pure function → HTML string; tested.

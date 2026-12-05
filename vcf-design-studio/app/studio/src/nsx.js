@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // NSX workload connectivity (VCF 9.1+), per domain: centralized (edges + Tier-0) or distributed VLAN,
 // gateway HA, BGP peering, edge TEPs and VPC IP blocks. Recommended values are stored only when changed

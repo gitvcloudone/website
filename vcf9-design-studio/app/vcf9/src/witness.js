@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // vSAN witness placement for stretched clusters. Each stretched vSAN cluster has a witness appliance at a third location
 // (vSAN Stretched Cluster Guide: "a third, tertiary location that is not the location of either one of the data sites").

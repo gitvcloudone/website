@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // A minimal zip writer (stored, no compression) for .docx and .xlsx files: no library, works offline and
 // in Node for tests. Office files are small XML, so leaving them uncompressed costs little.

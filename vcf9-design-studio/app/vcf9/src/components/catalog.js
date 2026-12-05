@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Rack components: the catalogue (engine/knowledge/components.json) and each site's rack kit, the components every rack at the site
 // holds besides its servers. Their units come off the rack before servers are placed and their power off the rack's power budget.

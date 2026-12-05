@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // RVTools import for the studio. Files are read in the browser (SheetJS, loaded by the page) and kept in
 // memory for this visit only; the design keeps the groups built from them, never the files.

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Physical diagram: each site's fabric and its racks as rack elevations, every component at its height in rack units: the rack kit
 // (components/catalog.ts, drawn by components/faces.ts) at the top, then each server. Zoom in for each server's name and address and

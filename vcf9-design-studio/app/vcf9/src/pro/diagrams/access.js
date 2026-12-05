@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Identity and access diagram: how people sign in to VCF. Users and groups at the identity provider (federated over SAML or OIDC, or a
 // directory over LDAP), how they reach VCF (SCIM, just-in-time or directory sync), the VCF Identity Broker (on the VCF management

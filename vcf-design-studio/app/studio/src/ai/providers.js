@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Bring any AI: the providers the AI-powered edition can use, how to set each one up, and the settings
 // (kept in this browser only). Adding a provider is one entry in PROVIDERS. No DOM; fetch is injectable.

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Loading: design documents (any formatVersion up to the current one), "Copy settings" text from the
 // VCF Sizing page (v1, also what its autosave keeps in localStorage "vcfSizer.session"), and

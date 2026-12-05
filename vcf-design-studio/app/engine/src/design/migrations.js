@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Design document migrations. MIGRATIONS[n] upgrades a formatVersion n document to n + 1.
 // To change the format: bump FORMAT_VERSION in document.ts, add MIGRATIONS[old] here, and add a

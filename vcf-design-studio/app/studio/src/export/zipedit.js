@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Reading a zip and writing it back with some entries changed: for filling in an existing Office file (an .xlsx the user picks)
 // without a library. Unchanged entries keep their compressed bytes as they were; changed ones are compressed again with the

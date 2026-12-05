@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The knowledge layer: VCF limits, appliance sizes, hardware catalogue and defaults live in
 // engine/knowledge/*.json (each table with its source and last-verified date). This module is the

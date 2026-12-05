@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // Guided-step status: what's done, decided, accepted as recommended, skipped or still open.
 // Only explicit choices are stored (design.decisions.steps: "recommended" | "skipped"); everything else is

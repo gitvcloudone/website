@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The studio's state: one design document, kept in this browser, changed only through proposals.
 // No DOM here, so it is tested in Node (engine/test/studio.test.ts).

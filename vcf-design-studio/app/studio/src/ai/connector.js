@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // The one way the studio talks to an AI model. Everything inside the studio speaks one request and response
 // shape (the Claude Messages API). A connector carries it to a provider: the user's own key or local server,

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 David Chung (vCloudOne). All rights reserved. Not to be copied or redistributed; see LICENSE at https://vcloudone.com.
 // Built from TypeScript by studio/build.mjs. Edit the .ts source, then run npm run build.
 // NSX: each domain's workload connectivity (centralized through an NSX Edge cluster, or distributed without Edges), its transit
 // gateway and VPC IP blocks; each Edge cluster's nodes, size and Tier-0 mode. What isn't chosen follows Broadcom's VCF 9.1 design
