@@ -63,8 +63,9 @@ export const CONTROLLERS = { aa: "Active/active", alua: "Active/standby (ALUA)" 
                                                                                                                       
                                                                                                                                    
                     
-                                                                                                             
-                                                                                                                                                                               
+/** ownRacks: its clusters get racks of their own instead of sharing the site's racks with other instances and fleets (Auto) */
+                                                                                                                                 
+                                                                                                                                                                                                   
 
                          
                                                                

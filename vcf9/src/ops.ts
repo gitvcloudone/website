@@ -425,12 +425,14 @@ function one(d: Design, o: Op, added: string[]): string | null {
   if (w.inst) {
     if ("name" in v) { const s = str(v.name, 40); if (s) w.inst.name = s; else delete w.inst.name; }
     if ("profile" in v) { if (v.profile && !PROFILES_OK.includes(String(v.profile))) return `Unknown profile ${v.profile}.`; if (v.profile && v.profile !== "Auto") w.inst.profile = String(v.profile); else delete w.inst.profile; }
+    if ("ownRacks" in v) { if (v.ownRacks === true || v.ownRacks === "own") w.inst.ownRacks = true; else delete w.inst.ownRacks; }
     return null;
   }
   if ("name" in v) { const s = str(v.name, 40); if (s) w.fleet.name = s; else delete w.fleet.name; }
   if ("profile" in v) { if (!PROFILES_OK.includes(String(v.profile))) return `Unknown profile ${v.profile}.`; w.fleet.profile = String(v.profile); }
   if ("logs" in v) w.fleet.logs = !!v.logs;
   if ("automation" in v) w.fleet.automation = !!v.automation;
+  if ("ownRacks" in v) { if (v.ownRacks === true || v.ownRacks === "own") w.fleet.ownRacks = true; else delete w.fleet.ownRacks; }
   const p = pol("policy"); if (p !== undefined) { if (p) w.fleet.policy = p; else delete w.fleet.policy; }
   return null;
 }

@@ -128,7 +128,7 @@ function draw({ d, r }: View, c: DrawCtx): string {
         out.push(R(x, top, RW, HEAD + bodyH + 6, { fill: C.bg, stroke: k.edge ? C.edge : C.ink, sw: 1.4, rx: 5 }));
         if (fc) out.push(`<rect x="${x + 1}" y="${top + 1}" width="${RW - 2}" height="4" rx="2" fill="${fc}"/>`);
         out.push(T(x + 8, top + 14, k.name, { w: 600, size: 10.5, fill: k.edge ? C.edge : C.ink }), T(x + RW - 8, top + 14, `${nf(k.hosts)} host${k.hosts === 1 ? "" : "s"}${k.fd ? ` · FD ${k.fd}` : ""}`, { anchor: "end", size: 9.5, fill: C.muted }),
-          T(x + 8, top + 25, `${k.u + S.rack.kept + (k.fc ? S.fcU : 0)} of ${S.rack.u}U${k.w ? ` · ${nf(Math.round((k.w + S.rack.kitW + (k.fc ? S.fcW : 0)) / 100) / 10)} kW` : ""}${k.group ? ` · ${k.group}` : ""}`.slice(0, 48), { size: 8, fill: C.muted }));
+          `<g><title>${esc(`${k.name}: ${[k.group, ...(k.shared || [])].filter(Boolean).join(", ") || "the design's instance"}\n${k.segs.map(g => `${g.cluster} (${g.hosts} host${g.hosts === 1 ? "" : "s"})`).join("\n")}`)}</title>${T(x + 8, top + 25, cut(`${k.u + S.rack.kept + (k.fc ? S.fcU : 0)} of ${S.rack.u}U${k.w ? ` · ${nf(Math.round((k.w + S.rack.kitW + (k.fc ? S.fcW : 0)) / 100) / 10)} kW` : ""}${[k.group, ...(k.shared || [])].filter(Boolean).length ? ` · ${[k.group, ...(k.shared || [])].filter(Boolean).join(", ")}` : ""}`, 50), { size: 8, fill: C.muted })}</g>`);
         const deep = visible(c, x, top, RW, HEAD + bodyH + netH + 40);
         const ix = x + 12, iw = RW - 24;
         // vertical PDUs down both sides

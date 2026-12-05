@@ -62,8 +62,9 @@ export interface DomainD { id: string; kind: "mgmt" | "wld"; name?: string; poli
   nsxCfg?: { conn?: "centralized" | "distributed" | `via:${string}`; tgwHa?: "aa" | "as"; ext?: string; priv?: string;
     /** a workload domain's NSX Manager: "mgmt" (the management domain's: Auto), "own", or another workload domain's id (joined) */
     mgr?: string } }
-export interface InstanceD { id: string; name?: string; profile?: string; domains: DomainD[]; site?: string }
-export interface FleetD { id: string; name?: string; profile: string; logs: boolean; automation: boolean; policy?: PolicyAssign | null; instances: InstanceD[]; site?: string }
+/** ownRacks: its clusters get racks of their own instead of sharing the site's racks with other instances and fleets (Auto) */
+export interface InstanceD { id: string; name?: string; profile?: string; domains: DomainD[]; site?: string; ownRacks?: boolean }
+export interface FleetD { id: string; name?: string; profile: string; logs: boolean; automation: boolean; policy?: PolicyAssign | null; instances: InstanceD[]; site?: string; ownRacks?: boolean }
 
 export interface Design {
   format: typeof FORMAT; formatVersion: number; nextId: number;

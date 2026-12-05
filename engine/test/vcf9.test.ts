@@ -411,16 +411,27 @@ test("VCF 9 designer output: the design document (Word, PDF) and the workbook fr
   assert.ok(!CARDS.some(c => c.id === "network"), "the Network card's settings are in Sites and network");
 });
 
-test("VCF 9 designer network: racks follow the design (fleet, instance, domain), instances never share a rack, a cluster stays in one rack when it fits", () => {
+test("VCF 9 designer network: racks follow the design (fleet, instance, domain), shared at the site unless an instance or fleet keeps its own, a cluster stays in one rack when it fits", () => {
   // David's design (2 Dec): fleet 1 with two instances (an Edge cluster in the first management domain), fleet 2 with one
   let d = flat(); const w0 = walk(d);
   d = ok(d, [{ op: "update", id: w0[0].cl.id, values: { edge: true } }, { op: "update", id: w0[1].cl.id, values: { hosts: 12 } }, { op: "add", kind: "domain", to: w0[0].inst.id, hosts: 16 }]).design;
   const d2 = walk(d)[2].dom.id; d = ok(d, [{ op: "add", kind: "cluster", to: d2, hosts: 16 }, { op: "add", kind: "cluster", to: d2, hosts: 16 }, { op: "add", kind: "instance", to: w0[0].fleet.id }, { op: "add", kind: "fleet" }]).design;
   d = ok(d, [{ op: "add", kind: "domain", to: d.fleets[0].instances[1].id, hosts: 4 }, { op: "add", kind: "domain", to: d.fleets[1].instances[0].id, hosts: 4 }]).design;
+  // Auto (4 Dec): instances and fleets share the site's racks, filling free units before opening a rack
+  const L0 = layout(d, run(d));
+  assert.deepStrictEqual(L0.sites[0].racks.map(k => [k.group, k.shared || [], k.segs.map(g => `${g.cluster} ${g.hosts}`)]), [
+    ["Fleet 1 · Instance 1", [], ["fl1-i1-mgmt-cl01 4", "fl1-i1-wld01-cl01 12"]], ["Fleet 1 · Instance 1", [], ["fl1-i1-wld02-cl01 16"]], ["Fleet 1 · Instance 1", [], ["fl1-i1-wld02-cl02 16"]], ["Fleet 1 · Instance 1", [], ["fl1-i1-wld02-cl03 16"]],
+    ["Fleet 1 · Instance 2", ["Fleet 2"], ["fl1-i2-mgmt-cl01 4", "fl2-i1-mgmt-cl01 4", "fl1-i2-wld01-cl01 4", "fl2-i1-wld01-cl01 4"]]]);
+  assert.ok(!L0.warnings.some(x => /as chosen in Fleet design/.test(x.t)), "sharing by Auto isn't a choice to point out");
+  // racks of its own (each instance, or the whole fleet): the layout before sharing
+  d = ok(d, [{ op: "update", id: d.fleets[0].instances[1].id, values: { ownRacks: true } }, { op: "update", id: d.fleets[1].id, values: { ownRacks: "own" } }]).design;
   const L = layout(d, run(d)), R = L.sites[0].racks;
   assert.deepStrictEqual(R.map(k => [k.group, k.segs.map(g => `${g.cluster} ${g.hosts}`)]), [
     ["Fleet 1 · Instance 1", ["fl1-i1-mgmt-cl01 4", "fl1-i1-wld01-cl01 12"]], ["Fleet 1 · Instance 1", ["fl1-i1-wld02-cl01 16"]], ["Fleet 1 · Instance 1", ["fl1-i1-wld02-cl02 16"]], ["Fleet 1 · Instance 1", ["fl1-i1-wld02-cl03 16"]],
     ["Fleet 1 · Instance 2", ["fl1-i2-mgmt-cl01 4", "fl1-i2-wld01-cl01 4"]], ["Fleet 2", ["fl2-i1-mgmt-cl01 4", "fl2-i1-wld01-cl01 4"]]]);
+  const fcard = CARDS.find(c => c.id === "fleet")!.render({ d, r: run(d), lib: { list: () => [], assign: () => null } });
+  assert.match(fcard, new RegExp(`data-id="${d.fleets[1].id}" data-key="ownRacks"[^>]*>`)); assert.match(fcard, /Racks of its own/);
+  assert.equal(apply(d, [{ op: "update", id: d.fleets[1].id, values: { ownRacks: "" } }]).design.fleets[1].ownRacks, undefined, "back to Auto");
   assert.ok(!L.spans.some(x => x.racks.length > 1), "no cluster split across racks");
   assert.ok(R[0].segs[0].edge && R[0].segs[0].kind === "mgmt" && !R[0].edge, "an Edge cluster keeps its domain's colour and shares racks unless Edge racks are chosen");
   // the drawing names each fleet and instance; one fleet with one instance has no names
@@ -950,7 +961,9 @@ test("Racks: picked per cluster, a rack of its own, shared racks, and remote wor
   let d = flat(); const w = walk(d);
   d = ok(d, [{ op: "add", kind: "fleet" }]).design; d = ok(d, [{ op: "add", kind: "domain", to: d.fleets[1].instances[0].id, hosts: 4 }]).design;
   const W = walk(d), f2m = W.find(x => x.fi === 1 && x.dom.kind === "mgmt")!.cl.id;
-  // Auto: each fleet on racks of its own
+  // Auto: the fleets share the site's rack; Fleet 2 with racks of its own gets its own
+  assert.deepStrictEqual(layout(d, run(d)).sites[0].racks.map(k => [k.group, k.shared]), [["Fleet 1", ["Fleet 2"]]]);
+  d = ok(d, [{ op: "update", id: d.fleets[1].id, values: { ownRacks: true } }]).design;
   assert.deepStrictEqual(layout(d, run(d)).sites[0].racks.map(k => k.group), ["Fleet 1", "Fleet 2"]);
   // picked: both management clusters into rack 1 (shared, said so), fleet 1's workload cluster into a rack of its own
   const p = ok(d, [{ op: "update", id: w[0].cl.id, values: { rack: 1 } }, { op: "update", id: f2m, values: { rack: 1 } }, { op: "update", id: w[1].cl.id, values: { rack: "own" } }]).design, L = layout(p, run(p)), R = L.sites[0].racks;
@@ -1163,4 +1176,13 @@ test("Performance: a change to a large design is worked out and drawn as text we
   assert.ok(!ip.render(v).includes('data-key="net"'));
   setFold("ipplan:nets", true); const rows = (ip.render(v).match(/<tr data-row=/g) || []).length; setFold("ipplan:nets", false);
   assert.ok(rows > 10 && rows <= 2 * VBUF, `${rows} network rows drawn of ${planOf2(d0, r0, L0).nets.length}`);
+});
+
+test("Racks: fault-domain racks are shared by the instances and fleets at a site; racks of its own gives an instance its own set", () => {
+  let d = newDesign(); d = ok(d, [{ op: "add", kind: "instance", to: d.fleets[0].id }, { op: "add", kind: "fleet" }]).design;
+  const S = layout(d, run(d)).sites[0];
+  assert.equal(S.racks.length, 4, "one set of four fault-domain racks for all of them");
+  assert.ok(S.racks.every(k => k.fdSet === S.racks[0].fdSet && (k.shared || []).length === 2), "each rack holds all three");
+  d = ok(d, [{ op: "update", id: d.fleets[0].instances[1].id, values: { ownRacks: true } }]).design;
+  const T = layout(d, run(d)).sites[0]; assert.equal(T.racks.length, 8); assert.equal(new Set(T.racks.map(k => k.fdSet)).size, 2);
 });
