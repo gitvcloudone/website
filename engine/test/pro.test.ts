@@ -351,3 +351,16 @@ test("Naming: switch between Simple and Broadcom's either way; any edit makes it
   assert.match(card, /data-act="plan:naming" data-preset="simple" aria-pressed="true"/);
   assert.match(card, /data-act="plan:naming" data-preset="broadcom" aria-pressed="false"/);
 });
+
+test("Short names: each field shows the first name it makes here; Broadcom's shared nsx short name says how cluster and nodes differ", async () => {
+  const { NAMING_PRESETS, plan } = await import("../../vcf9/src/ipplan.ts");
+  const { setFold } = await import("../../vcf9/src/ui.ts");
+  let d = newDesign(); d = apply(d, [{ op: "update", id: "plan", values: { domain: "acme.com" } }, { op: "update", id: "s1", values: { block: "10.10.0.0/16", code: "sfo" } }]).design;
+  d = apply(d, [{ op: "update", id: "plan", values: { ...NAMING_PRESETS.broadcom, namesReplace: true } }]).design;
+  const r = run(d), P = plan(d, r, layout(d, r)), host = (c: string) => P.addrs.filter(a => a.comp === c).map(a => a.fqdn.split(".")[0]);
+  assert.match(host("nsxVip")[0], /nsx01$/); assert.deepEqual(host("nsxNode").slice(0, 3).map(h => h.slice(-1)), ["a", "b", "c"], "the nodes add a letter");
+  setFold("ipplan:names", true); const card = CARDS.find(c => c.id === "ipplan")!.render({ d, r, lib }); setFold("ipplan:names", false);
+  assert.ok(card.includes(`For example: ${host("vcenter")[0]}`)); assert.ok(card.includes(`For example: ${host("nsxVip")[0]}`));
+  assert.match(card, /same as NSX Manager cluster address/); assert.match(card, /the cluster address takes nsx01, and each node adds a letter \(nsx01a/);
+  assert.match(card, /Not in this design yet/, "HCX Manager and the like, until there is one");
+});

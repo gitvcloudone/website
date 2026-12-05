@@ -7,6 +7,7 @@ import { frame, textIn, selectIn, checkIn, button, esc, nf, tip, fold, vbody } f
 import { walk, domName, domLabel, newPlan } from "../design.js";
 import { layout } from "../network.js";
 import { plan, NAME_DEFAULTS, NAME_INFO, namingOf } from "../ipplan.js";
+                                             
 
 export const ipplan       = {
   id: "ipplan", title: "IP and DNS plan",
@@ -54,7 +55,7 @@ export const ipplan       = {
       <div class="grid"><span class="span2">${textIn("Object name prefix", "plan", "objPattern", P.objPattern, { placeholder: "{location}-{domain}", max: 80, tip: "Starts the names of the objects VCF builds: domain, datacenter, cluster, datastores, distributed switches and distributed port groups, Edge clusters and Tier-0 gateways. Tokens: {customer} {env} {location} {domain}, joined with hyphens." })}</span></div>
       ${(() => { const o = out.objects, pick = (k        ) => o.find(x => x.kind === k)?.name; const ex = [pick("Cluster"), pick("Datastore (principal)"), o.find(x => x.kind === "Distributed port group")?.name].filter(Boolean); return ex.length ? `<p class="hint" style="margin:0">Objects: ${ex.map(x => esc(x )).join(", ")}. The IP and DNS plan panel lists them all.</p>` : ""; })()}
       ${P.pattern.includes("{env}") ? `<div class="grid">${doms.map(x => textIn(`${domLabel(v.d, x.f, x.ii, x.dm)}: environment`, x.dm.id, "env", x.dm.env || "", { placeholder: x.dm.kind === "mgmt" ? "mgmt" : "prod", max: 12, tip: `What {env} becomes in this domain's DNS names, for example prod, dev or mgmt.` })).join("")}</div>` : ""}
-      ${fold("ipplan:names", `<span class="hint">Component short names</span>`, () => `<div class="grid" style="margin-top:8px">${Object.entries(NAME_DEFAULTS).map(([k, dflt]) => textIn((NAME_INFO[k] || [k])[0], "plan", `names.${k}`, P.names[k] || "", { placeholder: dflt, max: 20, tip: `${(NAME_INFO[k] || ["", ""])[1]} Its short name is what {component} becomes in its DNS name (empty: ${dflt}).` })).join("")}</div>`, { cls: "plannames" })}
+      ${fold("ipplan:names", `<span class="hint">Component short names</span>`, () => shortNames(P.names, out.addrs), { cls: "plannames" })}
       ${L.topology === "l3" ? `<div class="grid">${selectIn("VLAN IDs per rack", "plan", "vlanPerRack", P.vlanPerRack, [["same", "The same IDs in every rack"], ["unique", "Unique IDs for each rack"]], { tip: "With Layer 3 at the leaf a VLAN only matters inside its rack: the same IDs keep switch configurations alike; unique IDs make a VLAN traceable to its rack." })}<p class="hint span2" style="margin:0;align-self:end">For one VLAN and subnet shared by every rack, set Host networks to "The same VLANs and subnets in every rack" for the site in Sites and network, or tick "Same networks across its racks" on a cluster in Fleet design.</p></div>` : ""}
       ${o.grid ? "" : edges.length ? `<h3 class="sub" style="margin:0">BGP${tip("Each Edge cluster's Tier-0 peers with both top-of-rack switches over its two uplink VLANs, with BFD. Set the ASNs in the NSX card (NSX side) and Sites and network (top-of-rack side).")}</h3>
         <div class="tablewrap"><table><thead><tr><th>Tier-0</th><th class="n">NSX ASN</th><th class="n">Peer ASN</th><th>Peers</th></tr></thead><tbody>${edges.map(b => `<tr><td>${esc(b.t0)}</td><td class="n">${b.asn}</td><td class="n">${b.peerAsn}</td>
@@ -68,3 +69,19 @@ export const ipplan       = {
 };
 /** The card without its networks and BGP tables: the settings, naming and "keep" row, for the desktop app's grid page. */
 export const ipplanSettings = (v      ) => (ipplan.render                                               )(v, { grid: true });
+
+/** The component short names: a field each, the first name it makes in this design under it, and a note where two components share a
+ *  short name (Broadcom's convention gives the NSX Manager cluster and its nodes the same one: nsx01, then nsx01a, nsx01b, nsx01c). */
+function shortNames(names                        , addrs            )         {
+  const eff = (k        ) => (names[k] || NAME_DEFAULTS[k]).toLowerCase(), first = new Map                ();
+  for (const a of addrs) if (a.comp && a.fqdn && !first.has(a.comp)) first.set(a.comp, a.fqdn.split(".")[0]);
+  const word = (k        ) => (NAME_INFO[k] || [k])[0];
+  return `<div class="grid" style="margin-top:8px">${Object.entries(NAME_DEFAULTS).map(([k, dflt]) => {
+    const same = Object.keys(NAME_DEFAULTS).filter(o => o !== k && eff(o) === eff(k)), ex = first.get(k);
+    const pair = same.length && [k, ...same].every(x => x === "nsxNode" || x === "nsxVip") ? `Broadcom's convention gives the NSX Manager cluster and its nodes one short name: the cluster address takes ${eff("nsxVip")}01, and each node adds a letter (${eff("nsxNode")}01a, ${eff("nsxNode")}01b, ${eff("nsxNode")}01c).`
+      : same.length && [k, ...same].every(x => x === "gm" || x === "gmVip") ? `The Global Manager cluster and its nodes share a short name: the cluster address has none, and each node adds a letter.`
+      : same.length ? `Shares the short name ${eff(k)} with ${same.map(word).join(", ")}. The IP and DNS plan flags any name the two end up sharing.` : "";
+    const note = [ex ? `For example: ${esc(ex)}` : "Not in this design yet", same.length ? `same as ${esc(same.map(word).join(", "))}${tip(pair)}` : ""].filter(Boolean).join(" · ");
+    return `<div>${textIn(word(k), "plan", `names.${k}`, names[k] || "", { placeholder: dflt, max: 20, tip: `${(NAME_INFO[k] || ["", ""])[1]} Its short name is what {component} becomes in its DNS name (empty: ${dflt}).` })}<span class="hint" style="display:block;margin-top:2px">${note}</span></div>`;
+  }).join("")}</div>`;
+}
