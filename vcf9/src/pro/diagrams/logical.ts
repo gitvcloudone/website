@@ -183,7 +183,7 @@ function draw({ d, r }: View, c: DrawCtx): string {
         R(X.x, y, X.r - X.x, h, { fill: C.panel, stroke: col, sw: 1.4 }),
         T(X.x + 10, y + 17, `${dm.kind === "mgmt" && dm.clusters[0] === cl ? "Management domain cluster" : `${dm.kind === "mgmt" ? "Management" : domName(f, ii, dm)} cluster`} · ${short(o)}`, { w: 600, size: 11.5, fill: col }),
         T(X.r - 10, y + 17, `${nf(o.hosts)} hosts${stretched ? ` (${nf(Math.floor(o.hosts / 2))} + ${nf(Math.ceil(o.hosts / 2))})` : ""}`, { anchor: "end", size: 10 }),
-        `<g><title>${esc(`Sizing policy ${o.policy.pol.name}: ${o.policy.from === "cluster" ? "set on this cluster" : `from the ${o.policy.from === "global" ? "design (Sizing policy)" : o.policy.from}`}`)}</title>${T(X.x + 10, y + 31, cut(`${o.storage} · Sizing: ${o.policy.pol.name}${o.policy.from === "cluster" ? " (own policy)" : ""}${adrOn ? ` · ${o.name}` : ""}`, Math.floor((X.r - X.x) / 5.4)), { size: 9, fill: C.muted })}</g>`];
+        `<g><title>${esc(`Sizing policy ${o.policy.pol.name}: ${o.policy.from === "cluster" ? "set on this cluster" : `from the ${o.policy.from === "global" ? "design (Sizing policy)" : o.policy.from}`}`)}</title>${T(X.x + 10, y + 31, cut(`${o.storage}${o.tier && o.tier.drives ? " · Memory tiering" : ""} · Sizing: ${o.policy.pol.name}${o.policy.from === "cluster" ? " (own policy)" : ""}${adrOn ? ` · ${o.name}` : ""}`, Math.floor((X.r - X.x) / 5.4)), { size: 9, fill: C.muted })}</g>`];
       let yy = y + 40;
       if (stretched) {
         // the site it prefers, the failover capacity at the other, and vSphere HA between them

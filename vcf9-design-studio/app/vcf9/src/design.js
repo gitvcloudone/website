@@ -37,7 +37,10 @@ export const CONTROLLERS = { aa: "Active/active", alua: "Active/standby (ALUA)" 
 /** an external datastore: the storage system it's on and its size in TiB */
                                                      
                            
-                                                                                             
+                                                                             
+                                                                                                                                 
+                                                                                                                        
+                                                       
                                                                                                                                                          
                                                                                                                                       
                                                           
@@ -184,6 +187,8 @@ export const POLICY_KEYS = Object.keys(POLICY_DEFAULTS);
 
 export const generalPolicy = ()               => ({ id: "general", name: "General purpose", ver: 1, tier: "allowed", values: { ...POLICY_DEFAULTS } });
 
+/** NVMe memory tiering rules (engine/knowledge/designer.json memoryTiering, with Broadcom's sources) */
+export const MEMTIER = designer.tables.memoryTiering.data;
 export const TEMPLATES = designer.tables.hostTemplates.data                                                      ;
 export const ETHERNET = designer.tables.ethernet.data                      ;
 export const VSAN_NET = designer.tables.vsanNetwork.data                                                      ;

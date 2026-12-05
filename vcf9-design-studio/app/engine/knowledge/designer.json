@@ -396,6 +396,23 @@
           }
         }
       }
+    },
+    "memoryTiering": {
+      "source": "Broadcom TechDocs, vSphere 9.1: Memory Tiering over NVMe; Memory Tiering Configuration; Memory Tiering Considerations and Best Practices. VMware blog: Advanced Memory Tiering enhancements in VCF 9.1 (7 May 2026).",
+      "url": "https://techdocs.broadcom.com/us/en/vmware-cis/vsphere/vsphere/9-1/vsphere-resource-management/memory-tiering-over-nvme.html",
+      "urlAdditional": "https://techdocs.broadcom.com/us/en/vmware-cis/vsphere/vsphere/9-1/vsphere-resource-management/memory-tiering-over-nvme/memory-tiering-considerations-and-best-practices.html",
+      "verified": "2026-12-05",
+      "notes": "Tier size is a percentage of DRAM, 1 to 400; the default 100 (1:1) is Broadcom's recommendation for performance, capped at 4 TB per host and by the drive. Dedicated local NVMe drives, never shared with vSAN: Mixed Use, 3 DWPD, endurance Class D (7,300 TBW or more), performance Class F or G; no NVMe over fabric, no hot-plug. VCF 9.1 mirrors two tier drives in software (no RAID controller); a mirror drive is the same size or larger. Best where active memory is up to half of DRAM; no memory overcommit with tiering. Activated per cluster in vCenter (Configuration Manager), host by host in maintenance mode, after deployment. Included with VCF.",
+      "data": {
+        "pctDefault": 100,
+        "pctMin": 1,
+        "pctMax": 400,
+        "drivesRecommended": 2,
+        "dwpd": 3,
+        "endurance": "Class D (7,300 TBW or more)",
+        "performance": "Class F or G",
+        "activeMaxPct": 50
+      }
     }
   }
 }

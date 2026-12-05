@@ -5,7 +5,7 @@
 // decide how the fleet is deployed. Sizing policies can be set per fleet, domain and cluster (the lowest level wins).
                                            
 import { frame, textIn, numIn, selectIn, checkIn, button, esc, nf, policySelect, tip, fold } from "../ui.js";
-import { fleetName, instName, domName, domDefault, clName, hostTypeOf, storageOf, diskless, arrayName, hostSites, siteAt, site2At, siteName, fleetColor, arraySite, usesFc } from "../design.js";
+import { MEMTIER, fleetName, instName, domName, domDefault, clName, hostTypeOf, storageOf, diskless, arrayName, hostSites, siteAt, site2At, siteName, fleetColor, arraySite, usesFc } from "../design.js";
 import { layout } from "../network.js";
                                                
 import { STORAGE_PROTOCOLS } from "../../../engine/src/knowledge.js";
@@ -40,7 +40,7 @@ function clusters(v      , f        , fi        , inst           , ii        , d
   return dom.clusters.map((cl, ci) => {
     const o = v.r.clusters.find(x => x.id === cl.id), h = hostTypeOf(d, cl), nm = clName(f, fi, ii, dom, ci);
     const inh = policyAt(d, f, dom, null);
-    const sum = o ? `${nf(o.hosts)} hosts · ${o.limiter === "Not enough hosts" ? `<span style="color:var(--crit)">needs ${nf(o.need)}</span>` : o.limiter === "Management" ? "limited by management" : `limited by ${esc(LIMIT_WORD[o.limiter] || o.limiter.toLowerCase())}`} · ${nf(o.vms)} VMs${o.protBelow ? ` <span class="pill warn" title="The policy asks for ${esc(o.protBelow)}">Below policy</span>` : ""}` : "";
+    const sum = o ? `${nf(o.hosts)} hosts · ${o.limiter === "Not enough hosts" ? `<span style="color:var(--crit)">needs ${nf(o.need)}</span>` : o.limiter === "Management" ? "limited by management" : `limited by ${esc(LIMIT_WORD[o.limiter] || o.limiter.toLowerCase())}`} · ${nf(o.vms)} VMs${o.tier && o.tier.drives ? ` · ${nf(o.tier.dramGB)} GB + ${nf(Math.round(o.tier.tierGiB))} GB tier` : ""}${o.protBelow ? ` <span class="pill warn" title="The policy asks for ${esc(o.protBelow)}">Below policy</span>` : ""}` : "";
     // a node of its own: the header bar (name and summary) folds it; a domain with three or more clusters starts with them folded
     return fold(`cl:${cl.id}`, `<b>${esc(nm)}</b> · <span class="hint">${sum}${cl.edge ? " · Edge cluster" : ""}</span>`, () => `
       <div class="advr" data-clrow="${esc(cl.id)}"><div class="cs">
@@ -54,6 +54,7 @@ function clusters(v      , f        , fi        , inst           , ii        , d
         ${storageCells(v, cl, nm, diskless(h), siteAt(d, f, inst, dom, cl))}
         ${shareCell(v, cl, nm, siteAt(d, f, inst, dom, cl))}
         ${vdsCells(cl, nm, dom.clusters.length)}
+        ${tierCells(cl, nm, diskless(h))}
         <span class="cc"><span>&nbsp;</span>${checkIn("Runs NSX Edges", cl.id, "edge", !!cl.edge, { title: "This cluster runs NSX Edge nodes (an Edge cluster); with dedicated Edge racks it gets racks of its own" })}</span>
         ${dom.clusters.length > 1 ? `<span class="cc" style="align-self:end">${button("Remove", { "data-remove": cl.id, "aria-label": `Remove ${nm}` }, "link")}</span>` : ""}
       </div></div>`, { cls: `clb ${dom.kind === "mgmt" ? "cm" : "cw"}`, attrs: ` data-cl="${esc(cl.id)}"`, sumCls: "clh", def: dom.clusters.length < 3 });
@@ -79,6 +80,14 @@ function witnessCells(v      , cl          , nm        ) {
 function vdsCells(cl          , nm        , inDomain        ) {
   return (inDomain > 1 || cl.vds ? `<label class="cc"><span>Distributed switch${tip("Its own (Recommended, VCF-VDS-COM-RCMD-CFG-001): each cluster's switch is lifecycled on its own and a fault stays in one cluster. Shared: one switch for the clusters of this domain that pick it; supported from VCF 9.1.1, for new (greenfield) deployments, and the clusters need the same NICs.")}</span>${selectIn("", cl.id, "vds", cl.vds || "own", [["own", "Its own (Recommended)"], ["shared", "Shared in the domain"]], { aria: `${nm} distributed switch`, cls: cl.vds ? "ovr" : "" })}</label>` : "")
     + `<label class="cc"><span>Uplinks${tip("Uplinks (Recommended, VCF-VDS-COM-RCMD-CFG-005): no link aggregation on the switches, simpler to run, and NSX Edge BGP peers with each top-of-rack switch on a known path. LAG: LACP on the host uplinks, which needs a matching multi-chassis LAG on the top-of-rack pair.")}</span>${selectIn("", cl.id, "lag", cl.lag ? "lag" : "", [["", "Uplinks (Recommended)"], ["lag", "LAG (LACP)"]], { aria: `${nm} uplinks`, cls: cl.lag ? "ovr" : "" })}</label>`;
+}
+
+/** NVMe memory tiering: off, two mirrored drives (Recommended, VCF 9.1) or one, from the host type's NVMe drives; and the tier's size */
+function tierCells(cl          , nm        , noDrives         ) {
+  if (noDrives && !cl.tier) return "";
+  const mode = cl.tier ? String(cl.tierDrives || 1) : "";
+  return `<label class="cc"><span>Memory tiering${tip(`NVMe memory tiering: dedicated NVMe drives in each host hold part of the VMs' memory, so each host gets more memory than its DRAM and a memory-bound cluster needs fewer hosts. The drives come from the host type's NVMe drives (vSAN ESA keeps at least one); VCF 9.1 mirrors two in software (Recommended). Turned on in vCenter after deployment. Broadcom: Memory Tiering over NVMe (vSphere 9.1).`)}</span>${selectIn("", cl.id, "tierMode", mode, [["", "Off"], ["2", "On, 2 mirrored drives (Recommended)"], ["1", "On, 1 drive"]], { aria: `${nm} memory tiering` })}</label>`
+    + (cl.tier ? `<label class="cc"><span>Tier size (% of memory)${tip(`The tier's size as a percentage of each host's DRAM, 1 to 400. Broadcom recommends 100 (1:1) for performance. Capped at 4 TB per host and by the drive's size.`)}</span>${numIn("", cl.id, "tierPct", cl.tierPct ?? MEMTIER.pctDefault, { min: MEMTIER.pctMin, max: MEMTIER.pctMax, step: 25, t: "int", aria: `${nm} memory tier size` })}</label>` : "");
 }
 
 /** at a site with Layer 3 at the leaf, a cluster over more than one rack can keep one set of host networks across them */

@@ -30,7 +30,7 @@ export const clusterTable: Panel = {
         <td class="n">${nf(c.hosts)}${c.short ? `<br><span class="pill crit" title="This cluster needs ${c.need} hosts">needs ${nf(c.need)}</span>` : ""}</td><td>${esc(c.hostType)}</td>
         <td>${esc(c.storage)}<br><span class="hint">${esc(c.protection)}${c.protBelow ? " (below policy)" : ""}</span></td>
         <td class="n">${nf(c.mgmt.vcpu)}</td><td class="n">${c.vsan ? nf(c.usableTiB, 1) : "–"}</td><td class="n">${nf(c.vms)}</td>
-        <td>${esc(c.limiter)}<br><span class="hint">CPU ${nf(c.by.cpu)} · RAM ${nf(c.by.ram)}${c.vsan ? ` · storage ${nf(c.by.stor)}` : ""}</span></td></tr>`).join("")).join("")}
+        <td>${esc(c.limiter)}<br><span class="hint">CPU ${nf(c.by.cpu)} · RAM ${nf(c.by.ram)}${c.vsan ? ` · storage ${nf(c.by.stor)}` : ""}${c.tier && c.tier.drives ? `<br>memory per host ${nf(c.tier.dramGB)} GB + ${nf(Math.round(c.tier.tierGiB))} GB tier` : ""}</span></td></tr>`).join("")).join("")}
     </tbody></table></div>
     ${fold("pc:mgmt", `<span class="hint">Management appliances by cluster</span>`, () => `${r.clusters.filter(c => c.mgmt.items.length).map(c => `<h3 class="sub">${esc(c.name)}</h3><div class="tablewrap"><table><thead><tr><th>Appliance</th><th class="n">vCPU</th><th class="n">RAM GB</th><th class="n">Disk GB</th></tr></thead><tbody>${c.mgmt.items.map(i => `<tr><td>${esc(i.name)}</td><td class="n">${nf(i.vcpu)}</td><td class="n">${nf(i.ram)}</td><td class="n">${nf(i.disk)}</td></tr>`).join("")}</tbody></table></div>`).join("")}`)}
   </section>`,
