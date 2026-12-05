@@ -205,6 +205,7 @@ button { border-radius: 3px; letter-spacing: .2px; }
 .pai-msg.bot { background: var(--pane); border: 1px solid var(--line); } .pai-msg.bot p + p, .pai-msg.bot ul { margin-top: 6px; } .pai-msg.bot ul { padding-left: 18px; }
 .pai-msg.error { color: #c21d00; border: 1px solid #c21d00; } .pai-msg.busy { color: var(--muted); font-style: italic; }
 .pai-steps { font-size: 11px; color: var(--muted); margin-bottom: 4px !important; }
+.pai-used { font-size: 11px; color: var(--muted); margin: 6px 0 0 !important; }
 .pai-noteline { text-align: center; font-size: 12px; }
 .pai-examples { display: flex; flex-direction: column; gap: 6px; } .pai-examples button { text-align: left; white-space: normal; line-height: 1.4; }
 .pai-q { border: 1px solid var(--accent); border-radius: 6px; padding: 10px; background: var(--sel); }

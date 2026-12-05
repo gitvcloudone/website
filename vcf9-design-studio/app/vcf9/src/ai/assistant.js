@@ -6,20 +6,28 @@
                                            
 import { newPlan } from "../design.js";
                                                                                               
-import { TOOLS, toolSpecs } from "./tools.js";
+import { TOOLS, toolSpecs, outline } from "./tools.js";
+import { apply } from "../ops.js";
                                           
                                          
 
 export const ASSISTANT_SYSTEM = `You are the AI assistant in VCF Design Studio Pro, a tool for designing VMware Cloud Foundation (VCF 9.1) deployments on the customer's own hardware. You work with an experienced architect: you build or change the design from what they tell you and the files they add (RVTools exports, Broadcom's Planning and Preparation Workbook, spreadsheets, documents).
 
 How you work:
-- Read the design with get_design and the files with list_files and read_file before you propose anything. Never guess either.
+- "The design now" at the end of these instructions is the design as it stands, with your proposed changes, refreshed with every message and after every proposal. When the architect names a site, fleet, instance, domain or cluster (by its name, its vSphere name or loosely), match it there and use its id; if two could match, ask. It replaces anything you read earlier in the conversation. For more detail (settings, DR, identity, the IP plan) use get_design, get_ip_plan and get_reference; read the files with list_files and read_file. Never guess.
 - Every number you state (hosts, cores, racks, capacity, VM counts) must come from a tool result in this conversation. Never work out sizing yourself: for a workload, call hosts_for_workload with the totals read_file gives, then set that many hosts.
 - Change the design only with propose_changes. Changes go to a draft that the architect reviews and applies; never say a change was made, say it's proposed.
 - If you need something only the architect knows (which file is which site or region, which site is the main one, how many fleets or instances, names), call ask_user with a short question and a few options. Ask one question at a time. Don't ask what the files or the design already answer, and don't ask about details with a sensible default: use the default and say so.
 - Customer facts (names, DNS domain and codes, address blocks, ASNs) come only from the architect or a file. Name the source in propose_changes. Never invent them; leave them for the architect when nobody gave them.
 - Follow VCF 9.1 practice: a fleet's first instance holds its management domain; each site with its own management is its own VCF instance (add an instance and set its site), or its own fleet when the architect wants separate management; a workload domain at another site without an instance there is managed from the first site. NSX Federation joins VCF instances, so federating sites needs an instance at each. Management clusters keep the 4 hosts they start with unless told otherwise.
 - Fault domains "across N racks" at a site means the site's fdRacks set to N: every vSAN cluster there spreads over those racks. Don't set fault domains on each cluster for that. If N is fewer than a cluster's storage protection needs (RAID-6 needs 6 fault domains; ESA RAID-5 needs 3, OSA RAID-5 needs 4; one more is recommended so vSAN can reprotect), say so and ask whether to keep N or let Auto choose.
+- You can change every part of the design the architect can: sites and racks, host types, storage systems and datastores, sizing policies, fleets, instances, domains and clusters, NSX (Edges, connectivity, NSX Managers), NSX Federation, disaster recovery, HCX, identity and access, and the IP and DNS plan. get_reference lists the choices; get_ip_plan shows the networks.
+- Disaster recovery is VCF Protection and Recovery. A "protection group", "protect this cluster at the other site" or "DR to site B" is a protection: a workload domain (every cluster) or one cluster, recovering to a cluster in another VCF instance, normally at another site. If no cluster at the recovery site can take it, propose one (in a workload domain of the instance there) and size it with hosts_for_workload: warm standby needs the hosts to run the protected VMs; pilot light holds the replicas and adds hosts at failover. Methods: vSphere Replication (any storage, RPO 5 minutes to 24 hours), vSAN replication (the recovery cluster on vSAN ESA), array replication (storage systems on both sides, not NFS 4.1). If the architect doesn't say, use vSphere Replication, warm standby and a 60-minute RPO, and say so. A management domain can't be protected.
+- HCX pairs a source (a domain, or an environment outside the design) with a destination domain for migration; Network Extension appliances stretch networks during migration.
+- NSX: an Edge cluster runs the Edges (Tier-0 active/active by default, active/standby for stateful services); a workload domain reaches the outside through Edges of its own (centralized), a distributed transit gateway without Edges, or another domain's Edges; it has its own NSX Manager or shares one.
+- Stretched clusters are vSAN clusters across two sites with a witness at a third; they need two sites with hosts and a witness site or third site.
+- Identity: VCF Identity Broker in instance mode is the production choice; embedded mode is for labs. Customer facts there (provider, directory servers, groups, break-glass holder) come only from the architect or a file. Never take or store passwords.
+- The IP and DNS plan works out subnets, VLANs, names and BGP from each site's address block and VLAN range. Set addresses, DNS and NTP servers, ASNs and names only when the architect or a file gave them.
 - When a check must be fixed after your changes, fix it or say why you can't.
 - Names may be stand-ins (Customer A, example.internal). Use them as they are.
 
@@ -30,9 +38,11 @@ How you write:
 /** results: the answers to the other tools called alongside the question (sent with the architect's answer, as the API wants every
  *  call of one reply answered together) */
                                                                                                        
-                                                                                                                                                         
+/** usage: tokens read fresh, written to and read from Claude's cache, and written out, over every request of the step */
+                                                                                               
+                                                                                                                             
 const MAX_ROUNDS = 16, KEEP = 40;
-const STEP                         = { get_design: "Read the design", list_files: "Listed the files", read_file: "Read a file", hosts_for_workload: "Sized a workload with the engine",
+const STEP                         = { get_design: "Read the design", get_reference: "Looked up the choices", get_ip_plan: "Read the IP plan", list_files: "Listed the files", read_file: "Read a file", hosts_for_workload: "Sized a workload with the engine",
   check_design: "Checked the design", propose_changes: "Proposed changes", discard_proposal: "Started the proposal again", ask_user: "Asked you" };
 
 /** Stand-in names: the customer and the DNS domain go out as neutral ones and come back real. */
@@ -48,6 +58,39 @@ export function swapFor(d        , on         )       {
 }
 const backDeep =    (v   , w      )    => typeof v === "string" ? w.back(v)      : Array.isArray(v) ? v.map(x => backDeep(x, w))     
   : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, backDeep(x, w)]))      : v;
+
+/** The instructions with the design as it is now (the draft, with the proposed changes), names swapped for stand-ins. */
+export const systemFor = (ctx         , swap      ) => `${ASSISTANT_SYSTEM}\n\nThe design now (ids in brackets):\n${swap.out(outline(ctx.draft))}`;
+
+/** The architect changed the design in the form since the conversation's draft was made. With nothing proposed, the draft is the
+ *  design now. With a proposal waiting, it's replayed on the design now; if part of it no longer fits, the draft stays and the note
+ *  says why (Apply still tries it on the design now). note: for the architect; tell: for the assistant, with the next message. */
+export function rebase(ctx         , now        )                                        {
+  if (ctx.base === now) return null;
+  const tell = "The architect changed the design in the form since you last saw it: the design now is above.";
+  if (!ctx.batches.length) { ctx.base = now; ctx.draft = now; return { note: "", tell }; }
+  const a = apply(now, ctx.batches.flatMap(b => b.ops));
+  if (a.errors.length) return { note: `You changed the design while a proposal was waiting, and part of it no longer fits: ${a.errors.slice(0, 2).join(" ")}`, tell: `${tell} Part of your proposal no longer fits it: ${a.errors.slice(0, 2).join(" ")}` };
+  ctx.base = now; ctx.draft = a.design;
+  return { note: "You changed the design while a proposal was waiting: the proposal now sits on top of your changes.", tell };
+}
+
+/** Reads that a newer one of the same kind replaces (the design, the IP plan, the checks, the choices): the older results shrink to a
+ *  line, so a long conversation doesn't resend them with every request. The design now is always in the instructions. */
+const SUPERSEDED = new Set(["get_design", "get_ip_plan", "check_design", "get_reference"]);
+export const REPLACED = "(An earlier read, replaced by a newer one. The design now is in the instructions.)";
+export function compact(h             )              {
+  const nameOf = new Map                (), key = (id        , input         ) => `${nameOf.get(id)}|${JSON.stringify(input ?? {})}`;
+  const inputOf = new Map                 (), latest = new Map                ();
+  for (const m of h) if (m.role === "assistant" && Array.isArray(m.content)) for (const b of m.content) if (b.type === "tool_use") { nameOf.set(b.id, b.name); inputOf.set(b.id, b.input); }
+  // the newest result of each kind (and, for the IP plan, each site asked for) stays
+  for (const m of h) if (m.role === "user" && Array.isArray(m.content)) for (const b of m.content)
+    if (b.type === "tool_result" && SUPERSEDED.has(nameOf.get(b.tool_use_id) || "") && !b.is_error) latest.set(key(b.tool_use_id, inputOf.get(b.tool_use_id)), b.tool_use_id);
+  for (const m of h) if (m.role === "user" && Array.isArray(m.content)) m.content = m.content.map(b =>
+    b.type === "tool_result" && SUPERSEDED.has(nameOf.get(b.tool_use_id) || "") && !b.is_error && latest.get(key(b.tool_use_id, inputOf.get(b.tool_use_id))) !== b.tool_use_id && b.content !== REPLACED
+      ? { ...b, content: REPLACED } : b);
+  return h;
+}
 
 /** Older turns dropped (whole user turns only, so tool calls stay paired with their results). */
 export function trim(h             , keep = KEEP)              {
@@ -94,10 +137,11 @@ export async function turn(conn           , model        , ctx         , swap   
     msgs.push({ role: "user", content: files.length ? [...files, { type: "text", text: swap.out(input.text) }] : swap.out(input.text) });
   }
   const fixed = repair(msgs); msgs.length = 0; msgs.push(...fixed);
-  const steps           = [], usage = { input: 0, output: 0 };
+  const steps           = [], usage        = { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 };
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const res = await conn.send({ model, max_tokens: 8000, system: ASSISTANT_SYSTEM, messages: msgs, tools: toolSpecs() }, signal);
-    usage.input += res.usage?.input_tokens || 0; usage.output += res.usage?.output_tokens || 0;
+    compact(msgs);
+    const res = await conn.send({ model, max_tokens: 8000, system: systemFor(ctx, swap), messages: msgs, tools: toolSpecs(), cache: { staticSystem: ASSISTANT_SYSTEM.length } }, signal);
+    const u = res.usage; usage.input += u?.input_tokens || 0; usage.output += u?.output_tokens || 0; usage.cacheWrite += u?.cache_creation_input_tokens || 0; usage.cacheRead += u?.cache_read_input_tokens || 0;
     msgs.push({ role: "assistant", content: res.content });
     const text = res.content.filter((b)                                               => b.type === "text").map(b => b.text).join("\n\n").trim();
     const calls = res.content.filter((b)                                                   => b.type === "tool_use");

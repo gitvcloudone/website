@@ -9,16 +9,20 @@ import { impact } from "./tools.ts";
 import type { AiFile } from "./files.ts";
 import type { Question } from "./assistant.ts";
 
-export interface Line { role: "user" | "assistant" | "error" | "note"; text: string; steps?: string[] }
+/** used: what the answer took (tokens; cost when the model's price is known) */
+export interface Line { role: "user" | "assistant" | "error" | "note"; text: string; steps?: string[]; used?: Used }
+export interface Used { input: number; cached: number; output: number; cost: number | null }
 export interface AiState {
   settings: AiSettings; edit: AiSettings; setup: boolean; models: Partial<Record<ProviderId, [string, string][]>>; status: { kind: "" | "ok" | "err" | "busy"; text: string };
   files: AiFile[]; attach: Set<string>; lines: Line[]; history: AiMessage[]; ctx: ToolCtx | null; question: Question | null;
   busy: string; input: string; preview: string; origin: string; reading: string;
   /** the model is typed instead of picked from the list */
   typeModel: boolean;
+  /** what this conversation has used so far */
+  spent: Used;
 }
 export const aiState: AiState = { settings: structuredClone(DEFAULT_AI), edit: structuredClone(DEFAULT_AI), setup: false, models: {}, status: { kind: "", text: "" },
-  files: [], attach: new Set(), lines: [], history: [], ctx: null, question: null, busy: "", input: "", preview: "", origin: "https://vcloudone.com", reading: "", typeModel: false };
+  files: [], attach: new Set(), lines: [], history: [], ctx: null, question: null, busy: "", input: "", preview: "", origin: "https://vcloudone.com", reading: "", typeModel: false, spent: { input: 0, cached: 0, output: 0, cost: null } };
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 const nf = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 1 });
@@ -89,17 +93,26 @@ function proposalHtml(v: AiState) {
 }
 
 /** The AI assistant section. */
+const n = (x: number) => x.toLocaleString("en-US");
+const money = (x: number) => x < 0.01 ? "under 1 cent" : x < 1 ? `about ${Math.round(x * 100)} cents` : `about $${x.toFixed(2)}`;
+/** "12,400 tokens in (9,800 from the cache) · 450 out · about 2 cents" */
+export function usedText(u: Used): string {
+  return `${n(u.input + u.cached)} tokens in${u.cached ? ` (${n(u.cached)} from the cache)` : ""} · ${n(u.output)} out${u.cost !== null ? ` · ${money(u.cost)}` : ""}`;
+}
+/** Add one answer's use to the conversation's */
+export function addUsed(a: Used, b: Used): Used { return { input: a.input + b.input, cached: a.cached + b.cached, output: a.output + b.output, cost: a.cost === null && b.cost === null ? null : (a.cost || 0) + (b.cost || 0) }; }
+
 export function assistantHtml(v: AiState = aiState): string {
   const ready = !problem(v.settings);
   if (!ready || v.setup) return `<div class="pai">${!ready ? `<p>The AI assistant builds and changes this design from what you write and the files you add: RVTools exports (each one a site or data center, say), Broadcom's Planning and Preparation Workbook, spreadsheets and documents. It asks when it needs something, and proposes changes for you to apply. Host counts and checks always come from the sizing engine.</p><p class="hint">Choose an AI: Claude, OpenAI, Google Gemini, OpenRouter, xAI, a model on this computer (Ollama, LM Studio), or any OpenAI-compatible service.</p>` : ""}${setupHtml(v)}</div>`;
   const lines = v.lines.map(l => l.role === "user" ? `<div class="pai-msg user">${esc(l.text)}</div>` : l.role === "error" ? `<div class="pai-msg error">${esc(l.text)}</div>`
     : l.role === "note" ? `<p class="hint pai-noteline">${esc(l.text)}</p>`
-    : `<div class="pai-msg bot">${l.steps?.length ? `<p class="pai-steps">${esc([...new Set(l.steps)].join(" · "))}</p>` : ""}${textHtml(l.text)}</div>`).join("");
+    : `<div class="pai-msg bot">${l.steps?.length ? `<p class="pai-steps">${esc([...new Set(l.steps)].join(" · "))}</p>` : ""}${textHtml(l.text)}${l.used ? `<p class="pai-used">${esc(usedText(l.used))}</p>` : ""}</div>`).join("");
   const q = v.question;
   const examples = ["Each RVTools file is a data center. Build an environment that supports the workload, with fault domains across five racks at the main site.",
     "Fill in the sites, DNS domain and networks from the Planning and Preparation Workbook.", "What would it take to stretch the management cluster across two sites?"];
   return `<div class="pai">
-    <p class="hint pai-using">Using ${esc(providerLabel(v.settings))} · ${esc(cfgOf(v.settings, v.settings.provider as ProviderId).model)}${v.settings.standIns ? " · stand-in names on" : ""} · <button type="button" class="link" data-ai="setup">Settings</button>${v.lines.length ? ` · <button type="button" class="link" data-ai="clear">New conversation</button>` : ""} · <button type="button" class="link" data-ai="preview">What's sent</button></p>
+    <p class="hint pai-using">Using ${esc(providerLabel(v.settings))} · ${esc(cfgOf(v.settings, v.settings.provider as ProviderId).model)}${v.settings.standIns ? " · stand-in names on" : ""} · <button type="button" class="link" data-ai="setup">Settings</button>${v.spent.input + v.spent.output ? ` · <span title="${esc(usedText(v.spent))}">This conversation: ${esc(v.spent.cost !== null ? money(v.spent.cost) : `${n(v.spent.input + v.spent.cached + v.spent.output)} tokens`)}</span>` : ""}${v.lines.length ? ` · <button type="button" class="link" data-ai="clear">New conversation</button>` : ""} · <button type="button" class="link" data-ai="preview">What's sent</button></p>
     ${filesHtml(v)}
     <div class="pai-log" id="pai-log">${lines || `<div class="pai-examples">${examples.map(t => `<button type="button" class="ghost" data-ai-example>${esc(t)}</button>`).join("")}</div>`}
       ${v.busy ? `<div class="pai-msg bot busy" aria-live="polite">${esc(v.busy)}…</div>` : ""}</div>

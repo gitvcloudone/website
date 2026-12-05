@@ -12,8 +12,12 @@
                                                                                                                  
                                                                                            
                                                                                                       
-                                                                                                                           
-                                                                                                                                     
+/** cache: ask the provider to keep what repeats between requests (Claude's prompt caching; others ignore it). staticSystem: how many
+ *  characters at the start of the system prompt never change; the rest (the design as it is now) changes now and then. */
+                                                                                                                                                             
+/** usage: input tokens read fresh, and (Claude with caching) written to and read from the cache */
+                                                                                                                                                
+                                                                                             
                                                                                                              
                                                                           
 
@@ -37,6 +41,31 @@ export async function failure(res          , plug                  , name = "the
 }
 
 /** Plug 1: the user's own Claude API key, from the browser. The key goes only to Anthropic. */
+/** The request as Claude's API takes it. With cache: cache points after the tools, the unchanging instructions, the rest of the
+ *  system prompt and the conversation so far, so the next request reads them from the cache (a tenth of the input price). */
+export function anthropicBody(req           )                          {
+  const { cache, ...rest } = req; if (!cache) return rest;
+  const cc = { cache_control: { type: "ephemeral" } }, cut = Math.max(0, Math.min(cache.staticSystem, req.system.length));
+  const system = [{ type: "text", text: req.system.slice(0, cut), ...cc }, ...(cut < req.system.length ? [{ type: "text", text: req.system.slice(cut), ...cc }] : [])].filter(b => b.text);
+  const tools = req.tools?.map((t, i, a) => i === a.length - 1 ? { ...t, ...cc } : t);
+  const messages = req.messages.map((m, i, a) => { if (i !== a.length - 1) return m;
+    const blocks                 = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
+    // the last block that can carry it (an empty text block can't)
+    let at = blocks.length - 1; while (at >= 0 && blocks[at].type === "text" && !(blocks[at]                    ).text) at--;
+    return { ...m, content: blocks.map((b, j) => j === at ? { ...b, ...cc } : b) }; });
+  return { ...rest, system, ...(tools ? { tools } : {}), messages };
+}
+
+/** Claude's prices in US dollars per million tokens (https://platform.claude.com/docs/en/about-claude/pricing, verified 5 Dec 2026):
+ *  input, output; a cache write costs 1.25 times the input price (5-minute cache) and a cache read 0.1 times. */
+export const PRICES                                                    = {
+  "claude-opus-5-5": { input: 4, output: 20 }, "claude-sonnet-5-5": { input: 2, output: 10 }, "claude-haiku-5-5": { input: 0.1, output: 0.5 } };   // Haiku: prompts up to 100,000 tokens (the assistant's are)
+/** What a request cost, in US dollars, when the model's price is known (else null) */
+export function costOf(model        , u         )                {
+  const p = PRICES[model]; if (!p) return null;
+  return (u.input_tokens * p.input + (u.cache_creation_input_tokens || 0) * p.input * 1.25 + (u.cache_read_input_tokens || 0) * p.input * 0.1 + u.output_tokens * p.output) / 1e6;
+}
+
 export function keyConnector(key        , doFetch        = (u, i) => fetch(u, i))            {
   return {
     label: "your Claude API key",
@@ -45,7 +74,7 @@ export function keyConnector(key        , doFetch        = (u, i) => fetch(u, i)
       try {
         res = await doFetch(API, { method: "POST", signal, headers: {
           "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01",
-          "anthropic-dangerous-direct-browser-access": "true" }, body: JSON.stringify(req) });
+          "anthropic-dangerous-direct-browser-access": "true" }, body: JSON.stringify(anthropicBody(req)) });
       } catch (e) { if ((e         ).name === "AbortError") throw e; throw new Error("Couldn't reach the Claude API. Check your connection."); }
       if (!res.ok) throw await failure(res, "key");
       return await res.json()              ;

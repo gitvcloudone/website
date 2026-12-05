@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import XLSX from "xlsx";
-import { blankDesign, newDesign, walk } from "../../vcf9/src/design.ts";
+import { blankDesign, newDesign, walk, clName } from "../../vcf9/src/design.ts";
 import type { Design } from "../../vcf9/src/design.ts";
 import { apply } from "../../vcf9/src/ops.ts";
 import { design as run, hostsFor } from "../../vcf9/src/engine.ts";
@@ -181,4 +181,173 @@ test("Model picker: once models are loaded it's a dropdown with every model, wha
     Object.assign(aiState, { typeModel: true }); h = assistantHtml(); assert.match(h, /id="pai-model"/); assert.match(h, /data-ai="model-list"/);
     Object.assign(aiState, { typeModel: false, models: {} }); assert.match(assistantHtml(), /id="pai-model"[^>]*placeholder="Load models, or type a model name"/);
   } finally { Object.assign(aiState, keep); }
+});
+
+// ---- every part of the design: disaster recovery, HCX, NSX, identity, the IP plan, sizing policies ----
+import { OPS_GUIDE, policyIds, designView, ipView } from "../../vcf9/src/ai/tools.ts";
+import { ASSISTANT_SYSTEM } from "../../vcf9/src/ai/assistant.ts";
+
+/** Two data centers: a fleet at the first with a workload domain, and a second VCF instance at the second with only its management. */
+function twoSites() {
+  const d0 = newDesign(), f = d0.fleets[0];
+  const a = apply(d0, [{ op: "add", kind: "site", name: "DC B" }]); const sB = a.added[0];
+  const b = apply(a.design, [{ op: "update", id: f.id, values: { site: d0.sites[0].id } }, { op: "add", kind: "instance", to: f.id }]); const i2 = b.added[0];
+  const c = apply(b.design, [{ op: "update", id: i2, values: { site: sB } }]); assert.deepEqual(c.errors, []);
+  const wld = walk(c.design).find(w => w.dom.kind === "wld")!;
+  return { d: c.design, sB, i2, wldDom: wld.dom.id, wldCl: wld.cl.id };
+}
+
+test("The assistant knows every part of the design: the operations guide covers every kind of change the form can make", () => {
+  const ops = readFileSync(new URL("../../vcf9/src/ops.ts", import.meta.url), "utf8");
+  const kinds = [...ops.matchAll(/\| \{ op: "add"; kind: "([a-zA-Z]+)"/g)].map(m => m[1]);
+  assert.ok(kinds.length >= 11); for (const k of kinds) assert.match(OPS_GUIDE, new RegExp(`"kind":"${k}"`), `add ${k}`);
+  // the update targets by name, and the fields of each area
+  for (const id of ["project", "avgVm", "settings", "network", "policy", "identity", "plan", "dr"]) assert.match(OPS_GUIDE, new RegExp(`"${id}"`), id);
+  for (const k of ["rpo", "standby", "repNet", "edgeCfg", "nsxCfg", "stretched", "witness", "ext", "kit", "fdRacks", "torAsn", "breakGlass", "provisioning", "vlanPerRack", "bgp", "neHa", "sourceName", "members", "tier", "lag", "vds"])
+    assert.match(OPS_GUIDE, new RegExp(`\\b${k}\\b`), k);
+  for (const k of ["Disaster recovery", "protection group", "HCX", "NSX", "Identity", "IP and DNS plan", "Stretched"]) assert.match(ASSISTANT_SYSTEM, new RegExp(k), k);
+  const names = TOOLS.map(t => t.name); for (const n of ["get_reference", "get_ip_plan"]) assert.ok(names.includes(n), n);
+});
+
+test("Disaster recovery: 'protect my cluster at the other site' becomes a protection to a recovery cluster there, sized by the engine", async () => {
+  const { d, i2, wldCl, sB } = twoSites(), ctx = ctxOf(d, []), swap = swapFor(d, true);
+  let step = 0, protId = "", recCl = "";
+  const conn = standIn((_req, last) => {
+    step++;
+    if (step === 1) return { calls: [{ name: "get_design", input: {} }, { name: "get_reference", input: {} }] };
+    if (step === 2) { const [view, ref] = last as [ReturnType<typeof designView>, { dr_methods: { id: string }[] }];
+      assert.deepEqual(view.disaster_recovery.protections, []); assert.deepEqual(ref.dr_methods.map(m => m.id).sort(), ["array", "vr", "vsan"]);
+      return { text: "There's no cluster at DC B to recover into, so I'll add one.", calls: [{ name: "propose_changes", input: { summary: "A recovery cluster at DC B and a protection of the workload cluster to it", ops: [
+        { op: "add", kind: "domain", to: i2, hosts: 4, as: "rec" },
+        { op: "add", kind: "protection", from: wldCl, to: "@rec.cluster", method: "vr", standby: "warm", as: "p" },
+        { op: "update", id: "@p", values: { rpo: 60 } }] } }] }; }
+    if (step === 3) { assert.equal(typeof last[0], "object", String(last[0])); protId = (last[0] as { new_ids: Record<string, string> }).new_ids.p; return { calls: [{ name: "get_design", input: {} }] }; }
+    if (step === 4) { const v = last[0] as ReturnType<typeof designView>, p = v.disaster_recovery.protections[0], t = v.disaster_recovery.recovery_clusters[0];
+      recCl = p.recovers_to_id; assert.notEqual(p.from_site, p.to_site, "it recovers at the other site");
+      return { calls: [{ name: "propose_changes", input: { summary: "Recovery cluster sized for warm standby", ops: [{ op: "update", id: recCl, values: { hosts: Math.max(t.hosts_needed, 4) } }] } }] }; }
+    if (step === 5) return { calls: [{ name: "check_design", input: {} }] };
+    return { text: "Proposed: a protection of the workload cluster to a new recovery cluster at DC B, vSphere Replication, warm standby, 60-minute RPO. Apply it when you're ready." };
+  });
+  const t = await turn(conn, "m", ctx, swap, [], { text: "Create a protection group to protect my workload cluster across sites." });
+  assert.match(t.reply, /Apply it/); assert.equal(ctx.batches.length, 2);
+  const a = apply(d, ctx.batches.flatMap(b => b.ops)); assert.deepEqual(a.errors, []);
+  const r = run(a.design), p = a.design.dr!.protections.find(x => x.id === protId)!;
+  assert.deepEqual([p.from, p.method, p.standby, p.rpo], [wldCl, "vr", "warm", 60]);
+  assert.equal(walk(a.design).find(w => w.cl.id === recCl)!.inst.site, sB);
+  const tg = r.dr.targets.find(x => x.id === recCl)!; assert.equal(tg.status, "ok", `recovery cluster ${tg.hosts} hosts, needs ${tg.need}`);
+  assert.ok(!r.warnings.some(w => w.lvl === "crit"), r.warnings.filter(w => w.lvl === "crit").map(w => w.t).join(" | "));
+});
+
+test("Sizing policies by id, HCX, NSX, identity and the IP plan: what the assistant reads and can change", () => {
+  const { d, wldDom, wldCl } = twoSites();
+  const vdi = { id: "vdi", name: "VDI", ver: 2, tier: "allowed" as const, values: { ...d.policy.values, cpuRatio: 6 } };
+  const ctx: ToolCtx = { ...ctxOf(d, []), policies: { list: () => [{ id: "vdi", name: "VDI", builtin: true, version: 2, tierMode: "allowed", values: vdi.values }], assign: (id: string) => id === "vdi" ? structuredClone(vdi) : null } };
+  // a policy by its id on a cluster, and back to inherit
+  const op = policyIds({ op: "update", id: wldCl, values: { policy: "vdi" } }, ctx) as unknown as { values: { policy: { name: string } } }; assert.equal(op.values.policy.name, "VDI");
+  assert.equal((policyIds({ op: "update", id: wldCl, values: { policy: "inherit" } }, ctx) as unknown as { values: { policy: null } }).values.policy, null);
+  assert.throws(() => policyIds({ op: "update", id: wldCl, values: { policy: "nope" } }, ctx), /No sizing policy nope/);
+  const ref = tool("get_reference").run({}, ctx) as { sizing_policies: { id: string }[]; identity_providers: { id: string }[]; rack_components: unknown[] };
+  assert.deepEqual(ref.sizing_policies.map(p => p.id), ["vdi"]); assert.ok(ref.identity_providers.some(p => p.id === "okta")); assert.ok(ref.rack_components.length > 3);
+  // one batch across the areas, checked like the form's edits
+  const out = tool("propose_changes").run({ summary: "Policy, NSX, HCX, identity and naming", ops: [
+    { op: "update", id: wldCl, values: { policy: "vdi", edge: true, edgeCfg: { nodes: 2, size: "large" } } },
+    { op: "update", id: wldDom, values: { nsxCfg: { conn: "centralized" } } },
+    { op: "add", kind: "hcx", source: "", target: wldDom, as: "h" }, { op: "update", id: "@h", values: { sourceName: "Legacy DC", ne: 2 } },
+    { op: "update", id: "identity", values: { mode: "instance", idp: "okta", provisioning: "scim" } }, { op: "add", kind: "role", starter: true },
+    { op: "update", id: "plan", values: { domain: "example.internal", vlanPerRack: "unique" } }] }, ctx) as { taken: number };
+  assert.equal(out.taken, 7);
+  const v = designView(ctx.draft), cl = v.fleets[0].instances[0].domains.flatMap(x => x.clusters).find(c => c.id === wldCl)!;
+  assert.deepEqual([cl.policy, cl.edge_cluster, cl.edge], ["VDI", true, { nodes: 2, size: "large" }]);
+  assert.equal(v.hcx[0].source_name, "Legacy DC"); assert.equal(v.identity.provider, "okta"); assert.equal(v.identity.roles.length, 3); assert.equal(v.ip_and_dns_plan.vlans_per_rack, "unique");
+  // the IP plan: networks with the keys the plan's net takes
+  const ip = ipView(ctx.draft); assert.ok(ip.networks.length > 3 && ip.networks.every(n => n.key));
+  const k = ip.networks[0].key, set = tool("propose_changes").run({ summary: "A subnet the architect gave", ops: [{ op: "update", id: "plan", values: { net: { key: k, cidr: "10.10.0.0/24", vlan: 1010 } } }] }, ctx) as { taken: number };
+  assert.equal(set.taken, 1); assert.equal(ipView(ctx.draft).networks.find(n => n.key === k)!.cidr, "10.10.0.0/24");
+});
+
+// ---- the design as it is now, with every message ----
+import { outline } from "../../vcf9/src/ai/tools.ts";
+import { rebase, systemFor } from "../../vcf9/src/ai/assistant.ts";
+
+test("The assistant always sees the design now: every request carries it, refreshed after each proposal, by the names the architect sees", async () => {
+  const { d, wldCl } = twoSites(), ctx = ctxOf(d, []), swap = swapFor(d, true);
+  const w = walk(d).find(x => x.cl.id === wldCl)!, name = clName(w.fleet, w.fi, w.ii, w.dom, w.ci);
+  const o = outline(d); assert.match(o, new RegExp(`cluster ${name} \\(vSphere [a-z0-9-]+\\) \\[${wldCl}\\] \\d+ hosts`)); assert.match(o, /DC B \[s\d+\]/); assert.match(o, /Totals: \d+ hosts/);
+  // the architect names the cluster; the model finds its id in the instructions without reading, and sees its own change next round
+  const systems: string[] = [];
+  const conn = standIn((req) => { systems.push(req.system as string);
+    if (systems.length === 1) { const id = new RegExp(`cluster ${name} .*?\\[(c\\d+)\\]`).exec(req.system as string)![1];
+      return { calls: [{ name: "propose_changes", input: { summary: "Two more hosts", ops: [{ op: "update", id, values: { hosts: w.cl.hosts + 2 } }] } }] }; }
+    return { text: "Proposed two more hosts. Apply it when you're ready." }; });
+  await turn(conn, "m", ctx, swap, [], { text: `Add two hosts to ${name}.` });
+  assert.match(systems[0], new RegExp(`\\[${wldCl}\\] ${w.cl.hosts} hosts`)); assert.match(systems[1], new RegExp(`\\[${wldCl}\\] ${w.cl.hosts + 2} hosts`), "refreshed after the proposal");
+  assert.ok(systems[0].startsWith(ASSISTANT_SYSTEM) && systems[0].includes("The design now"));
+  // stand-in names apply to it too
+  const named = apply(d, [{ op: "update", id: "project", values: { customer: "Contoso Bank" } }, { op: "update", id: "plan", values: { domain: "contoso.example" } }]).design;
+  const sys = systemFor(ctxOf(named, []), swapFor(named, true)); assert.ok(!/contoso/i.test(sys), "no real names in what's sent");
+});
+
+test("Edits in the form while talking: the draft follows them, and a waiting proposal is replayed on top (or the architect is told it no longer fits)", () => {
+  const { d, wldCl, wldDom } = twoSites();
+  // nothing proposed: the draft is the design now, and the assistant is told
+  const c1 = ctxOf(d, []), d1 = apply(d, [{ op: "update", id: wldCl, values: { hosts: 9 } }]).design;
+  const x1 = rebase(c1, d1)!; assert.equal(c1.draft, d1); assert.equal(x1.note, ""); assert.match(x1.tell, /changed the design in the form/);
+  assert.equal(rebase(c1, d1), null, "nothing to say when nothing changed");
+  // a proposal waiting (a new cluster), then the architect renames the domain: both are in the draft
+  const c2 = ctxOf(d, []); tool("propose_changes").run({ summary: "Another cluster", ops: [{ op: "add", kind: "cluster", to: wldDom, hosts: 4 }] }, c2);
+  const d2 = apply(d, [{ op: "update", id: wldDom, values: { name: "Payments" } }]).design, x2 = rebase(c2, d2)!;
+  assert.match(x2.note, /sits on top of your changes/); const dm = walk(c2.draft).find(x => x.dom.id === wldDom)!.dom; assert.deepEqual([dm.name, dm.clusters.length], ["Payments", 2]);
+  // the architect removes the domain the proposal adds to: told, and the draft stays as it was
+  const c3 = ctxOf(d, []); tool("propose_changes").run({ summary: "Another cluster", ops: [{ op: "add", kind: "cluster", to: wldDom, hosts: 4 }] }, c3);
+  const before = c3.draft, d3 = apply(d, [{ op: "remove", id: wldDom }]).design, x3 = rebase(c3, d3)!;
+  assert.match(x3.note, /no longer fits/); assert.equal(c3.draft, before);
+  // the desktop app keeps the policy library after Apply and Discard (one place makes the context)
+  const src = readFileSync(new URL("../../vcf9/src/pro/ai.ts", import.meta.url), "utf8");
+  assert.match(src, /const freshCtx = \(d: Design\): ToolCtx => \(\{ base: d, draft: d, batches: \[\], files: S\.files, policies: lib \}\)/);
+  assert.doesNotMatch(src, /S\.ctx = \{ base:/);
+});
+
+test("Performance: the design outline for a large design takes little time", () => {
+  let d = newDesign(); const f = d.fleets[0];
+  for (let i = 0; i < 40; i++) { const a = apply(d, [{ op: "add", kind: "domain", to: f.instances[0].id, hosts: 16 }]); d = a.design; }
+  const r = run(d), t = performance.now(); for (let i = 0; i < 5; i++) outline(d, r); const ms = (performance.now() - t) / 5;
+  assert.ok(ms < 60, `${ms.toFixed(1)} ms`); assert.ok(outline(d, r).length < 24_100);
+});
+
+// ---- tokens: Claude's prompt caching, old reads shrunk, and what each answer used ----
+import { anthropicBody, costOf, toOpenAi } from "../../studio/src/ai/connector.ts";
+import { compact, REPLACED } from "../../vcf9/src/ai/assistant.ts";
+import { usedText, addUsed } from "../../vcf9/src/ai/panel.ts";
+
+test("Claude's prompt caching: cache points after the tools, the instructions, the design now and the conversation; nothing else changes", () => {
+  const req = { model: "claude-sonnet-5-5", max_tokens: 100, system: "RULES" + "DESIGN", messages: [{ role: "user" as const, content: "hi" }, { role: "assistant" as const, content: [{ type: "text" as const, text: "ok" }] }, { role: "user" as const, content: "more" }],
+    tools: [{ name: "a", description: "", input_schema: {} }, { name: "b", description: "", input_schema: {} }] };
+  assert.deepEqual(anthropicBody(req), req, "no cache asked: the request as it was");
+  const b = anthropicBody({ ...req, cache: { staticSystem: 5 } }) as { system: { text: string; cache_control?: unknown }[]; tools: { cache_control?: unknown }[]; messages: { content: { cache_control?: unknown }[] | string }[]; cache?: unknown };
+  assert.equal(b.cache, undefined); assert.deepEqual(b.system.map(x => [x.text, !!x.cache_control]), [["RULES", true], ["DESIGN", true]]);
+  assert.deepEqual(b.tools.map(t => !!t.cache_control), [false, true]);
+  assert.equal(b.messages[0].content, "hi"); assert.ok((b.messages[2].content as { cache_control?: unknown }[])[0].cache_control, "the last message ends the cached part");
+  assert.ok(!("cache" in toOpenAi({ ...req, cache: { staticSystem: 5 } })), "other providers don't see it");
+  // costs: Sonnet 5.5 at $2 in, $10 out per million; a cache write 1.25 times the input price, a read 0.1 times
+  assert.equal(costOf("claude-sonnet-5-5", { input_tokens: 1_000_000, output_tokens: 0 }), 2);
+  assert.equal(Math.round(costOf("claude-sonnet-5-5", { input_tokens: 1000, output_tokens: 1000, cache_creation_input_tokens: 4000, cache_read_input_tokens: 20000 })! * 1e6), 1000 * 2 + 1000 * 10 + 4000 * 2.5 + 20000 * 0.2);
+  assert.equal(costOf("qwen3.8:27b", { input_tokens: 1, output_tokens: 1 }), null);
+  assert.equal(usedText({ input: 3000, cached: 9000, output: 400, cost: 0.023 }), "12,000 tokens in (9,000 from the cache) · 400 out · about 2 cents");
+  assert.equal(usedText(addUsed({ input: 1, cached: 0, output: 1, cost: null }, { input: 1, cached: 0, output: 1, cost: null })), "2 tokens in · 2 out");
+});
+
+test("Old reads shrink once a newer one replaces them; files and other results stay; every call keeps its result", async () => {
+  const { d } = twoSites(), ctx = ctxOf(d, []);
+  const conn = standIn((req) => { const n = req.messages.filter(m => m.role === "assistant").length;
+    if (n === 0) return { calls: [{ name: "get_design", input: {} }, { name: "get_ip_plan", input: { site: "DC B" } }] };
+    if (n === 1) return { calls: [{ name: "get_design", input: {} }, { name: "get_ip_plan", input: {} }, { name: "check_design", input: {} }] };
+    return { text: "Done." }; });
+  const t = await turn(conn, "claude-sonnet-5-5", ctx, swapFor(d, true), [], { text: "Look twice." });
+  const results = t.history.flatMap(m => Array.isArray(m.content) ? m.content.filter(b => b.type === "tool_result") : []) as { content: string }[];
+  assert.equal(results.length, 5); assert.equal(results[0].content, REPLACED, "the first design read is replaced");
+  assert.notEqual(results[1].content, REPLACED, "an IP plan read for one site isn't replaced by one for every site");
+  assert.ok(results.slice(2).every(r => r.content !== REPLACED));
+  // what went to the model: caching asked, the instructions marked as the part that never changes
+  assert.ok(conn.requests.every(r => r.cache?.staticSystem === ASSISTANT_SYSTEM.length));
+  assert.equal(compact(structuredClone(t.history)).length, t.history.length);
 });
