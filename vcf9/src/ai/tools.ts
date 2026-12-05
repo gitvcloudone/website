@@ -30,6 +30,9 @@ export interface ToolCtx {
   base: Design; draft: Design; batches: Batch[]; files: AiFile[];
   /** the sizing policies the designer offers (built-in and the architect's own): a policy is chosen by its id */
   policies?: PolicyLib;
+  /** the design outline last sent in this conversation (sent again only when it changes); recover: Claude's API drops thinking that
+   *  no longer matches the conversation instead of refusing it (set after it refused once) */
+  shown?: string; recover?: boolean;
 }
 export interface AiTool extends ToolSpec { run(input: Record<string, unknown>, ctx: ToolCtx): unknown }
 

@@ -10,8 +10,8 @@ import { costOf } from "../../../studio/src/ai/connector.ts";
 import { intake } from "../ai/files.ts";
 import type { ReadBook } from "../ai/files.ts";
 import { bookFrom } from "../ai/sheet.ts";
-import { turn, swapFor, rebase, systemFor } from "../ai/assistant.ts";
-import { toolSpecs, designView } from "../ai/tools.ts";
+import { turn, swapFor, rebase, ASSISTANT_SYSTEM } from "../ai/assistant.ts";
+import { toolSpecs, designView, outline } from "../ai/tools.ts";
 import type { ToolCtx } from "../ai/tools.ts";
 import type { Design } from "../design.ts";
 
@@ -82,18 +82,19 @@ function applyProposal() {
   if (a.errors.length) { S.lines.push({ role: "error", text: `Some changes no longer fit the design (it changed since they were proposed): ${a.errors.slice(0, 3).join(" ")}` }); }
   else S.lines.push({ role: "note", text: `Applied ${n} proposed change${n === 1 ? "" : "s"}${same ? "" : " to the design as it is now"}. Undo takes them back.` });
   applied = "The architect applied the proposed changes; get_design shows the design now.";
-  S.ctx = freshCtx(host.d());
+  // the outline already sent, and whether Claude is asked to drop stale thinking, belong to the conversation and carry on
+  const was = S.ctx; S.ctx = { ...freshCtx(host.d()), shown: was?.shown, recover: was?.recover };
   nav(); host.status(`Applied the AI assistant's ${n} proposed change${n === 1 ? "" : "s"}.`);
   draw();
 }
 
 function preview() {
-  const d = host.d(), swap = swapFor(d, S.settings.standIns), sys = systemFor(S.ctx && S.ctx.base === d ? S.ctx : freshCtx(d), swap);
-  const v = swap.out(JSON.stringify(designView(d), null, 1)), cut = sys.lastIndexOf("\n\nThe design now (ids in brackets)") + 2;
+  const d = host.d(), swap = swapFor(d, S.settings.standIns), v = swap.out(JSON.stringify(designView(d), null, 1));
   S.preview = `Each message goes to ${cfgOf(S.settings, S.settings.provider as ProviderId).base} with:\n\n` +
-    `Instructions (${(cut - 2).toLocaleString("en-US")} characters): how to work, VCF practice, plain English.\n` +
-    `Tools: ${toolSpecs().map(t => t.name).join(", ")}.\n\n` +
-    `The design as it is now, with every message:\n${sys.slice(cut)}\n\n` +
+    `Instructions (${ASSISTANT_SYSTEM.length.toLocaleString("en-US")} characters): how to work, VCF practice, plain English. They stay the same for the whole conversation.\n` +
+    `Tools: ${toolSpecs().map(t => t.name).join(", ")}.\n` +
+    `The conversation so far, as it was sent.\n\n` +
+    `The design as it is now, added to your message (and after the assistant's changes) whenever it changed:\n${swap.out(outline(d))}\n\n` +
     `When the assistant reads the design in detail (get_design), it gets:\n${v.length > 4000 ? v.slice(0, 4000) + "\n…" : v}\n\n` +
     `Files: only what read_file returns. RVTools exports send totals (VMs, vCPU, RAM, storage, hosts, CPU models, cluster names), never VM names. ` +
     `PDFs and images go only when you tick Send.\n${S.files.map(f => `- ${f.name}: ${f.note}`).join("\n")}`;
