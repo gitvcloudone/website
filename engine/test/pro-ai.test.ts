@@ -122,3 +122,30 @@ test("Golden: five RVTools files, one data center each, five fault-domain racks 
   // nothing identifying went out: no VM names, and stand-ins for the customer
   const sent = JSON.stringify(conn.requests); assert.ok(!fs[1].rvFile!.vms.slice(0, 30).some(v => v.name.length > 5 && sent.includes(`"${v.name}"`)));
 });
+
+test("The assistant's section: first in the menu; setup until a provider is ready (Gemini listed); then files, a waiting question and the proposal with Apply", async () => {
+  const { NAV } = await import("../../vcf9/src/pro/nav.ts");
+  const { assistantHtml, aiState } = await import("../../vcf9/src/ai/panel.ts");
+  const { DEFAULT_AI } = await import("../../studio/src/ai/providers.ts");
+  assert.equal(NAV[0].card.id, "ai"); assert.equal(NAV[0].card.title, "AI assistant");
+  const keep = { ...aiState };
+  try {
+    Object.assign(aiState, { settings: structuredClone(DEFAULT_AI), edit: structuredClone(DEFAULT_AI), setup: false });
+    let h = assistantHtml(); assert.match(h, /id="pai-provider"/); assert.match(h, />Google Gemini</); assert.match(h, /How to set up Claude/);
+    const fs = await files(), base = blankDesign(), ctx = ctxOf(base, fs);
+    tool("propose_changes").run({ summary: "A fleet", ops: [{ op: "add", kind: "fleet" }] }, ctx);
+    Object.assign(aiState, { settings: { ...structuredClone(DEFAULT_AI), provider: "ollama", cfg: { ollama: { key: "", base: "http://localhost:11434/v1", model: "qwen3" } } },
+      files: fs.slice(0, 2), ctx, lines: [{ role: "user", text: "Build it" }, { role: "assistant", text: "Which is the main site?", steps: ["Read a file"] }],
+      question: { id: "q", question: "Which is the main site?", options: ["DC 01", "DC 04"] } });
+    h = assistantHtml();
+    assert.match(h, /Using Local: Ollama · qwen3/); assert.equal((h.match(/class="pai-file"/g) || []).length, 2); assert.match(h, /RVTools export: 423 VMs/);
+    assert.match(h, /data-ai-answer="DC 01"/); assert.match(h, /Proposed<\/span> <b>1 change<\/b> · hosts 0 → <b>4<\/b>/); assert.match(h, /data-ai="apply"/);
+    assert.equal(NAV[0].count({ d: base, r: run(base), lib: { list: () => [], assign: () => null } } as never)!.t, "1 proposed");
+  } finally { Object.assign(aiState, keep); }
+});
+
+test("The desktop app's build carries the AI connector and providers, and SheetJS comes from this site", () => {
+  const built = readdirSync(new URL("../../vcf9-design-studio/app/studio/src/ai/", import.meta.url)).sort();
+  assert.deepEqual(built, ["connector.js", "providers.js"]);
+  const ai = readFileSync(new URL("../../vcf9/src/pro/ai.ts", import.meta.url), "utf8"); assert.match(ai, /"\/assets\/vendor\/xlsx-0\.20\.3\.full\.min\.js"/);
+});

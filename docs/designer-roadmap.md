@@ -773,6 +773,25 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
   (not with reduced motion). The Checks tile waits for the first fleet. Saved designs and files open as they are; the one-page
   designer keeps its starting fleet.
 
+### Step 6, part 27: the AI assistant in VCF Design Studio Pro (built 4 Dec, on branch vcf-design-studio-pro)
+
+- In the Pro app itself (David: one address, not a separate AI page): "AI assistant" first in the left menu, and "Build it with the
+  AI assistant" on the blank start. Off until a provider is set up.
+- Providers shared with the AI edition, plus **Google Gemini** (AI Studio key, OpenAI-compatible endpoint; checked from vcloudone.com
+  that it answers the browser; the guide says to use a billed key for customer work).
+- Files, read in the browser and kept for the visit: RVTools exports (the engine's reader: VMs, vCPU, RAM, used and allocated TiB,
+  today's hosts and cores; VM names never sent), the Planning and Preparation Workbook (its filled named input cells, never
+  passwords), spreadsheets and CSV (sheets and first rows), text, JSON and Word (text), PDFs and images (sent only when ticked).
+- Tools: get_design, list_files, read_file, hosts_for_workload (the engine's `hostsFor`), check_design, propose_changes (the form's
+  operations on a draft; a batch is checked whole, "as"/"@name" name what it adds), discard_proposal, ask_user (the conversation
+  waits; options shown as buttons). The proposal shows hosts, racks and VCF cores before and after, and what must be fixed; Apply runs
+  the same operations (one Undo step).
+- Customer facts only from the architect or a file, with the source named. Stand-in names for the customer and DNS domain by
+  default; "What's sent" shows it.
+- Golden test: the five sanitized RVTools exports, one data center each, five fault-domain racks at the main site, from a blank
+  design, through a stand-in model; Apply gives exactly the preview and every workload cluster has the hosts the engine needs.
+- Not yet: the decision register and HLD labels for AI-applied changes in Pro (Pro has no decision register yet).
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).
