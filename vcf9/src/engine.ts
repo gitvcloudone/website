@@ -10,7 +10,7 @@ import { sizeCluster, isVsan, maxFor } from "../../engine/src/cluster.ts";
 export const POLICY_MIN_R6 = POL.esa.r6[2];
 import type { Settings, Topology, Domain, Cluster, SizedCluster, Load, Warning, MgmtDefault, HostType } from "../../engine/src/types.ts";
 import type { Design, PolicyAssign, FleetD, DomainD, ClusterD } from "./design.ts";
-import { POLICY_DEFAULTS, instDomName, VSAN_NET, fleetName, instName, domName, clName, hostTypeOf, diskless, storageOf, arrayName, find, siteAt, arraySite, extOf, extArrays, effectiveTiB as effectiveOf } from "./design.ts";
+import { POLICY_DEFAULTS, MEMTIER, instDomName, VSAN_NET, fleetName, instName, domName, clName, hostTypeOf, diskless, storageOf, arrayName, find, siteAt, arraySite, extOf, extArrays, effectiveTiB as effectiveOf } from "./design.ts";
 const nf1 = (x: number) => (Math.round(x * 10) / 10).toLocaleString("en-US");
 import { osaCapacity } from "../../engine/src/cluster.ts";
 import { identityChecks } from "./identity.ts";
@@ -63,6 +63,8 @@ export interface ClusterOut {
   /** external datastores: each one's storage system and TiB */
   ext?: { array: string; tib: number }[];
   cores: number; licCores: number; ramGiB: number; rawTiB: number; usableTiB: number; extTiB: number;
+  /** NVMe memory tiering, per host: tier drives used, the tier's GiB (after the 4 TB cap and drive size), DRAM GB, the % asked for */
+  tier?: { drives: number; tierGiB: number; dramGB: number; pct: number; short: boolean };
   mgmt: { vcpu: number; ram: number; stor: number; /** cat: "mgmt", "edge" or "addon" (what put it there) */ items: { name: string; vcpu: number; ram: number; disk: number; cat?: string }[] };
   vms: number; by: { cpu: number; ram: number; stor: number }; limiter: "CPU" | "RAM" | "Storage" | "Management" | "Not enough hosts";
   /** a stretched cluster with one site down: the hosts at each site, the hosts that carry the whole cluster's load (management and
@@ -215,7 +217,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
               storage: vs ? pr : arr ? STORAGE_PROTOCOLS[arr.protocol].kind : "nfs", ...(arr ? { array: arr.id } : {}), topo: st ? "stretched" : "standard", ...(fd ? { fd } : {}),
               nPlus: Math.max(0, Math.round(n(v.haSpare, 1))), policy: prot, local: cl.local || "auto", comp: Math.max(1, n(v.compression, 1.25)), dedupe: 1,
               opsRes: n(v.vsanSlack, 10), rebuild: true, maxHosts: 96, fixedHosts: cl.hosts, auto: false, vdefend: false,
-              tierOn: !!cl.tier, tierDrives: 1, tierPct: 100, supOn: false, supSize: "small", ...(hosted.has(cl.id) ? { witnesses: hosted.get(cl.id) } : {}), ...(pnrOn.has(cl.id) ? { pnr: pnrOn.get(cl.id) } : {}), ...(gmOn.has(cl.id) ? { gm: gmOn.get(cl.id) } : {}), ...(hcxOn.has(cl.id) ? { hcx: hcxOn.get(cl.id) } : {}) };
+              tierOn: !!cl.tier, tierDrives: cl.tierDrives || 1, tierPct: cl.tierPct ?? MEMTIER.pctDefault, supOn: false, supSize: "small", ...(hosted.has(cl.id) ? { witnesses: hosted.get(cl.id) } : {}), ...(pnrOn.has(cl.id) ? { pnr: pnrOn.get(cl.id) } : {}), ...(gmOn.has(cl.id) ? { gm: gmOn.get(cl.id) } : {}), ...(hcxOn.has(cl.id) ? { hcx: hcxOn.get(cl.id) } : {}) };
             return c;
           }) };
       };
@@ -262,12 +264,14 @@ export function evaluate(d: Design, prev?: Prev): Result {
         protection: c.pol ? c.pol.label.replace(/ \(auto\)$/, "") + (c.c.policy === "auto" && !c.c.fd ? " (Auto)" : m.autoFd ? " (Auto, a fault domain spare)" : "") : "Array protection",
         ...(ext.length ? { ext } : {}),
         ...(m.below ? { protBelow: m.below } : {}), policy: at,
+        ...(c.c.tierOn ? { tier: { drives: c.h.tierDrives, tierGiB: c.h.tierGiB, dramGB: c.h.dram, pct: c.c.tierPct, short: !!c.h.tierShort } } : {}),
         cores: T * c.h.cores, licCores: T * c.h.licCores, ramGiB: T * c.h.ramUsable, rawTiB: c.rawTiB, usableTiB: c.usable, extTiB: vs ? 0 : c.load.stor + vms * one0.stor,
         mgmt: { vcpu: items.reduce((a, i) => a + i.vcpu, 0), ram: items.reduce((a, i) => a + i.ram, 0), stor: c.load.stor, items },
         vms, by, limiter, ...(failover ? { failover } : {}),
       });
       if (m.below) warnings.push({ lvl: "warn", t: `${c.d.name} / ${c.c.name}: Below policy. ${at.pol.name} asks for ${m.below}, which needs more ${c.c.fd ? "fault domains" : "hosts"} than the cluster's ${c.c.fd || T}; it uses ${c.pol ? c.pol.label.replace(/ \(auto\)$/, "") : "Auto"}.` });
       storageChecks(d, c.c, `${c.d.name} / ${c.c.name}`, T, m.cl, warnings);
+      tierChecks(c, `${c.d.name} / ${c.c.name}`, warnings);
       fh += T; if (m.dom.kind === "wld") fv += vms;
     }
     lic.physCores += r.lic.physCores; lic.licCores += r.lic.licCores; lic.rawVsan += r.lic.rawVsan;
@@ -323,6 +327,9 @@ export function evaluate(d: Design, prev?: Prev): Result {
   });
   const order = { crit: 0, warn: 1, info: 2 };
   warnings.push(...identityChecks(d), ...nsxChecks(d), ...federationChecks(d), ...hcxChecks(d));
+  // memory tiering: the drives to order and when it's turned on, once for the design
+  const tiered = clusters.filter(c => c.tier && c.tier.drives);
+  if (tiered.length) warnings.push({ lvl: "info", t: `Memory tiering (${tiered.map(c => c.name).join(", ")}): order dedicated local NVMe drives for the tier, never shared with vSAN: Mixed Use, ${MEMTIER.dwpd} drive writes per day, endurance ${MEMTIER.endurance}, performance ${MEMTIER.performance}. It's turned on per cluster in vCenter after deployment, each host in maintenance mode, and suits workloads whose active memory stays under ${MEMTIER.activeMaxPct}% of DRAM. Included with VCF.` });
   if (!d.plan?.skip && !d.plan?.domain) warnings.push({ lvl: "info", t: "No DNS domain yet, so names are host names only. Set it in the IP and DNS plan's Settings to get full names (FQDNs)." });   // identity and access: no sizing effect (the instance broker runs on the VCF services runtime)
   warnings.sort((a, b) => order[a.lvl] - order[b.lvl]);
   const lim: Record<string, number> = {}; for (const c of clusters) if (c.kind === "wld") lim[c.limiter] = (lim[c.limiter] || 0) + c.hosts;
@@ -407,6 +414,16 @@ export function hostsFor(r: Result, clusterId: string, demand: Demand): { hosts:
   const v = { vms: demand.vms, vcpu: demand.vcpu, vramGiB: demand.ramGiB, usedTiB: demand.usedTiB, allocTiB: demand.allocTiB ?? demand.usedTiB, templTiB: 0 };
   const x = sizeCluster({ ...z.c, fixedHosts: 0 }, addLoad(addLoad(zeroLoad(), z.load), groupDemand({ values: v }, z.s), 1), z.s, z.mg);
   return { hosts: x.need, limiter: x.limiter, cpuH: x.cpuH, ramH: x.ramH, storH: x.storH, floor: x.floor };
+}
+
+/** NVMe memory tiering checks (engine/knowledge/designer.json memoryTiering, Broadcom's vSphere 9.1 memory tiering pages) */
+function tierChecks(c: { c: SizedCluster; h: { tierDrives: number; tierShort: boolean; tiering: boolean } }, nm: string, w: Warning[]) {
+  if (!c.c.tierOn) return;
+  const esa = c.c.storage === "esa" ? " (vSAN ESA keeps at least one drive)" : "";
+  if (!c.h.tierDrives) { w.push({ lvl: "warn", t: `${nm}: memory tiering is on, but host type ${c.c.hw.name} has no NVMe drive to spare for it${esa}. Add drives to the host type or turn tiering off.` }); return; }
+  if (c.h.tierDrives === 1) w.push({ lvl: "warn", t: `${nm}: one memory-tier drive per host, not mirrored, so a failed drive stops the VMs with memory on it. VCF 9.1 mirrors two drives in software; Broadcom recommends it${(c.c.tierDrives || 1) > 1 ? `. Host type ${c.c.hw.name} has room for only one${esa}` : ""}.` });
+  if (c.h.tierShort) w.push({ lvl: "info", t: `${nm}: the memory tier is smaller than the ${c.c.tierPct}% of memory asked for: tier drives hold at most their size and 4 TB per host. Broadcom asks for NVMe at least as large as DRAM.` });
+  if (c.c.tierPct !== MEMTIER.pctDefault) w.push({ lvl: "info", t: `${nm}: memory tier at ${c.c.tierPct}% of memory. Broadcom recommends the default 100% (1:1) for performance; workloads with active memory above ${MEMTIER.activeMaxPct}% of DRAM slow down.` });
 }
 
 export function design(d: Design): Result {

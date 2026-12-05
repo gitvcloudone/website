@@ -35,7 +35,10 @@ export const CONTROLLERS = { aa: "Active/active", alua: "Active/standby (ALUA)" 
 /** an external datastore: the storage system it's on and its size in TiB */
 export interface ExtDs { array: string; tib: number }
 export interface ClusterD {
-  id: string; hosts: number; hostType?: string; policy?: PolicyAssign | null; tier?: boolean;
+  id: string; hosts: number; hostType?: string; policy?: PolicyAssign | null;
+  /** NVMe memory tiering: on; tierDrives: tier drives per host taken from the host type's NVMe drives (2: mirrored, VCF 9.1, the
+   *  default; 1: one drive); tierPct: the tier's size as a percentage of DRAM (1 to 400; unset: 100, Broadcom's 1:1) */
+  tier?: boolean; tierDrives?: 1 | 2; tierPct?: number;
   storage?: string; stretched?: boolean; local?: "auto" | "none" | "r1" | "r5" | "r6"; fd?: number; ext?: ExtDs[]; supp?: { array: string; pct: number };
   /** the rack its hosts go in at its site (rack2: at a stretched cluster's second site): a rack number, "own" (a rack of its own), or
    *  missing (Auto: placed by the rules in network.ts) */
@@ -182,6 +185,8 @@ export const POLICY_KEYS = Object.keys(POLICY_DEFAULTS);
 
 export const generalPolicy = (): PolicyAssign => ({ id: "general", name: "General purpose", ver: 1, tier: "allowed", values: { ...POLICY_DEFAULTS } });
 
+/** NVMe memory tiering rules (engine/knowledge/designer.json memoryTiering, with Broadcom's sources) */
+export const MEMTIER = designer.tables.memoryTiering.data;
 export const TEMPLATES = designer.tables.hostTemplates.data as Record<string, Omit<HostTypeD, "id" | "template">>;
 export const ETHERNET = designer.tables.ethernet.data as [number, number][];
 export const VSAN_NET = designer.tables.vsanNetwork.data as { esaMinGbps: number; esaRecommendedGbps: number };

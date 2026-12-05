@@ -24,7 +24,7 @@ import { scopeOf, METHODS } from "./dr.js";
 import { nsxManagers, GM_SIZES } from "./federation.js";
                                                      
 import { hcxDomains } from "./hcx.js";
-import { find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites, rackOf, arraySite, siteAt, extArrays, kitAt, diskless, clName } from "./design.js";
+import { MEMTIER, find, newCluster, newDomain, newFleet, newInstance, fromTemplate, TEMPLATES, ETHERNET, POLICY_KEYS, uid, walk, hostTypeOf, storageOf, arrayName, newNetwork, newSite, newPlan, hostSites, rackOf, arraySite, siteAt, extArrays, kitAt, diskless, clName } from "./design.js";
 import { parseCidr, ipNum, ipText, cidrText } from "./ipv4.js";
 import { idOf, IDENTITY, STARTER_ROLES, scopes } from "./identity.js";
 import { COMPONENTS, DEFAULT_KIT, kitForUnits, kitTotals } from "./components/catalog.js";
@@ -355,7 +355,13 @@ function one(d        , o    , added          )                {
   if (w.cl) {
     if ("hosts" in v) { const x = int(v.hosts, 1, HOSTS_MAX); if (x === null) return "hosts: not a number."; w.cl.hosts = x; }
     if ("hostType" in v) { if (v.hostType && !d.hostTypes.some(x => x.id === v.hostType)) return `No host type ${v.hostType}.`; if (v.hostType) w.cl.hostType = String(v.hostType); else delete w.cl.hostType; }
-    if ("tier" in v) { if (v.tier) w.cl.tier = true; else delete w.cl.tier; }
+    // NVMe memory tiering: on (two mirrored drives unless one is chosen), off; drives 1 or 2; the tier's size as a % of DRAM
+    if ("tier" in v) { if (v.tier) { w.cl.tier = true; if (!w.cl.tierDrives) w.cl.tierDrives = 2; } else { delete w.cl.tier; delete w.cl.tierDrives; delete w.cl.tierPct; } }
+    // the Fleet design card's one choice: off, two mirrored drives, or one drive
+    if ("tierMode" in v) { const m = String(v.tierMode ?? ""); if (!m || m === "off") { delete w.cl.tier; delete w.cl.tierDrives; delete w.cl.tierPct; } else if (m === "1" || m === "2") { w.cl.tier = true; w.cl.tierDrives = Number(m)         ; } else return "Memory tiering: off, 1 or 2 drives."; }
+    if ("tierDrives" in v) { const x = Number(v.tierDrives); if (x !== 1 && x !== 2) return "Memory-tier drives: 1, or 2 (mirrored)."; w.cl.tierDrives = x; }
+    if ("tierPct" in v) { if (v.tierPct === "" || v.tierPct === null || v.tierPct === undefined || Number(v.tierPct) === MEMTIER.pctDefault) delete w.cl.tierPct;
+      else { const x = int(v.tierPct, MEMTIER.pctMin, MEMTIER.pctMax); if (x === null || Number(v.tierPct) < MEMTIER.pctMin || Number(v.tierPct) > MEMTIER.pctMax) return `Memory tier size: ${MEMTIER.pctMin} to ${MEMTIER.pctMax}% of memory.`; w.cl.tierPct = x; } }
     if ("edge" in v) { if (v.edge) w.cl.edge = true; else delete w.cl.edge; }
     // FC switches in the racks of a cluster on Fibre Channel storage: yes (the default, unset) or no (declined; the checks flag it)
     if ("fcSw" in v) { if (v.fcSw === false) w.cl.fcSw = false; else delete w.cl.fcSw; }
@@ -462,6 +468,8 @@ export function load(raw         , fresh              )                         
   out.plan.sizes = { ...newPlan().sizes, ...(out.plan.sizes || {}) };
   hostNetsByDomain(out);
   out.identity = idOf(out);
+  // memory tiering saved before its drives could be chosen used one drive: keep it so the numbers don't move
+  for (const f of out.fleets) for (const i of f.instances) for (const dm of i.domains) for (const c of dm.clusters) if (c.tier && !c.tierDrives) c.tierDrives = 1;
   // WAN Optimization left HCX in 4.11.3 and VCF 9.0 (KB 407101): a pair that had it loads without it, and the status line says so
   let info = "";
   if (Array.isArray(n.hcx)) { if (n.hcx.some(x => x && (x                                      ).wanOpt)) info = "WAN Optimization was taken off the HCX site pairs: it is no longer part of HCX (removed in HCX 4.11.3 and VCF 9.0).";

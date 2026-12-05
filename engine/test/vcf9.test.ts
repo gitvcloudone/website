@@ -1292,3 +1292,39 @@ test("Review fixes (5 Dec): licensing, workbook sheet names, labels, grouped not
   const prov = readFileSync(new URL("../../studio/src/ai/providers.ts", import.meta.url), "utf8"); assert.doesNotMatch(prov, /copilot/);
   assert.match(readFileSync(new URL("../../vcf-design-studio-pro/pro.css", import.meta.url), "utf8"), /\.strip \.st span \{[^}]*line-clamp: 2/);
 });
+
+test("NVMe memory tiering: per cluster, two mirrored drives by default, the tier's size, fewer hosts when memory-bound, checks and outputs", () => {
+  const d0 = flat(), wl = walk(d0).find(x => x.dom.kind === "wld")!.cl.id;
+  // a memory-bound workload cluster: VMs with lots of RAM
+  const mem = ok(d0, [{ op: "update", id: "avgVm", values: { vcpu: 2, ram: 64 } }, { op: "update", id: wl, values: { hosts: 12 } }]).design, r0 = run(mem), c0 = r0.clusters.find(c => c.id === wl)!;
+  // on: two mirrored drives from the host type's NVMe drives, tier at 100% of DRAM
+  const on = ok(mem, [{ op: "update", id: wl, values: { tierMode: "2" } }]).design, cl = walk(on).find(x => x.cl.id === wl)!.cl;
+  assert.deepEqual([cl.tier, cl.tierDrives, cl.tierPct], [true, 2, undefined]);
+  const r1 = run(on), c1 = r1.clusters.find(c => c.id === wl)!, M = on.hostTypes.find(h => h.id === c1.hostTypeId)!;
+  assert.deepEqual(c1.tier, { drives: 2, tierGiB: M.ramGB, dramGB: M.ramGB, pct: 100, short: false });
+  assert.ok(c1.ramGiB > c0.ramGiB * 1.8, `memory per cluster ${c0.ramGiB} → ${c1.ramGiB}`); assert.ok(c1.vms > c0.vms, "more VMs fit");
+  assert.ok(c1.rawTiB < c0.rawTiB, "two drives go from vSAN to the tier");
+  // checks: the requirements once, nothing to fix with the mirrored pair at 100%
+  assert.equal(r1.warnings.filter(w => /^Memory tiering \(/.test(w.t)).length, 1); assert.match(r1.warnings.find(w => /^Memory tiering \(/.test(w.t))!.t, /Mixed Use, 3 drive writes per day, endurance Class D/);
+  assert.ok(!r1.warnings.some(w => w.lvl !== "info" && /memory-tier|memory tiering/i.test(w.t)), r1.warnings.map(w => w.t).join(" | "));
+  // one drive: not mirrored, flagged; a tier size other than 100%: a note; bad sizes refused
+  const one = ok(on, [{ op: "update", id: wl, values: { tierMode: "1", tierPct: 200 } }]).design, r2 = run(one);
+  assert.ok(r2.warnings.some(w => w.lvl === "warn" && /one memory-tier drive per host, not mirrored/.test(w.t)));
+  assert.ok(r2.warnings.some(w => w.lvl === "info" && /memory tier at 200% of memory\. Broadcom recommends the default 100%/.test(w.t)));
+  assert.match(apply(on, [{ op: "update", id: wl, values: { tierPct: 401 } }]).errors[0], /1 to 400%/); assert.equal(walk(ok(on, [{ op: "update", id: wl, values: { tierPct: 100 } }]).design).find(x => x.cl.id === wl)!.cl.tierPct, undefined);
+  // a host type with no drive to spare (vSAN ESA keeps one)
+  const h1 = ok(on, [{ op: "update", id: c1.hostTypeId, values: { nvme: 1 } }]).design; assert.ok(run(h1).warnings.some(w => w.lvl === "warn" && /no NVMe drive to spare for it \(vSAN ESA keeps at least one drive\)/.test(w.t)));
+  // off clears it all
+  const off = walk(ok(on, [{ op: "update", id: wl, values: { tierMode: "" } }]).design).find(x => x.cl.id === wl)!.cl; assert.deepEqual([off.tier, off.tierDrives, off.tierPct], [undefined, undefined, undefined]);
+  // a design saved with tiering before drives could be chosen keeps one drive, so its numbers don't move
+  const old = JSON.parse(JSON.stringify(mem)); walk(old).find((x: { cl: { id: string } }) => x.cl.id === wl)!.cl.tier = true;
+  const loaded = load(old, newDesign).design; assert.equal(walk(loaded).find(x => x.cl.id === wl)!.cl.tierDrives, 1);
+  // the Fleet design card, the clusters table, the design document and the prerequisites
+  const lib: PolicyLib = { list: () => [], assign: () => null }, fc = CARDS.find(c => c.id === "fleet")!.render({ d: on, r: r1, lib });
+  assert.ok(fc.includes(`data-id="${wl}" data-key="tierMode"`) && fc.includes(`data-key="tierPct"`)); assert.match(fc, /On, 2 mirrored drives \(Recommended\)/); assert.match(fc, /GB \+ [\d,]+ GB tier/);
+  assert.match(PANELS.find(p => p.id === "clusters")!.render({ d: on, r: r1, lib }), /memory per host [\d,]+ GB \+ [\d,]+ GB tier/);
+  const L = layout(on, r1), rep = JSON.stringify(buildReport(on, r1, L, "2026-12-05"));
+  assert.match(rep, /NVMe memory tiering: dedicated NVMe drives/); assert.match(rep, /Tier drives per host/); assert.match(rep, /2 \(mirrored\)/); assert.match(rep, /Memory tiering: turn on in vCenter after deployment/);
+  // nothing changes for a design without it
+  assert.deepEqual(run(mem).clusters.map(c => [c.hosts, c.ramGiB, c.rawTiB]), r0.clusters.map(c => [c.hosts, c.ramGiB, c.rawTiB]));
+});

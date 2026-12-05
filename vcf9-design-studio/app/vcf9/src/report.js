@@ -12,7 +12,7 @@ import designer from "../../engine/knowledge/designer.json" with { type: "json" 
                                                              
 import { fmt } from "./ui.js";
                                           
-import { fleetName, instName, domName, arrayName, clName, siteTorAsn, domLabel, arraySite, arrayPorts, storageOf } from "./design.js";
+import { fleetName, instName, domName, arrayName, clName, siteTorAsn, domLabel, arraySite, arrayPorts, storageOf, MEMTIER, walk } from "./design.js";
 import { connOf, edgeOf, connLabel, haLabel, EDGE_SIZES, nsxMgrOf } from "./nsx.js";
 import { INSTALLER_SOURCE } from "./installer.js";
                                           
@@ -86,7 +86,7 @@ export function buildReport(d        , r        , L           , today        )  
       ]), ...(d.project.notes ? [p(`Notes: ${d.project.notes}`)] : [])]),
       sec("assumptions", "Sizing policy and assumptions", [p(`Global sizing policy: ${P.name}. Fleets, domains and clusters can use their own; the cluster table names each cluster's. Capacity is counted in average VMs of ${a.vcpu} vCPU, ${nf(a.ram)} GiB RAM and ${nf(a.stor)} GiB storage.`),
         table(["Setting", "Value", "Setting", "Value"], pol2)]),
-      sec("hardware", "Hardware", [table(["Host type", "Specification", "Ethernet", "Hosts"], hw, [3])]),
+      sec("hardware", "Hardware", [table(["Host type", "Specification", "Ethernet", "Hosts"], hw, [3]), ...tierBlock(d, cl)]),
       sec("fleet", "Fleet, instance and domain design", [p("Each VCF instance's management domain runs its management appliances, and the vCenter and NSX Manager of each of its workload domains. The first instance of a fleet also runs the fleet's management components."),
         table(["Fleet", "Instance", "Domain", "Type", "Clusters", "Hosts", "Sizing policy"], fleets, [4, 5]), table(["Cluster", "Domain", "Host type", "Hosts", "Principal storage", "Protection", "vSAN usable TiB", "Sizing policy"], clRows, [3, 6])]),
       identitySection(d),
@@ -149,10 +149,21 @@ const STORAGE_PREREQ                         = {
 const walkUses = (d        , id        ) => d.fleets.some(f => f.instances.some(i => i.domains.some(m => m.clusters.some(c => storageOf(d, c) === id || c.supp?.array === id))));
 const ptr = (ip        ) => /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? `${ip.split(".").reverse().join(".")}.in-addr.arpa` : "";
 /** The IP and DNS plan's tables; a skipped plan keeps every row with blank values for the customer to fill in. */
+/** NVMe memory tiering in the design document: each tiered cluster's drives per host (tier and vSAN) and memory per host, and the
+ *  drive requirements (engine/knowledge/designer.json memoryTiering, Broadcom's vSphere 9.1 memory tiering pages) */
+function tierBlock(d        , cl                    ) {
+  const t = cl.filter(c => c.tier); if (!t.length) return [];
+  const rows = t.map(c => { const h = d.hostTypes.find(x => x.id === c.hostTypeId), T = c.tier ;
+    return [`${c.domain} / ${c.name}`, c.hostType, T.drives ? `${T.drives}${T.drives === 2 ? " (mirrored)" : ""}` : "none to spare", h ? String(Math.max(0, h.nvme - T.drives)) : "", nf(T.dramGB), T.drives ? nf(Math.round(T.tierGiB)) : "0", `${T.pct}%`]; });
+  return [p(`NVMe memory tiering: dedicated NVMe drives in each host hold part of the VMs' memory, so each host offers its DRAM plus the tier. The tier drives come from the host type's NVMe drives and are never shared with vSAN. Order them as Mixed Use, ${MEMTIER.dwpd} drive writes per day, endurance ${MEMTIER.endurance}, performance ${MEMTIER.performance}, local to the host. VCF 9.1 mirrors two tier drives in software; Broadcom recommends a tier of 100% of DRAM (1:1), capped at 4 TB per host, for workloads whose active memory stays under ${MEMTIER.activeMaxPct}% of DRAM, with no memory overcommit. It's turned on per cluster in vCenter after deployment. Source: Broadcom, Memory Tiering over NVMe (vSphere 9.1).`),
+    table(["Cluster", "Host type", "Tier drives per host", "vSAN drives per host", "DRAM per host GB", "Tier per host GB", "Tier size"], rows, [3, 4, 5])];
+}
+
 function planTables(d        , P         ) {
   const Q = { ...newPlan(), ...d.plan }, sk = P.skipped;
   return {
     prereq: [["DNS servers", sk ? "" : Q.dns], ["NTP servers", sk ? "" : Q.ntp],
+      ...(walk(d).some(w => w.cl.tier) ? [["Memory tiering: turn on in vCenter after deployment (each host in maintenance mode)", walk(d).filter(w => w.cl.tier).map(w => clName(w.fleet, w.fi, w.ii, w.dom, w.ci)).join(", ")]] : []),
       ...d.sites.filter(S => S.dns || S.ntp).flatMap(S => [...(S.dns ? [[`DNS servers (${S.name})`, sk ? "" : S.dns]] : []), ...(S.ntp ? [[`NTP servers (${S.name})`, sk ? "" : S.ntp]] : [])]),
       ...(d.sites.filter(S => !S.witness).length > 1 ? d.sites.filter(S => !S.witness).map(S => [`First ToR ASN (${S.name})`, sk ? "" : String(siteTorAsn(d, S.id))]) : []),
       ["DNS domain", sk ? "" : Q.domain], ["Naming pattern", sk ? "" : Q.pattern],
