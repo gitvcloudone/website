@@ -673,7 +673,8 @@ test("plan: rows for removed clusters are dropped on load; rows are kept through
 
 test("the IP plan knowledge file has a source, a link and a verified date for each table", () => {
   const k = JSON.parse(readText(new URL("../knowledge/ipplan.json", import.meta.url), "utf8"));
-  for (const [name, t] of Object.entries(k.tables) as [string, { source: string; url: string; verified: string }][]) assert.ok(t.source && /^https:\/\/techdocs\.broadcom\.com\//.test(t.url) && /^\d{4}-\d\d-\d\d$/.test(t.verified), name);
+  // Broadcom's own pages: TechDocs, the VCF Installer API reference (developer.broadcom.com) or a Broadcom knowledge base article
+  for (const [name, t] of Object.entries(k.tables) as [string, { source: string; url: string; verified: string }][]) assert.ok(t.source && /^https:\/\/(techdocs|developer|knowledge)\.broadcom\.com\//.test(t.url) && /^\d{4}-\d\d-\d\d$/.test(t.verified), name);
 });
 
 test("plan: an additional instance has its own per-instance components and none of the fleet ones (VCF 9.1 additional-instance page)", () => {

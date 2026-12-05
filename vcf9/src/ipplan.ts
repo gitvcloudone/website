@@ -303,7 +303,11 @@ function planOf(d: Design, r: Result, L: NetLayout): PlanOut {
     // DNS and NTP: each site in use needs its own servers or the plan's
     const usedHost = [...new Set(nets.map(n => n.site))].map(id => siteById.get(id)).filter((x): x is NonNullable<typeof x> => !!x);
     for (const k of ["dns", "ntp"] as const) { const lack = usedHost.filter(S => !siteServers(d, S.id)[k]), what = k === "dns" ? "DNS servers" : "NTP servers";
-      if (lack.length) missing.push(lack.length === usedHost.length ? what : `${what} for ${lack.map(S => S.name).join(", ")}`); }
+      if (lack.length) missing.push(usedHost.length > 1 ? `${what} for ${lack.map(S => S.name).join(", ").replace(/, ([^,]*)$/, " and $1")}` : what);
+      // VCF takes at most two DNS servers; two of each are recommended (engine/knowledge/ipplan.json, servers)
+      for (const S of usedHost) { const n = siteServers(d, S.id)[k].split(/[\s,;]+/).filter(Boolean).length, at = usedHost.length > 1 ? ` at ${S.name}` : "";
+        if (k === "dns" && n > IPPLAN.servers.dnsMax) warnings.push({ lvl: "crit", t: `${n} DNS servers${at}: VCF takes at most ${IPPLAN.servers.dnsMax}, the first being the primary (VCF Installer, DnsSpec).` });
+        else if (n === 1) warnings.push({ lvl: "warn", t: `One ${k === "dns" ? "DNS" : "NTP"} server${at}: two are recommended, so ${k === "dns" ? "name resolution" : "time"} keeps working when one is down.` }); } }
     if (!P.domain) missing.push("the DNS domain");
     const usedSites = [...new Set(nets.map(n => n.site))];
     for (const sid of usedSites) { const S = siteById.get(sid); if (S && !S.block && auto && nets.some(n => n.site === sid && !(P.nets[n.key]?.cidr || P.kept[n.key]?.cidr))) missing.push(`an address block for ${S.name}`); }

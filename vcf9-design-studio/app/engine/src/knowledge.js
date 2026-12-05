@@ -109,6 +109,8 @@ export const IPPLAN = {
   minPrefix: ipplan.tables.sizing.data.minPrefix,
   /** the VCF 9 designer's default smallest and largest subnet prefixes */
   smallest: ipplan.tables.sizing.data.smallest, largest: ipplan.tables.sizing.data.largest,
+  /** DNS and NTP servers: VCF takes at most two DNS servers; two of each recommended (source in the file) */
+  servers: { ...ipplan.tables.servers.data, source: ipplan.tables.servers.url },
 };
 
 // Best-practice rules: pillar, level, step, why, risk, source (checks in the studio, by id)
