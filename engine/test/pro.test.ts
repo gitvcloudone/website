@@ -429,3 +429,17 @@ test("Blank start (desktop app): no fleets, every card, diagram, panel and outpu
   // the desktop app starts from the blank design and the draw-in respects reduced motion
   const main = readFileSync(join(ROOT, "vcf9/src/pro/main.ts"), "utf8"); assert.match(main, /setFresh\(blankDesign\)/); assert.match(main, /prefers-reduced-motion/);
 });
+
+test("dropdowns open on the first click: redraws keep controls and leave an open list alone", () => {
+  const main = readFileSync(join(ROOT, "vcf9/src/pro/main.ts"), "utf8"), patch = readFileSync(join(ROOT, "vcf9/src/patch.ts"), "utf8");
+  // the menu, header buttons, tabs, diagram toolbar and summary strip are patched, not rebuilt (a rebuilt dropdown or button loses
+  // the click that was on it; the toolbar's "Detail by zoom" list used to shut on every redraw)
+  for (const id of ["side", "tabs", "hdrbtns", "strip", "proj"]) assert.doesNotMatch(main, new RegExp(`\\$\\("${id}"\\)\\.innerHTML\\s*=`), id);
+  assert.doesNotMatch(main, /toolsEl\.innerHTML\s*=\s*diagramTools\(t\);\s*\n\s*host\.replaceChildren[\s\S]*toolsEl\.innerHTML/);
+  assert.match(main, /patchInner\(toolsEl, diagramTools\(t\)\)/);
+  // the right side waits while a click is under way or a list is open (a busy page shows the list late), for 3 seconds at most
+  assert.match(main, /select:open/); assert.match(main, /< 3000/); assert.match(main, /addEventListener\("pointerdown", \(e\) => \{ pressed =/);
+  // the patcher leaves an open dropdown as it is and brings it up to date once its list closes
+  assert.match(patch, /if \(listOpen\(a\)\) \{ hold\(a, b\); return; \}/); assert.match(patch, /matches\(":open"\)/);
+  assert.match(patch, /export function patchInner/);
+});

@@ -17,6 +17,8 @@ const keyOf = (n      )         => {
 function morphEl(a         , b         ) {
   // nothing to do when it's already the same (the browser compares natively; most of a changed card is unchanged)
   if (a.isEqualNode(b)) return;
+  // a dropdown whose list is open is left alone (changing it closes the list); it catches up once the list closes
+  if (a instanceof HTMLSelectElement) { if (listOpen(a)) { hold(a, b); return; } held.delete(a); }
   // attributes: a folded section keeps the open state the person gave it; a field being typed in keeps its value
   const det = a.tagName === "DETAILS", aa = a.attributes, ba = b.attributes;
   for (let k = aa.length - 1; k >= 0; k--) { const n = aa[k].name; if (!b.hasAttribute(n) && !(det && n === "open")) a.removeAttribute(n); }
@@ -53,6 +55,18 @@ function morphChildren(a         , b         ) {
   }
   while (a.childNodes.length > bk.length) a.removeChild(a.lastChild );
 }
+/** Is this dropdown's list open? (Browsers without :open: while it has focus.) */
+export function listOpen(s                   )          {
+  try { return s.matches(":open"); } catch { return s === document.activeElement; }
+}
+const held = new WeakMap                            ();   // a dropdown's newest markup, waiting for its list to close
+function hold(a                   , b         ) {
+  const waiting = held.has(a); held.set(a, b); if (waiting) return;
+  const check = () => { const nb = held.get(a); if (!nb || !a.isConnected) { held.delete(a); return; }
+    if (listOpen(a)) { setTimeout(check, 150); return; }
+    held.delete(a); morphEl(a, nb); };
+  setTimeout(check, 150);
+}
 const same = (x      , y      ) => x.nodeType === y.nodeType && (x.nodeType !== 1 || ((x           ).tagName === (y           ).tagName && keyOf(x) === keyOf(y)));
 
 /** After a change was refused: fields show the design's values again (a patch leaves fields whose markup didn't change alone). */
@@ -82,6 +96,12 @@ export function drawSections(host             , list                            
     if (el.previousElementSibling !== prev) host.insertBefore(el, prev ? prev.nextSibling : host.firstChild);
     prev = el;
   }
+}
+/** Patch an element's contents to this HTML (for the page's fixed parts: menu, header buttons, tabs, toolbars). Elements that are
+ *  still there are kept, so a click that has started on one isn't lost when it redraws, and an open dropdown stays open. */
+export function patchInner(el         , html        ) {
+  const t = document.createElement("template"); t.innerHTML = html;
+  morphChildren(el, t.content                      );
 }
 /** Forget what was drawn (after the page's content was replaced some other way). */
 export const forgetDrawn = () => drawn.clear();

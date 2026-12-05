@@ -11,7 +11,7 @@ import { apply } from "../ops.js";
                                            
                                      
 import { esc, setFold, vwinOf, setVwin, VBUF } from "../ui.js";
-import { drawSections, resetFields } from "../patch.js";
+import { drawSections, resetFields, patchInner } from "../patch.js";
 import { lib, store, start, setFresh, opFor, output, fillWorkbook, openFile, formClick, tooltips, download, svgToPng, baseName, ask } from "../app.js";
 import { fcQuestion } from "../fcswitch.js";
                                               
@@ -78,9 +78,9 @@ function redo() { const n = fwd.pop(); if (!n) return; back.push(d); d = n; eval
 // ---- the shell ----
 function renderHeader() {
   const p = d.project.customer.trim();
-  $("proj").innerHTML = `<b>${esc(p || "Untitled design")}</b> · VCF ${esc(d.project.version)}`;
+  patchInner($("proj"), `<b>${esc(p || "Untitled design")}</b> · VCF ${esc(d.project.version)}`);
   const th = nextTheme();
-  $("hdrbtns").innerHTML = [
+  patchInner($("hdrbtns"), [
     hb("undo", "undo", "Undo", "Take back the last change (Ctrl+Z)", !back.length),
     hb("redo", "redo", "Redo", "Put it back (Ctrl+Shift+Z)", !fwd.length),
     hb("new", "plus", "New", "Start a new design (Undo brings this one back)"),
@@ -89,17 +89,17 @@ function renderHeader() {
     hb("export", "export", "Export ▾", "Design document, workbook, installer spec, diagrams"),
     hb("theme", THEMES.find(t => t.id === theme())?.icon || "sun", "", `Switch to the ${th.name.toLowerCase()} theme`),
     hb("help", "help", "", "Keys and tips"),
-  ].join("");
+  ].join(""));
 }
 const hb = (act        , ic        , label        , title        , off = false) =>
   `<button type="button" class="hb" data-hb="${act}" title="${esc(title)}" aria-label="${esc(label || title)}"${off ? " disabled" : ""}>${icon(ic)}${label ? `<span>${label}</span>` : ""}</button>`;
 
 function renderNav() {
   const v = view();
-  $("side").innerHTML = NAV.map(n => { const c = n.count(v);
+  patchInner($("side"), NAV.map(n => { const c = n.count(v);
     return `<button type="button" class="it${n.card.id === ui.section ? " on" : ""}" data-sec="${n.card.id}" title="${esc(n.card.title)}">${icon(n.icon)}<span>${esc(n.card.title)}</span>${c ? `<em${c.bad ? ` class="bad"` : ""}>${esc(c.t)}</em>` : ""}</button>`; }).join("")
     + `<div class="grow"></div><div class="ft"><button type="button" class="it" data-ui="nav" title="${ui.nav ? "Collapse the menu" : "Expand the menu"}">${icon(ui.nav ? "left" : "right")}<span>Collapse</span></button>
-      <button type="button" class="it" data-ui="form" title="${ui.form ? "Hide the form pane (Ctrl+\\)" : "Show the form pane (Ctrl+\\)"}">${icon("menu")}<span>${ui.form ? "Hide form" : "Show form"}</span></button></div>`;
+      <button type="button" class="it" data-ui="form" title="${ui.form ? "Hide the form pane (Ctrl+\\)" : "Show the form pane (Ctrl+\\)"}">${icon("menu")}<span>${ui.form ? "Hide form" : "Show form"}</span></button></div>`);
   const b = $("body"); b.classList.toggle("navmin", !ui.nav); b.classList.toggle("formoff", !ui.form);
   b.style.setProperty("--formw", `${ui.formw}px`);
 }
@@ -118,10 +118,10 @@ let pageEl                        = null;
 const tabOf = () => TABS.find(t => t.id === ui.tab) ;
 function renderTabs() {
   const v = view(), t = tabOf();
-  $("tabs").innerHTML = TABS.map(x => { const b = x.badge?.(v);
+  patchInner($("tabs"), TABS.map(x => { const b = x.badge?.(v);
     return `<button type="button" role="tab" class="tab${x.id === ui.tab ? " on" : ""}" aria-selected="${x.id === ui.tab}" data-tab="${x.id}">${esc(x.title)}${b ? `<em${b.warn ? ` class="warn"` : ""}>${esc(b.t)}</em>` : ""}</button>`; }).join("")
-    + `<span class="tools"><button type="button" data-tool="full" title="Full screen (F)">${icon("full")}</button></span>`;
-  if (t.diagram && toolsEl) toolsEl.innerHTML = diagramTools(t);
+    + `<span class="tools"><button type="button" data-tool="full" title="Full screen (F)">${icon("full")}</button></span>`);
+  if (t.diagram && toolsEl) patchInner(toolsEl, diagramTools(t));
 }
 let toolsEl                        = null;
 function diagramTools(t     ) {
@@ -185,11 +185,18 @@ function renderView(force = false) {
   }
   shownTab = t.id; drawnFor = r;
 }
-let rightFrame = 0;
+// The right side redraws in the next frame, but not while a click is under way or a dropdown's list is open: a big diagram can keep
+// the page busy long enough that the list shows late (and the next click shuts it). It waits, up to 3 seconds, then draws.
+let rightFrame = 0, rightWait = 0, pressed = false;
+const inUse = () => { if (pressed) return true; try { return !!document.querySelector("select:open"); } catch { return false; } };
 function renderRight(now = false) {
   if (rightFrame) { cancelAnimationFrame(rightFrame); rightFrame = 0; }
-  const go = () => { $("strip").innerHTML = strip(view()); renderTabs(); renderView(); renderNav(); renderHeader(); footer(); renderExport(); };
-  if (now) go(); else rightFrame = requestAnimationFrame(() => { rightFrame = 0; go(); });
+  if (rightWait) { clearTimeout(rightWait); rightWait = 0; }
+  const go = () => { patchInner($("strip"), strip(view())); renderTabs(); renderView(); renderNav(); renderHeader(); footer(); renderExport(); };
+  if (now) { go(); return; }
+  const since = performance.now();
+  const tryGo = () => { rightFrame = rightWait = 0; if (inUse() && performance.now() - since < 3000) { rightWait = setTimeout(tryGo, 100)                     ; return; } go(); };
+  rightFrame = requestAnimationFrame(tryGo);
 }
 function footer() {
   $("saved").innerHTML = `<b>●</b> Saved in this browser`;
@@ -318,6 +325,10 @@ function bind() {
     if (!foldFrame) foldFrame = requestAnimationFrame(() => { foldFrame = 0; if (foldForm) renderForm(); if (foldRight) renderView(true); foldForm = foldRight = false; windowsSoon(); });
   }, true);
   document.addEventListener("scroll", windowsSoon, { passive: true, capture: true });
+  // a click under way (a dropdown's own list is watched instead: its button-up can land outside the page)
+  document.addEventListener("pointerdown", (e) => { pressed = !(e.target           ).closest?.("select"); }, true);
+  for (const ev of ["pointerup", "pointercancel"]) document.addEventListener(ev, () => { pressed = false; }, true);
+  addEventListener("blur", () => { pressed = false; });
   addEventListener("resize", windowsSoon, { passive: true });
   form.addEventListener("input", (e) => { const el = e.target                    ; if (el.type !== "number" || !el.dataset.id) return; const op = opFor(el); if (op) run([op], { form: false, keep: true }); });
   let snap                = null;
