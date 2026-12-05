@@ -313,3 +313,41 @@ test("Performance: the design outline for a large design takes little time", () 
   const r = run(d), t = performance.now(); for (let i = 0; i < 5; i++) outline(d, r); const ms = (performance.now() - t) / 5;
   assert.ok(ms < 60, `${ms.toFixed(1)} ms`); assert.ok(outline(d, r).length < 24_100);
 });
+
+// ---- tokens: Claude's prompt caching, old reads shrunk, and what each answer used ----
+import { anthropicBody, costOf, toOpenAi } from "../../studio/src/ai/connector.ts";
+import { compact, REPLACED } from "../../vcf9/src/ai/assistant.ts";
+import { usedText, addUsed } from "../../vcf9/src/ai/panel.ts";
+
+test("Claude's prompt caching: cache points after the tools, the instructions, the design now and the conversation; nothing else changes", () => {
+  const req = { model: "claude-sonnet-5-5", max_tokens: 100, system: "RULES" + "DESIGN", messages: [{ role: "user" as const, content: "hi" }, { role: "assistant" as const, content: [{ type: "text" as const, text: "ok" }] }, { role: "user" as const, content: "more" }],
+    tools: [{ name: "a", description: "", input_schema: {} }, { name: "b", description: "", input_schema: {} }] };
+  assert.deepEqual(anthropicBody(req), req, "no cache asked: the request as it was");
+  const b = anthropicBody({ ...req, cache: { staticSystem: 5 } }) as { system: { text: string; cache_control?: unknown }[]; tools: { cache_control?: unknown }[]; messages: { content: { cache_control?: unknown }[] | string }[]; cache?: unknown };
+  assert.equal(b.cache, undefined); assert.deepEqual(b.system.map(x => [x.text, !!x.cache_control]), [["RULES", true], ["DESIGN", true]]);
+  assert.deepEqual(b.tools.map(t => !!t.cache_control), [false, true]);
+  assert.equal(b.messages[0].content, "hi"); assert.ok((b.messages[2].content as { cache_control?: unknown }[])[0].cache_control, "the last message ends the cached part");
+  assert.ok(!("cache" in toOpenAi({ ...req, cache: { staticSystem: 5 } })), "other providers don't see it");
+  // costs: Sonnet 5.5 at $2 in, $10 out per million; a cache write 1.25 times the input price, a read 0.1 times
+  assert.equal(costOf("claude-sonnet-5-5", { input_tokens: 1_000_000, output_tokens: 0 }), 2);
+  assert.equal(Math.round(costOf("claude-sonnet-5-5", { input_tokens: 1000, output_tokens: 1000, cache_creation_input_tokens: 4000, cache_read_input_tokens: 20000 })! * 1e6), 1000 * 2 + 1000 * 10 + 4000 * 2.5 + 20000 * 0.2);
+  assert.equal(costOf("qwen3.8:27b", { input_tokens: 1, output_tokens: 1 }), null);
+  assert.equal(usedText({ input: 3000, cached: 9000, output: 400, cost: 0.023 }), "12,000 tokens in (9,000 from the cache) · 400 out · about 2 cents");
+  assert.equal(usedText(addUsed({ input: 1, cached: 0, output: 1, cost: null }, { input: 1, cached: 0, output: 1, cost: null })), "2 tokens in · 2 out");
+});
+
+test("Old reads shrink once a newer one replaces them; files and other results stay; every call keeps its result", async () => {
+  const { d } = twoSites(), ctx = ctxOf(d, []);
+  const conn = standIn((req) => { const n = req.messages.filter(m => m.role === "assistant").length;
+    if (n === 0) return { calls: [{ name: "get_design", input: {} }, { name: "get_ip_plan", input: { site: "DC B" } }] };
+    if (n === 1) return { calls: [{ name: "get_design", input: {} }, { name: "get_ip_plan", input: {} }, { name: "check_design", input: {} }] };
+    return { text: "Done." }; });
+  const t = await turn(conn, "claude-sonnet-5-5", ctx, swapFor(d, true), [], { text: "Look twice." });
+  const results = t.history.flatMap(m => Array.isArray(m.content) ? m.content.filter(b => b.type === "tool_result") : []) as { content: string }[];
+  assert.equal(results.length, 5); assert.equal(results[0].content, REPLACED, "the first design read is replaced");
+  assert.notEqual(results[1].content, REPLACED, "an IP plan read for one site isn't replaced by one for every site");
+  assert.ok(results.slice(2).every(r => r.content !== REPLACED));
+  // what went to the model: caching asked, the instructions marked as the part that never changes
+  assert.ok(conn.requests.every(r => r.cache?.staticSystem === ASSISTANT_SYSTEM.length));
+  assert.equal(compact(structuredClone(t.history)).length, t.history.length);
+});

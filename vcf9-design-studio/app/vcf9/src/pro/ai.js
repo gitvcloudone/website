@@ -6,7 +6,8 @@
 import { lib } from "../app.js";
 import { loadAi, saveAi, connectorFor, modelOf, problem, listModels, testConnection, cfgOf } from "../../../studio/src/ai/providers.js";
                                                                       
-import { aiState as S } from "../ai/panel.js";
+import { aiState as S, addUsed } from "../ai/panel.js";
+import { costOf } from "../../../studio/src/ai/connector.js";
 import { intake } from "../ai/files.js";
                                                
 import { bookFrom } from "../ai/sheet.js";
@@ -65,7 +66,10 @@ async function send(text        ) {
       q ? { answer: note ? `(${note}) ${t}` : t, to: q } : { text: note ? `(${note}) ${t}` : t, attach: S.files.filter(f => S.attach.has(f.id)) },
       abort.signal, (label) => { S.busy = label; draw(); });
     S.attach.clear(); S.history = res.history; S.question = res.question;
-    if (res.reply || res.question) S.lines.push({ role: "assistant", text: res.reply || "", steps: res.steps });
+    const u = res.usage, model = modelOf(S.settings), used = { input: u.input + u.cacheWrite, cached: u.cacheRead, output: u.output,
+      cost: S.settings.provider === "anthropic" ? costOf(model, { input_tokens: u.input, output_tokens: u.output, cache_creation_input_tokens: u.cacheWrite, cache_read_input_tokens: u.cacheRead }) : null };
+    S.spent = addUsed(S.spent, used);
+    if (res.reply || res.question) S.lines.push({ role: "assistant", text: res.reply || "", steps: res.steps, used });
   } catch (e) {
     if ((e         ).name === "AbortError") S.lines.push({ role: "note", text: "Stopped." });
     else { S.lines.push({ role: "error", text: (e         ).message }); if (q) S.question = q; }
@@ -117,7 +121,7 @@ export function wireAi(h      , renderNav            ) {
     else if (a === "stop") abort?.abort();
     else if (a === "apply") applyProposal();
     else if (a === "discard") { if (S.ctx) { S.ctx.batches.length = 0; S.ctx.draft = S.ctx.base; } S.lines.push({ role: "note", text: "Discarded the proposal." }); applied = "The architect discarded the proposed changes."; draw(); }
-    else if (a === "clear") { S.lines = []; S.history = []; S.question = null; S.ctx = null; S.preview = ""; draw(); }
+    else if (a === "clear") { S.lines = []; S.history = []; S.question = null; S.ctx = null; S.preview = ""; S.spent = { input: 0, cached: 0, output: 0, cost: null }; draw(); }
     else if (a === "preview") { if (S.preview) S.preview = ""; else preview(); draw(); }
     else if (a === "setup") { S.setup = true; S.edit = structuredClone(S.settings); S.status = { kind: "", text: "" }; draw(); }
     else if (a === "close-setup") { S.setup = false; draw(); }

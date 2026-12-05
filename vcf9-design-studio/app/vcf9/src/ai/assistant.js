@@ -38,7 +38,9 @@ How you write:
 /** results: the answers to the other tools called alongside the question (sent with the architect's answer, as the API wants every
  *  call of one reply answered together) */
                                                                                                        
-                                                                                                                                                         
+/** usage: tokens read fresh, written to and read from Claude's cache, and written out, over every request of the step */
+                                                                                               
+                                                                                                                             
 const MAX_ROUNDS = 16, KEEP = 40;
 const STEP                         = { get_design: "Read the design", get_reference: "Looked up the choices", get_ip_plan: "Read the IP plan", list_files: "Listed the files", read_file: "Read a file", hosts_for_workload: "Sized a workload with the engine",
   check_design: "Checked the design", propose_changes: "Proposed changes", discard_proposal: "Started the proposal again", ask_user: "Asked you" };
@@ -71,6 +73,23 @@ export function rebase(ctx         , now        )                               
   if (a.errors.length) return { note: `You changed the design while a proposal was waiting, and part of it no longer fits: ${a.errors.slice(0, 2).join(" ")}`, tell: `${tell} Part of your proposal no longer fits it: ${a.errors.slice(0, 2).join(" ")}` };
   ctx.base = now; ctx.draft = a.design;
   return { note: "You changed the design while a proposal was waiting: the proposal now sits on top of your changes.", tell };
+}
+
+/** Reads that a newer one of the same kind replaces (the design, the IP plan, the checks, the choices): the older results shrink to a
+ *  line, so a long conversation doesn't resend them with every request. The design now is always in the instructions. */
+const SUPERSEDED = new Set(["get_design", "get_ip_plan", "check_design", "get_reference"]);
+export const REPLACED = "(An earlier read, replaced by a newer one. The design now is in the instructions.)";
+export function compact(h             )              {
+  const nameOf = new Map                (), key = (id        , input         ) => `${nameOf.get(id)}|${JSON.stringify(input ?? {})}`;
+  const inputOf = new Map                 (), latest = new Map                ();
+  for (const m of h) if (m.role === "assistant" && Array.isArray(m.content)) for (const b of m.content) if (b.type === "tool_use") { nameOf.set(b.id, b.name); inputOf.set(b.id, b.input); }
+  // the newest result of each kind (and, for the IP plan, each site asked for) stays
+  for (const m of h) if (m.role === "user" && Array.isArray(m.content)) for (const b of m.content)
+    if (b.type === "tool_result" && SUPERSEDED.has(nameOf.get(b.tool_use_id) || "") && !b.is_error) latest.set(key(b.tool_use_id, inputOf.get(b.tool_use_id)), b.tool_use_id);
+  for (const m of h) if (m.role === "user" && Array.isArray(m.content)) m.content = m.content.map(b =>
+    b.type === "tool_result" && SUPERSEDED.has(nameOf.get(b.tool_use_id) || "") && !b.is_error && latest.get(key(b.tool_use_id, inputOf.get(b.tool_use_id))) !== b.tool_use_id && b.content !== REPLACED
+      ? { ...b, content: REPLACED } : b);
+  return h;
 }
 
 /** Older turns dropped (whole user turns only, so tool calls stay paired with their results). */
@@ -118,10 +137,11 @@ export async function turn(conn           , model        , ctx         , swap   
     msgs.push({ role: "user", content: files.length ? [...files, { type: "text", text: swap.out(input.text) }] : swap.out(input.text) });
   }
   const fixed = repair(msgs); msgs.length = 0; msgs.push(...fixed);
-  const steps           = [], usage = { input: 0, output: 0 };
+  const steps           = [], usage        = { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 };
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const res = await conn.send({ model, max_tokens: 8000, system: systemFor(ctx, swap), messages: msgs, tools: toolSpecs() }, signal);
-    usage.input += res.usage?.input_tokens || 0; usage.output += res.usage?.output_tokens || 0;
+    compact(msgs);
+    const res = await conn.send({ model, max_tokens: 8000, system: systemFor(ctx, swap), messages: msgs, tools: toolSpecs(), cache: { staticSystem: ASSISTANT_SYSTEM.length } }, signal);
+    const u = res.usage; usage.input += u?.input_tokens || 0; usage.output += u?.output_tokens || 0; usage.cacheWrite += u?.cache_creation_input_tokens || 0; usage.cacheRead += u?.cache_read_input_tokens || 0;
     msgs.push({ role: "assistant", content: res.content });
     const text = res.content.filter((b)                                               => b.type === "text").map(b => b.text).join("\n\n").trim();
     const calls = res.content.filter((b)                                                   => b.type === "tool_use");
