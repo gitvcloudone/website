@@ -273,6 +273,18 @@ export function evaluate(d        , prev       )         {
     if (h.nics * h.nicGbps < VSAN_NET.esaMinGbps) warnings.push({ lvl: "crit", t: `Host type ${h.name}: vSAN ESA needs at least ${VSAN_NET.esaMinGbps} Gbps of network links per host.` });
     else if (h.nicGbps < VSAN_NET.esaRecommendedGbps) warnings.push({ lvl: "warn", t: `Host type ${h.name}: ${h.nics} × ${h.nicGbps} GbE meets vSAN ESA's minimum, but Broadcom highly recommends ${VSAN_NET.esaRecommendedGbps} GbE or faster for vSAN ESA.` });
   }
+  // distributed switches (VCF 9.1 design, Single Distributed Switch Model): shared switches need 9.1.1 and the same NICs; LAG is a
+  // deviation from the recommended plain uplinks
+  for (const f of d.fleets) for (const [ii, inst] of f.instances.entries()) for (const dom of inst.domains) {
+    const sh = dom.clusters.filter(c => c.vds === "shared"), dn = instDom(f, ii, dom);
+    if (sh.length) {
+      warnings.push({ lvl: "info", t: `${dn}: ${sh.length > 1 ? `${sh.length} clusters share` : "a cluster is set to share"} a distributed switch. That's supported from VCF 9.1.1, for new (greenfield) deployments; Broadcom recommends one per cluster (VCF-VDS-COM-RCMD-CFG-001).` });
+      const nic = new Set(sh.map(c => { const h = hostTypeOf(d, c); return `${h.nics} × ${h.nicGbps} GbE`; }));
+      if (nic.size > 1) warnings.push({ lvl: "crit", t: `${dn}: the clusters sharing a distributed switch have different NICs (${[...nic].join(", ")}). A shared switch needs the same uplinks on every host.` });
+    }
+    const lag = dom.clusters.filter(c => c.lag);
+    if (lag.length) warnings.push({ lvl: "warn", t: `${dn}: ${lag.length === 1 ? "a cluster uses" : `${lag.length} clusters use`} LAG (LACP) uplinks. Broadcom recommends plain uplinks (VCF-VDS-COM-RCMD-CFG-005); a LAG needs a multi-chassis LAG on the top-of-rack pair${lag.some(c => c.edge) ? ", and NSX Edge BGP peering over it needs care" : ""}.` });
+  }
   // a stretched vSAN cluster's witness appliance at a third site: Medium up to 500 VMs, else Large (VCF 9.1 witness sizes)
   // where each one is (witness.ts), and the checks: a third site, not on a cluster stretched over one of its own sites
   const sn = (id        ) => d.sites.find(s => s.id === id)?.name || id;

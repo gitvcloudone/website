@@ -25,7 +25,10 @@ export const FORMAT_VERSION = 1;
 /** An external storage system (array): named by the user ("External storage" when not), on one protocol. usableTiB 0: not entered. */
 /** site: where it is (its capacity serves clusters there; the first site with hosts when unset); ports: its data interfaces (IP: in each
  *  IP storage network it serves; Fibre Channel: SAN ports, half on each fabric), 4 when unset */
-                                                                                                                                                    
+/** controllers: how its controllers serve a volume: both at once ("aa"), or one owning it with the other standing by ("alua", ALUA);
+ *  unset: not decided yet (the design document says to be defined) */
+                                                                                                                                                                                 
+export const CONTROLLERS = { aa: "Active/active", alua: "Active/standby (ALUA)" }         ;
 /** storage: the cluster's principal storage, "esa", "osa" or an array id (unset: vSAN ESA, or the first array on hosts without drives);
  *  stretched: vSAN across two sites with a witness, local: each site's protection; fd: vSAN fault domains (3 or more, or 0);
  *  ext: external datastores, each on a storage system at the cluster's site with its size in TiB (taken from the system's effective
@@ -51,6 +54,9 @@ export const FORMAT_VERSION = 1;
                                                                                                                                       
                                                                
                      
+                                                                                                                                         
+                                                                                                                                      
+                                
  
                                                                                                                                                                                                                 
                                                                                                                                

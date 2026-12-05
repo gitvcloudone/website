@@ -17,6 +17,9 @@ import { THEMES } from "../../vcf9/src/pro/themes.ts";
 import { DIAGRAMS } from "../../vcf9/src/pro/diagrams/index.ts";
 import type { Diagram, DrawCtx } from "../../vcf9/src/pro/diagrams/types.ts";
 import { local } from "../../vcf9/src/pro/adapter.ts";
+import { objectNames } from "../../vcf9/src/objects.ts";
+import { buildReport } from "../../vcf9/src/report.ts";
+import { layout } from "../../vcf9/src/network.ts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const lib: PolicyLib = { list: () => [], assign: () => null };
@@ -80,7 +83,7 @@ test("Pro diagrams: every one draws a sized SVG for a new and a large design; de
   const d = big(), lg = DIAGRAMS.find(x => x.id === "logical")!;
   const all = draw(lg, d, 2), over = draw(lg, d, 0), corner = draw(lg, d, 2, { x: 0, y: 0, w: 500, h: 400 });
   // every component gets a line of detail as you zoom in (its size, then its name and address), only where you're looking
-  const chips = (all.match(/height="44" rx="3"/g) || []).length / 2;
+  const chips = (all.match(/height="58" rx="3"/g) || []).length / 2;
   assert.ok(texts(all) - texts(over) >= chips * 0.9, `a detail line per component: ${texts(all) - texts(over)} for ${chips}`);
   assert.ok(texts(corner) - texts(over) < (texts(all) - texts(over)) * 0.5, `only what's on screen gets the deep layers: ${texts(corner)} of ${texts(all)}`);
   // clicking a domain or cluster goes to it in the form
@@ -283,7 +286,7 @@ test("Pro Logical and Storage diagrams: a fleet or cluster at a site of its own 
 import { ipGrid } from "../../vcf9/src/pro/ipgrid.ts";
 test("Pro object names: each row says its cluster and what it's for, and the full name is never cut short", () => {
   const d = big(), r = run(d), P = planOf(d, r, layoutOf(d, r));
-  for (const o of P.objects.filter(x => x.kind === "Port group")) assert.ok(/^(ESX management|VM management|VCF management|vMotion|vSAN|NFS storage|IP storage|NSX Edge uplink [12], to ToR [AB])/.test(o.note), `${o.name}: ${o.note}`);
+  for (const o of P.objects.filter(x => x.kind === "Distributed port group")) assert.ok(/^(ESX management|VM management|VCF management|vMotion|vSAN|NFS storage|IP storage|NSX Edge uplink [12], to ToR [AB])/.test(o.note), `${o.name}: ${o.note}`);
   for (const o of P.objects) assert.ok(o.note, `${o.kind} ${o.name} says what it's for`);
   grid.tab = "objs"; grid.only = null;
   try {
@@ -291,4 +294,44 @@ test("Pro object names: each row says its cluster and what it's for, and the ful
     assert.match(h, /<th>Cluster<\/th><th>Object<\/th><th>What it's for<\/th><th>Name<\/th>/);
     assert.match(h, /<td class="objname"><code>[^<]+-pg-vmotion<\/code>/);
   } finally { grid.tab = "nets"; }
+});
+
+test("Pro diagrams: component boxes list every node's DNS name (no addresses) when zoomed in; addresses on hover", () => {
+  let d = newDesign();
+  d = apply(d, [{ op: "update", id: "plan", values: { domain: "acme.com", customer: "acme" } }, { op: "update", id: "s1", values: { block: "10.10.0.0/16", code: "nyc" } }]).design;
+  const v = { d, r: run(d), lib };
+  for (const id of ["logical", "network"]) {
+    const dg = DIAGRAMS.find(x => x.id === id)!, s = dg.draw(v, { on: () => true, view: null, print: false });
+    const nsx = (s.match(/>([^<]*nsx[^<]*\.acme\.com)</g) || []).length;
+    assert.ok(nsx >= 4, `${id}: the NSX Manager VIP and its three nodes by name (${nsx})`);
+    assert.ok(!/<text[^>]*>[^<]*\b10\.10\.\d+\.\d+[^<]*<\/text>/.test(s.replace(/<title>[\s\S]*?<\/title>/g, "")) || id === "network", `${id}: no addresses in the boxes`);
+  }
+});
+
+test("Distributed switches: shared in a domain is one switch with its port groups listed once; LAG and sharing are checked", () => {
+  let d = newDesign();
+  const wld = d.fleets[0].instances[0].domains[1], A = (o: Op[]) => { const a = apply(d, o); assert.deepEqual(a.errors, []); d = a.design; return a; };
+  const c2 = A([{ op: "add", kind: "cluster", to: wld.id, hosts: 4 }]).added[0];
+  A([{ op: "update", id: wld.clusters[0].id, values: { vds: "shared" } }, { op: "update", id: c2, values: { vds: "shared", lag: "lag" } }]);
+  const rows = objectNames(d).rows.filter(o => o.domain === "WLD-01");
+  const sw = rows.filter(o => o.kind === "Distributed switch").map(o => o.name);
+  assert.equal(new Set(sw).size, sw.length, "listed once"); assert.ok(sw.every(n => !/-cl\d\d-vds/.test(n)), "named for the domain");
+  const r = run(d);
+  assert.ok(r.warnings.some(w => /share a distributed switch\. That's supported from VCF 9\.1\.1/.test(w.t)));
+  assert.ok(r.warnings.some(w => w.lvl === "warn" && /LAG \(LACP\) uplinks/.test(w.t)));
+  const h = A([{ op: "add", kind: "hostType", template: "L" }]).added[0];
+  A([{ op: "update", id: c2, values: { hostType: h } }]);
+  assert.ok(run(d).warnings.some(w => w.lvl === "crit" && /sharing a distributed switch have different NICs/.test(w.t)));
+});
+
+test("External storage controllers: active/active or ALUA, in the design document with the multipathing", () => {
+  let d = newDesign();
+  const A = (o: Op[]) => { const a = apply(d, o); assert.deepEqual(a.errors, []); d = a.design; return a; };
+  const a = A([{ op: "add", kind: "array", name: "PowerStore", protocol: "fc" }]).added[0];
+  A([{ op: "update", id: d.fleets[0].instances[0].domains[1].clusters[0].id, values: { storage: a } }]);
+  assert.equal(apply(d, [{ op: "update", id: a, values: { controllers: "both" } }]).errors.length, 1);
+  const hld = () => { const r = run(d); return JSON.stringify(buildReport(d, r, layout(d, r), "2026-12-04").sections.find(s => s.id === "storage")); };
+  assert.match(hld(), /To be defined/);
+  A([{ op: "update", id: a, values: { controllers: "alua" } }]);
+  assert.match(hld(), /Active\/standby \(ALUA\)/); assert.match(hld(), /Multipathing: PowerStore: one controller owns each volume/);
 });

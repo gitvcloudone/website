@@ -49,6 +49,7 @@ function clusters(v: View, f: FleetD, fi: number, inst: InstanceD, ii: number, d
         ${cl.stretched ? rackSel(v, cl, "rack2", site2At(d, siteAt(d, f, inst, dom, cl), cl), `${nm} second site rack`) : ""}
         ${storageCells(v, cl, nm, diskless(h), siteAt(d, f, inst, dom, cl))}
         ${shareCell(v, cl, nm, siteAt(d, f, inst, dom, cl))}
+        ${vdsCells(cl, nm, dom.clusters.length)}
         <span class="cc"><span>&nbsp;</span>${checkIn("Runs NSX Edges", cl.id, "edge", !!cl.edge, { title: "This cluster runs NSX Edge nodes (an Edge cluster); with dedicated Edge racks it gets racks of its own" })}</span>
         ${dom.clusters.length > 1 ? `<span class="cc" style="align-self:end">${button("Remove", { "data-remove": cl.id, "aria-label": `Remove ${nm}` }, "link")}</span>` : ""}
       </div></div>`, { cls: `clb ${dom.kind === "mgmt" ? "cm" : "cw"}`, attrs: ` data-cl="${esc(cl.id)}"`, sumCls: "clh", def: dom.clusters.length < 3 });
@@ -67,6 +68,13 @@ function witnessCells(v: View, cl: ClusterD, nm: string) {
   const fo = F ? (F.status === "short" ? `<span style="color:var(--crit)">${F.siteHosts} hosts, needs ${F.need}</span>` : `${F.siteHosts} hosts carry it${F.spare ? `, ${F.spare} spare` : `, <span style="color:var(--warn)">none spare</span>`}`) : "";
   return `<label class="cc"><span>Witness at${tip("A stretched cluster's vSAN witness appliance has to be at a third site, not at either of the cluster's two sites. Auto picks a witness site when the design has one, else a third site with a VCF instance, where the appliance runs on that instance's management cluster.")}</span>${selectIn("", cl.id, "witness", cl.witness || "", opts, { aria: `${nm} witness site`, cls: cl.witness ? "ovr" : "" })}${where ? `<small class="hint">${esc(where)}</small>` : ""}</label>`
     + (fo ? `<span class="cc"><span>If a site is down${tip("Each site of a stretched cluster carries the whole cluster when the other is down: management and the VMs that fit. The sizing policy's HA spare hosts are kept in each site.")}</span><span class="hint" style="padding-top:6px">${fo}</span></span>` : "");
+}
+
+/** a cluster's distributed switches: its own (Recommended) or shared with the domain's other clusters (VCF 9.1.1 and later, new
+ *  deployments), and plain uplinks (Recommended) or a LAG; VCF 9.1 design, Single Distributed Switch Model */
+function vdsCells(cl: ClusterD, nm: string, inDomain: number) {
+  return (inDomain > 1 || cl.vds ? `<label class="cc"><span>Distributed switch${tip("Its own (Recommended, VCF-VDS-COM-RCMD-CFG-001): each cluster's switch is lifecycled on its own and a fault stays in one cluster. Shared: one switch for the clusters of this domain that pick it; supported from VCF 9.1.1, for new (greenfield) deployments, and the clusters need the same NICs.")}</span>${selectIn("", cl.id, "vds", cl.vds || "own", [["own", "Its own (Recommended)"], ["shared", "Shared in the domain"]], { aria: `${nm} distributed switch`, cls: cl.vds ? "ovr" : "" })}</label>` : "")
+    + `<label class="cc"><span>Uplinks${tip("Uplinks (Recommended, VCF-VDS-COM-RCMD-CFG-005): no link aggregation on the switches, simpler to run, and NSX Edge BGP peers with each top-of-rack switch on a known path. LAG: LACP on the host uplinks, which needs a matching multi-chassis LAG on the top-of-rack pair.")}</span>${selectIn("", cl.id, "lag", cl.lag ? "lag" : "", [["", "Uplinks (Recommended)"], ["lag", "LAG (LACP)"]], { aria: `${nm} uplinks`, cls: cl.lag ? "ovr" : "" })}</label>`;
 }
 
 /** at a site with Layer 3 at the leaf, a cluster over more than one rack can keep one set of host networks across them */

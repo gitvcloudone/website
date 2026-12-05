@@ -36,7 +36,7 @@ const dsKind = (d: Design, id: string) => {
 };
 
 /** Every object name, per domain, in the order VCF builds them. */
-/** what each port group carries */
+/** what each distributed port group carries */
 const PG_FOR: Record<string, string> = { "esx-mgmt": "ESX management", "vm-mgmt": "VM management", "vcf-mgmt": "VCF management", vmotion: "vMotion", vsan: "vSAN",
   nfs: "NFS storage", "ip-storage": "IP storage", replication: "vSphere Replication (Disaster recovery)", uplink01: "NSX Edge uplink 1, to ToR A", uplink02: "NSX Edge uplink 2, to ToR B" };
 export function objectNames(d: Design): Objects {
@@ -54,7 +54,7 @@ function domainObjects(d: Design, P: ReturnType<typeof newPlan>, f: FleetD, inst
   add(dm.kind === "mgmt" ? "Management domain" : "Workload domain", pre, `${siteName(d, site)}`);
   add("Datacenter", `${pre}-dc01`, "the domain's vCenter datacenter");
   if (connOf(f, dm).conn) { add("VPC external IP block", `${pre}-vpc01-ext-ip-block`, "VPC public addresses, from the enterprise network"); add("Private transit gateway IP block", `${pre}-vpc01-priv-ip-block`, "addresses private to the transit gateway"); }
-  let ec = 0;
+  let ec = 0; const sharedSeen = new Set<string>();
   dm.clusters.forEach((cl: ClusterD, ci) => {
     const c = `${pre}-cl${n2(ci + 1)}`, id = cl.id, pr = storageOf(d, cl), k = pr ? dsKind(d, pr) : "";
     add("Cluster", c, `${cl.hosts} hosts${cl.edge ? ", NSX Edges" : ""} · ${cl.stretched ? `stretched: ${siteName(d, siteAt(d, f, inst, dm, cl))} and ${siteName(d, site2At(d, siteAt(d, f, inst, dm, cl), cl))}` : siteName(d, siteAt(d, f, inst, dm, cl))}`, id);
@@ -67,11 +67,13 @@ function domainObjects(d: Design, P: ReturnType<typeof newPlan>, f: FleetD, inst
     // switches and port groups: management, vMotion and overlay on the first; storage on the second with four NICs
     const ipStor = [pr, ...exts.map(a => a.id)].some(x => { const a = d.arrays.find(y => y.id === x); return !!a && STORAGE_PROTOCOLS[a.protocol].ip; });
     const vsan = k === "vsan", nfs = [pr, ...exts.map(a => a.id)].some(x => !!x && dsKind(d, x) === "nfs");
-    const two = (hostTypeOf(d, cl)?.nics || 2) >= 4 && (vsan || ipStor), v1 = `${c}-vds01`, v2 = two ? `${c}-vds02` : v1;
-    add("Distributed switch", v1, two ? "management, vMotion and host overlay (two NICs)" : "all traffic: management, vMotion, storage and host overlay", id);
-    if (two) add("Distributed switch", v2, "storage (the other two NICs)", id);
+    // a shared switch (VCF 9.1.1 and later) is the domain's, named without a cluster, and listed once with its port groups
+    const sh = cl.vds === "shared", base = sh ? pre : c, once = (kind: string, name: string, note: string) => { if (sh && sharedSeen.has(name)) return; sharedSeen.add(name); add(kind, name, note, id); };
+    const two = (hostTypeOf(d, cl)?.nics || 2) >= 4 && (vsan || ipStor), v1 = `${base}-vds01`, v2 = two ? `${base}-vds02` : v1, up = cl.lag ? ", LAG (LACP) uplinks" : "", shn = sh ? ", shared by the domain's clusters" : "";
+    once("Distributed switch", v1, (two ? "management, vMotion and host overlay (two NICs)" : "all traffic: management, vMotion, storage and host overlay") + up + shn);
+    if (two) once("Distributed switch", v2, `storage (the other two NICs)${up}${shn}`);
     // each port group says what it carries
-    const pgs: Record<string, string> = {}, pg = (sw: string, x: string, note = "") => { pgs[x] = `${sw}-pg-${x}`; add("Port group", pgs[x], `${PG_FOR[x] || x}${note ? `: ${note}` : ""}`, id); };
+    const pgs: Record<string, string> = {}, pg = (sw: string, x: string, note = "", nm = x) => { pgs[x] = `${sw}-pg-${nm}`; once("Distributed port group", pgs[x], `${PG_FOR[x] || x}${note ? `: ${note}` : ""}`); };
     pg(v1, "esx-mgmt");
     if (dm.kind === "mgmt" && ci === 0) { pg(v1, "vm-mgmt", "vCenters, NSX Managers, SDDC Manager"); if (P.vcfNet === "separate") pg(v1, "vcf-mgmt", "VCF Operations and the management services"); }
     pg(v1, "vmotion");
@@ -82,7 +84,8 @@ function domainObjects(d: Design, P: ReturnType<typeof newPlan>, f: FleetD, inst
     let ecName: string | undefined, t0: string | undefined;
     if (cl.edge) {
       ec++; ecName = `${pre}-ec${n2(ec)}`; t0 = `${ecName}-t0-gw01`;
-      pg(v1, "uplink01"); pg(v1, "uplink02");
+      // on a shared switch, each Edge cluster's uplink port groups carry its number
+      pg(v1, "uplink01", "", sh && ec > 1 ? `ec${n2(ec)}-uplink01` : "uplink01"); pg(v1, "uplink02", "", sh && ec > 1 ? `ec${n2(ec)}-uplink02` : "uplink02");
       add("Edge cluster", ecName, `NSX Edge nodes on ${c}`, id); add("Tier-0 gateway", t0, "north/south routing, BGP to the ToRs", id);
     }
     if (cl.stretched && vsan) { const W = witnessPlaces(d).find(x => x.w.cl.id === cl.id); add("vSAN witness appliance", `${c}-vsw01`, W?.site ? `at ${siteName(d, W.site)}${W.host ? `, on ${W.host.w.dom.kind === "mgmt" && W.host.w.ci === 0 ? "its management cluster" : "a cluster there"}` : ""}` : "at a third site (none yet)", id); }

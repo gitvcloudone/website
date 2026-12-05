@@ -24,7 +24,10 @@ export interface HostTypeD extends HostType { template?: string; nics: number; n
 /** An external storage system (array): named by the user ("External storage" when not), on one protocol. usableTiB 0: not entered. */
 /** site: where it is (its capacity serves clusters there; the first site with hosts when unset); ports: its data interfaces (IP: in each
  *  IP storage network it serves; Fibre Channel: SAN ports, half on each fabric), 4 when unset */
-export interface ArrayD { id: string; name: string; protocol: StorageProtocol; usableTiB: number; reduction: number; site?: string; ports?: number }
+/** controllers: how its controllers serve a volume: both at once ("aa"), or one owning it with the other standing by ("alua", ALUA);
+ *  unset: not decided yet (the design document says to be defined) */
+export interface ArrayD { id: string; name: string; protocol: StorageProtocol; usableTiB: number; reduction: number; site?: string; ports?: number; controllers?: "aa" | "alua" }
+export const CONTROLLERS = { aa: "Active/active", alua: "Active/standby (ALUA)" } as const;
 /** storage: the cluster's principal storage, "esa", "osa" or an array id (unset: vSAN ESA, or the first array on hosts without drives);
  *  stretched: vSAN across two sites with a witness, local: each site's protection; fd: vSAN fault domains (3 or more, or 0);
  *  ext: external datastores, each on a storage system at the cluster's site with its size in TiB (taken from the system's effective
@@ -50,6 +53,9 @@ export interface ClusterD {
   /** at a site with Layer 3 at the leaf: one set of host networks across the racks it's in (its VLANs stretched, e.g. with BGP-EVPN),
    *  fault-domain racks included, instead of a set per rack */
   netShare?: boolean;
+  /** its distributed switches: shared with the domain's other clusters that share theirs (VCF 9.1.1 and later, greenfield), else its own
+   *  (Broadcom's recommendation); lag: LACP link aggregation on the uplinks instead of plain uplinks (Broadcom recommends uplinks) */
+  vds?: "shared"; lag?: boolean;
 }
 export interface DomainD { id: string; kind: "mgmt" | "wld"; name?: string; policy?: PolicyAssign | null; clusters: ClusterD[]; site?: string; /** environment for DNS names ({env}), e.g. prod */ env?: string;
   /** NSX workload connectivity (the NSX card): model, transit gateway mode, VPC external and private transit gateway blocks */

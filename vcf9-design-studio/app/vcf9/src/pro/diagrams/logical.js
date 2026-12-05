@@ -20,7 +20,7 @@ import { plan } from "../../ipplan.js";
 import { witnessPlaces } from "../../witness.js";
 import { PROFILES, VCENTER, NSXMGR, STORAGE_PROTOCOLS } from "../../../../engine/src/knowledge.js";
 
-const PAD = 24, COLW = 480, WCOLW = 250, CG = 64, CHW = 122, CHH = 44, CHG = 6;
+const PAD = 24, COLW = 480, WCOLW = 250, CG = 64, CHW = 122, CHH = 58, CHG = 6;
 const FONT = `"Clarity City", "Segoe UI", Arial, sans-serif`;
 const cut = (s        , n        ) => s.length > n ? s.slice(0, n - 1) + "…" : s;
 
@@ -39,7 +39,7 @@ export const logical          = {
   layers: [
     { id: "overview", name: "Components", minZoom: 0, hint: "sites, instances, domains, clusters and every component deployed" },
     { id: "sizes", name: "Sizes", minZoom: 1.1, hint: "each component's size and nodes" },
-    { id: "addresses", name: "Names and addresses", minZoom: 1.7, hint: "each component's name and address from the IP plan" },
+    { id: "addresses", name: "DNS names", minZoom: 1.7, hint: "each component's DNS names (every node) from the IP plan; addresses on hover" },
   ],
   draw: (v, c) => draw(v, c),
 };
@@ -134,13 +134,17 @@ function draw({ d, r }      , c         )         {
       const words = nm.split(" "), lines           = [""]; for (const w0 of words) { const t = (lines[lines.length - 1] + " " + w0).trim(); if (t.length > 21 && lines[lines.length - 1]) lines.push(w0); else lines[lines.length - 1] = t; }
       // a component with addresses opens its rows in the IP and DNS plan; one without falls through to its cluster
       const keys = (ch.addr || []).map(z => z.key).filter((k)              => !!k);
-      s.push(`<g${keys.length ? ` data-jump="ip" data-addr="${esc(JSON.stringify(keys))}" data-label="${esc(nm)}" class="hot"` : ""}><title>${esc(`${nm}${ch.size ? ` · ${ch.size}` : ""}${keys.length ? " · Click for its names and addresses" : ""}`)}</title>`, R(cxx, cy, CHW, CHH, { fill: col, fo: 0.08, stroke: col, sw: 1.1, rx: 3 }), `<rect x="${cxx}" y="${cy}" width="${CHW}" height="3" rx="1.5" fill="${col}"/>`);
+      s.push(`<g${keys.length ? ` data-jump="ip" data-addr="${esc(JSON.stringify(keys))}" data-label="${esc(nm)}" class="hot"` : ""}><title>${esc(`${nm}${ch.size ? ` · ${ch.size}` : ""}${(ch.addr || []).filter(z => z.fqdn || z.ip).slice(0, 12).map(z => `\n${z.fqdn || z.component}${z.ip ? ` ${z.ip}` : ""}`).join("")}${keys.length ? "\nClick for its names and addresses" : ""}`)}</title>`, R(cxx, cy, CHW, CHH, { fill: col, fo: 0.08, stroke: col, sw: 1.1, rx: 3 }), `<rect x="${cxx}" y="${cy}" width="${CHW}" height="3" rx="1.5" fill="${col}"/>`);
       lines.slice(0, 2).forEach((l, j) => s.push(T(cxx + CHW / 2, cy + (lines.length > 1 ? 15 : 20) + j * 11, cut(l, 24), { size: 9.2, w: 600, anchor: "middle", fill: C.ink })));
       if (visible(c, cxx, cy, CHW, CHH, 60)) {
-        const a = ch.addr?.find(z => z.ip || z.fqdn);
-        const det = adrOn && a ? `${(a.fqdn || "").split(".")[0] || a.component}${a.ip ? ` · ${a.ip}` : ""}${(ch.addr?.length || 0) > 1 ? ` +${(ch.addr .length - 1)}` : ""}` : sizesOn ? ch.size || "" : "";
-        if (det) s.push(T(cxx + CHW / 2, cy + 38, cut(det, 30), { size: 7, anchor: "middle", fill: C.muted }));
-        else if (!sizesOn) s.push(`<rect x="${cxx + 24}" y="${cy + 34}" width="${CHW - 48}" height="3.5" rx="1.7" fill="${C.line}" fill-opacity=".7"/>`);
+        // DNS names, every node's (up to four, then how many more); one name reads larger. Addresses are on hover.
+        const names = (ch.addr || []).map(z => z.fqdn).filter(Boolean);
+        if (adrOn && names.length === 1) s.push(T(cxx + CHW / 2, cy + 42, cut(names[0], 30), { size: 7, anchor: "middle", fill: C.muted }));
+        else if (adrOn && names.length) { const shown = names.length > 4 ? names.slice(0, 3) : names;
+          shown.forEach((nm0, j) => s.push(T(cxx + CHW / 2, cy + 33 + j * 6.2, cut(nm0, 42), { size: 5.2, anchor: "middle", fill: C.muted })));
+          if (names.length > 4) s.push(T(cxx + CHW / 2, cy + 33 + 3 * 6.2, `+${names.length - 3} more`, { size: 5.2, anchor: "middle", fill: C.muted })); }
+        else if (sizesOn && ch.size) s.push(T(cxx + CHW / 2, cy + 42, cut(ch.size, 30), { size: 7, anchor: "middle", fill: C.muted }));
+        else if (!sizesOn) s.push(`<rect x="${cxx + 24}" y="${cy + 40}" width="${CHW - 48}" height="3.5" rx="1.7" fill="${C.line}" fill-opacity=".7"/>`);
       }
       s.push("</g>");
     });

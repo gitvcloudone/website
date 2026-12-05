@@ -5,7 +5,7 @@ import { witnessText } from "../witness.ts";
 import type { Card } from "../ui.ts";
 import { frame, textIn, selectIn, numIn, button, esc, nf, tip } from "../ui.ts";
 import { STORAGE_PROTOCOLS } from "../../../engine/src/knowledge.ts";
-import { arrayName, arraySite, arrayPorts, hostSites } from "../design.ts";
+import { arrayName, arraySite, arrayPorts, hostSites, CONTROLLERS } from "../design.ts";
 
 export const storage: Card = {
   id: "storage", title: "Storage",
@@ -23,6 +23,7 @@ export const storage: Card = {
           ${selectIn("Protocol", a.id, "protocol", a.protocol, Object.entries(STORAGE_PROTOCOLS).map(([k, x]) => [k, x.label]), { tip: "NFS v3 and VMFS on Fibre Channel: VCF builds domains and clusters on them. The others are principal storage when the cluster is built in vSphere and then converged (management domain) or imported (workload domain); any of them can hold an external datastore." })}
           ${numIn("Usable TiB", a.id, "usableTiB", a.usableTiB, { min: 0, step: 10, tip: "What the system presents before data reduction. 0: not entered, so no capacity check." })}
           ${numIn("Data reduction", a.id, "reduction", a.reduction, { min: 1, max: 10, step: 0.1, tip: "Data stored per TiB used, for example 2 for 2:1. 1 assumes none. Usable TiB times this is the effective capacity the clusters' datastores are taken from." })}
+          ${selectIn("Controllers", a.id, "controllers", a.controllers || "", [["", "Not decided yet"], ...Object.entries(CONTROLLERS)], { tip: "Active/active: both controllers serve every volume, so every path carries I/O. Active/standby (ALUA): one controller owns each volume and the other takes over if it fails; hosts prefer the owner's paths. It sets the multipathing in the design document. Either way, plan each controller's load so one can carry both after a failure." })}
           ${numIn(p.ip ? "Data interfaces" : "FC ports", a.id, "ports", arrayPorts(a), { min: 1, max: 32, step: 1, t: "int", tip: p.ip ? "The system's data interfaces in each IP storage network it serves (for example 2 controllers × 2 ports). The IP plan gives each an address there. 4 assumed until set." : "The system's Fibre Channel ports, half on each SAN fabric. 4 assumed until set." })}</div>
         ${cap}<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><small>${hs.length > 1 ? `At ${esc(sn(at))} · ` : ""}${p.ip ? "Over the Ethernet fabric" : "On a Fibre Channel SAN (fabrics A and B)"} · ${p.vcfCreates ? "principal storage: VCF builds it" : "principal storage: build in vSphere, then converge or import"} · ${used}</small>
           ${hs.length > 1 ? `<span style="margin-left:auto">${button("Copy to another site", { "data-add": "array", "data-from": a.id, title: "The same system at the next site, with the same settings" }, "link")}</span>` : ""}</div></div>`;

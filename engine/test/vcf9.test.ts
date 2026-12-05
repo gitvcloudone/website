@@ -637,18 +637,18 @@ test("IP plan: object names as the Planning and Preparation Workbook lays them o
   const names = (dom: string, kind: string) => P.objects.filter(o => o.domain === dom && o.kind === kind).map(o => o.name);
   assert.deepStrictEqual([names("Management", "Management domain"), names("Management", "Datacenter"), names("Management", "Cluster"), names("Management", "Datastore (principal)")],
     [["sfo-m01"], ["sfo-m01-dc01"], ["sfo-m01-cl01"], ["sfo-m01-cl01-ds-vsan01"]]);
-  assert.deepStrictEqual(names("Management", "Port group"), ["sfo-m01-cl01-vds01-pg-esx-mgmt", "sfo-m01-cl01-vds01-pg-vm-mgmt", "sfo-m01-cl01-vds01-pg-vcf-mgmt", "sfo-m01-cl01-vds01-pg-vmotion", "sfo-m01-cl01-vds01-pg-vsan", "sfo-m01-cl01-vds01-pg-uplink01", "sfo-m01-cl01-vds01-pg-uplink02"]);
+  assert.deepStrictEqual(names("Management", "Distributed port group"), ["sfo-m01-cl01-vds01-pg-esx-mgmt", "sfo-m01-cl01-vds01-pg-vm-mgmt", "sfo-m01-cl01-vds01-pg-vcf-mgmt", "sfo-m01-cl01-vds01-pg-vmotion", "sfo-m01-cl01-vds01-pg-vsan", "sfo-m01-cl01-vds01-pg-uplink01", "sfo-m01-cl01-vds01-pg-uplink02"]);
   assert.deepStrictEqual([names("WLD-01", "Edge cluster"), names("WLD-01", "Tier-0 gateway")], [["sfo-w01-ec01"], ["sfo-w01-ec01-t0-gw01"]]);
   assert.deepStrictEqual(P.bgp.map(b => b.t0), ["sfo-m01-ec01-t0-gw01", "sfo-w01-ec01-t0-gw01"], "the management domain's Edge cluster first");
-  assert.ok(!names("WLD-01", "Port group").some(x => /vm-mgmt|vcf-mgmt/.test(x)), "VM and VCF management live in the management domain");
+  assert.ok(!names("WLD-01", "Distributed port group").some(x => /vm-mgmt|vcf-mgmt/.test(x)), "VM and VCF management live in the management domain");
   // four NICs: storage on a second switch; on VM management, no VCF management port group
   const h = walk(d)[0].cl.hostType || d.defaultHost, four = ok(d, [{ op: "update", id: h, values: { nics: 4, nicGbps: 25 } }, { op: "update", id: "plan", values: { vcfNet: "vm" } }]).design, Q = planOf(four);
-  const pg = Q.objects.filter(o => o.domain === "Management" && o.kind === "Port group").map(o => o.name);
+  const pg = Q.objects.filter(o => o.domain === "Management" && o.kind === "Distributed port group").map(o => o.name);
   assert.ok(pg.includes("sfo-m01-cl01-vds02-pg-vsan"), pg.join(" ")); assert.ok(!pg.some(x => x.endsWith("vcf-mgmt")));
   // an NFS array as principal storage: an NFS datastore and port group
   const nfs = ok(d, [{ op: "add", kind: "array", name: "Array", protocol: "nfs3" }]).design, arr = nfs.arrays[nfs.arrays.length - 1].id;
   const N = planOf(ok(nfs, [{ op: "update", id: walk(nfs)[1].cl.id, values: { storage: arr } }]).design);
-  assert.deepStrictEqual(N.objects.filter(o => o.domain === "WLD-01" && /Datastore|Port group/.test(o.kind) && /nfs/.test(o.name)).map(o => o.name), ["sfo-w01-cl01-ds-nfs01", "sfo-w01-cl01-vds01-pg-nfs"]);
+  assert.deepStrictEqual(N.objects.filter(o => o.domain === "WLD-01" && /Datastore|Distributed port group/.test(o.kind) && /nfs/.test(o.name)).map(o => o.name), ["sfo-w01-cl01-ds-nfs01", "sfo-w01-cl01-vds01-pg-nfs"]);
   // skipped: the rows stay, the names go
   const S = planOf(ok(d, [{ op: "update", id: "plan", values: { skip: true } }]).design); assert.ok(S.objects.length === P.objects.length && S.objects.every(o => !o.name));
   assert.match(apply(d, [{ op: "update", id: "plan", values: { objPattern: "{rack}-{domain}" } }]).errors.join(" "), /isn't one of/);

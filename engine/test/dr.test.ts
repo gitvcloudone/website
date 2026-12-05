@@ -142,7 +142,7 @@ test("DR: the IP plan gives each appliance an address with its vCenter, and vSph
   const vr = P.nets.filter(n => n.kind === "vr");
   assert.equal(new Set(vr.map(n => n.key.split(":")[0])).size, 3, "a replication network for each protected and recovery domain (per rack set, like its other host networks)");
   for (const n of vr) assert.ok(P.addrs.some(a => a.net === n.key && a.pool));
-  assert.ok(objectNames(S.d).rows.some(o => o.kind === "Port group" && /pg-replication/.test(o.name)));
+  assert.ok(objectNames(S.d).rows.some(o => o.kind === "Distributed port group" && /pg-replication/.test(o.name)));
   S.A([{ op: "update", id: "dr", values: { repNet: "esx" } }]);
   r = run(S.d); P = plan(S.d, r, layout(S.d, r));
   assert.equal(P.nets.filter(n => n.kind === "vr").length, 0, "on ESX management: no network of its own");
@@ -182,4 +182,15 @@ test("DR: the Logical diagram's disaster recovery band covers only the sites its
   const [bx, bw] = [+band[1], +band[2]];
   assert.ok(bx <= phys[0][0] + 1 && bx + bw >= phys[1][0] + phys[1][1] - 1, "covers Site 1 and Site 2");
   assert.ok(bx + bw < phys[2][0], "stops before Site 3");
+});
+
+test("DR diagram: one protection between boxes at the same height is one straight line; several into one cluster spread down its side", () => {
+  const S = sites(3);
+  S.A([{ op: "add", kind: "protection", from: S.wld(0).id, to: S.wld(1).clusters[0].id }]);
+  const dg = DIAGRAMS.find(x => x.id === "dr")!, drw = () => dg.draw({ d: S.d, r: run(S.d), lib }, { on: () => true, view: null, print: false });
+  const paths = (svg: string) => [...svg.matchAll(/data-el="pr:[^"]+"[\s\S]*?<path d="([^"]+)"/g)].map(m => m[1]);
+  assert.match(paths(drw())[0], /^M [\d.]+ [\d.]+ H [\d.]+$/, "straight");
+  S.A([{ op: "add", kind: "protection", from: S.wld(2).id, to: S.wld(1).clusters[0].id }]);
+  const ends = paths(drw()).map(p => p.trim().split(" ")).map(t => t[t.indexOf("V") + 1] || t[2]);
+  assert.equal(new Set(ends).size, 2, "two arrows end at different heights");
 });

@@ -103,20 +103,25 @@ function draw({ d, r }      , c         )         {
   }));
   // arrows: from the protected cluster's side facing the recovery cluster to the recovery cluster, through the gap between columns
   const lane = new Map                ();
-  R0.protections.forEach(p => {
-    const t = at.get(`cl:${p.toId}`); if (!t) return;
-    for (const id of p.fromIds) {
-      const f = at.get(`cl:${id}`); if (!f) continue;
-      const k = num.get(p.id) || 0, same = Math.abs(f.x - t.x) < 1, right = same || t.x > f.x, dash = p.standby === "Pilot light" ? "6 4" : "";
-      const x1 = right ? f.x + f.w : f.x, x2 = same ? t.x + t.w : right ? t.x : t.x + t.w, y1 = f.y + Math.min(f.h / 2, 24), y2 = t.y + Math.min(t.h / 2, 24) + (k % 3) * 6;
-      const gi = Math.round((Math.min(f.x, t.x) - PAD) / (COLW + CG)), used0 = lane.get(gi) || 0; lane.set(gi, used0 + 1);
-      const lx = same ? x1 + 40 + used0 * 12 : (right ? x1 + CG / 2 : x1 - CG / 2) + ((used0 % 5) - 2) * 12, dir = same ? -1 : right ? 1 : -1;
-      s.push(`<g data-jump="dr" data-el="pr:${esc(p.id)}" class="hot"><title>${esc(`${k}: ${p.from} to ${p.to} · ${p.method} · ${p.standby} · RPO ${p.rpo} min`)}</title>`,
-        `<path d="M ${x1} ${y1} H ${lx} V ${y2} H ${x2 + dir * 8}" fill="none" stroke="${col}" stroke-width="1.6"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`,
-        `<path d="M ${x2} ${y2} l ${-8 * dir} -4.5 v 9 z" fill="${col}"/>`,
-        `<circle cx="${lx}" cy="${(y1 + y2) / 2}" r="8" fill="${C.panel}" stroke="${col}"/>`, T(lx, (y1 + y2) / 2 + 3.5, String(k), { size: 9, w: 600, anchor: "middle", fill: col }), "</g>");
-    }
-  });
+  // where each arrow ends: one arrow into a cluster lands level with where it leaves, so it's straight when the boxes allow; several
+  // into one cluster spread down its side
+  const arrows = R0.protections.flatMap(p => p.fromIds.map(id => ({ p, id }))).filter(a => at.has(`cl:${a.id}`) && at.has(`cl:${a.p.toId}`));
+  const into = new Map                (); for (const a of arrows) into.set(a.p.toId, (into.get(a.p.toId) || 0) + 1);
+  const seen = new Map                ();
+  for (const { p, id } of arrows) {
+    const f = at.get(`cl:${id}`) , t = at.get(`cl:${p.toId}`) ;
+    const k = num.get(p.id) || 0, same = Math.abs(f.x - t.x) < 1, right = same || t.x > f.x, dash = p.standby === "Pilot light" ? "6 4" : "";
+    const n = into.get(p.toId) || 1, j = seen.get(p.toId) || 0; seen.set(p.toId, j + 1);
+    const x1 = right ? f.x + f.w : f.x, x2 = same ? t.x + t.w : right ? t.x : t.x + t.w, y1 = f.y + Math.min(f.h / 2, 24);
+    const y2 = n > 1 ? t.y + 14 + (t.h - 28) * (j + 0.5) / n : y1 >= t.y + 10 && y1 <= t.y + t.h - 10 && !same ? y1 : t.y + Math.min(t.h / 2, 24);
+    const dir = same ? -1 : right ? 1 : -1, straight = Math.abs(y1 - y2) < 0.5;
+    const gi = Math.round((Math.min(f.x, t.x) - PAD) / (COLW + CG)), used0 = lane.get(gi) || 0; lane.set(gi, used0 + 1);
+    const lx = same ? x1 + 40 + used0 * 12 : straight ? (x1 + x2) / 2 : (right ? x1 + CG / 2 : x1 - CG / 2) + ((used0 % 5) - 2) * 12;
+    s.push(`<g data-jump="dr" data-el="pr:${esc(p.id)}" class="hot"><title>${esc(`${k}: ${p.from} to ${p.to} · ${p.method} · ${p.standby} · RPO ${p.rpo} min`)}</title>`,
+      `<path d="${straight ? `M ${x1} ${y1} H ${x2 + dir * 8}` : `M ${x1} ${y1} H ${lx} V ${y2} H ${x2 + dir * 8}`}" fill="none" stroke="${col}" stroke-width="1.6"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`,
+      `<path d="M ${x2} ${y2} l ${-8 * dir} -4.5 v 9 z" fill="${col}"/>`,
+      `<circle cx="${lx}" cy="${(y1 + y2) / 2}" r="8" fill="${C.panel}" stroke="${col}"/>`, T(lx, (y1 + y2) / 2 + 3.5, String(k), { size: 9, w: 600, anchor: "middle", fill: col }), "</g>");
+  }
   // vSphere Replication networks (its own network on the hosts) and the legend
   let y = H + 10;
   { const nets = P.nets.filter(n => n.kind === "vr");
