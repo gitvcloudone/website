@@ -15,5 +15,5 @@ import { hcxCard } from "./hcx.ts";
 import { federationCard } from "./federation.ts";
 import { summary, clusterTable, licensing, checksPanel, networkPanel, outputPanel, planPanel } from "../panels.ts";
 
-export const CARDS: Card[] = [project, hardware, policy, sites, storage, fleetCard, drCard, hcxCard, identity, nsx, federationCard, ipplan];
+export const CARDS: Card[] = [project, hardware, policy, sites, storage, fleetCard, nsx, federationCard, identity, drCard, hcxCard, ipplan];
 export const PANELS: Panel[] = [summary, outputPanel, networkPanel, planPanel, clusterTable, licensing, checksPanel];

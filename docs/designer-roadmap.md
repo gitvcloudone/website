@@ -749,8 +749,8 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
 ### Step 6, part 26: review fixes, 4 Dec evening (on branch vcf-design-studio-pro)
 
 - **Logical diagram:** laid out by instance, each filling its site columns from the top (a fleet at a site of its own starts at the
-  top, not under the others). VCF Operations and VCF Automation bands sit in the fleet's first instance, named "Fleet N · VCF
-  Operations"; instance boxes carry the fleet name. Cluster boxes show their sizing policy ("Sizing: General purpose", "(own
+  top, not under the others). VCF Operations and VCF Automation bands span all of the fleet's instances (they manage the whole
+  fleet), named "Fleet N · VCF Operations" with the instances they cover; instance boxes carry the fleet name. Cluster boxes show their sizing policy ("Sizing: General purpose", "(own
   policy)" when set on the cluster; the source on hover). A fourth zoom layer, Addresses (250%), adds each DNS name's address; the
   Network diagram's deepest layer is now "Gateways, BGP and addresses".
 - **Physical diagram:** external storage in a column right of the racks. Each rack's FC switch pair drops onto an FC bus under the
@@ -767,6 +767,11 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
 - **NSX Federation** has its own card and menu entry below NSX: shown with one instance (with how to add a second), a count in the
   menu (red with a Required problem); the Logical band opens it.
 - **HCX:** WAN Optimization removed (see part 25).
+- **Menu order:** NSX and NSX Federation right after Fleet design, then Identity and access, Disaster recovery, Migration (HCX).
+- **Blank start (desktop app):** a new design (and New) has a site and the host types but no fleets; each diagram shows one prompt,
+  "Start with your first fleet", and Create fleet adds a fleet with its management domain and cluster, whose diagram draws in once
+  (not with reduced motion). The Checks tile waits for the first fleet. Saved designs and files open as they are; the one-page
+  designer keeps its starting fleet.
 
 ## Proposed, not yet decided
 

@@ -39,11 +39,14 @@ export function convertOld(d: Design): Design {
   for (const w of walk(x)) if (w.cl.supp && !w.cl.ext) { const o = r.clusters.find(c => c.id === w.cl.id); if (o?.ext) w.cl.ext = o.ext.map(e => ({ ...e })); delete w.cl.supp; }
   return x;
 }
+/** what a new design is: the one-page designer starts from a fleet with a workload domain, the desktop app from a blank one */
+let fresh: () => Design = newDesign;
+export const setFresh = (f: () => Design) => { fresh = f; };
 export function store(d: Design) { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* storage blocked: the design lives in this page */ } }
 /** The design saved in this browser, or a new one. */
 export function start(): Design {
-  try { const t = localStorage.getItem(KEY); if (t) { const x = load(JSON.parse(t), newDesign); if (!x.note) return convertOld(x.design); } } catch { /* ignore */ }
-  return newDesign();
+  try { const t = localStorage.getItem(KEY); if (t) { const x = load(JSON.parse(t), fresh); if (!x.note) return convertOld(x.design); } } catch { /* ignore */ }
+  return fresh();
 }
 
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -148,7 +151,7 @@ export async function fillWorkbook(file: File, { d, r, say, log }: OutCtx) {
 /** Read a design file the user picked; the design, or a message saying why it can't be opened. */
 export async function openFile(f: File): Promise<{ design?: Design; note?: string; info?: string }> {
   let x; try { x = JSON.parse(await f.text()); } catch { return { note: "That file isn't a design file (it isn't JSON)." }; }
-  const l = load(x, newDesign); return l.note ? { note: l.note } : { design: convertOld(l.design), info: l.info };
+  const l = load(x, fresh); return l.note ? { note: l.note } : { design: convertOld(l.design), info: l.info };
 }
 
 /** The i buttons' tooltips, for the whole page. */
@@ -210,7 +213,7 @@ export function formClick(b: HTMLElement, h: Host): boolean {
     for (const x of document.querySelectorAll<HTMLDetailsElement>("#card-fleet details[data-fold]")) x.open = on;
     h.renderForm();
   }
-  else if (act === "project:new") h.replace(newDesign(), "Started a new design. Undo brings the last one back.");
+  else if (act === "project:new") h.replace(fresh(), "Started a new design. Undo brings the last one back.");
   else return false;
   return true;
 }

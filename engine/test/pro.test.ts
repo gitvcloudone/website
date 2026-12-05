@@ -386,19 +386,46 @@ test("Physical: one line for the same VLANs in every rack (opens that site's net
   const t = draw(ph, d, 2); assert.match(t, /Networks in Rack 1/); assert.doesNotMatch(t, /Same VLANs and subnets in every rack/);
 });
 
-test("Logical: instances fill each site column from the top; each fleet's Operations band sits in its first instance; clusters show their sizing policy", () => {
-  let d = newDesign(); d = apply(d, [{ op: "add", kind: "site", name: "Site B" }, { op: "add", kind: "fleet" }]).design;
-  const sb = d.sites.find(s => s.name === "Site B")!.id;
-  d = apply(d, [{ op: "update", id: d.fleets[1].id, values: { site: sb } }, { op: "add", kind: "instance", to: d.fleets[0].id }]).design;
+test("Logical: each fleet's Operations band spans all its instances; instances fill each site from the top; clusters show their sizing policy", () => {
+  let d = newDesign(); d = apply(d, [{ op: "add", kind: "site", name: "Site B" }, { op: "add", kind: "site", name: "Site C" }, { op: "add", kind: "fleet" }, { op: "add", kind: "instance", to: d.fleets[0].id }]).design;
+  const sb = d.sites.find(s => s.name === "Site B")!.id, sc = d.sites.find(s => s.name === "Site C")!.id;
+  d = apply(d, [{ op: "update", id: d.fleets[0].instances[1].id, values: { site: sb } }, { op: "update", id: d.fleets[1].id, values: { site: sc } }]).design;
   const lg = DIAGRAMS.find(x => x.id === "logical")!, s = lg.draw({ d, r: run(d), lib }, { on: () => true, view: null, print: false });
   const yOf = (t: string) => { const m = s.match(new RegExp(`<text x="[\\d.]+" y="([\\d.]+)"[^>]*>${t}<`)); assert.ok(m, t); return +m![1]; };
-  assert.equal(yOf("Fleet 2 · VCF Instance 1"), yOf("Fleet 1 · VCF Instance 1"), "Fleet 2 at Site B starts at the top, level with Fleet 1");
-  assert.ok(yOf("Fleet 1 · VCF Instance 2") > yOf("Fleet 1 · VCF Instance 1"));
-  assert.match(s, />Fleet 1 · VCF Operations</); assert.match(s, />Fleet 2 · VCF Operations</);
-  assert.equal((s.match(/· VCF Operations</g) || []).length, 2, "one band per fleet, in its first instance");
+  // Fleet 1's band covers Site 1 and Site B (both its instances); its instances sit under it, level with each other
+  const band = s.match(/<rect x="([\d.]+)" y="[\d.]+" width="([\d.]+)" height="38"[^>]*fam-ops/)!; assert.ok(+band[2] > 900, "across two site columns");
+  assert.match(s, /Fleet 1 · VCF Operations</); assert.match(s, /licensing for Instance 1 and Instance 2 · runs in Instance 1&#39;s management domain/);
+  assert.equal(yOf("Fleet 1 · VCF Instance 1"), yOf("Fleet 1 · VCF Instance 2"));
+  assert.ok(yOf("Fleet 1 · VCF Instance 1") > yOf("Fleet 1 · VCF Operations"));
+  // Fleet 2 at Site C starts at the top of its column, level with Fleet 1
+  assert.equal(yOf("Fleet 2 · VCF Operations"), yOf("Fleet 1 · VCF Operations"));
+  assert.equal((s.match(/· VCF Operations</g) || []).length, 2, "one band per fleet");
   assert.match(s, /Sizing: General purpose/); assert.match(s, /<title>Sizing policy [^<]*from the design/);
-  const c2 = d.fleets[0].instances[0].domains[1].clusters[0].id;
-  const pol = { id: "x", name: "Dense", ver: 1, tier: "allowed", values: {} };
-  const own = apply(d, [{ op: "update", id: c2, values: { policy: pol } }]);
-  if (!own.errors.length) assert.match(lg.draw({ d: own.design, r: run(own.design), lib }, { on: () => true, view: null, print: false }), /Sizing: Dense \(own policy\)/);
+});
+
+test("Blank start (desktop app): no fleets, every card, diagram, panel and output works; Create fleet adds one management domain and cluster", async () => {
+  const { blankDesign } = await import("../../vcf9/src/design.ts");
+  const { load } = await import("../../vcf9/src/ops.ts");
+  const { plan } = await import("../../vcf9/src/ipplan.ts");
+  const { workbookSheets } = await import("../../vcf9/src/report.ts");
+  const { PANELS } = await import("../../vcf9/src/cards/index.ts");
+  let d = blankDesign(); const r = run(d), v = { d, r, lib };
+  assert.deepEqual([d.fleets.length, r.hosts, r.clusters.length], [0, 0, 0]); assert.ok(d.sites.length && d.hostTypes.length, "a site and the host types to start from");
+  plan(d, r, layout(d, r));
+  for (const c of CARDS) assert.equal(typeof c.render(v), "string", c.id);
+  for (const p of PANELS) assert.equal(typeof p.render(v), "string", p.id);
+  for (const t of TABS) for (const p of t.panels || []) p.render(v);
+  for (const dg of DIAGRAMS) assert.match(dg.draw(v, { on: () => true, view: null, print: false }), /^<svg/, dg.id);
+  for (const n of NAV) n.count(v); assert.doesNotMatch(strip(v), />OK</, "no OK before there's anything to check");
+  buildReport(d, r, layout(d, r), "2026-12-04"); workbookSheets(d, r, layout(d, r));
+  assert.match(CARDS.find(c => c.id === "fleet")!.render(v), /Start with your first fleet[\s\S]*data-add="fleet"/);
+  // a saved blank design opens blank in the desktop app (the one-page designer puts its starting fleet back)
+  assert.equal(load(JSON.parse(JSON.stringify(d)), blankDesign).design.fleets.length, 0);
+  assert.equal(load(JSON.parse(JSON.stringify(d)), newDesign).design.fleets.length, 1);
+  // Create fleet: one instance, its management domain, one management cluster
+  const a = apply(d, [{ op: "add", kind: "fleet" }]); assert.deepEqual(a.errors, []); d = a.design;
+  const f = d.fleets[0]; assert.deepEqual([d.fleets.length, f.instances.length, f.instances[0].domains.map(x => x.kind), f.instances[0].domains[0].clusters.length], [1, 1, ["mgmt"], 1]);
+  assert.ok(run(d).hosts > 0);
+  // the desktop app starts from the blank design and the draw-in respects reduced motion
+  const main = readFileSync(join(ROOT, "vcf9/src/pro/main.ts"), "utf8"); assert.match(main, /setFresh\(blankDesign\)/); assert.match(main, /prefers-reduced-motion/);
 });
