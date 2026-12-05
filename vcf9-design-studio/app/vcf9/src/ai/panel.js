@@ -15,9 +15,11 @@ import { impact } from "./tools.js";
                                                                                                                                                                               
                                                                                                                             
                                                                                 
+                                                           
+                     
  
 export const aiState          = { settings: structuredClone(DEFAULT_AI), edit: structuredClone(DEFAULT_AI), setup: false, models: {}, status: { kind: "", text: "" },
-  files: [], attach: new Set(), lines: [], history: [], ctx: null, question: null, busy: "", input: "", preview: "", origin: "https://vcloudone.com", reading: "" };
+  files: [], attach: new Set(), lines: [], history: [], ctx: null, question: null, busy: "", input: "", preview: "", origin: "https://vcloudone.com", reading: "", typeModel: false };
 
 const esc = (s         ) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ));
 const nf = (n        ) => n.toLocaleString("en-US", { maximumFractionDigits: 1 });
@@ -28,6 +30,18 @@ export function textHtml(t        ) {
     return `<p>${esc(p).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>")}</p>`; }).join("");
 }
 export const providerLabel = (s            ) => (s.provider === "hosted" ? "the vCloudOne AI service" : provider(s.provider)?.name || "AI");
+
+/** The model: once the provider's models are loaded, a dropdown that always lists every one of them (whatever is chosen), ending with
+ *  "Type a model name…" for one that isn't listed; before that, or when typing was chosen, a text box. */
+function modelField(v         , opts                    , model        , loaded         ) {
+  const btn = `<button type="button" class="ghost" data-ai="models">${loaded ? "Reload" : "Load models"}</button>`;
+  if (opts.length && !v.typeModel) {
+    const list = model && !opts.some(([m]) => m === model) ? [[model, `${model} (not in the list)`]                    , ...opts] : opts;
+    return `<label class="f"><span>Model</span><span class="pai-row"><select id="pai-model-pick">${model ? "" : `<option value="" selected>Choose a model</option>`}${list.map(([m, l]) => `<option value="${esc(m)}"${m === model ? " selected" : ""}>${esc(l === m ? m : `${l} (${m})`)}</option>`).join("")}<option value="__type__">Type a model name…</option></select>${btn}</span></label>`;
+  }
+  return `<label class="f"><span>Model</span><span class="pai-row"><input id="pai-model" autocomplete="off" spellcheck="false" placeholder="${opts.length ? "Model name" : "Load models, or type a model name"}" value="${esc(model)}">${btn}</span></label>
+    ${opts.length ? `<p class="hint" style="margin:0"><button type="button" class="link" data-ai="model-list">Pick from the list</button></p>` : ""}`;
+}
 
 function setupHtml(v         ) {
   const s = v.edit, id = (s.provider === "hosted" ? "anthropic" : s.provider)              , p = provider(id) , c = cfgOf(s, id), g = p.guide(v.origin);
@@ -40,7 +54,7 @@ function setupHtml(v         ) {
     ${p.local || !p.base ? `<label class="f"><span>API address</span><input id="pai-base" type="url" autocomplete="off" spellcheck="false" placeholder="https://…/v1" value="${esc(c.base)}"></label>` : ""}
     ${p.key === "none" ? "" : `<label class="f"><span>${p.key === "optional" ? "API key (if the service needs one)" : `${esc(p.name)} API key`}</span><input id="pai-key" type="password" autocomplete="off" placeholder="${esc(p.keyHint || "")}" value="${esc(c.key)}"></label>
       <label class="toggle"><input type="checkbox" id="pai-remember" ${s.remember ? "checked" : ""}> Remember keys on this device</label>`}
-    <label class="f"><span>Model</span><span class="pai-row"><input id="pai-model" list="pai-models" autocomplete="off" spellcheck="false" placeholder="Load models, or type a model name" value="${esc(c.model)}"><datalist id="pai-models">${opts.map(([m, l]) => `<option value="${esc(m)}">${esc(l)}</option>`).join("")}</datalist><button type="button" class="ghost" data-ai="models">${loaded.length ? "Reload" : "Load models"}</button></span></label>
+    ${modelField(v, opts, c.model, loaded.length > 0)}
     <label class="toggle"><input type="checkbox" id="pai-standins" ${s.standIns ? "checked" : ""}> Stand-in names (recommended): the customer and the DNS domain go out as Customer A and example.internal</label>
     <div class="row"><button type="button" data-ai="save">Save</button><button type="button" class="ghost" data-ai="test">Test connection</button>${Object.values(v.settings.cfg).some(x => x?.key) ? `<button type="button" class="ghost" data-ai="forget">Forget keys</button>` : ""}${v.settings.provider && !problem(v.settings) ? `<button type="button" class="link" data-ai="close-setup">Back to the assistant</button>` : ""}</div>
     ${v.status.text ? `<p class="pai-status ${v.status.kind}" aria-live="polite">${esc(v.status.text)}</p>` : why ? `<p class="hint">${esc(why)}</p>` : ""}

@@ -167,3 +167,18 @@ test("A conversation left with an unanswered call (stopped at a question, then a
   const h = repair([{ role: "user", content: "x" }, { role: "assistant", content: [{ type: "tool_use", id: "call_o4fu6jp8", name: "get_design", input: {} }] }, { role: "user", content: "next" }]);
   assert.deepEqual(h[2], { role: "user", content: [{ type: "tool_result", tool_use_id: "call_o4fu6jp8", content: "Not answered: the architect moved on.", is_error: true }, { type: "text", text: "next" }] });
 });
+
+test("Model picker: once models are loaded it's a dropdown with every model, whatever is chosen; 'Type a model name…' gives a text box", async () => {
+  const { assistantHtml, aiState } = await import("../../vcf9/src/ai/panel.ts");
+  const { DEFAULT_AI } = await import("../../studio/src/ai/providers.ts");
+  const keep = { ...aiState };
+  try {
+    const set = { ...structuredClone(DEFAULT_AI), provider: "ollama" as const, cfg: { ollama: { key: "", base: "http://localhost:11434/v1", model: "qwen3.8:27b" } } };
+    Object.assign(aiState, { settings: set, edit: structuredClone(set), setup: true, typeModel: false, models: { ollama: [["nemotron-3.5-lightning:30b", "nemotron-3.5-lightning:30b"], ["qwen3.8:27b", "qwen3.8:27b"], ["qwen3.6:27b", "qwen3.6:27b"]] } });
+    let h = assistantHtml(); assert.match(h, /id="pai-model-pick"/);
+    for (const m of ["nemotron-3.5-lightning:30b", "qwen3.8:27b", "qwen3.6:27b"]) assert.ok(h.includes(`<option value="${m}"`), `${m} listed after choosing another`);
+    assert.match(h, /<option value="qwen3.8:27b" selected>/); assert.match(h, /value="__type__">Type a model name…/);
+    Object.assign(aiState, { typeModel: true }); h = assistantHtml(); assert.match(h, /id="pai-model"/); assert.match(h, /data-ai="model-list"/);
+    Object.assign(aiState, { typeModel: false, models: {} }); assert.match(assistantHtml(), /id="pai-model"[^>]*placeholder="Load models, or type a model name"/);
+  } finally { Object.assign(aiState, keep); }
+});
