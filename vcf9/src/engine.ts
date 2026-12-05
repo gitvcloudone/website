@@ -328,6 +328,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
   const res: Result = { clusters, warnings, fleets, hosts: clusters.reduce((a, c) => a + c.hosts, 0), cores: lic.physCores,
     vmsWld: clusters.filter(c => c.kind === "wld").reduce((a, c) => a + c.vms, 0) - keptWld, vmsMgmt: clusters.filter(c => c.kind === "mgmt").reduce((a, c) => a + c.vms, 0) - keptMgmt, vmsKept: keptWld + keptMgmt,
     limiter: Object.entries(lim).sort((a, b) => b[1] - a[1])[0]?.[0] || "–", lic, arrays, witnesses, avgVm: { ...d.avgVm }, dr };
+  SIZED.set(res, sized);
   return res;
 }
 
@@ -394,6 +395,19 @@ function drEval(d: Design, clusters: ClusterOut[], sized: Map<string, { c: Sized
 }
 
 /** Evaluate with Auto settled: Auto deployment profiles and vCenter sizes depend on the VMs that fit, so evaluate until they stop changing. */
+/** each result's sizing context per cluster (its load, settings and management defaults), for hostsFor */
+const SIZED = new WeakMap<Result, Map<string, { c: SizedCluster; load: Load; s: Settings; mg: MgmtDefault; one: Load; T: number; ii: number; fi: number }>>();
+/** A workload to place on a cluster: totals for its VMs (as an RVTools export reports them). */
+export interface Demand { vms: number; vcpu: number; ramGiB: number; usedTiB: number; allocTiB?: number }
+/** The hosts a cluster needs to also run `demand`, from the engine's own sizing (its policy, host type, storage and what it already
+ *  runs), and what decides it. The AI assistant asks this; it never works out host counts itself. */
+export function hostsFor(r: Result, clusterId: string, demand: Demand): { hosts: number; limiter: string; cpuH: number; ramH: number; storH: number; floor: number } | null {
+  const z = SIZED.get(r)?.get(clusterId); if (!z) return null;
+  const v = { vms: demand.vms, vcpu: demand.vcpu, vramGiB: demand.ramGiB, usedTiB: demand.usedTiB, allocTiB: demand.allocTiB ?? demand.usedTiB, templTiB: 0 };
+  const x = sizeCluster({ ...z.c, fixedHosts: 0 }, addLoad(addLoad(zeroLoad(), z.load), groupDemand({ values: v }, z.s), 1), z.s, z.mg);
+  return { hosts: x.need, limiter: x.limiter, cpuH: x.cpuH, ramH: x.ramH, storH: x.storH, floor: x.floor };
+}
+
 export function design(d: Design): Result {
   let r = evaluate(d), key = "";
   for (let i = 0; i < 4; i++) {

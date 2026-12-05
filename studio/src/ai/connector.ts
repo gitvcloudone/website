@@ -6,7 +6,9 @@
 export type ContentBlock =
   | { type: "text"; text: string }
   | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> }
-  | { type: "tool_result"; tool_use_id: string; content: string; is_error?: boolean };
+  | { type: "tool_result"; tool_use_id: string; content: string; is_error?: boolean }
+  /** a file the architect chose to send (VCF Design Studio Pro): an image, or a PDF document */
+  | { type: "image" | "document"; source: { type: "base64"; media_type: string; data: string }; title?: string };
 export interface AiMessage { role: "user" | "assistant"; content: string | ContentBlock[] }
 export interface ToolSpec { name: string; description: string; input_schema: Record<string, unknown> }
 export interface AiRequest { model: string; max_tokens: number; system: string; messages: AiMessage[]; tools?: ToolSpec[] }
@@ -67,7 +69,8 @@ export function hostedConnector(url: string, doFetch: Fetch = (u, i) => fetch(u,
 
 // ---------- OpenAI-style chat completions (OpenAI, OpenRouter, xAI, Ollama, LM Studio, custom) ----------
 interface OaToolCall { id?: string; type?: string; function: { name: string; arguments: string | Record<string, unknown> } }
-interface OaMessage { role: "system" | "user" | "assistant" | "tool"; content: string; tool_calls?: OaToolCall[]; tool_call_id?: string }
+type OaPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } } | { type: "file"; file: { filename: string; file_data: string } };
+interface OaMessage { role: "system" | "user" | "assistant" | "tool"; content: string | OaPart[]; tool_calls?: OaToolCall[]; tool_call_id?: string }
 export interface OaRequest { model: string; messages: OaMessage[]; tools?: unknown[]; max_tokens?: number; max_completion_tokens?: number }
 
 /** Our request → an OpenAI chat-completions request. Tool results become "tool" messages; tool calls carry JSON arguments. */
@@ -82,7 +85,12 @@ export function toOpenAi(req: AiRequest, tokens: "max_tokens" | "max_completion_
       messages.push({ role: "assistant", content: text, ...(calls.length ? { tool_calls: calls } : {}) });   // "" not null: Ollama rejects null content
     } else {
       for (const b of m.content) if (b.type === "tool_result") messages.push({ role: "tool", tool_call_id: b.tool_use_id, content: b.is_error ? `Error: ${b.content}` : b.content });
-      if (text) messages.push({ role: "user", content: text });
+      // files sent along: images as image parts, PDFs as file parts (providers that don't take them say so)
+      const files = m.content.filter((b): b is Extract<ContentBlock, { type: "image" | "document" }> => b.type === "image" || b.type === "document");
+      if (files.length) messages.push({ role: "user", content: [...(text ? [{ type: "text" as const, text }] : []), ...files.map(f => f.type === "image"
+        ? { type: "image_url" as const, image_url: { url: `data:${f.source.media_type};base64,${f.source.data}` } }
+        : { type: "file" as const, file: { filename: f.title || "document.pdf", file_data: `data:${f.source.media_type};base64,${f.source.data}` } })] });
+      else if (text) messages.push({ role: "user", content: text });
     }
   }
   const out: OaRequest = { model: req.model, messages, [tokens]: req.max_tokens };

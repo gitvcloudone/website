@@ -4,6 +4,7 @@
 // adapter (adapter.ts), so it can move to a server later. The design is the one saved in this browser, shared with the classic page.
 import type { Design } from "../design.ts";
 import { walk, blankDesign } from "../design.ts";
+import { wireAi } from "./ai.ts";
 import { apply } from "../ops.ts";
 import type { Op, Applied } from "../ops.ts";
 import type { Result } from "../engine.ts";
@@ -161,7 +162,7 @@ function renderView(force = false) {
   // a blank design: no diagram yet, one prompt to create the first fleet; that fleet's diagram then draws in (once)
   if (t.diagram && !d.fleets.length) {
     if (shownTab !== `empty:${t.id}`) { const e = document.createElement("div"); e.className = "firstrun";
-      e.innerHTML = `<div><h2>Start with your first fleet</h2><p>A VCF fleet with one instance: its management domain and management cluster. The ${esc(t.title.toLowerCase())} design draws itself as you build.</p><button type="button" class="primary" data-add="fleet">Create fleet</button></div>`;
+      e.innerHTML = `<div><h2>Start with your first fleet</h2><p>A VCF fleet with one instance: its management domain and management cluster. The ${esc(t.title.toLowerCase())} design draws itself as you build.</p><div class="row" style="justify-content:center"><button type="button" class="primary" data-add="fleet">Create fleet</button><button type="button" class="ghost" data-open-ai>Build it with the AI assistant</button></div><p class="hint" style="margin:12px 0 0">The assistant reads RVTools exports, the Planning and Preparation Workbook and other files, asks what it needs, and proposes the design.</p></div>`;
       host.replaceChildren(e); pageEl = null; }
     shownTab = `empty:${t.id}`; drawnFor = r; hadFleets = false; return;
   }
@@ -329,6 +330,8 @@ function bind() {
     // a link to another part of the form (data-goto: its card)
     const g = (e.target as HTMLElement).closest<HTMLElement>("[data-goto]"); if (g) { e.preventDefault(); section(g.dataset.goto!); return; }
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-op],[data-add],[data-remove],[data-act]"); if (b) formClick(b, host); });
+  // the AI assistant section (the menu's first entry)
+  wireAi(host, renderNav);
   $("openfile").addEventListener("change", (e) => {
     const el = e.target as HTMLInputElement, f = el.files && el.files[0]; el.value = ""; if (!f) return;
     openFile(f).then(x => { if (x.note) status(x.note, true); else replace(x.design!, `Opened the design file.${x.info ? ` ${x.info}` : ""}`); });
@@ -377,6 +380,7 @@ function bind() {
   });
   $("view").addEventListener("click", (e) => {
     if ((e.target as HTMLElement).closest(".ctools")) { onTool(e); return; }
+    if ((e.target as HTMLElement).closest("[data-open-ai]")) { if (!ui.form) { ui.form = true; keepUi(); } section("ai"); return; }
     const gt = (e.target as HTMLElement).closest<HTMLElement>("[data-grid-tab]");
     if (gt) { grid.tab = gt.dataset.gridTab as GridTab; renderView(true); return; }
     if ((e.target as HTMLElement).closest("[data-grid-clear]")) { grid.only = null; renderView(true); return; }

@@ -120,6 +120,7 @@ test("providers: each goes to its own address with its own key; local ones send 
   const set = (provider: any, c: { key?: string; base?: string; model?: string }) => ({ ...DEFAULT_AI, provider, cfg: { [provider]: { key: "", base: "", model: "", ...c } } });
   const cases: [string, any, string, string | null, string][] = [
     ["openai", { key: "sk-proj-1", model: "gpt-x" }, "https://api.openai.com/v1/chat/completions", "Bearer sk-proj-1", "max_completion_tokens"],
+    ["google", { key: "AIza-g1", model: "gemini-3.8-flash" }, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "Bearer AIza-g1", "max_tokens"],
     ["openrouter", { key: "sk-or-v1-2", model: "google/gemini-x" }, "https://openrouter.ai/api/v1/chat/completions", "Bearer sk-or-v1-2", "max_tokens"],
     ["xai", { key: "xai-3", model: "grok-x" }, "https://api.x.ai/v1/chat/completions", "Bearer xai-3", "max_completion_tokens"],
     ["ollama", { model: "qwen3" }, "http://localhost:11434/v1/chat/completions", null, "max_tokens"],
@@ -481,4 +482,17 @@ test("installable: each page has a manifest with square icons, an Apple icon and
   assert.match(sw, /url\.origin !== self\.location\.origin\) return/, "never touches AI providers or other sites");
   assert.match(sw, /const res = await fetch\(req\)[\s\S]*catch[\s\S]*caches\.match/, "network first, cache only when offline");
   assert.match(read("studio/src/main.ts"), /navigator\.serviceWorker\.register\("sw\.js"\)/);
+});
+
+test("Google Gemini: its own provider (AI Studio key, OpenAI-compatible endpoint), a suggested model, models listed, and the free-tier privacy note", async () => {
+  const g = PROVIDERS.find(p => p.id === "google")!;
+  assert.equal(g.base, "https://generativelanguage.googleapis.com/v1beta/openai"); assert.equal(g.models[0][0], "gemini-3.8-flash");
+  const s = { ...DEFAULT_AI, provider: "google" as const, cfg: { google: { key: "AIza-1", base: "", model: "" } } };
+  assert.equal(problem(s), ""); assert.equal(modelOf(s), "gemini-3.8-flash");
+  assert.match(problem({ ...s, cfg: { google: { key: "", base: "", model: "" } } }), /Add your Google Gemini API key/);
+  const { f, calls } = recorder({ data: [{ id: "gemini-3.8-flash" }, { id: "gemini-4-argon" }] });
+  assert.deepEqual((await listModels(s, "google", f)).map(m => m[0]), ["gemini-3.8-flash", "gemini-4-argon"]);
+  assert.equal(calls[0].url, "https://generativelanguage.googleapis.com/v1beta/openai/models");
+  assert.ok(g.guide("https://vcloudone.com").notes.some(n => /free tier.*improve its products/i.test(n)));
+  assert.ok(!PROVIDERS.find(p => p.id === "openrouter")!.guide("").notes.some(n => /Gemini/.test(n)), "Gemini no longer routed through OpenRouter");
 });

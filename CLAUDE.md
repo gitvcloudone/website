@@ -89,6 +89,9 @@ the decisions, explains them and documents them — it doesn't just validate a f
   their names and which features each has. Both pages load the same built app and styles from
   `vcf-design-studio/`, so every fix lands in both. They share the design saved in the browser, so a
   design moves between them. Each names itself in the documents it makes.
+- **VCF Design Studio Pro** has the AI built in (David, 4 Dec): an "AI assistant" first in its left menu (`vcf9/src/ai/`: files read
+  in the browser, tools on a draft, questions; `vcf9/src/pro/ai.ts` for events). It shares the providers and connector with the AI
+  edition and the same rules: the engine decides every number, changes are proposals the architect applies, stand-in names by default.
 - The classic page never fetches AI code: `main.ts` imports `studio/src/ai/page.ts` dynamically, only when the
   edition has AI, and that module fills the page's `slots` (`studio/src/slots.ts`). A test walks the classic imports.
 

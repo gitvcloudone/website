@@ -181,3 +181,38 @@ button { border-radius: 3px; letter-spacing: .2px; }
 .wow svg { animation: drawin .7s cubic-bezier(.2, .7, .2, 1) both; }
 @keyframes drawin { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .wow svg { animation: none; } }
+/* the AI assistant section */
+.pai { display: flex; flex-direction: column; gap: 12px; font-size: 13px; }
+.pai.dropping { outline: 2px dashed var(--accent); outline-offset: 4px; }
+.pai p { margin: 0; line-height: 1.5; }
+.pai-setup { display: flex; flex-direction: column; gap: 10px; }
+.pai-row { display: flex; gap: 6px; } .pai-row input { flex: 1; min-width: 0; }
+.pai-where { font-size: 12.5px; color: var(--muted); }
+.pai-status.ok { color: var(--ok, #2f7d32); } .pai-status.err { color: #c21d00; } .pai-status.busy { color: var(--muted); }
+.pai-guide { font-size: 12.5px; color: var(--muted); } .pai-guide summary { cursor: pointer; color: var(--accent); } .pai-guide ol, .pai-guide ul { padding-left: 18px; margin: 6px 0; }
+.pai-using { font-size: 12px; }
+.pai-drop { display: flex; flex-direction: column; gap: 2px; border: 1px dashed var(--line); border-radius: 6px; padding: 10px 12px; cursor: pointer; }
+.pai-drop:hover { border-color: var(--accent); } .pai-drop b { color: var(--accent); font-weight: 600; }
+.pai-files { display: flex; flex-direction: column; gap: 6px; }
+.pai-file { display: grid; grid-template-columns: auto 1fr auto auto; gap: 2px 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--pane); }
+.pai-file .pai-note { grid-column: 1 / -1; font-size: 11.5px; }
+.pai-fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.pai-kind { font: 600 10.5px var(--body); text-transform: uppercase; letter-spacing: .3px; color: var(--accent); border: 1px solid currentColor; border-radius: 3px; padding: 1px 5px; }
+.pai-kind.rvtools { color: #3d7f24; } .pai-kind.ppw { color: #6a44bf; } .pai-kind.other { color: var(--muted); }
+.pai-log { display: flex; flex-direction: column; gap: 8px; max-height: 46vh; overflow: auto; }
+.pai-msg { border-radius: 6px; padding: 8px 10px; line-height: 1.5; }
+.pai-msg.user { background: var(--sel); align-self: flex-end; max-width: 90%; white-space: pre-wrap; }
+.pai-msg.bot { background: var(--pane); border: 1px solid var(--line); } .pai-msg.bot p + p, .pai-msg.bot ul { margin-top: 6px; } .pai-msg.bot ul { padding-left: 18px; }
+.pai-msg.error { color: #c21d00; border: 1px solid #c21d00; } .pai-msg.busy { color: var(--muted); font-style: italic; }
+.pai-steps { font-size: 11px; color: var(--muted); margin-bottom: 4px !important; }
+.pai-noteline { text-align: center; font-size: 12px; }
+.pai-examples { display: flex; flex-direction: column; gap: 6px; } .pai-examples button { text-align: left; white-space: normal; line-height: 1.4; }
+.pai-q { border: 1px solid var(--accent); border-radius: 6px; padding: 10px; background: var(--sel); }
+.pai-opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .pai-opts button { white-space: normal; text-align: left; }
+.pai-prop { border: 1px solid var(--accent); border-radius: 6px; padding: 10px 12px; }
+.pai-prop ol { margin: 6px 0; padding-left: 18px; } .pai-prop .row { margin-top: 8px; }
+.pai-pill { font: 600 10.5px var(--body); text-transform: uppercase; letter-spacing: .3px; color: #fff; background: var(--accent); border-radius: 3px; padding: 1px 6px; }
+.pai-crit { color: #c21d00; font-size: 12.5px; }
+.pai-preview pre { white-space: pre-wrap; font-size: 11px; max-height: 300px; overflow: auto; background: var(--pane); border: 1px solid var(--line); padding: 8px; border-radius: 4px; }
+.pai-ask textarea { width: 100%; box-sizing: border-box; resize: vertical; font: 13px var(--body); padding: 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--pane); color: var(--ink); }
+.pai-ask .row { margin-top: 6px; }

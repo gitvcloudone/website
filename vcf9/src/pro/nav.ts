@@ -4,6 +4,7 @@ import { CARDS } from "../cards/index.ts";
 import type { Card, View } from "../ui.ts";
 import { nf } from "../ui.ts";
 import { fedsOf, federationChecks } from "../federation.ts";
+import { assistantHtml, aiState } from "../ai/panel.ts";
 
 const ICON: Record<string, string> = { project: "doc", hardware: "server", policy: "gauge", sites: "site", storage: "storage", fleet: "fleet",
   identity: "key", nsx: "network", ipplan: "ip", dr: "shield", hcx: "migrate", federation: "globe" };
@@ -19,4 +20,7 @@ const COUNT: Record<string, (v: View) => { t: string; bad?: boolean } | null> = 
 export interface NavItem { card: Card; icon: string; count(v: View): { t: string; bad?: boolean } | null }
 /** cards the desktop app shows in a tab instead (the IP and DNS plan: a full-width grid, views.ts) */
 export const IN_TABS = new Set(["ipplan"]);
-export const NAV: NavItem[] = CARDS.filter(c => !IN_TABS.has(c.id)).map(card => ({ card, icon: ICON[card.id] || "doc", count: COUNT[card.id] || (() => null) }));
+/** the desktop app's AI assistant: first in the menu (pro/ai.ts handles its events); a count of proposed changes waiting */
+export const AI_CARD: Card = { id: "ai", title: "AI assistant", render: () => assistantHtml() };
+const aiItem: NavItem = { card: AI_CARD, icon: "spark", count: () => aiState.ctx?.batches.length ? { t: `${aiState.ctx.batches.length} proposed` } : aiState.question ? { t: "asks", bad: true } : null };
+export const NAV: NavItem[] = [aiItem, ...CARDS.filter(c => !IN_TABS.has(c.id)).map(card => ({ card, icon: ICON[card.id] || "doc", count: COUNT[card.id] || (() => null) }))];
