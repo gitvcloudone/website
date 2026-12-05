@@ -377,8 +377,8 @@ test("VCF 9 designer network: racks from the clusters, Auto topology, fault-doma
   // hosts per rack and the single-rack check
   const one = ok(b, [{ op: "update", id: "network", values: { topology: "single" } }]).design;
   assert.ok(layout(one, run(one)).warnings.some(x => x.lvl === "crit" && /Single rack at Site A: the hosts need \d+ racks/.test(x.t)));
-  // three hosts per rack: each 4-host cluster spans the fewest racks it can (3 + 1), so 4 racks, not 3 with a cluster across three
-  const per = ok(d, [{ op: "update", id: "network", values: { hostsPerRack: 3 } }]).design; assert.deepStrictEqual(layout(per, run(per)).sites[0].racks.map(k => k.hosts), [3, 1, 3, 1]);
+  // three hosts per rack: each 4-host cluster spans the fewest racks it can (3 + 1); the remainders share a rack (4 Dec: fewer racks)
+  const per = ok(d, [{ op: "update", id: "network", values: { hostsPerRack: 3 } }]).design; assert.deepStrictEqual(layout(per, run(per)).sites[0].racks.map(k => k.hosts), [3, 2, 3]);
   assert.match(apply(d, [{ op: "update", id: "network", values: { topology: "mesh" } }]).errors[0], /topology/);
   const e = ok(d, [{ op: "update", id: "network", values: { edgeRacks: true } }]).design;
   assert.ok(layout(e, run(e)).warnings.some(x => x.lvl === "warn" && /no cluster runs NSX Edges/.test(x.t)));
@@ -419,16 +419,18 @@ test("VCF 9 designer network: racks follow the design (fleet, instance, domain),
   d = ok(d, [{ op: "add", kind: "domain", to: d.fleets[0].instances[1].id, hosts: 4 }, { op: "add", kind: "domain", to: d.fleets[1].instances[0].id, hosts: 4 }]).design;
   // Auto (4 Dec): instances and fleets share the site's racks, filling free units before opening a rack
   const L0 = layout(d, run(d));
+  // (4 Dec: management clusters first, then the biggest, so the racks fill with fewer gaps)
   assert.deepStrictEqual(L0.sites[0].racks.map(k => [k.group, k.shared || [], k.segs.map(g => `${g.cluster} ${g.hosts}`)]), [
-    ["Fleet 1 · Instance 1", [], ["fl1-i1-mgmt-cl01 4", "fl1-i1-wld01-cl01 12"]], ["Fleet 1 · Instance 1", [], ["fl1-i1-wld02-cl01 16"]], ["Fleet 1 · Instance 1", [], ["fl1-i1-wld02-cl02 16"]], ["Fleet 1 · Instance 1", [], ["fl1-i1-wld02-cl03 16"]],
-    ["Fleet 1 · Instance 2", ["Fleet 2"], ["fl1-i2-mgmt-cl01 4", "fl2-i1-mgmt-cl01 4", "fl1-i2-wld01-cl01 4", "fl2-i1-wld01-cl01 4"]]]);
+    ["Fleet 1 · Instance 1", ["Fleet 1 · Instance 2", "Fleet 2"], ["fl1-i1-mgmt-cl01 4", "fl1-i2-mgmt-cl01 4", "fl2-i1-mgmt-cl01 4", "fl1-i2-wld01-cl01 4"]],
+    ["Fleet 1 · Instance 1", [], ["fl1-i1-wld02-cl01 16"]], ["Fleet 1 · Instance 1", [], ["fl1-i1-wld02-cl02 16"]], ["Fleet 1 · Instance 1", [], ["fl1-i1-wld02-cl03 16"]],
+    ["Fleet 1 · Instance 1", ["Fleet 2"], ["fl1-i1-wld01-cl01 12", "fl2-i1-wld01-cl01 4"]]]);
   assert.ok(!L0.warnings.some(x => /as chosen in Fleet design/.test(x.t)), "sharing by Auto isn't a choice to point out");
-  // racks of its own (each instance, or the whole fleet): the layout before sharing
+  // racks of its own (each instance, or the whole fleet): each keeps to its own racks (management clusters' racks open first)
   d = ok(d, [{ op: "update", id: d.fleets[0].instances[1].id, values: { ownRacks: true } }, { op: "update", id: d.fleets[1].id, values: { ownRacks: "own" } }]).design;
   const L = layout(d, run(d)), R = L.sites[0].racks;
   assert.deepStrictEqual(R.map(k => [k.group, k.segs.map(g => `${g.cluster} ${g.hosts}`)]), [
-    ["Fleet 1 · Instance 1", ["fl1-i1-mgmt-cl01 4", "fl1-i1-wld01-cl01 12"]], ["Fleet 1 · Instance 1", ["fl1-i1-wld02-cl01 16"]], ["Fleet 1 · Instance 1", ["fl1-i1-wld02-cl02 16"]], ["Fleet 1 · Instance 1", ["fl1-i1-wld02-cl03 16"]],
-    ["Fleet 1 · Instance 2", ["fl1-i2-mgmt-cl01 4", "fl1-i2-wld01-cl01 4"]], ["Fleet 2", ["fl2-i1-mgmt-cl01 4", "fl2-i1-wld01-cl01 4"]]]);
+    ["Fleet 1 · Instance 1", ["fl1-i1-mgmt-cl01 4", "fl1-i1-wld01-cl01 12"]], ["Fleet 1 · Instance 2", ["fl1-i2-mgmt-cl01 4", "fl1-i2-wld01-cl01 4"]], ["Fleet 2", ["fl2-i1-mgmt-cl01 4", "fl2-i1-wld01-cl01 4"]],
+    ["Fleet 1 · Instance 1", ["fl1-i1-wld02-cl01 16"]], ["Fleet 1 · Instance 1", ["fl1-i1-wld02-cl02 16"]], ["Fleet 1 · Instance 1", ["fl1-i1-wld02-cl03 16"]]]);
   const fcard = CARDS.find(c => c.id === "fleet")!.render({ d, r: run(d), lib: { list: () => [], assign: () => null } });
   assert.match(fcard, new RegExp(`data-id="${d.fleets[1].id}" data-key="ownRacks"[^>]*>`)); assert.match(fcard, /Racks of its own/);
   assert.equal(apply(d, [{ op: "update", id: d.fleets[1].id, values: { ownRacks: "" } }]).design.fleets[1].ownRacks, undefined, "back to Auto");
@@ -437,9 +439,9 @@ test("VCF 9 designer network: racks follow the design (fleet, instance, domain),
   // the drawing names each fleet and instance; one fleet with one instance has no names
   const pic = netSvg(L, PRINT); assert.match(pic, />Fleet 1 · Instance 2</); assert.match(pic, />Fleet 2</); assert.match(pic, />Edge</);
   assert.ok(layout(flat(), run(flat())).sites[0].racks.every(k => k.group === ""));
-  // a cluster that doesn't fit the open rack starts its own; one bigger than a rack spans the fewest racks
+  // a cluster bigger than a rack spans the fewest racks: a whole rack, and its remainder where it fits (4 Dec: beside management)
   const big = ok(flat(), [{ op: "update", id: walk(flat())[1].cl.id, values: { hosts: 20 }, }, { op: "update", id: "network", values: { hostsPerRack: 16 } }]).design;
-  assert.deepStrictEqual(layout(big, run(big)).sites[0].racks.map(k => k.segs.map(g => g.hosts)), [[4], [16], [4]]);
+  assert.deepStrictEqual(layout(big, run(big)).sites[0].racks.map(k => k.segs.map(g => g.hosts)), [[4, 4], [16]]);
   // the hardware card: no highlight on the default host type, the Default label marks it
   const nd = newDesign(), hw = CARDS.find(c => c.id === "hardware")!.render({ d: nd, r: run(nd), lib: { list: () => [], assign: () => null } }); assert.doesNotMatch(hw, /hostcard hwcard on/); assert.match(hw, /> Default<\/label>/);
 });
@@ -1003,7 +1005,7 @@ test("Racks as fault domains: a new design spreads every cluster over 4 racks, m
   assert.equal(r.lic.licCores, off.lic.licCores);
   // 16 workload hosts: RAID-6 needs 6 fault domains, so Auto takes 7; the 4-host management cluster has one host in each of 4 of them
   const big = ok(d, [{ op: "update", id: walk(d)[1].cl.id, values: { hosts: 16 } }]).design, rb = run(big), Lb = layout(big, rb);
-  assert.equal(Lb.sites[0].fdRacks, 7); assert.deepStrictEqual(Lb.sites[0].racks.map(k => k.hosts), [4, 4, 3, 3, 2, 2, 2]);
+  assert.equal(Lb.sites[0].fdRacks, 7); assert.deepStrictEqual(Lb.sites[0].racks.map(k => k.hosts), [3, 3, 3, 3, 3, 3, 2], "evened out: a cluster's extra hosts go to the roomiest racks");
   assert.deepStrictEqual(rb.clusters.map(c => c.fd), [0, 7]); assert.match(rb.clusters[1].protection, /RAID-6/);
   // vSAN keeps one fault domain free to rebuild: less usable than with racks off
   assert.ok(rb.clusters[1].usableTiB < run(ok(big, [{ op: "update", id: "s1", values: { fdRacks: 0 } }]).design).clusters[1].usableTiB);
@@ -1026,12 +1028,12 @@ test("Rack units: each host type's height, each site's rack size, units kept, po
   assert.deepStrictEqual(d.hostTypes.map(h => [h.id, h.u]), [["S", 1], ["M", 2], ["L", 2], ["MX", 1]]);
   const per = (x: Design) => layout(x, run(x)).sites[0].racks.map(k => k.hosts);
   const many = ok(d, [{ op: "update", id: w[1].cl.id, values: { hosts: 30 } }]).design;
-  assert.deepStrictEqual(per(many), [4, 19, 11], "38U: 19 2U hosts a rack");
+  assert.deepStrictEqual(per(many), [15, 19], "38U: 19 2U hosts a rack; the 11 left over share the management cluster's rack");
   assert.deepStrictEqual(per(ok(many, [{ op: "update", id: w[1].cl.id, values: { hostType: "S" } }]).design), [34], "30 1U hosts and 4 2U: 38U, one rack");
   assert.deepStrictEqual(per(ok(many, [{ op: "update", id: "s1", values: { rackU: 24 } }]).design), [4, 10, 10, 10], "24U less 4: 10 2U hosts");
   assert.deepStrictEqual(per(ok(many, [{ op: "update", id: "s1", values: { powerKw: 10 } }, { op: "update", id: "M", values: { watts: 800 } }]).design), [4, 11, 11, 8], "10 kW less the rack kit's 832 W, at 800 W: 11 hosts");
   assert.deepStrictEqual(per(ok(many, [{ op: "update", id: "s1", values: { hostsPerRack: 8 } }]).design), [4, 8, 8, 8, 6]);
-  assert.deepStrictEqual(per(ok(many, [{ op: "update", id: "M", values: { u: 4 } }]).design), [4, 9, 9, 9, 3], "4U hosts: 9 a rack");
+  assert.deepStrictEqual(per(ok(many, [{ op: "update", id: "M", values: { u: 4 } }]).design), [7, 9, 9, 9], "4U hosts: 9 a rack; the 3 left over join the management cluster");
   const pw = ok(many, [{ op: "update", id: "s1", values: { powerKw: 10 } }]).design; assert.ok(layout(pw, run(pw)).warnings.some(x => /no power figure/.test(x.t)));
   assert.match(apply(d, [{ op: "update", id: "s1", values: { rackU: 10, reservedU: 10 } }]).errors[0], /0U to 20U|no room/);
   assert.match(apply(d, [{ op: "update", id: "M", values: { u: 9 } }]).errors[0], /1U to 8U/);
@@ -1040,7 +1042,7 @@ test("Rack units: each host type's height, each site's rack size, units kept, po
   const fw = ok(many, [{ op: "update", id: "s1", values: { kit: { add: "fw" } } }, { op: "update", id: "s1", values: { kit: { 3: { u: 2, watts: 400 } } } }]).design;
   assert.deepStrictEqual(fw.sites[0].kit!.map(k => k.kind), ["tor", "oob", "patch", "fw"]);
   assert.deepStrictEqual([rackOf(fw.sites[0]).kept, rackOf(fw.sites[0]).kitW], [6, 832 + 400]);
-  assert.deepStrictEqual(per(fw), [4, 18, 12], "36U: 18 2U hosts a rack");
+  assert.deepStrictEqual(per(fw), [16, 18], "36U: 18 2U hosts a rack; the 12 left over share the management cluster's rack");
   const back = ok(fw, [{ op: "update", id: "s1", values: { kit: { reset: true } } }]).design; assert.equal(back.sites[0].kit, undefined);
   assert.deepStrictEqual(ok(fw, [{ op: "update", id: "s1", values: { kit: { remove: 3 } } }]).design.sites[0].kit!.length, 3);
   assert.match(apply(d, [{ op: "update", id: "s1", values: { kit: { add: "toaster" } } }]).errors[0], /No rack component/);
@@ -1196,4 +1198,26 @@ test("hostsFor: the engine's own host count for a workload on a cluster, agreein
   assert.ok(at(0).hosts >= at(0).floor && at(0).hosts >= 3);
   assert.ok(["CPU", "RAM", "Storage", "Minimum"].includes(at(c.vms * 3).limiter));
   assert.equal(hostsFor(r, "nope", { vms: 1, vcpu: 1, ramGiB: 1, usedTiB: 0 }), null);
+});
+
+test("Racks fill without gaps (David's five-site design, 4 Dec): own fault domains share racks, the spread evens out, no empty racks", () => {
+  // Omaha: 8 workload clusters (two with 4 fault domains of their own), racks as fault domains Auto; UK: two 22-host clusters, racks off
+  let d = flat(); const f = d.fleets[0], inst = f.instances[0];
+  d = ok(d, [{ op: "update", id: "s1", values: { name: "Omaha", fdRacks: "auto" } }, { op: "add", kind: "site", name: "UK" }]).design;
+  const uk = d.sites[1].id; d = ok(d, [{ op: "update", id: uk, values: { fdRacks: 0 } }]).design;
+  const om = inst.domains[1].id;
+  d = ok(d, [{ op: "update", id: inst.domains[1].clusters[0].id, values: { hosts: 24, fd: 4 } }, ...Array.from({ length: 6 }, () => ({ op: "add" as const, kind: "cluster" as const, to: om, hosts: 24 })), { op: "add", kind: "cluster", to: om, hosts: 8 },
+    { op: "add", kind: "domain", to: inst.id, hosts: 22 }]).design;
+  const w = walk(d), c2 = w.filter(x => x.dom.id === om)[1].cl.id, ukDom = d.fleets[0].instances[0].domains[2];
+  d = ok(d, [{ op: "update", id: c2, values: { fd: 4 } }, { op: "update", id: ukDom.id, values: { site: uk } }, { op: "add", kind: "cluster", to: ukDom.id, hosts: 22 }]).design;
+  const L = layout(d, run(d)), O = L.sites[0], U = L.sites[1];
+  assert.ok(!O.racks.some(k => !k.segs.length), "no empty racks");
+  assert.equal(O.racks.length, 11, "7 fault-domain racks for the site, 4 shared by the two clusters with 4 of their own (was 22)");
+  const own = O.racks.filter(k => k.segs.some(g => g.fd && k.fdSet !== undefined && g.cluster.endsWith("cl01")));
+  assert.equal(own.length, 4); for (const k of own) assert.equal(k.segs.length, 2, "both 4-fault-domain clusters in each of their racks");
+  const spread = O.racks.filter(k => k.segs.some(g => g.kind === "mgmt")); assert.ok(spread.every(k => k.hosts >= 18), "the site's fault-domain racks filled evenly");
+  assert.deepEqual(U.racks.map(k => k.hosts), [19, 6, 19], "racks off: the two clusters' 3 left over share a rack (was 4 racks)");
+  const off = ok(d, [{ op: "update", id: "s1", values: { fdRacks: 0 } }]).design, Lo = layout(off, run(off)).sites[0];
+  assert.equal(Lo.racks.length, 11); assert.ok(Lo.racks[0].segs[0].kind === "mgmt", "management at the top left");
+  for (const c of run(d).clusters) assert.ok(!c.short, `${c.name} keeps its hosts`);
 });

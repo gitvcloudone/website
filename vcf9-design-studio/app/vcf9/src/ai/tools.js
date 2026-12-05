@@ -70,13 +70,14 @@ const OPS_GUIDE = `Operations (each an object in "ops"):
 - {"op":"add","kind":"domain","to":"<instance id>","hosts":8,"as":"w1"} a workload domain with one cluster of that many hosts
 - {"op":"add","kind":"cluster","to":"<domain id>","hosts":6,"hostType":"<host type id>"} another cluster in a domain
 - {"op":"add","kind":"hostType","template":"S"|"M"|"L"|"MX"} a host type; {"op":"add","kind":"array","name":"PowerStore","protocol":"nfs3"|"fc"|"iscsi"|"nvmetcp"|"nvmefc"|"nfs41"}
+- {"op":"add","kind":"federation"} NSX Federation across every instance's management NSX Manager (needs two or more VCF instances; the Global Manager runs in the first, a standby in the second)
 - {"op":"remove","id":"<id>"}
 - {"op":"update","id":"<id>","values":{...}} with, by what the id names:
-  site: name, code (DNS location code, e.g. dfw), block (its address block, a.b.c.d/nn), fdRacks (racks as vSAN fault domains: "auto", 0 off, or 3 to 8), topology ("auto","single","l3","l2","threetier"), hostsPerRack ("auto" or 1-64), rackU (4-60), powerKw
+  site: name, code (DNS location code, e.g. dfw), block (its address block, a.b.c.d/nn), fdRacks (racks as vSAN fault domains for every vSAN cluster at the site: "auto" (what the clusters' protection needs, e.g. 7 for RAID-6), 0 off, or 3 to 8), topology ("auto","single","l3","l2","threetier"), hostsPerRack ("auto" or 1-64), rackU (4-60), powerKw
   fleet: name, site, profile ("Auto","HA Small","HA Medium","HA Large"), automation (true/false: VCF Automation), logs (true/false), ownRacks (true: racks of its own)
   instance: name, site, profile, ownRacks
   domain: name, site, env
-  cluster: hosts, hostType, storage ("esa","osa" or a storage system id), fd (vSAN fault domains, 0 or 3+), stretched (true/false), site, site2 (a stretched cluster's second site), witness (witness site id), edge (true: runs NSX Edges)
+  cluster: hosts, hostType, storage ("esa","osa" or a storage system id), fd (fault domains of this cluster's own, 0 or 3+: only when one cluster needs a different count from its site's fdRacks), stretched (true/false), site, site2 (a stretched cluster's second site), witness (witness site id), edge (true: runs NSX Edges)
   array: name, usableTiB, reduction, site
   "project": customer, notes; "plan": domain (the DNS domain), customer (the naming prefix); "avgVm": vcpu, ram, stor (GB)
 Name something you add with "as" and use it later in the same list as "@name" (for example "to":"@f2", "values":{"site":"@dal"}).`;

@@ -791,6 +791,15 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
 - Golden test: the five sanitized RVTools exports, one data center each, five fault-domain racks at the main site, from a blank
   design, through a stand-in model; Apply gives exactly the preview and every workload cluster has the hosts the engine needs.
 - Not yet: the decision register and HLD labels for AI-applied changes in Pro (Pro has no decision register yet).
+- (4 Dec, later) Unanswered tool calls (a stopped question, a cut-off reply, history from another provider) are answered before
+  every request. The assistant sets a site's fdRacks for "fault domains across N racks" (not each cluster's own), says when N is
+  below what the protection needs, and knows NSX Federation needs an instance at each site.
+- (4 Dec, later) **Racks fill without gaps (intended change: rack counts, power, elevations and per-rack networks; no sizing
+  change).** Clusters with fault domains of their own share a set of that many fault-domain racks; a cluster's hosts spread
+  evenly with its extra hosts in the roomiest racks; a new set opens only when the open ones are full, and racks nothing landed in
+  are dropped. With racks as fault domains off, management clusters go first, then the biggest, and a cluster bigger than a rack
+  fills whole racks and puts its remainder where it fits. David's five-site design: Omaha 22 racks to 11 (11 with fault domains
+  off, from 19), UK 4 to 3.
 
 ## Proposed, not yet decided
 

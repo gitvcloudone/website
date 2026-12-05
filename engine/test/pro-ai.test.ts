@@ -149,3 +149,36 @@ test("The desktop app's build carries the AI connector and providers, and SheetJ
   assert.deepEqual(built, ["connector.js", "providers.js"]);
   const ai = readFileSync(new URL("../../vcf9/src/pro/ai.ts", import.meta.url), "utf8"); assert.match(ai, /"\/assets\/vendor\/xlsx-0\.20\.3\.full\.min\.js"/);
 });
+
+test("A conversation left with an unanswered call (stopped at a question, then a new message) still goes through", async () => {
+  const { repair } = await import("../../vcf9/src/ai/assistant.ts");
+  const base = blankDesign(), ctx = ctxOf(base, []), swap = swapFor(base, false);
+  const valid = (req: AiRequest) => { for (let i = 0; i < req.messages.length; i++) { const m = req.messages[i]; if (m.role !== "assistant" || typeof m.content === "string") continue;
+    const ids = m.content.filter(b => b.type === "tool_use").map(b => (b as { id: string }).id); if (!ids.length) continue;
+    const nx = req.messages[i + 1], got = Array.isArray(nx?.content) ? nx.content.filter(b => b.type === "tool_result").map(b => (b as { tool_use_id: string }).tool_use_id) : [];
+    for (const id of ids) assert.ok(got.includes(id), `call ${id} answered in the next message`); }
+    for (let i = 1; i < req.messages.length; i++) assert.notEqual(req.messages[i].role === "user" && req.messages[i - 1].role === "user", true, "no two user messages in a row"); };
+  let asked = false;
+  const conn = standIn((req) => { valid(req); if (!asked) { asked = true; return { calls: [{ name: "get_design", input: {} }, { name: "ask_user", input: { question: "Which site?", options: ["A", "B"] } }] }; } return { text: "OK." }; });
+  const t1 = await turn(conn, "m", ctx, swap, [], { text: "Build it" }); assert.ok(t1.question);
+  // stopped: no answer; a new message instead
+  const t2 = await turn(conn, "m", ctx, swap, t1.history, { text: "Five sites, the biggest is the main one." }); assert.equal(t2.reply, "OK.");
+  // and a plain history with a dangling call from another provider (call_ ids) is repaired the same way
+  const h = repair([{ role: "user", content: "x" }, { role: "assistant", content: [{ type: "tool_use", id: "call_o4fu6jp8", name: "get_design", input: {} }] }, { role: "user", content: "next" }]);
+  assert.deepEqual(h[2], { role: "user", content: [{ type: "tool_result", tool_use_id: "call_o4fu6jp8", content: "Not answered: the architect moved on.", is_error: true }, { type: "text", text: "next" }] });
+});
+
+test("Model picker: once models are loaded it's a dropdown with every model, whatever is chosen; 'Type a model name…' gives a text box", async () => {
+  const { assistantHtml, aiState } = await import("../../vcf9/src/ai/panel.ts");
+  const { DEFAULT_AI } = await import("../../studio/src/ai/providers.ts");
+  const keep = { ...aiState };
+  try {
+    const set = { ...structuredClone(DEFAULT_AI), provider: "ollama" as const, cfg: { ollama: { key: "", base: "http://localhost:11434/v1", model: "qwen3.8:27b" } } };
+    Object.assign(aiState, { settings: set, edit: structuredClone(set), setup: true, typeModel: false, models: { ollama: [["nemotron-3.5-lightning:30b", "nemotron-3.5-lightning:30b"], ["qwen3.8:27b", "qwen3.8:27b"], ["qwen3.6:27b", "qwen3.6:27b"]] } });
+    let h = assistantHtml(); assert.match(h, /id="pai-model-pick"/);
+    for (const m of ["nemotron-3.5-lightning:30b", "qwen3.8:27b", "qwen3.6:27b"]) assert.ok(h.includes(`<option value="${m}"`), `${m} listed after choosing another`);
+    assert.match(h, /<option value="qwen3.8:27b" selected>/); assert.match(h, /value="__type__">Type a model name…/);
+    Object.assign(aiState, { typeModel: true }); h = assistantHtml(); assert.match(h, /id="pai-model"/); assert.match(h, /data-ai="model-list"/);
+    Object.assign(aiState, { typeModel: false, models: {} }); assert.match(assistantHtml(), /id="pai-model"[^>]*placeholder="Load models, or type a model name"/);
+  } finally { Object.assign(aiState, keep); }
+});

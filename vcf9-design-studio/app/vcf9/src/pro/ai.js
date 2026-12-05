@@ -115,17 +115,19 @@ export function wireAi(h      , renderNav            ) {
     else if (a === "preview") { if (S.preview) S.preview = ""; else preview(); draw(); }
     else if (a === "setup") { S.setup = true; S.edit = structuredClone(S.settings); S.status = { kind: "", text: "" }; draw(); }
     else if (a === "close-setup") { S.setup = false; draw(); }
+    else if (a === "model-list") { S.typeModel = false; draw(); }
     else if (a === "save") { S.settings = structuredClone(S.edit); saveAi(store(), S.settings); const why = problem(S.settings); S.status = why ? { kind: "err", text: why } : { kind: "ok", text: "Saved." }; if (!why) S.setup = false; draw(); }
     else if (a === "forget") { for (const c of Object.values(S.settings.cfg)) if (c) c.key = ""; for (const c of Object.values(S.edit.cfg)) if (c) c.key = ""; saveAi(store(), S.settings); S.status = { kind: "ok", text: "Keys forgotten on this device." }; draw(); }
     else if (a === "test") { S.status = { kind: "busy", text: "Testing…" }; draw(); testConnection(S.edit).then(m => { S.status = { kind: "ok", text: m }; }, (x       ) => { S.status = { kind: "err", text: x.message }; }).finally(draw); }
     else if (a === "models") { const id = S.edit.provider              ; S.status = { kind: "busy", text: "Loading models…" }; draw();
-      listModels(S.edit, id).then(m => { S.models[id] = m; S.status = { kind: "ok", text: `${m.length} model${m.length === 1 ? "" : "s"} found.` }; }, (x       ) => { S.status = { kind: "err", text: x.message }; }).finally(draw); }
+      listModels(S.edit, id).then(m => { S.models[id] = m; S.typeModel = false; S.status = { kind: "ok", text: `${m.length} model${m.length === 1 ? "" : "s"} found.` }; }, (x       ) => { S.status = { kind: "err", text: x.message }; }).finally(draw); }
   });
   form.addEventListener("change", (e) => {
     const el = e.target                    ; if (!el.closest(".pai")) return;
     if (el.id === "pai-file" && el.files) { void addFiles(el.files); el.value = ""; return; }
     if (el.dataset.aiAttach) { if (el.checked) S.attach.add(el.dataset.aiAttach); else S.attach.delete(el.dataset.aiAttach); return; }
-    if (el.id === "pai-provider") { S.edit.provider = el.value              ; S.status = { kind: "", text: "" }; draw(); return; }
+    if (el.id === "pai-provider") { S.edit.provider = el.value              ; S.typeModel = false; S.status = { kind: "", text: "" }; draw(); return; }
+    if (el.id === "pai-model-pick") { if (el.value === "__type__") { S.typeModel = true; draw(); (document.getElementById("pai-model")                           )?.focus(); } else editCfg({ model: el.value }); return; }
     if (el.id === "pai-remember") S.edit.remember = el.checked;
     if (el.id === "pai-standins") S.edit.standIns = el.checked;
   });
