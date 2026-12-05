@@ -5,14 +5,15 @@
 import type { Design } from "../design.ts";
 import { newPlan } from "../design.ts";
 import type { Connector, AiMessage, ContentBlock } from "../../../studio/src/ai/connector.ts";
-import { TOOLS, toolSpecs } from "./tools.ts";
+import { TOOLS, toolSpecs, outline } from "./tools.ts";
+import { apply } from "../ops.ts";
 import type { ToolCtx } from "./tools.ts";
 import type { AiFile } from "./files.ts";
 
 export const ASSISTANT_SYSTEM = `You are the AI assistant in VCF Design Studio Pro, a tool for designing VMware Cloud Foundation (VCF 9.1) deployments on the customer's own hardware. You work with an experienced architect: you build or change the design from what they tell you and the files they add (RVTools exports, Broadcom's Planning and Preparation Workbook, spreadsheets, documents).
 
 How you work:
-- Read the design with get_design and the files with list_files and read_file before you propose anything. Never guess either.
+- "The design now" at the end of these instructions is the design as it stands, with your proposed changes, refreshed with every message and after every proposal. When the architect names a site, fleet, instance, domain or cluster (by its name, its vSphere name or loosely), match it there and use its id; if two could match, ask. It replaces anything you read earlier in the conversation. For more detail (settings, DR, identity, the IP plan) use get_design, get_ip_plan and get_reference; read the files with list_files and read_file. Never guess.
 - Every number you state (hosts, cores, racks, capacity, VM counts) must come from a tool result in this conversation. Never work out sizing yourself: for a workload, call hosts_for_workload with the totals read_file gives, then set that many hosts.
 - Change the design only with propose_changes. Changes go to a draft that the architect reviews and applies; never say a change was made, say it's proposed.
 - If you need something only the architect knows (which file is which site or region, which site is the main one, how many fleets or instances, names), call ask_user with a short question and a few options. Ask one question at a time. Don't ask what the files or the design already answer, and don't ask about details with a sensible default: use the default and say so.
@@ -54,6 +55,22 @@ export function swapFor(d: Design, on: boolean): Swap {
 }
 const backDeep = <T>(v: T, w: Swap): T => typeof v === "string" ? w.back(v) as T : Array.isArray(v) ? v.map(x => backDeep(x, w)) as T
   : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, backDeep(x, w)])) as T : v;
+
+/** The instructions with the design as it is now (the draft, with the proposed changes), names swapped for stand-ins. */
+export const systemFor = (ctx: ToolCtx, swap: Swap) => `${ASSISTANT_SYSTEM}\n\nThe design now (ids in brackets):\n${swap.out(outline(ctx.draft))}`;
+
+/** The architect changed the design in the form since the conversation's draft was made. With nothing proposed, the draft is the
+ *  design now. With a proposal waiting, it's replayed on the design now; if part of it no longer fits, the draft stays and the note
+ *  says why (Apply still tries it on the design now). note: for the architect; tell: for the assistant, with the next message. */
+export function rebase(ctx: ToolCtx, now: Design): { note: string; tell: string } | null {
+  if (ctx.base === now) return null;
+  const tell = "The architect changed the design in the form since you last saw it: the design now is above.";
+  if (!ctx.batches.length) { ctx.base = now; ctx.draft = now; return { note: "", tell }; }
+  const a = apply(now, ctx.batches.flatMap(b => b.ops));
+  if (a.errors.length) return { note: `You changed the design while a proposal was waiting, and part of it no longer fits: ${a.errors.slice(0, 2).join(" ")}`, tell: `${tell} Part of your proposal no longer fits it: ${a.errors.slice(0, 2).join(" ")}` };
+  ctx.base = now; ctx.draft = a.design;
+  return { note: "You changed the design while a proposal was waiting: the proposal now sits on top of your changes.", tell };
+}
 
 /** Older turns dropped (whole user turns only, so tool calls stay paired with their results). */
 export function trim(h: AiMessage[], keep = KEEP): AiMessage[] {
@@ -102,7 +119,7 @@ export async function turn(conn: Connector, model: string, ctx: ToolCtx, swap: S
   const fixed = repair(msgs); msgs.length = 0; msgs.push(...fixed);
   const steps: string[] = [], usage = { input: 0, output: 0 };
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const res = await conn.send({ model, max_tokens: 8000, system: ASSISTANT_SYSTEM, messages: msgs, tools: toolSpecs() }, signal);
+    const res = await conn.send({ model, max_tokens: 8000, system: systemFor(ctx, swap), messages: msgs, tools: toolSpecs() }, signal);
     usage.input += res.usage?.input_tokens || 0; usage.output += res.usage?.output_tokens || 0;
     msgs.push({ role: "assistant", content: res.content });
     const text = res.content.filter((b): b is Extract<ContentBlock, { type: "text" }> => b.type === "text").map(b => b.text).join("\n\n").trim();

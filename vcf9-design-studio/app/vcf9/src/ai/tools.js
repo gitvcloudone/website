@@ -12,6 +12,7 @@ import { METHODS } from "../dr.js";
 import { GM_SIZES } from "../federation.js";
 import { hcxDomains } from "../hcx.js";
 import { plan as ipPlan } from "../ipplan.js";
+import { objectNames } from "../objects.js";
 import { STORAGE_PROTOCOLS } from "../../../engine/src/knowledge.js";
                                           
 import { apply } from "../ops.js";
@@ -77,6 +78,37 @@ export function designView(d        , r         = run(d)) {
   };
 }
 
+/** The design as it is now, in short: every site, host type, storage system, fleet, instance, domain and cluster with its id, the
+ *  names the architect sees (and the vSphere object name VCF gives each cluster), and what DR, HCX and Federation do. It goes with every
+ *  request, refreshed after each proposal, so a name the architect uses can be matched without a read. Long designs are cut short. */
+export function outline(d        , r         = run(d), max = 24_000)         {
+  const byCl = new Map(r.clusters.map(c => [c.id, c])), O = objectNames(d), site = (id        ) => d.sites.find(s => s.id === id)?.name || id;
+  const stor = (s        ) => s === "esa" ? "vSAN ESA" : s === "osa" ? "vSAN OSA" : d.arrays.find(a => a.id === s)?.name || s || "storage not set";
+  const L           = [];
+  L.push(`Sites: ${d.sites.map(s => `${s.name} [${s.id}]${s.witness ? " (witness)" : ""}`).join(", ")}`);
+  L.push(`Host types: ${d.hostTypes.map(h => `${h.name} [${h.id}] ${h.sockets}×${h.cores} cores, ${h.ramGB} GB${h.id === d.defaultHost ? " (default)" : ""}`).join("; ")}`);
+  if (d.arrays.length) L.push(`Storage systems: ${d.arrays.map(a => `${a.name || a.protocol} [${a.id}] ${a.protocol} at ${site(a.site || "")}`).join("; ")}`);
+  L.push(`Sizing policy: ${d.policy.name}`);
+  d.fleets.forEach((f, fi) => {
+    L.push(`${fleetName(f, fi)} [${f.id}]${f.site ? ` at ${site(f.site)}` : ""}, profile ${f.profile}${f.automation ? ", VCF Automation" : ""}${f.policy ? `, policy ${f.policy.name}` : ""}`);
+    f.instances.forEach((inst, ii) => {
+      L.push(`  ${instName(inst, ii)} [${inst.id}]${inst.site ? ` at ${site(inst.site)}` : ""}`);
+      for (const dm of inst.domains) {
+        L.push(`    ${dm.kind === "mgmt" ? "Management domain" : "Workload domain"} ${domName(f, ii, dm)} [${dm.id}]${dm.site ? ` at ${site(dm.site)}` : ""}${dm.policy ? `, policy ${dm.policy.name}` : ""}`);
+        dm.clusters.forEach((cl, ci) => { const o = byCl.get(cl.id), obj = O.byCluster.get(cl.id)?.cluster;
+          L.push(`      cluster ${clName(f, fi, ii, dm, ci)}${obj ? ` (vSphere ${obj})` : ""} [${cl.id}] ${cl.hosts} hosts${o ? ` (engine needs ${o.need}, ${o.limiter})` : ""}, ${hostTypeOf(d, cl).name}, ${stor(storageOf(d, cl))}, at ${site(siteAt(d, f, inst, dm, cl))}${cl.stretched ? ` stretched to ${site(cl.site2 || "")}` : ""}${cl.edge ? ", Edge cluster" : ""}${cl.policy ? `, policy ${cl.policy.name}` : ""}`); });
+      }
+    });
+  });
+  for (const p of r.dr.protections) L.push(`Protection [${p.id}]: ${p.from} → ${p.to} [${p.toId}], ${p.method}, ${p.standby}, RPO ${p.rpo} min`);
+  for (const x of d.hcx || []) L.push(`HCX pair [${x.id}]: ${x.source || x.sourceName || "outside the design"} → ${x.target}`);
+  for (const F of d.federations || []) L.push(`NSX Federation [${F.id}]: ${F.members.length} locations`);
+  const crit = r.warnings.filter(w => w.lvl === "crit");
+  L.push(`Totals: ${r.hosts} hosts, ${r.lic.licCores} licensed cores${crit.length ? `; must fix: ${crit.slice(0, 5).map(w => w.t).join(" | ")}` : ""}`);
+  const t = L.join("\n");
+  return t.length > max ? t.slice(0, max) + "\n… (cut short: get_design has the rest)" : t;
+}
+
 /** What the designer offers to choose from: sizing policies, host templates, storage protocols, rack components, identity providers. */
 export function reference(ctx         ) {
   const d = ctx.draft;
@@ -103,6 +135,7 @@ export function ipView(d        , site         ) {
   return { skipped: P.skipped, missing: P.missing.slice(0, 20),
     networks: nets.slice(0, 300).map(n => ({ key: n.key, name: n.name, site: n.siteName, rack: n.rack, cidr: n.cidr, vlan: n.vlan, gateway: n.gw, mtu: n.mtu, from: n.src || "not set" })),
     more_networks: Math.max(0, nets.length - 300),
+    addresses: P.addrs.filter(a => !site || nets.some(n => n.key === a.net)).filter(a => !a.pool).slice(0, 400).map(a => ({ key: a.key || "", component: a.component, fqdn: a.fqdn, ip: a.ip, network: a.net })),
     bgp: P.bgp.map(b => ({ edge_cluster: b.cluster, edge_cluster_id: b.clusterId, tier0: b.t0, asn: b.asn, peer_asn: b.peerAsn })),
     problems: P.warnings.map(w => w.t).slice(0, 20) };
 }
@@ -170,7 +203,7 @@ export const TOOLS           = [
   { name: "get_reference", description: "What the designer offers to choose from: sizing policies (by id), what each policy value means, host templates, storage protocols, rack components, deployment profiles, disaster recovery methods, Global Manager sizes, domains HCX can pair, identity modes, providers and provisioning methods.",
     input_schema: { type: "object", properties: {} },
     run: (_i, ctx) => reference(ctx) },
-  { name: "get_ip_plan", description: "The IP, VLAN and DNS plan of the draft: every network with its key (to change it with the plan's net), site, rack, subnet, VLAN, gateway and MTU, whether each was planned or typed, the BGP peering per Edge cluster, and what's missing. Give a site id or name to see one site.",
+  { name: "get_ip_plan", description: "The IP, VLAN and DNS plan of the draft: every network with its key (to change it with the plan's net), site, rack, subnet, VLAN, gateway and MTU, whether each was planned or typed; each component's DNS name and address (with its key for the plan's ip and host); the BGP peering per Edge cluster; and what's missing. Give a site id or name to see one site.",
     input_schema: { type: "object", properties: { site: { type: "string" } } },
     run: (i, ctx) => ipView(ctx.draft, i.site ? String(i.site) : undefined) },
   { name: "list_files", description: "The files the architect added, each with its id, kind (rvtools, ppw for Broadcom's Planning and Preparation Workbook, table, text, pdf, image) and a one-line summary.",

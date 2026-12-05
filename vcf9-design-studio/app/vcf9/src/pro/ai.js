@@ -10,8 +10,10 @@ import { aiState as S } from "../ai/panel.js";
 import { intake } from "../ai/files.js";
                                                
 import { bookFrom } from "../ai/sheet.js";
-import { turn, swapFor, ASSISTANT_SYSTEM } from "../ai/assistant.js";
+import { turn, swapFor, rebase, systemFor } from "../ai/assistant.js";
 import { toolSpecs, designView } from "../ai/tools.js";
+                                              
+                                           
 
                                                       
 const SHEETJS = "/assets/vendor/xlsx-0.20.3.full.min.js";
@@ -42,23 +44,25 @@ async function addFiles(list                   ) {
   S.reading = ""; draw();
 }
 
-function context() {
+const freshCtx = (d        )          => ({ base: d, draft: d, batches: [], files: S.files, policies: lib });
+/** The conversation's draft, up to date with the design: edits made in the form are seen (and a waiting proposal replayed on them). */
+function context()                                 {
   const d = host.d();
-  if (!S.ctx) S.ctx = { base: d, draft: d, batches: [], files: S.files, policies: lib };
-  else if (!S.ctx.batches.length && S.ctx.base !== d) { S.ctx.base = d; S.ctx.draft = d; }
-  S.ctx.files = S.files;
-  return S.ctx;
+  if (!S.ctx) { S.ctx = freshCtx(d); return { ctx: S.ctx, tell: "" }; }
+  S.ctx.files = S.files; S.ctx.policies = lib;
+  const x = rebase(S.ctx, d); if (x?.note) S.lines.push({ role: x.note.includes("no longer fits") ? "error" : "note", text: x.note });
+  return { ctx: S.ctx, tell: x && S.history.length ? x.tell : "" };
 }
 
 async function send(text        ) {
   const conn = connectorFor(S.settings); if (!conn) { S.setup = true; draw(); return; }
   const t = text.trim(); if (!t && !S.question) return;
-  const ctx = context(), swap = swapFor(host.d(), S.settings.standIns), q = S.question;
+  const { ctx, tell } = context(), swap = swapFor(host.d(), S.settings.standIns), q = S.question;
   S.lines.push({ role: "user", text: t }); S.input = ""; S.question = null; S.busy = "Thinking"; abort = new AbortController(); draw();
   try {
-    const note = applied; applied = "";
+    const note = [applied, tell].filter(Boolean).join(" "); applied = "";
     const res = await turn(conn, modelOf(S.settings), ctx, swap, S.history,
-      q ? { answer: t, to: q } : { text: note ? `(${note}) ${t}` : t, attach: S.files.filter(f => S.attach.has(f.id)) },
+      q ? { answer: note ? `(${note}) ${t}` : t, to: q } : { text: note ? `(${note}) ${t}` : t, attach: S.files.filter(f => S.attach.has(f.id)) },
       abort.signal, (label) => { S.busy = label; draw(); });
     S.attach.clear(); S.history = res.history; S.question = res.question;
     if (res.reply || res.question) S.lines.push({ role: "assistant", text: res.reply || "", steps: res.steps });
@@ -75,18 +79,19 @@ function applyProposal() {
   if (a.errors.length) { S.lines.push({ role: "error", text: `Some changes no longer fit the design (it changed since they were proposed): ${a.errors.slice(0, 3).join(" ")}` }); }
   else S.lines.push({ role: "note", text: `Applied ${n} proposed change${n === 1 ? "" : "s"}${same ? "" : " to the design as it is now"}. Undo takes them back.` });
   applied = "The architect applied the proposed changes; get_design shows the design now.";
-  S.ctx = { base: host.d(), draft: host.d(), batches: [], files: S.files };
+  S.ctx = freshCtx(host.d());
   nav(); host.status(`Applied the AI assistant's ${n} proposed change${n === 1 ? "" : "s"}.`);
   draw();
 }
 
 function preview() {
-  const d = host.d(), swap = swapFor(d, S.settings.standIns);
-  const v = swap.out(JSON.stringify(designView(d), null, 1));
+  const d = host.d(), swap = swapFor(d, S.settings.standIns), sys = systemFor(S.ctx && S.ctx.base === d ? S.ctx : freshCtx(d), swap);
+  const v = swap.out(JSON.stringify(designView(d), null, 1)), cut = sys.lastIndexOf("\n\nThe design now (ids in brackets)") + 2;
   S.preview = `Each message goes to ${cfgOf(S.settings, S.settings.provider              ).base} with:\n\n` +
-    `Instructions (${ASSISTANT_SYSTEM.length.toLocaleString("en-US")} characters): how to work, VCF practice, plain English.\n` +
+    `Instructions (${(cut - 2).toLocaleString("en-US")} characters): how to work, VCF practice, plain English.\n` +
     `Tools: ${toolSpecs().map(t => t.name).join(", ")}.\n\n` +
-    `When the assistant reads the design, it gets:\n${v.length > 4000 ? v.slice(0, 4000) + "\n…" : v}\n\n` +
+    `The design as it is now, with every message:\n${sys.slice(cut)}\n\n` +
+    `When the assistant reads the design in detail (get_design), it gets:\n${v.length > 4000 ? v.slice(0, 4000) + "\n…" : v}\n\n` +
     `Files: only what read_file returns. RVTools exports send totals (VMs, vCPU, RAM, storage, hosts, CPU models, cluster names), never VM names. ` +
     `PDFs and images go only when you tick Send.\n${S.files.map(f => `- ${f.name}: ${f.note}`).join("\n")}`;
   draw();

@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import XLSX from "xlsx";
-import { blankDesign, newDesign, walk } from "../../vcf9/src/design.ts";
+import { blankDesign, newDesign, walk, clName } from "../../vcf9/src/design.ts";
 import type { Design } from "../../vcf9/src/design.ts";
 import { apply } from "../../vcf9/src/ops.ts";
 import { design as run, hostsFor } from "../../vcf9/src/engine.ts";
@@ -263,4 +263,53 @@ test("Sizing policies by id, HCX, NSX, identity and the IP plan: what the assist
   const ip = ipView(ctx.draft); assert.ok(ip.networks.length > 3 && ip.networks.every(n => n.key));
   const k = ip.networks[0].key, set = tool("propose_changes").run({ summary: "A subnet the architect gave", ops: [{ op: "update", id: "plan", values: { net: { key: k, cidr: "10.10.0.0/24", vlan: 1010 } } }] }, ctx) as { taken: number };
   assert.equal(set.taken, 1); assert.equal(ipView(ctx.draft).networks.find(n => n.key === k)!.cidr, "10.10.0.0/24");
+});
+
+// ---- the design as it is now, with every message ----
+import { outline } from "../../vcf9/src/ai/tools.ts";
+import { rebase, systemFor } from "../../vcf9/src/ai/assistant.ts";
+
+test("The assistant always sees the design now: every request carries it, refreshed after each proposal, by the names the architect sees", async () => {
+  const { d, wldCl } = twoSites(), ctx = ctxOf(d, []), swap = swapFor(d, true);
+  const w = walk(d).find(x => x.cl.id === wldCl)!, name = clName(w.fleet, w.fi, w.ii, w.dom, w.ci);
+  const o = outline(d); assert.match(o, new RegExp(`cluster ${name} \\(vSphere [a-z0-9-]+\\) \\[${wldCl}\\] \\d+ hosts`)); assert.match(o, /DC B \[s\d+\]/); assert.match(o, /Totals: \d+ hosts/);
+  // the architect names the cluster; the model finds its id in the instructions without reading, and sees its own change next round
+  const systems: string[] = [];
+  const conn = standIn((req) => { systems.push(req.system as string);
+    if (systems.length === 1) { const id = new RegExp(`cluster ${name} .*?\\[(c\\d+)\\]`).exec(req.system as string)![1];
+      return { calls: [{ name: "propose_changes", input: { summary: "Two more hosts", ops: [{ op: "update", id, values: { hosts: w.cl.hosts + 2 } }] } }] }; }
+    return { text: "Proposed two more hosts. Apply it when you're ready." }; });
+  await turn(conn, "m", ctx, swap, [], { text: `Add two hosts to ${name}.` });
+  assert.match(systems[0], new RegExp(`\\[${wldCl}\\] ${w.cl.hosts} hosts`)); assert.match(systems[1], new RegExp(`\\[${wldCl}\\] ${w.cl.hosts + 2} hosts`), "refreshed after the proposal");
+  assert.ok(systems[0].startsWith(ASSISTANT_SYSTEM) && systems[0].includes("The design now"));
+  // stand-in names apply to it too
+  const named = apply(d, [{ op: "update", id: "project", values: { customer: "Contoso Bank" } }, { op: "update", id: "plan", values: { domain: "contoso.example" } }]).design;
+  const sys = systemFor(ctxOf(named, []), swapFor(named, true)); assert.ok(!/contoso/i.test(sys), "no real names in what's sent");
+});
+
+test("Edits in the form while talking: the draft follows them, and a waiting proposal is replayed on top (or the architect is told it no longer fits)", () => {
+  const { d, wldCl, wldDom } = twoSites();
+  // nothing proposed: the draft is the design now, and the assistant is told
+  const c1 = ctxOf(d, []), d1 = apply(d, [{ op: "update", id: wldCl, values: { hosts: 9 } }]).design;
+  const x1 = rebase(c1, d1)!; assert.equal(c1.draft, d1); assert.equal(x1.note, ""); assert.match(x1.tell, /changed the design in the form/);
+  assert.equal(rebase(c1, d1), null, "nothing to say when nothing changed");
+  // a proposal waiting (a new cluster), then the architect renames the domain: both are in the draft
+  const c2 = ctxOf(d, []); tool("propose_changes").run({ summary: "Another cluster", ops: [{ op: "add", kind: "cluster", to: wldDom, hosts: 4 }] }, c2);
+  const d2 = apply(d, [{ op: "update", id: wldDom, values: { name: "Payments" } }]).design, x2 = rebase(c2, d2)!;
+  assert.match(x2.note, /sits on top of your changes/); const dm = walk(c2.draft).find(x => x.dom.id === wldDom)!.dom; assert.deepEqual([dm.name, dm.clusters.length], ["Payments", 2]);
+  // the architect removes the domain the proposal adds to: told, and the draft stays as it was
+  const c3 = ctxOf(d, []); tool("propose_changes").run({ summary: "Another cluster", ops: [{ op: "add", kind: "cluster", to: wldDom, hosts: 4 }] }, c3);
+  const before = c3.draft, d3 = apply(d, [{ op: "remove", id: wldDom }]).design, x3 = rebase(c3, d3)!;
+  assert.match(x3.note, /no longer fits/); assert.equal(c3.draft, before);
+  // the desktop app keeps the policy library after Apply and Discard (one place makes the context)
+  const src = readFileSync(new URL("../../vcf9/src/pro/ai.ts", import.meta.url), "utf8");
+  assert.match(src, /const freshCtx = \(d: Design\): ToolCtx => \(\{ base: d, draft: d, batches: \[\], files: S\.files, policies: lib \}\)/);
+  assert.doesNotMatch(src, /S\.ctx = \{ base:/);
+});
+
+test("Performance: the design outline for a large design takes little time", () => {
+  let d = newDesign(); const f = d.fleets[0];
+  for (let i = 0; i < 40; i++) { const a = apply(d, [{ op: "add", kind: "domain", to: f.instances[0].id, hosts: 16 }]); d = a.design; }
+  const r = run(d), t = performance.now(); for (let i = 0; i < 5; i++) outline(d, r); const ms = (performance.now() - t) / 5;
+  assert.ok(ms < 60, `${ms.toFixed(1)} ms`); assert.ok(outline(d, r).length < 24_100);
 });
