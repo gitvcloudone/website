@@ -749,8 +749,8 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
 ### Step 6, part 26: review fixes, 4 Dec evening (on branch vcf-design-studio-pro)
 
 - **Logical diagram:** laid out by instance, each filling its site columns from the top (a fleet at a site of its own starts at the
-  top, not under the others). VCF Operations and VCF Automation bands sit in the fleet's first instance, named "Fleet N · VCF
-  Operations"; instance boxes carry the fleet name. Cluster boxes show their sizing policy ("Sizing: General purpose", "(own
+  top, not under the others). VCF Operations and VCF Automation bands span all of the fleet's instances (they manage the whole
+  fleet), named "Fleet N · VCF Operations" with the instances they cover; instance boxes carry the fleet name. Cluster boxes show their sizing policy ("Sizing: General purpose", "(own
   policy)" when set on the cluster; the source on hover). A fourth zoom layer, Addresses (250%), adds each DNS name's address; the
   Network diagram's deepest layer is now "Gateways, BGP and addresses".
 - **Physical diagram:** external storage in a column right of the racks. Each rack's FC switch pair drops onto an FC bus under the

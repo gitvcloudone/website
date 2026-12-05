@@ -245,20 +245,13 @@ function draw({ d, r }      , c         )         {
     const doms = inst.domains.map(dm => domainBox(f, fi, inst, ii, dm)).filter(Boolean)         ; if (!doms.length) return null;
     const span = (x     ) => x.flex !== undefined ? [first[x.flex], last[x.flex]] : [x.a, x.b];
     const a = Math.min(...doms.map(x => span(x)[0])), b = Math.max(...doms.map(x => span(x)[1])), rows = pack(doms);
-    // the fleet's VCF Automation and VCF Operations run in its first instance: their bands sit in that instance, named for the fleet
-    const named = d.fleets.length > 1, fn = named ? `${fleetName(f, fi)} · ` : "", bands = ii === 0 ? (f.automation ? 46 : 0) + 46 : 0;
-    const h = 36 + bands + rowsH(rows, 10);
+    const named = d.fleets.length > 1, fn = named ? `${fleetName(f, fi)} · ` : "";
+    const h = 36 + rowsH(rows, 10);
     return { h, a, b, draw: (y) => {
       const X = xs(a, b, 0), s           = [R(X.x, y, X.r - X.x, h, { fill: C.panel, stroke: C.ink, sw: 1.6, rx: 3 }),
         T(X.x + 12, y + 22, `${fn}${`VCF ${instName(inst, ii)}`.replace(/^VCF VCF /, "VCF ")}`, { w: 600, size: 14 }),
         T(X.r - 12, y + 22, ii === 0 ? "runs the fleet's management components" : "", { anchor: "end", size: 9.5, fill: C.muted })];
-      let yy = y + 32;
-      if (ii === 0) {
-        const where = "in this instance's management domain";
-        if (f.automation) { band(a, b, 38, fam("auto"), `${fn}VCF Automation`, `Self-service · ${where}`, yy, s, 1); yy += 46; }
-        band(a, b, 38, fam("ops"), `${fn}VCF Operations`, `Fleet management, monitoring${f.logs ? ", logs" : ""} and licensing · ${where}`, yy, s, 1); yy += 46;
-      }
-      drawRows(rows, yy, 10, s);
+      drawRows(rows, y + 32, 10, s);
       return s.join("");
     } };
   };
@@ -268,12 +261,21 @@ function draw({ d, r }      , c         )         {
   let y = top + 30;
   // the instances, each filling its site columns from the top (a skyline per slot): an instance at a site of its own starts at the
   // top of its column, not under instances elsewhere; in design order, so each fleet's first instance (with its bands) comes first
+  // each fleet's VCF Automation and VCF Operations manage all its instances: their bands span the columns of every instance of the
+  // fleet, above them, named for the fleet when there are several
   const sky = sx.map(() => y);
-  d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => {
-    const bx = instanceBox(f, fi, inst, ii); if (!bx) return;
-    let yy = y; for (let k = bx.a; k <= bx.b; k++) yy = Math.max(yy, sky[k]);
-    out.push(bx.draw(yy, bx.a, bx.b)); for (let k = bx.a; k <= bx.b; k++) sky[k] = yy + bx.h + 14;
-  }));
+  const level = (a        , b        ) => { let yy = y; for (let k = a; k <= b; k++) yy = Math.max(yy, sky[k]); return yy; };
+  d.fleets.forEach((f, fi) => {
+    const boxes = f.instances.map((inst, ii) => ({ ii, bx: instanceBox(f, fi, inst, ii) })).filter((x)                               => !!x.bx); if (!boxes.length) return;
+    const a = Math.min(...boxes.map(x => x.bx.a)), b = Math.max(...boxes.map(x => x.bx.b)), fn = d.fleets.length > 1 ? `${fleetName(f, fi)} · ` : "";
+    const names = boxes.map(x => instName(f.instances[x.ii], x.ii)), over = names.length > 1 ? ` for ${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : "";
+    const where = `runs in ${names.length > 1 ? `${names[0]}'s` : "the fleet's"} management domain`;
+    let yy = level(a, b);
+    if (f.automation) { band(a, b, 38, fam("auto"), `${fn}VCF Automation`, `Self-service${over} · ${where}`, yy, out); yy += 46; }
+    band(a, b, 38, fam("ops"), `${fn}VCF Operations`, `Fleet management, monitoring${f.logs ? ", logs" : ""} and licensing${over} · ${where}`, yy, out); yy += 50;
+    for (let k = a; k <= b; k++) sky[k] = yy;
+    for (const { bx } of boxes) { const y0 = level(bx.a, bx.b); out.push(bx.draw(y0, bx.a, bx.b)); for (let k = bx.a; k <= bx.b; k++) sky[k] = y0 + bx.h + 14; }
+  });
   y = Math.max(y + 14, ...sky) - 14;
   // witness sites: each witness level with the cluster it serves, joined to it by a dashed line
   cols.forEach((S, i) => { if (!S.witness) return;

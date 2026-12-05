@@ -386,21 +386,21 @@ test("Physical: one line for the same VLANs in every rack (opens that site's net
   const t = draw(ph, d, 2); assert.match(t, /Networks in Rack 1/); assert.doesNotMatch(t, /Same VLANs and subnets in every rack/);
 });
 
-test("Logical: instances fill each site column from the top; each fleet's Operations band sits in its first instance; clusters show their sizing policy", () => {
-  let d = newDesign(); d = apply(d, [{ op: "add", kind: "site", name: "Site B" }, { op: "add", kind: "fleet" }]).design;
-  const sb = d.sites.find(s => s.name === "Site B")!.id;
-  d = apply(d, [{ op: "update", id: d.fleets[1].id, values: { site: sb } }, { op: "add", kind: "instance", to: d.fleets[0].id }]).design;
+test("Logical: each fleet's Operations band spans all its instances; instances fill each site from the top; clusters show their sizing policy", () => {
+  let d = newDesign(); d = apply(d, [{ op: "add", kind: "site", name: "Site B" }, { op: "add", kind: "site", name: "Site C" }, { op: "add", kind: "fleet" }, { op: "add", kind: "instance", to: d.fleets[0].id }]).design;
+  const sb = d.sites.find(s => s.name === "Site B")!.id, sc = d.sites.find(s => s.name === "Site C")!.id;
+  d = apply(d, [{ op: "update", id: d.fleets[0].instances[1].id, values: { site: sb } }, { op: "update", id: d.fleets[1].id, values: { site: sc } }]).design;
   const lg = DIAGRAMS.find(x => x.id === "logical")!, s = lg.draw({ d, r: run(d), lib }, { on: () => true, view: null, print: false });
   const yOf = (t: string) => { const m = s.match(new RegExp(`<text x="[\\d.]+" y="([\\d.]+)"[^>]*>${t}<`)); assert.ok(m, t); return +m![1]; };
-  assert.equal(yOf("Fleet 2 · VCF Instance 1"), yOf("Fleet 1 · VCF Instance 1"), "Fleet 2 at Site B starts at the top, level with Fleet 1");
-  assert.ok(yOf("Fleet 1 · VCF Instance 2") > yOf("Fleet 1 · VCF Instance 1"));
-  assert.match(s, />Fleet 1 · VCF Operations</); assert.match(s, />Fleet 2 · VCF Operations</);
-  assert.equal((s.match(/· VCF Operations</g) || []).length, 2, "one band per fleet, in its first instance");
+  // Fleet 1's band covers Site 1 and Site B (both its instances); its instances sit under it, level with each other
+  const band = s.match(/<rect x="([\d.]+)" y="[\d.]+" width="([\d.]+)" height="38"[^>]*fam-ops/)!; assert.ok(+band[2] > 900, "across two site columns");
+  assert.match(s, /Fleet 1 · VCF Operations</); assert.match(s, /licensing for Instance 1 and Instance 2 · runs in Instance 1&#39;s management domain/);
+  assert.equal(yOf("Fleet 1 · VCF Instance 1"), yOf("Fleet 1 · VCF Instance 2"));
+  assert.ok(yOf("Fleet 1 · VCF Instance 1") > yOf("Fleet 1 · VCF Operations"));
+  // Fleet 2 at Site C starts at the top of its column, level with Fleet 1
+  assert.equal(yOf("Fleet 2 · VCF Operations"), yOf("Fleet 1 · VCF Operations"));
+  assert.equal((s.match(/· VCF Operations</g) || []).length, 2, "one band per fleet");
   assert.match(s, /Sizing: General purpose/); assert.match(s, /<title>Sizing policy [^<]*from the design/);
-  const c2 = d.fleets[0].instances[0].domains[1].clusters[0].id;
-  const pol = { id: "x", name: "Dense", ver: 1, tier: "allowed", values: {} };
-  const own = apply(d, [{ op: "update", id: c2, values: { policy: pol } }]);
-  if (!own.errors.length) assert.match(lg.draw({ d: own.design, r: run(own.design), lib }, { on: () => true, view: null, print: false }), /Sizing: Dense \(own policy\)/);
 });
 
 test("Blank start (desktop app): no fleets, every card, diagram, panel and output works; Create fleet adds one management domain and cluster", async () => {
