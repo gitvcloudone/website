@@ -7,7 +7,7 @@ import { newDesign } from "../../vcf9/src/design.ts";
 import { design as run } from "../../vcf9/src/engine.ts";
 
 test("add-ons: one module each, unique ids, in the order their appliances are listed", () => {
-  assert.deepStrictEqual(ADDONS.map(a => a.id), ["opsNetworks", "hcx", "liveRecovery", "avi", "dsm", "vdefend", "supervisor", "witness", "protection"]);
+  assert.deepStrictEqual(ADDONS.map(a => a.id), ["opsNetworks", "hcx", "liveRecovery", "avi", "dsm", "vdefend", "supervisor", "witness", "protection", "federation", "hcxVcf9"]);
   for (const a of ADDONS) assert.ok(a.name && (a.firstInstance || a.instance || a.nsx || a.cluster || a.fleet), a.id);
 });
 

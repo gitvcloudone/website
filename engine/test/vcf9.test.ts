@@ -127,7 +127,7 @@ test("VCF 9 designer: cards and panels are modules in one list, each rendering i
   const d = newDesign(), r = run(d);
   const lib: PolicyLib = { list: () => [{ id: "general", name: "General purpose", builtin: true, version: 1, tierMode: "allowed", values: { ...POLICY_DEFAULTS } }], assign: () => null };
   const v = { d, r, lib };
-  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "policy", "sites", "storage", "fleet", "dr", "identity", "nsx", "ipplan"]);
+  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "policy", "sites", "storage", "fleet", "dr", "hcx", "identity", "nsx", "ipplan"]);
   // Sites and network: the fabric settings sit above the sites
   const sh = CARDS.find(c => c.id === "sites")!.render(v);
   assert.match(sh, /Sites and network/); assert.match(sh, /data-key="edgeRacks"/);
@@ -187,7 +187,7 @@ test("VCF 9 designer storage: a stretched cluster mirrors across sites with a wi
   const f = run(ok(d, [{ op: "update", id: wld(d), values: { hosts: 8, fd: 4 } }]).design), fc = f.clusters[1];
   assert.equal(fc.fd, 4); assert.equal(fc.storage, "vSAN ESA, 4 fault domains"); assert.ok(fc.usableTiB < base.usableTiB);
   assert.ok(Math.abs(fc.usableTiB - base.usableTiB * 6 / 7 * 1.25 / 1.5 * 1.5 / 1.25) < 1e-6 || fc.usableTiB < base.usableTiB);
-  assert.ok(f.warnings.some(w => /Auto policy isn't supported with fault domains/.test(w.t)));
+  assert.match(fc.protection, /RAID-5 .*\(Auto, a fault domain spare\)/, "Auto over fault domains keeps one spare (vSAN ESA's own Auto isn't used with fault domains)");
   const t = (fd: number, hosts = 8) => run(ok(d, [{ op: "update", id: wld(d), values: { hosts, fd } }]).design).warnings.map(w => `${w.lvl} ${w.t}`).join("\n");
   assert.match(t(3, 9), /warn .*3 fault domains is the minimum.*Use 4/);
   assert.match(t(3), /warn .*8 hosts don't split evenly over 3 fault domains/);
@@ -339,7 +339,7 @@ test("VCF 9 designer licensing: the panel shows VCF cores, vSAN included and to 
   const d = newDesign(), r = run(d), lib: PolicyLib = { list: () => [], assign: () => null };
   const html = PANELS.find(p => p.id === "licensing")!.render({ d, r, lib });
   assert.match(html, /VCF cores<\/span><span class="big">512<\/span>/); assert.match(html, /1 TiB per VCF core/); assert.match(html, /KB 313548/);
-  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "policy", "sites", "storage", "fleet", "dr", "identity", "nsx", "ipplan"]);
+  assert.deepStrictEqual(CARDS.map(c => c.id), ["project", "hardware", "policy", "sites", "storage", "fleet", "dr", "hcx", "identity", "nsx", "ipplan"]);
 });
 
 // ---------- part 3: network, design document, workbook ----------
@@ -396,7 +396,7 @@ test("VCF 9 designer network: the drawing follows the topology, in page and prin
 
 test("VCF 9 designer output: the design document (Word, PDF) and the workbook from one model", () => {
   const d = newDesign(), r = run(d), L = layout(d, r), h = buildReport(d, r, L, "2026-12-02");
-  assert.deepStrictEqual(h.sections.map(s => s.id), ["summary", "assumptions", "hardware", "fleet", "identity", "storage", "capacity", "network", "nsx", "dr", "ipplan", "licensing", "mgmt", "checks", "sources"]);
+  assert.deepStrictEqual(h.sections.map(s => s.id), ["summary", "assumptions", "hardware", "fleet", "identity", "storage", "capacity", "network", "nsx", "dr", "hcx", "ipplan", "licensing", "mgmt", "checks", "sources"]);
   assert.equal(h.tool, "VCF Design Studio"); assert.equal(h.version, "VCF 9.1"); assert.match(h.summary, /8 hosts in 1 fleet and 2 clusters hold \d+ VMs/);
   assert.ok(h.sections.find(s => s.id === "network")!.blocks.some(b => b.t === "diagram" && b.id === "network"));
   assert.ok(JSON.stringify(h).includes("KB 313548")); assert.ok(JSON.stringify(h).includes("not affiliated with, endorsed by or supported by Broadcom"));
@@ -986,7 +986,7 @@ test("Racks as fault domains: a new design spreads every cluster over 4 racks, m
   assert.ok(S.racks.every((k, i) => k.fd === i + 1 && k.segs.map(g => `${g.cluster} ${g.hosts} ${g.fd}`).join(",") === `fl1-i1-mgmt-cl01 1 ${i + 1},fl1-i1-wld01-cl01 1 ${i + 1}`), "management first in every rack");
   assert.deepStrictEqual(r.clusters.map(c => [c.fd, c.storage]), [[4, "vSAN ESA, 4 fault domains"], [4, "vSAN ESA, 4 fault domains"]]);
   // the same protection and usable capacity as without them (4 hosts: one host's rebuild reserve either way)
-  const off = run(flat()); assert.deepStrictEqual(r.clusters.map(c => [c.protection.replace(/ \(Auto\)$/, ""), +c.usableTiB.toFixed(3)]), off.clusters.map(c => [c.protection.replace(/ \(Auto\)$/, ""), +c.usableTiB.toFixed(3)]));
+  const off = run(flat()), bare = (t: string) => t.replace(/ \(Auto[^)]*\)$/, ""); assert.deepStrictEqual(r.clusters.map(c => [bare(c.protection), +c.usableTiB.toFixed(3)]), off.clusters.map(c => [bare(c.protection), +c.usableTiB.toFixed(3)]));
   assert.equal(r.lic.licCores, off.lic.licCores);
   // 16 workload hosts: RAID-6 needs 6 fault domains, so Auto takes 7; the 4-host management cluster has one host in each of 4 of them
   const big = ok(d, [{ op: "update", id: walk(d)[1].cl.id, values: { hosts: 16 } }]).design, rb = run(big), Lb = layout(big, rb);

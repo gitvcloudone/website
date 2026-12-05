@@ -18,6 +18,8 @@ import { layout, PAGE, PRINT } from "../../network.js";
 import { plan } from "../../ipplan.js";
                                                 
 import { witnessPlaces } from "../../witness.js";
+import { fedsOf, nsxManagers } from "../../federation.js";
+import { hcxOf, hcxDomains, pairName, sideOf } from "../../hcx.js";
 import { PROFILES, VCENTER, NSXMGR, STORAGE_PROTOCOLS } from "../../../../engine/src/knowledge.js";
 
 const PAD = 24, COLW = 480, WCOLW = 250, CG = 64, CHW = 122, CHH = 58, CHG = 6;
@@ -111,6 +113,15 @@ function draw({ d, r }      , c         )         {
     // what else runs here: NSX Edges, add-ons, witness appliances
     for (const it of o.mgmt.items) {
       if (it.cat === "edge") { const m = it.name.match(/NSX Edge (\S+) \((\w+)\)(?: × (\d+))?/); const n = m && m[3] ? +m[3] : 1; out.push({ name: `NSX Edge ${m ? m[1] : ""}`, fam: "edge", n, size: `${n} × ${m ? m[2] : ""} · ${spec([it.vcpu / n, it.ram / n])}`, addr: A(cl.id, "edge") }); continue; }
+      // HCX: the Manager (with its address) and each service mesh's appliances, named for their pair
+      const hm = it.cat === "addon" && it.name.match(/^(.*): (HCX [A-Za-z ]+?)(?: × (\d+))?$/);
+      if (hm) { const n = hm[3] ? +hm[3] : undefined, dom = hcxDomains(d).find(z => z[1] === hm[1])?.[0];
+        out.push({ name: hm[2] === "HCX Manager" ? "HCX Manager" : `${hm[2]} · ${hm[1]}`, fam: "addon", n, size: spec([it.vcpu, it.ram]) + (n ? " in all" : ""), addr: hm[2] === "HCX Manager" && dom ? A(dom, "hcx") : [] }); continue; }
+      // a federation's Global Manager cluster (active or standby): three nodes and the cluster address
+      const gmm = it.name.match(/^(.*): NSX Global Manager, (active|standby) \((\w+)\)/);
+      if (gmm) { const k = fedsOf(d).findIndex((F, i) => (F.name?.trim() || `Federation ${i + 1}`) === gmm[1]), F = fedsOf(d)[k];
+        const ad = F ? [...A(F.id, "gmVip").filter(a => a.component.includes(`(${gmm[2]})`)), ...A(F.id, "gm").filter(a => gmm[2] === "active" ? (a.node || 0) < 3 : (a.node || 0) >= 3)] : [];
+        out.push({ name: `NSX Global Manager (${gmm[2]})`, fam: "infra", n: 3, size: `3 × ${gmm[3]} · ${spec([it.vcpu / 3, it.ram / 3])} · ${gmm[1]}`, addr: ad }); continue; }
       // a vCenter's Protection and Recovery appliances (Disaster recovery): named for their domain, with their addresses
       const pm = it.cat === "addon" && it.name.match(/^(.*): Protection and Recovery (scale-out )?appliance(?: × (\d+))?$/);
       if (pm) { const v = r.dr.vcenters.find(x => x.domain === pm[1]), n = pm[3] ? +pm[3] : undefined, dn = pm[1].split(" · ").pop();
@@ -282,11 +293,35 @@ function draw({ d, r }      , c         )         {
     const arrs = d.arrays.filter(x => arraySite(d, x) === S.id);
     out.push(R(X.x, y, X.r - X.x, storH, { fill: C.panel, stroke: C.ink, sw: 1.3, rx: 3 }), T((X.x + X.r) / 2, y + 18, `Storage · ${S.name}`, { anchor: "middle", size: 12.5, w: 600 }),
       T((X.x + X.r) / 2, y + 33, cut(vs.length ? `vSAN: ${vs.map(o => `${label(o)}${o.stretched ? " (stretched)" : ""}`).join(", ")}` : "No vSAN", 70), { anchor: "middle", size: 9, fill: C.muted }),
-      T((X.x + X.r) / 2, y + 45, cut(arrs.map(x => `${arrayName(x)} (${STORAGE_PROTOCOLS[x.protocol].label}, ${nf(effectiveTiB(x))} TiB effective)`).join(" · ") || "", 76), { anchor: "middle", size: 9, fill: C.muted }));
+      T((X.x + X.r) / 2, y + 45, cut(arrs.map(x => `${arrayName(x)} (${STORAGE_PROTOCOLS[x.protocol].label}, ${effectiveTiB(x) > 0 ? `${nf(effectiveTiB(x))} TiB effective` : "capacity not entered"})`).join(" · ") || "", 76), { anchor: "middle", size: 9, fill: C.muted }));
   }
   for (let k = 0; k + 1 < hostCols.length; k++) { const i = hostCols[k][1], j = hostCols[k + 1][1];
     if (pairs.get(`${i}-${j}`)) { const x1 = xc(i, i, 0).r, x2 = xc(j, j, 0).x; out.push(arrow(x1, x2, y + storH / 2 + 4, C.ink), T((x1 + x2) / 2, y + storH / 2 - 10, "Synchronous", { anchor: "middle", size: 8.5 }), T((x1 + x2) / 2, y + storH / 2 + 18, "(stretched)", { anchor: "middle", size: 8, fill: C.muted })); } }
   y += storH + 10;
+  // NSX Federation: each federation a line through the sites of its locations, the Global Managers named
+  const fm = new Map(nsxManagers(d).map(m => [m.domId, m])), feds = fedsOf(d).map((F, k) => ({ F, k, cs: [...new Set(F.members.map(id => fm.get(id)).filter((m)                             => !!m).map(m => colOf(siteAt(d, m.f, m.inst, m.dom, m.dom.clusters[0]))))].sort((a, b) => a - b) })).filter(x => x.cs.length);
+  if (feds.length && hostCols.length) {
+    const lo = Math.min(...feds.flatMap(x => x.cs)), hi = Math.max(...feds.flatMap(x => x.cs)), X = xs(first[lo], last[hi], 0), h = 30 + feds.length * 30, col = fam("infra");
+    const iname = (id         ) => { for (const f of d.fleets) { const i = f.instances.findIndex(z => z.id === id); if (i >= 0) return instName(f.instances[i], i); } return "none"; };
+    out.push(R(X.x, y, X.r - X.x, h, { fill: col, fo: 0.04, stroke: col, sw: 1.2, rx: 3 }), T(X.x + 12, y + 18, "NSX Federation · Global Manager and Local Managers", { size: 12.5, w: 600, fill: col }));
+    feds.forEach(({ F, k, cs }, j) => { const ay = y + 44 + j * 30, mid = (q        ) => (xc(q, q, 0).x + xc(q, q, 0).r) / 2, x1 = mid(cs[0]), x2 = cs.length > 1 ? mid(cs[cs.length - 1]) : x1 + 160;
+      const txt = `${F.name?.trim() || `Federation ${k + 1}`}: ${F.members.length} locations · Global Manager in ${iname(F.active)}, standby in ${iname(F.standby)}`;
+      out.push(`<g data-jump="nsx" data-el="sec:nsx" class="hot"><title>${esc(txt)}</title><line x1="${x1}" y1="${ay}" x2="${x2}" y2="${ay}" stroke="${col}" stroke-width="1.6"/>`, ...cs.map(q => `<circle cx="${mid(q)}" cy="${ay}" r="4" fill="${col}"/>`), T(x1 + 4, ay - 6, cut(txt, Math.max(40, Math.floor(Math.max(x2 - x1, 300) / 5))), { size: 9, fill: C.ink }), "</g>"); });
+    y += h + 10;
+  }
+  // HCX: each site pair an arrow from its source (a site here, or outside the design at the left) to its destination's site
+  const pairs0 = hcxOf(d).map(x => { const T = sideOf(d, x.target, x.cluster), S = x.source ? sideOf(d, x.source) : null;
+    const at = (dm          ) => { for (const f of d.fleets) for (const inst of f.instances) if (dm && inst.domains.includes(dm)) return colOf(siteAt(d, f, inst, dm, dm.clusters[0])); return -1; };
+    return { x, t: T ? at(T.dom) : -1, s: S ? at(S.dom) : -1 }; }).filter(p => p.t >= 0);
+  if (pairs0.length && hostCols.length) {
+    const cs = pairs0.flatMap(p => [p.t, ...(p.s >= 0 ? [p.s] : [])]), lo = Math.min(...cs), hi = Math.max(...cs), X = xs(first[lo], last[hi], 0), h = 30 + pairs0.length * 30, col = fam("addon");
+    out.push(R(X.x, y, X.r - X.x, h, { fill: col, fo: 0.04, stroke: col, sw: 1.2, rx: 3 }), T(X.x + 12, y + 18, "Migration · VCF Operations HCX", { size: 12.5, w: 600, fill: col }));
+    pairs0.forEach(({ x, t, s: sc }, k) => { const ay = y + 44 + k * 30, mid = (q        ) => (xc(q, q, 0).x + xc(q, q, 0).r) / 2, x2 = mid(t), x1 = sc >= 0 ? mid(sc) : X.x + 12, dir = x2 >= x1 ? 1 : -1;
+      const txt = `${pairName(d, x)}: ${x.source ? hcxDomains(d).find(z => z[0] === x.source)?.[1] || "" : x.sourceName?.trim() || "outside this design"} to ${hcxDomains(d).find(z => z[0] === x.target)?.[1] || ""}${x.ne ? ` · ${x.ne} network extension${x.ne === 1 ? "" : "s"}${x.neHa ? " (HA)" : ""}` : ""}`;
+      out.push(`<g data-jump="hcx" data-el="sec:hcx" class="hot"><title>${esc(txt)}</title><line x1="${x1}" y1="${ay}" x2="${x2 - dir * 7}" y2="${ay}" stroke="${col}" stroke-width="1.6" stroke-dasharray="${sc >= 0 ? "" : "5 4"}"/><path d="M ${x2} ${ay} l ${-8 * dir} -4.5 v 9 z" fill="${col}"/>`,
+        T(Math.min(x1, x2) + 4, ay - 6, cut(txt, Math.max(40, Math.floor(Math.max(Math.abs(x2 - x1), 300) / 5))), { size: 9, fill: C.ink }), "</g>"); });
+    y += h + 10;
+  }
   // disaster recovery: each protection an arrow from its site to its recovery cluster's site, one line each (the Disaster recovery card)
   const prs = r.dr.protections.filter(p => ci.has(p.fromSite) && ci.has(p.toSite));
   if (prs.length && hostCols.length) {

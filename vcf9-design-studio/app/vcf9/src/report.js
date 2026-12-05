@@ -21,6 +21,9 @@ import { plan } from "./ipplan.js";
                                            
 import { newPlan, drOf, CONTROLLERS } from "./design.js";
 import { POLICY_FIELDS } from "./cards/policy.js";
+import { fedsOf, nsxManagers, gmInstances, GM_SIZES } from "./federation.js";
+import { hcxOf, hcxDomains, pairName, neCount } from "./hcx.js";
+import { HCX9 } from "../../engine/src/knowledge.js";
 import { idOf, kindOf, IDENTITY, scopeLabel, accessLabel } from "./identity.js";
 
 export const TOOL = "VCF Design Studio";
@@ -47,7 +50,7 @@ export function sources()           {
 
 export function buildReport(d        , r        , L           , today        )      {
   const cl = r.clusters, a = r.avgVm, wl = cl.filter(c => c.kind === "wld");
-  const summary = `${nf(r.hosts)} hosts in ${r.fleets.length} fleet${r.fleets.length === 1 ? "" : "s"} and ${cl.length} clusters hold ${nf(r.vmsWld)} VMs of ${a.vcpu} vCPU, ${nf(a.ram)} GiB RAM and ${nf(a.stor)} GiB storage in workload domains, after VCF management, HA spares and the storage policy. ${r.limiter !== "–" ? `Most workload hosts are limited by ${r.limiter === "Storage" ? "storage" : r.limiter}.` : ""} The design needs ${nf(r.lic.licCores)} VCF cores.`;
+  const summary = `${nf(r.hosts)} hosts in ${r.fleets.length} fleet${r.fleets.length === 1 ? "" : "s"} and ${cl.length} clusters hold ${nf(r.vmsWld)} VMs of ${a.vcpu} vCPU, ${nf(a.ram)} GiB RAM and ${nf(a.stor)} GiB storage in workload domains, after VCF management, HA spares and the storage policy. ${r.limiter !== "–" ? `Most workload hosts are limited by ${r.limiter === "Storage" ? "storage" : r.limiter}.` : ""} ${r.vmsKept ? `Recovery clusters keep room for ${nf(r.vmsKept)} more VMs for disaster recovery. ` : ""}The design needs ${nf(r.lic.licCores)} VCF cores.`;
   const crit = r.warnings.filter(w => w.lvl === "crit"), warn = r.warnings.filter(w => w.lvl === "warn");
   const P = d.policy;
   const pol = POLICY_FIELDS.map(f => [f.label, String(P.values[f.k])]).concat([["vSAN storage policy", PROT[String(P.values.protection)] || String(P.values.protection)]]);
@@ -107,6 +110,7 @@ export function buildReport(d        , r        , L           , today        )  
         p(`Ports on each top-of-rack switch at the busiest rack: ${L.torPorts.map(x => `${x.ports} × ${x.gbps} GbE`).join(", ") || "none"}, plus uplinks.`)]),
       nsxSection(d),
       drSection(d, r),
+      hcxSection(d),
       planSection(d, plan(d, r, L)),
       sec("licensing", "Licensing", [p("VCF is licensed per core, with at least 16 cores counted for each CPU. Each VCF core includes 1 TiB of vSAN raw capacity; raw capacity past that is licensed as vSAN capacity (Broadcom KB 313548)."),
         table(["Fleet", "Hosts", "Physical cores", "VCF cores", "vSAN raw TiB"], lic, [1, 2, 3, 4])]),
@@ -197,6 +201,27 @@ function drSection(d        , r        )          {
   ]);
 }
 
+/** HCX: each site pair, its service mesh and networks */
+function hcxRows(d        )                        {
+  const L = new Map(hcxDomains(d)), cl = (id         ) => { for (const f of d.fleets) for (const [ii, i] of f.instances.entries()) for (const m of i.domains) { const ci = m.clusters.findIndex(c => c.id === id); if (ci >= 0) return clName(f, d.fleets.indexOf(f), ii, m, ci); } return ""; };
+  return hcxOf(d).map(x => [pairName(d, x), x.source ? L.get(x.source) || "" : x.sourceName?.trim() || "Outside this design", L.get(x.target) || "", cl(x.cluster) || "Auto (first cluster)", neCount(x) ? `${neCount(x)}${x.neHa ? " (HA pairs)" : ""}` : "None", x.wanOpt ? "Yes" : "No", x.uplink === "own" ? "Its own network" : "Management network"]);
+}
+function hcxSection(d        )          {
+  const rows = hcxRows(d);
+  if (!rows.length) return sec("hcx", "Migration (HCX)", [p("No HCX site pairs in this design.")]);
+  return sec("hcx", "Migration (HCX)", [
+    p(`VCF Operations HCX moves VMs into this design and can extend their networks during the move. Each side runs an HCX Manager per vCenter (${HCX9.manager[0]} vCPU, ${HCX9.manager[1]} GB RAM, ${HCX9.manager[2]} GB) on its management domain, and a service mesh on a cluster: an Interconnect for migration (${HCX9.ix[0]} vCPU, ${HCX9.ix[1]} GB), Network Extension appliances (${HCX9.ne[0]} vCPU, ${HCX9.ne[1]} GB each; with HA, an active and a standby per group) and optional WAN Optimization (${HCX9.wan[0]} vCPU, ${HCX9.wan[1]} GB, ${HCX9.wan[2]} GB, with a full CPU and memory reservation). Storage doubles during upgrades and redeploys. HCX services are included with the VCF license.`),
+    table(["Site pair", "From", "To", "Service mesh cluster", "Network Extension", "WAN Optimization", "Uplink"], rows),
+    p("Networks: the HCX Manager and each service mesh appliance take an address on the management network; the Interconnect also takes one on the hosts' vMotion network, and replication shares management unless the hosts have a vSphere Replication network. With its own uplink network, each appliance takes one more address there. The source side's addresses and firewall rules are planned with its environment."),
+  ]);
+}
+
+/** NSX Federation: each federation's locations and Global Managers */
+function fedRows(d        )                        {
+  const M = new Map(nsxManagers(d).map(m => [m.domId, m.label])), I = new Map(gmInstances(d));
+  return fedsOf(d).map((F, k) => [F.name?.trim() || `Federation ${k + 1}`, F.members.map(id => M.get(id) || id).join("; "), I.get(F.active) || "To be defined", F.standby ? I.get(F.standby) || "" : "None", GM_SIZES.find(x => x[0] === F.size)?.[1] || F.size]);
+}
+
 /** NSX: each domain's connectivity and VPC blocks, each Edge cluster's nodes, size and Tier-0. */
 function nsxTables(d        ) {
   const doms                        = [], edges                        = [], many = d.fleets.length > 1;
@@ -217,6 +242,8 @@ function nsxSection(d        )          {
     p("A workload domain can share the management domain's NSX Manager, or another workload domain's, and use the Edge clusters of any domain on that NSX Manager (VCF 9.1 domain models). Upgrades and patches of a shared NSX Manager affect every domain on it."),
     table(["Domain", "NSX Manager", "Connectivity", "Transit gateway", "External IP block", "Private transit gateway block"], T.doms),
     ...(T.edges.length ? [table(["Edge cluster", "Domain", "Edge nodes", "Size", "Tier-0"], T.edges, [2]), p("Each Edge node runs on its own host; the Edge VMs are counted in their cluster's management load. Configure Enhanced Datapath Standard on each Edge cluster's distributed switch where its NICs support it, for the best Edge throughput (VCF-VDS-COM-RCMD-CFG-003).")] : [p("No NSX Edge clusters.")]),
+    ...(fedRows(d).length ? [p("NSX Federation joins NSX Managers in different VCF instances (Local Managers) under a Global Manager cluster of three nodes, with a cluster address, on the VM management network of one instance's management domain, and a standby cluster in a second instance (VCF 9.1 design, High Availability with Standby NSX Global Manager Model). Stretched Tier-0 and Tier-1 gateways and segments are made on the Global Manager; each location needs an Edge cluster with remote tunnel endpoints (RTEPs) on their own VLAN and subnet, with no NAT between locations and round trips under 500 ms. VPCs stay local to each location."),
+      table(["Federation", "Locations", "Global Manager", "Standby", "Size"], fedRows(d))] : []),
   ]);
 }
 
@@ -239,7 +266,7 @@ function planSection(d        , P         )          {
 export function workbookSheets(d        , r        , L           )          {
   const cl = r.clusters;
   return [
-    { name: "Summary", head: ["Item", "Value"], rows: [["Customer", d.project.customer], ["VCF version", "9.1"], ["Hosts", r.hosts], ["Clusters", cl.length], ["VMs in workload domains", r.vmsWld], ["Average VM", `${r.avgVm.vcpu} vCPU, ${r.avgVm.ram} GiB, ${r.avgVm.stor} GiB`],
+    { name: "Summary", head: ["Item", "Value"], rows: [["Customer", d.project.customer], ["VCF version", "9.1"], ["Hosts", r.hosts], ["Clusters", cl.length], ["VMs in workload domains", r.vmsWld], ["VMs kept for disaster recovery", r.vmsKept], ["Average VM", `${r.avgVm.vcpu} vCPU, ${r.avgVm.ram} GiB, ${r.avgVm.stor} GiB`],
       ["Physical cores", r.lic.physCores], ["VCF cores", r.lic.licCores], ["vSAN raw TiB", +r.lic.rawVsan.toFixed(1)], ["vSAN TiB included", r.lic.entitled], ["vSAN TiB to add", r.lic.addOnTiB], ["Network", L.label], ["Racks", L.racks], ["Sizing policy", d.policy.name]] },
     { name: "Clusters", head: ["Fleet", "Domain", "Cluster", "Host type", "Hosts", "Principal storage", "Protection", "vSAN raw TiB", "vSAN usable TiB", "Cores", "VCF cores", "Usable RAM GiB", "Mgmt vCPU", "Mgmt RAM GB", "VMs", "CPU allows", "RAM allows", "Storage allows", "Limited by", "Sizing policy"],
       rows: cl.map(c => [r.fleets[c.fleet].name, c.domain, c.name, c.hostType, c.hosts, c.storage, c.protection, +c.rawTiB.toFixed(1), +c.usableTiB.toFixed(1), c.cores, c.licCores, Math.round(c.ramGiB), Math.round(c.mgmt.vcpu), Math.round(c.mgmt.ram), c.vms,
@@ -261,6 +288,8 @@ export function workbookSheets(d        , r        , L           )          {
       ...(T.edges.length ? [{ name: "NSX Edge clusters", head: ["Edge cluster", "Domain", "Edge nodes", "Size", "Tier-0"], rows: T.edges }] : [])])(nsxTables(d))),
     ...((T => [{ name: "Identity and access", head: ["Setting", "Value"], rows: [...T.main, ...T.glass.map(([k, v]) => [`Break-glass: ${k}`, v])] },
       { name: "Roles", head: ["Group", "Scope", "Access"], rows: T.roles }])(identityTables(d))),
+    ...(hcxRows(d).length ? [{ name: "HCX", head: ["Site pair", "From", "To", "Service mesh cluster", "Network Extension", "WAN Optimization", "Uplink"], rows: hcxRows(d) }] : []),
+    ...(fedRows(d).length ? [{ name: "NSX Federation", head: ["Federation", "Locations", "Global Manager", "Standby", "Size"], rows: fedRows(d) }] : []),
     ...(r.dr.protections.length ? [{ name: "Disaster recovery", head: ["#", "Protect", "Recover to", "From site", "To site", "Method", "Standby", "VMs", "RPO (min)", "RTO (min)"],
       rows: r.dr.protections.map((x, i) => [i + 1, x.from, x.to, d.sites.find(s => s.id === x.fromSite)?.name || "", d.sites.find(s => s.id === x.toSite)?.name || "", x.method, x.standby, x.vms, x.rpo, x.rto || ""]) }] : []),
     { name: "Sources", head: ["Source"], rows: sources().map(s => [s]) },

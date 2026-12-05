@@ -42,7 +42,11 @@
                                                                                                                                                        
                                                
                                                                                                                                                         
-                                              
+                                             
+                                                                                                                                        
+                                                      
+                                                                                                           
+                                                     
 /** A cluster with its host type resolved, as the engine sizes it. */
                                                               
 

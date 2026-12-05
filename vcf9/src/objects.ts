@@ -48,7 +48,7 @@ export function objectNames(d: Design): Objects {
 
 function domainObjects(d: Design, P: ReturnType<typeof newPlan>, f: FleetD, inst: InstanceD, ii: number, dm: DomainD, code: (id: string) => string,
   rows: ObjRow[], byCluster: Map<string, ClusterObjs>, vr: Set<string>) {
-  const site = siteAt(d, f, inst, dm, dm.clusters[0]), tok = domToken(f, ii, dm);
+  const site = siteAt(d, f, inst, dm, dm.clusters[0]), tok = domToken(f, ii, dm, d.fleets.indexOf(f));
   const pre = nameFrom(P.objPattern || "{location}{domain}", "-", { customer: P.customer, env: dm.env || "", location: code(site), domain: tok }) || tok;
   const dn = domName(f, ii, dm), add = (kind: string, name: string, note = "", clusterId?: string) => rows.push({ domain: dn, kind, name, note, ...(clusterId ? { clusterId } : {}) });
   add(dm.kind === "mgmt" ? "Management domain" : "Workload domain", pre, `${siteName(d, site)}`);

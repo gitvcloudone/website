@@ -41,7 +41,11 @@ export interface Cluster extends ClusterDefaults { id: string; name: string; clo
   /** vSAN witness appliances this cluster runs for stretched clusters at other sites (addons/witness.ts): the stretched cluster's name and the size */
   witnesses?: { name: string; size: string }[];
   /** VCF Protection and Recovery appliances this cluster runs (addons/protection.ts): for each vCenter (named), the scale-out ones besides the first */
-  pnr?: { name: string; scaleOut: number }[] }
+  pnr?: { name: string; scaleOut: number }[];
+  /** NSX Federation Global Manager clusters this cluster runs (addons/federation.ts): three nodes each, by federation, size and role */
+  gm?: { name: string; size: string; role: string }[];
+  /** HCX appliances this cluster runs (addons/hcxVcf9.ts): kind mgr, ix, ne or wan, how many, and whose */
+  hcx?: { name: string; kind: string; n: number }[] }
 /** A cluster with its host type resolved, as the engine sizes it. */
 export interface SizedCluster extends Cluster { hw: HostType }
 

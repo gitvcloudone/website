@@ -11,6 +11,8 @@ import { vdefend } from "./vdefend.js";
 import { supervisor } from "./supervisor.js";
 import { witness } from "./witness.js";
 import { protection } from "./protection.js";
+import { federation } from "./federation.js";
+import { hcxVcf9 } from "./hcxVcf9.js";
 
-export const ADDONS          = [opsNetworks, hcx, liveRecovery, avi, dsm, vdefend, supervisor, witness, protection];
+export const ADDONS          = [opsNetworks, hcx, liveRecovery, avi, dsm, vdefend, supervisor, witness, protection, federation, hcxVcf9];
                                                           

@@ -18,6 +18,8 @@ import { edgeOf, nsxChecks, nsxMgrOf } from "./nsx.ts";
 import { fdOf, fdSites } from "./racks.ts";
 import { witnessPlaces } from "./witness.ts";
 import { pnrPlan, scopeOf, whereName, METHODS, STANDBY } from "./dr.ts";
+import { gmPlan, federationChecks } from "./federation.ts";
+import { hcxPlan, hcxChecks } from "./hcx.ts";
 import { drOf, siteAt as siteOfCl } from "./design.ts";
 import { PNR } from "../../engine/src/knowledge.ts";
 
@@ -69,8 +71,11 @@ export interface ClusterOut {
 }
 export interface Result {
   clusters: ClusterOut[]; warnings: Warning[];
-  fleets: { id: string; name: string; profile: string; hosts: number; vms: number; instances: number; domains: number }[];
+  /** vms: what fits in its workload domains (the fleet sizing model counts these); kept: of those, the room kept for warm standby recovery */
+  fleets: { id: string; name: string; profile: string; hosts: number; vms: number; kept?: number; instances: number; domains: number }[];
   hosts: number; cores: number; vmsWld: number; vmsMgmt: number; limiter: string;
+  /** VMs of room kept for warm standby recovery (not in vmsWld) */
+  vmsKept: number;
   lic: { physCores: number; licCores: number; rawVsan: number; entitled: number; addOnTiB: number };
   /** each external storage system: its effective capacity (usable × data reduction), the TiB its principal clusters and external
    *  datastores take from it, what's left, and the usable TiB that comes to */
@@ -133,7 +138,7 @@ function storageChecks(d: Design, c: SizedCluster, nm: string, T: number, cl: Cl
     if (c.topo === "stretched" && T % 2) w.push({ lvl: "crit", t: `${nm}: ${T} hosts can't split evenly over two sites. A stretched cluster has the same number of hosts in each.` });
     const fd = c.fd || 0;
     if (fd) {
-      const k = c.policy === "auto" ? (fd >= 6 ? "r6" : "r5") : c.policy, min = k === "r5" ? (c.storage === "osa" ? FD.min.r5osa : FD.min.r5esa) : FD.min[k as "r1"] || 3;
+      const k = c.policy === "auto" ? (fd >= FD.min.r6 + FD.recommendedExtra ? "r6" : "r5") : c.policy, min = k === "r5" ? (c.storage === "osa" ? FD.min.r5osa : FD.min.r5esa) : FD.min[k as "r1"] || 3;
       if (fd < min) w.push({ lvl: "crit", t: `${nm}: ${fd} fault domains can't hold ${POL[c.storage][k][1]}, which needs ${min}.` });
       else if (fd < min + FD.recommendedExtra) w.push({ lvl: "warn", t: `${nm}: ${fd} fault domains is the minimum for ${POL[c.storage][k][1]}. Use ${min + FD.recommendedExtra}, so vSAN can reprotect data after a fault domain fails.` });
       if (T % fd) w.push({ lvl: "warn", t: `${nm}: ${T} hosts don't split evenly over ${fd} fault domains. Keep the same number of hosts in each.` });
@@ -171,6 +176,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
   const types: HostType[] = d.hostTypes, places = witnessPlaces(d);
   // Protection and Recovery appliances: on the management cluster that runs each protected or recovery vCenter (dr.ts)
   const pnr = pnrPlan(d, prev?.pv), pnrOn = new Map<string, { name: string; scaleOut: number }[]>();
+  const gmOn = gmPlan(d), hcxOn = hcxPlan(d);
   for (const v of pnr) { const w = find(d, v.domId)!; const l = pnrOn.get(v.mgmtCl) || []; l.push({ name: instDom(w.fleet, w.ii!, w.dom!), scaleOut: v.scaleOut }); pnrOn.set(v.mgmtCl, l); }
   // what DR needs from each cluster's sizing: its cluster, load, settings, the average VM and its hosts
   const sized = new Map<string, { c: SizedCluster; load: Load; s: Settings; mg: MgmtDefault; one: Load; T: number; ii: number; fi: number }>();
@@ -180,7 +186,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
     // Auto: the previous pass's hosts and VMs pick the model (a second pass settles it)
     const prof = f.profile !== "Auto" && PROFILES[f.profile] ? f.profile : (prev && prev.profiles[f.id]) || "HA Small";
     const sG = settingsFor(d, f, d.policy, prof);
-    const meta = new Map<string, { cl: ClusterD; dom: DomainD; at: PolicyAt; below?: string; ii: number; ci: number }>();
+    const meta = new Map<string, { cl: ClusterD; dom: DomainD; at: PolicyAt; below?: string; ii: number; ci: number; autoFd?: boolean }>();
     const fdS = fdSites(d);
     // vSAN witness appliances that run on this fleet's clusters (a third site with hosts): sized from the previous pass's VMs
     const hosted = new Map<string, { name: string; size: string }[]>();
@@ -201,12 +207,16 @@ export function evaluate(d: Design, prev?: Prev): Result {
             // a policy asking for more hosts (or fault domains) than the cluster has never forces more: the cluster uses Auto and says so
             const need = vs && prot !== "auto" ? (POL[pr][prot] || [0, "", 0])[2] : 0;
             if (vs && !st && need > (fd || cl.hosts)) { below = POL[pr][prot][1]; prot = "auto"; }
-            meta.set(cl.id, { cl, dom, at, below, ii, ci });
+            // Auto over fault domains: RAID-6 only with a fault domain to spare (7 or more), else RAID-5, so the cluster can always
+            // reprotect after losing a fault domain (the Recommended check). vSAN ESA's own Auto would pick RAID-6 from 6.
+            const autoFd = !!(vs && !st && fd && prot === "auto" && pr === "esa");
+            if (autoFd) prot = fd >= FD.min.r6 + FD.recommendedExtra ? "r6" : "r5";
+            meta.set(cl.id, { cl, dom, at, below, ii, ci, autoFd });
             const c: Cluster = { ...({} as Cluster), id: cl.id, name: clName(f, fi, ii, dom, ci), hostType: h.id,
               storage: vs ? pr : arr ? STORAGE_PROTOCOLS[arr.protocol].kind : "nfs", ...(arr ? { array: arr.id } : {}), topo: st ? "stretched" : "standard", ...(fd ? { fd } : {}),
               nPlus: Math.max(0, Math.round(n(v.haSpare, 1))), policy: prot, local: cl.local || "auto", comp: Math.max(1, n(v.compression, 1.25)), dedupe: 1,
               opsRes: n(v.vsanSlack, 10), rebuild: true, maxHosts: 96, fixedHosts: cl.hosts, auto: false, vdefend: false,
-              tierOn: !!cl.tier, tierDrives: 1, tierPct: 100, supOn: false, supSize: "small", ...(hosted.has(cl.id) ? { witnesses: hosted.get(cl.id) } : {}), ...(pnrOn.has(cl.id) ? { pnr: pnrOn.get(cl.id) } : {}) };
+              tierOn: !!cl.tier, tierDrives: 1, tierPct: 100, supOn: false, supSize: "small", ...(hosted.has(cl.id) ? { witnesses: hosted.get(cl.id) } : {}), ...(pnrOn.has(cl.id) ? { pnr: pnrOn.get(cl.id) } : {}), ...(gmOn.has(cl.id) ? { gm: gmOn.get(cl.id) } : {}), ...(hcxOn.has(cl.id) ? { hcx: hcxOn.get(cl.id) } : {}) };
             return c;
           }) };
       };
@@ -250,7 +260,7 @@ export function evaluate(d: Design, prev?: Prev): Result {
         id: c.c.id, name: c.c.name, fleet: fi, inst: m.ii, domId: m.dom.id, domain: instDom(f, m.ii, m.dom), kind: m.dom.kind, mgmtCl: !!mg,
         hosts: T, need: c.need, floor: c.floor, short: c.short, hostType: hw.name, hostTypeId: hw.id,
         storage: storLabel(d, c.c), vsan: vs, principal: vs ? c.c.storage : c.c.array || "", stretched: c.c.topo === "stretched", fd: c.c.fd || 0, arch: vs ? c.c.storage as "esa" : "",
-        protection: c.pol ? c.pol.label.replace(/ \(auto\)$/, "") + (c.c.policy === "auto" && !c.c.fd ? " (Auto)" : "") : "Array protection",
+        protection: c.pol ? c.pol.label.replace(/ \(auto\)$/, "") + (c.c.policy === "auto" && !c.c.fd ? " (Auto)" : m.autoFd ? " (Auto, a fault domain spare)" : "") : "Array protection",
         ...(ext.length ? { ext } : {}),
         ...(m.below ? { protBelow: m.below } : {}), policy: at,
         cores: T * c.h.cores, licCores: T * c.h.licCores, ramGiB: T * c.h.ramUsable, rawTiB: c.rawTiB, usableTiB: c.usable, extTiB: vs ? 0 : c.load.stor + vms * one0.stor,
@@ -297,6 +307,10 @@ export function evaluate(d: Design, prev?: Prev): Result {
     else if (!P.host && !d.sites.find(s => s.id === P.site)?.witness) warnings.push({ lvl: "warn", t: `${nm}: no cluster at ${sn(P.site)} to run its witness. Add a VCF instance there, or pick a witness site.` });
   }
   const dr = drEval(d, clusters, sized, pnr, warnings);
+  // a warm standby recovery cluster keeps room for the VMs it recovers: not counted as VMs that fit (the fleet sizing model still counts them)
+  let keptWld = 0, keptMgmt = 0;
+  for (const t of dr.targets) { const c = clusters.find(x => x.id === t.id); if (!c || !t.warm) continue; const k = Math.min(t.warm, c.vms);
+    if (c.kind === "wld") keptWld += k; else keptMgmt += k; const fl = fleets[c.fleet]; if (fl && c.kind === "wld") fl.kept = (fl.kept || 0) + k; }
   // external storage systems: what lands on each, against what it presents (data reduction counted); DR replicas on a recovery
   // cluster that isn't on vSAN land on its principal storage system
   const arrays: Result["arrays"] = d.arrays.map(a => {
@@ -307,11 +321,12 @@ export function evaluate(d: Design, prev?: Prev): Result {
     return { id: a.id, name: arrayName(a), protocol: STORAGE_PROTOCOLS[a.protocol].label, effectiveTiB, principalTiB, dsTiB, usedTiB, leftTiB, needTiB, usableTiB: a.usableTiB, reduction: a.reduction, clusters: [...new Set([...pc, ...dc].map(c => c.name))] };
   });
   const order = { crit: 0, warn: 1, info: 2 };
-  warnings.push(...identityChecks(d), ...nsxChecks(d));   // identity and access: no sizing effect (the instance broker runs on the VCF services runtime)
+  warnings.push(...identityChecks(d), ...nsxChecks(d), ...federationChecks(d), ...hcxChecks(d));
+  if (!d.plan?.skip && !d.plan?.domain) warnings.push({ lvl: "info", t: "No DNS domain yet, so names are host names only. Set it in the IP and DNS plan's Settings to get full names (FQDNs)." });   // identity and access: no sizing effect (the instance broker runs on the VCF services runtime)
   warnings.sort((a, b) => order[a.lvl] - order[b.lvl]);
   const lim: Record<string, number> = {}; for (const c of clusters) if (c.kind === "wld") lim[c.limiter] = (lim[c.limiter] || 0) + c.hosts;
   const res: Result = { clusters, warnings, fleets, hosts: clusters.reduce((a, c) => a + c.hosts, 0), cores: lic.physCores,
-    vmsWld: clusters.filter(c => c.kind === "wld").reduce((a, c) => a + c.vms, 0), vmsMgmt: clusters.filter(c => c.kind === "mgmt").reduce((a, c) => a + c.vms, 0),
+    vmsWld: clusters.filter(c => c.kind === "wld").reduce((a, c) => a + c.vms, 0) - keptWld, vmsMgmt: clusters.filter(c => c.kind === "mgmt").reduce((a, c) => a + c.vms, 0) - keptMgmt, vmsKept: keptWld + keptMgmt,
     limiter: Object.entries(lim).sort((a, b) => b[1] - a[1])[0]?.[0] || "–", lic, arrays, witnesses, avgVm: { ...d.avgVm }, dr };
   return res;
 }

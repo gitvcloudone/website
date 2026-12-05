@@ -28,7 +28,7 @@ export const TABS: Tab[] = [
 export function strip({ r }: View): string {
   const crit = r.warnings.filter(w => w.lvl === "crit").length, warn = r.warnings.filter(w => w.lvl === "warn").length, wld = r.clusters.filter(c => c.kind === "wld").length;
   const st = (cls: string, k: string, big: string, sub: string, tip = "") => `<div class="st ${cls}"${tip ? ` title="${tip}"` : ""}><small>${k}</small><b>${big}</b><span>${sub}</span></div>`;
-  return st("hi", "VMs that fit", nf(r.vmsWld), `${r.avgVm.vcpu} vCPU · ${nf(r.avgVm.ram)} GiB each`)
+  return st("hi", "VMs that fit", nf(r.vmsWld), r.vmsKept ? `${nf(r.vmsKept)} more kept for recovery` : `${r.avgVm.vcpu} vCPU · ${nf(r.avgVm.ram)} GiB each`, r.vmsKept ? `${r.avgVm.vcpu} vCPU, ${nf(r.avgVm.ram)} GiB each; recovery clusters keep room for their warm standby VMs` : "")
     + st("", "Limited by", r.limiter, "across workload clusters")
     + st("", "Hosts", nf(r.hosts), `${nf(r.clusters.length)} clusters · ${nf(wld)} for workloads`)
     + st("", "VCF cores", nf(r.lic.licCores), `${nf(r.cores)} physical · 16 per CPU minimum`)

@@ -701,6 +701,49 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
   multipathing in the HLD. Each cluster's distributed switch can be shared in its domain (VCF 9.1.1, greenfield; flagged as such, and
   Required when the NICs differ) and use a LAG (Recommended against); the HLD notes Enhanced Datapath Standard for Edge clusters.
 
+### Step 6, part 23: review fixes (built 4 Dec, on branch vcf-design-studio-pro)
+
+- Names across fleets: a fleet after the first adds its number to the domain token (`f2-m01`, `f2-i2-w01`), so object and DNS names
+  stay unique when two fleets share a site. Fleet 1's names don't change.
+- **Intended change:** Auto storage policy over fault domains (vSAN ESA) keeps a fault domain spare: RAID-6 only from 7 fault domains,
+  RAID-5 below, labelled "(Auto, a fault domain spare)". A 6-host cluster over 6 fault-domain racks moves from RAID-6 4+2 to RAID-5
+  4+1: more usable capacity, one failure tolerated instead of two, and no warning on a default design.
+- VMs that fit leaves out the room warm standby recovery clusters keep ("N more kept for recovery"); the fleet sizing model still
+  counts those VMs.
+- A storage system without capacity reads "capacity not entered" in the diagrams.
+- DNS names can be typed per component in Addresses and DNS names (a host name gets the DNS domain; a full name stays), pasted from
+  Excel with the addresses; repeated names are flagged. With no DNS domain the column says Host name, and Checks notes it.
+
+### Step 6, part 24: NSX Federation (built 4 Dec, on branch vcf-design-studio-pro)
+
+- In the NSX card: federations, each joining NSX Managers in different VCF instances (management domains' or workload domains' own;
+  workload domains sharing an NSX Manager are one location). Add one: Auto joins every management domain's NSX Manager, the Global
+  Manager in the first instance, the standby in the second.
+- **Intended change, only for designs with a federation:** three Global Manager nodes (NSX Manager appliances in the Global Manager
+  role, sized medium, large or extra large) on the management cluster of the active instance, and three more on the standby's.
+- IP plan: each Global Manager cluster's address and nodes on its instance's VM management network (VCF-NSX-GM-RCMD-CFG-001, 003,
+  005); an RTEP network on each Edge cluster at a federated location, apart from its TEPs.
+- Checks: two or more instances (Required), one federation per NSX Manager, active and standby in different instances, no standby
+  (Recommended, VCF-NSX-GM-RCMD-CFG-008), an Edge cluster at each location, four hosts for anti-affinity
+  (VCF-NSX-GM-RCMD-CFG-006); a note on 500 ms round trips, no NAT, separate TEP and RTEP VLANs, RTEP MTU, and VPCs staying local.
+- Logical diagram: a Federation band and Global Manager components; Network diagram: Global Managers on VM management and each Edge
+  cluster's RTEP; HLD paragraph and table; a workbook sheet. Sources: VCF 9.1 NSX Federation Requirements, Configure Edge Nodes for
+  Stretched Networking, Features Supported in NSX Federation, and the 9.1 design's Global Manager models.
+
+### Step 6, part 25: Migration with HCX (built 4 Dec, on branch vcf-design-studio-pro)
+
+- A Migration (HCX) section below Disaster recovery: site pairs into the design, from an environment outside it (named) or from a
+  domain in it, to a destination domain, each with a service mesh: Network Extension appliances (HA pairs by default), optional WAN
+  Optimization, and its uplink on the management network (HCX Configuration 1) or a network of its own (Configuration 3).
+- **Intended change, only for designs with a site pair:** VCF Operations HCX 9.x appliances (addons.json `hcxVcf9`, from the VCF 9.1
+  HCX system requirements): an HCX Manager per vCenter (4 vCPU, 12 GB, 60 GB) on its management cluster; an Interconnect (8 vCPU, 6
+  GB), Network Extension appliances (8 vCPU, 3 GB each, HA counted) and WAN Optimization (16 vCPU, 32 GB, 172 GB) on the service mesh
+  cluster, at both sides when the source is in the design. The classic pages' HCX add-on is unchanged.
+- IP plan: the HCX Manager by name on VM management; each mesh appliance's management address there; the Interconnect's address on
+  its cluster's vMotion network; with its own uplink, an HCX uplink network per instance.
+- Checks: destination set, source and destination apart, WAN Optimization reservations, Network Extension without HA, the outside
+  source's appliances and license source, storage doubling during upgrades. Logical band and components, HLD section, workbook sheet.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

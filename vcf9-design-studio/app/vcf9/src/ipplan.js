@@ -17,17 +17,19 @@ import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
 import { nsxDedicated } from "./engine.js";
 import { witnessPlaces } from "./witness.js";
 import { vrClusters } from "./dr.js";
+import { fedsOf, nsxManagers } from "./federation.js";
+import { hcxOf, sideOf, neCount, pairName } from "./hcx.js";
                                               
 import { nameFrom, objectNames } from "./objects.js";
 import { edgeOf, connOf } from "./nsx.js";
                                            
 import { parseCidr, ipNum, ipText, sizeOf, overlaps, cidrText, prefixFor } from "./ipv4.js";
 
-                                                                                                                                                
+                                                                                                                                                                   
 export const NET_LABEL                          = { vmmgmt: "VM management", vcfmgmt: "VCF management", esx: "ESX management", vmotion: "vMotion", vsan: "vSAN", tep: "Host TEP", ipstor: "IP storage",
-  etep: "Edge TEP", up1: "Edge uplink 1 (ToR A)", up2: "Edge uplink 2 (ToR B)", witness: "Witness management", dtgw: "Transit gateway external", vr: "vSphere Replication" };
+  etep: "Edge TEP", up1: "Edge uplink 1 (ToR A)", up2: "Edge uplink 2 (ToR B)", witness: "Witness management", dtgw: "Transit gateway external", vr: "vSphere Replication", rtep: "Edge RTEP (Federation)", hcxup: "HCX uplink" };
 /** VLAN ID offsets within a cluster's block of ten */
-const VOFF                          = { vmmgmt: 0, vcfmgmt: 0, esx: 0, vmotion: 1, vsan: 2, tep: 3, ipstor: 4, etep: 5, up1: 6, up2: 7, witness: 0, dtgw: 0, vr: 8 };
+const VOFF                          = { vmmgmt: 0, vcfmgmt: 0, esx: 0, vmotion: 1, vsan: 2, tep: 3, ipstor: 4, etep: 5, up1: 6, up2: 7, witness: 0, dtgw: 0, vr: 8, rtep: 9, hcxup: 0 };
 /** addresses kept at the start of a subnet: .1 gateway (VRRP address), .2 and .3 the top-of-rack pair */
 const RESERVED = 3;
 /** NSX Edge nodes per Edge cluster (an active/standby or active/active pair) */
@@ -35,7 +37,7 @@ const RESERVED = 3;
 const TOR_PEER = 10;
 /** short names for DNS, by component */
 export const NAME_DEFAULTS                         = { vcenter: "vcenter", nsxNode: "nsx", nsxVip: "nsxvip", sddc: "sddc", cloudProxy: "cproxy", ops: "ops", license: "lic",
-  fleetSvc: "fleet", instSvc: "vcfsvc", runtime: "runtime", idb: "idb", auto: "auto", autoRuntime: "autort", edge: "edge", esx: "esx", witness: "witness", pnr: "pnr" };
+  fleetSvc: "fleet", instSvc: "vcfsvc", runtime: "runtime", idb: "idb", auto: "auto", autoRuntime: "autort", edge: "edge", esx: "esx", witness: "witness", pnr: "pnr", gm: "gm", gmVip: "gmvip", hcx: "hcx" };
 /** each component's name in words and what it is, for the short-name fields (label and hover text) */
 export const NAME_INFO                                   = {
   vcenter: ["vCenter", "Each domain's vCenter, one per domain."],
@@ -54,6 +56,9 @@ export const NAME_INFO                                   = {
   edge: ["NSX Edge node", "Each NSX Edge node's management name."],
   esx: ["ESX host", "Each host's name; {n} counts the hosts in its cluster."],
   witness: ["vSAN witness", "A stretched cluster's witness appliance."],
+  hcx: ["HCX Manager", "Each HCX Manager, one per vCenter at a side of an HCX site pair (Migration)."],
+  gm: ["NSX Global Manager node", "Each NSX Federation Global Manager node, three in a cluster, lettered (active and standby clusters)."],
+  gmVip: ["NSX Global Manager cluster address", "The virtual address and name each Global Manager cluster answers on."],
   pnr: ["VCF Protection and Recovery", "Each protected or recovery vCenter's Protection and Recovery appliance (Disaster recovery), and its scale-out appliances, lettered."],
 };
 const IPR = designer.tables.ipRecords.data                                                                                                                                       
@@ -81,8 +86,9 @@ export function namingOf(P                                                      
  
 /** The host networks a cluster's hosts are on (one per site; with Layer 3 racks, the rack group its racks are in). */
 export const netsOfCluster = (nets           , clId        ) => nets.filter(n => n.parts?.some(p => p.cluster === clId));
-/** One address row; `pool` marks a range VCF hands out itself (vMotion, vSAN, TEPs, the management services range): no DNS record. */
-                                                                                                  
+/** One address row; `pool` marks a range VCF hands out itself (vMotion, vSAN, TEPs, the management services range): no DNS record.
+ *  named: the DNS name was typed (plan.hosts), not made from the pattern */
+                                                                                                                
                                                                                     
                              
                                                                                                                                                  
@@ -144,7 +150,7 @@ function planOf(d        , r        , L           )          {
     const mg = inst.domains[0], mgCl = mg.clusters[0], mgSite = siteAt(d, f, inst, mg, mgCl), prof = PROFILES[profOf(f, fi, inst)], ha = prof.ha ? 1 : 0;
     const envOf = (dm         ) => dm.env || "", vmKey = `${inst.id}:vmmgmt`, vcfSep = P.vcfNet === "separate", vcfKey = vcfSep ? `${inst.id}:vcfmgmt` : vmKey;
     const tag = `${d.fleets.length > 1 ? fleetName(f, fi) + " · " : ""}${f.instances.length > 1 ? instName(inst, ii) + " · " : ""}`;
-    const domTok = (dm         ) => domToken(f, ii, dm), locOf = (dm         ) => code(siteAt(d, f, inst, dm, dm.clusters[0]));   // a domain's names carry its own site's code
+    const domTok = (dm         ) => domToken(f, ii, dm, fi), locOf = (dm         ) => code(siteAt(d, f, inst, dm, dm.clusters[0]));   // a domain's names carry its own site's code
     // the components with an FQDN and an address (Planning and Preparation Workbook): VM management or VCF management; the first
     // instance also holds the fleet's components, named with the fleet code for {location}
     const netOf = (k              ) => k === "vcf" ? vcfKey : vmKey;
@@ -173,12 +179,31 @@ function planOf(d        , r        , L           )          {
     }
     // Edge nodes' management addresses are on the VM management network
     for (const dm of inst.domains) for (const c of dm.clusters.filter(x => x.edge)) for (let i = 0; i < edgeOf(f, c).nodes; i++) { push({ owner: c.id, comp: "edge", node: i, label: `NSX Edge node ${i + 1} (${rOf.get(c.id)?.name || ""})`, ips: 1, fqdn: 1, net: vmKey, env: envOf(dm), loc: code(siteAt(d, f, inst, dm, c)), dom: domTok(dm) }); count(vmKey, 1); }
+    // NSX Federation Global Manager clusters in this instance's management domain: a VIP and three nodes on VM management
+    // (VCF-NSX-GM-RCMD-CFG-001, 003, 005), active and standby each named for their federation
+    fedsOf(d).forEach((F, k) => { for (const role of ["active", "standby"]         ) { if ((role === "active" ? F.active : F.standby) !== inst.id) continue;
+      const g = `gm:${F.id}:${role}`, fn = F.name?.trim() || `Federation ${k + 1}`, mgD = inst.domains[0];
+      push({ owner: F.id, comp: "gmVip", label: `NSX Global Manager cluster address (${role}) for ${fn}`, ips: 1, fqdn: 1, net: vmKey, env: envOf(mgD), loc: locOf(mgD), dom: domTok(mgD), group: g }); count(vmKey, 1);
+      for (let i = 0; i < 3; i++) { push({ owner: F.id, comp: "gm", node: role === "active" ? i : 3 + i, nodes: 3, label: `NSX Global Manager ${role} node ${String.fromCharCode(65 + i)} for ${fn}`, ips: 1, fqdn: 1, net: vmKey, env: envOf(mgD), loc: locOf(mgD), dom: domTok(mgD), group: g }); count(vmKey, 1); } } });
+    // HCX: each side here has an HCX Manager per vCenter (a name and an address on VM management) and its service mesh appliances' management
+    // addresses there; a dedicated uplink adds one address each on the instance's HCX uplink network (Network Profile Configurations 1 and 3)
+    let hcxUp = 0; const hcxMgr = new Set        (), hcxIx                                                         = [];
+    for (const x of hcxOf(d)) for (const S of [sideOf(d, x.target, x.cluster), x.source ? sideOf(d, x.source) : null]) {
+      if (!S || !inst.domains.includes(S.dom)) continue;
+      if (!hcxMgr.has(S.dom.id)) { hcxMgr.add(S.dom.id); push({ owner: S.dom.id, comp: "hcx", label: `HCX Manager for ${domName(f, ii, S.dom)}`, ips: 1, fqdn: 1, net: vmKey, env: envOf(S.dom), loc: locOf(S.dom), dom: domTok(S.dom) }); count(vmKey, 1); }
+      const nm = pairName(d, x), apps = 1 + neCount(x) + (x.wanOpt ? 1 : 0);
+      push({ owner: x.id, comp: "hcxMesh", label: `HCX service mesh management for ${nm} (${apps} appliance${apps === 1 ? "" : "s"}${S.dom === sideOf(d, x.target, x.cluster)?.dom ? "" : ", source side"})`, ips: apps, fqdn: 0, net: vmKey, env: "", loc: "", dom: "" }); count(vmKey, apps);
+      if (x.uplink === "own") hcxUp += apps;
+      hcxIx.push({ x, mesh: S.meshCl });
+    }
     // Protection and Recovery: on the VM management network with its vCenter, the appliance and its scale-out ones (lettered)
     for (const dm of inst.domains) { const x = pnrBy.get(dm.id); if (!x) continue; const k = 1 + x.scaleOut;
       for (let i = 0; i < k; i++) { push({ owner: dm.id, comp: "pnr", node: i, nodes: k, group: `pnr:${dm.id}`, label: `Protection and Recovery ${i ? `scale-out appliance ${i}` : "appliance"} for ${domName(f, ii, dm)}`, ips: 1, fqdn: 1, net: vmKey, env: envOf(dm), loc: locOf(dm), dom: domTok(dm) }); count(vmKey, 1); } }
     for (const W of places) if (W.host?.w.inst === inst && rOf.has(W.w.cl.id)) { push({ owner: W.w.cl.id, comp: "witness", label: `vSAN witness for ${witName(W.w.cl.id)}`, ips: 1, fqdn: 1, net: vmKey, env: "", loc: code(W.site), dom: "" }); count(vmKey, 1); }
     add({ key: vmKey, kind: "vmmgmt", name: NET_LABEL.vmmgmt, scope: `${tag}${domName(f, ii, mg)}`, site: mgSite, rack: "", stretched: !!mgCl?.stretched, chunk: `${mg.id}@${mgSite}`, need: vmIps });
     if (vcfSep) add({ key: vcfKey, kind: "vcfmgmt", name: NET_LABEL.vcfmgmt, scope: `${tag}${domName(f, ii, mg)}`, site: mgSite, rack: "", stretched: !!mgCl?.stretched, chunk: `${mg.id}@${mgSite}`, need: vcfIps });
+    if (hcxUp) { const k = `${inst.id}:hcxup`; add({ key: k, kind: "hcxup", name: NET_LABEL.hcxup, scope: `${tag}HCX service mesh uplinks`, site: mgSite, rack: "", stretched: false, chunk: `${mg.id}@${mgSite}`, need: hcxUp });
+      for (const x of hcxOf(d)) if (x.uplink === "own" && hcxIx.some(z => z.x === x)) { const apps = (1 + neCount(x) + (x.wanOpt ? 1 : 0)) * hcxIx.filter(z => z.x === x).length; recs.push({ owner: x.id, comp: "hcxUp", label: `HCX service mesh uplinks for ${pairName(d, x)}`, ips: apps, fqdn: 0, net: k, env: "", loc: "", dom: "" }); } }
     // host networks: one set per domain and site, shared by all its clusters (a cluster's hosts are always on one network; a stretched
     // cluster's are unique per site, VCF 9.1 stretched cluster model). With Layer 3 at the leaf, one set per rack, except that racks a
     // cluster spans share one set (its VLANs then have to reach each of those racks).
@@ -242,6 +267,16 @@ function planOf(d        , r        , L           )          {
         add({ ...base, key: `${cl.id}:up2`, kind: "up2", name: NET_LABEL.up2, need: en + 1, prefix: 28 });
       });
     });
+    // NSX Federation: each Edge cluster at a federated location gets an RTEP network for stretched gateways and segments, apart from
+    // its TEPs (Configure Edge Nodes for Stretched Networking)
+    const fedDoms = new Set(fedsOf(d).flatMap(F => nsxManagers(d).filter(m => F.members.includes(m.domId)).flatMap(m => m.peers.map(p => p.id))));
+    for (const dm of inst.domains) if (fedDoms.has(dm.id)) for (const c of dm.clusters.filter(x => x.edge)) {
+      const o = rOf.get(c.id); if (!o) continue; const s1 = siteAt(d, f, inst, dm, c);
+      add({ key: `${c.id}:rtep`, kind: "rtep", name: NET_LABEL.rtep, scope: `${tag}${domName(f, ii, dm)} · ${o.name}`, site: s1, rack: "", stretched: o.stretched, chunk: `${dm.id}@${s1}`, need: edgeOf(f, c).nodes });
+    }
+    // HCX: each Interconnect takes an address on its service mesh cluster's vMotion network (the dedicated vMotion network profile)
+    for (const z of hcxIx) { const vm = nets.find(n => n.kind === "vmotion" && n.parts?.some(p => p.cluster === z.mesh)); if (!vm) continue;
+      recs.push({ owner: z.x.id, comp: "hcxVmo", label: `HCX Interconnect vMotion for ${pairName(d, z.x)}`, ips: 1, fqdn: 0, net: vm.key, env: "", loc: "", dom: "" }); vm.need += 1; }
     // distributed connectivity: the transit gateway's external VLAN, routable; the VPC external IP block comes from it (VCF 9.1
     // Distributed VLAN Connectivity Model, REQD-CFG-004). A /24, as the Planning and Preparation Workbook lays it out.
     for (const dm of inst.domains) if (connOf(f, dm).conn === "distributed") {
@@ -305,11 +340,11 @@ function planOf(d        , r        , L           )          {
       const bkOf = (n         ) => { const k = n.key.split(":")[0], cl = edgeBlk.get(k) ?? k; return P.vlanPerRack === "unique" ? `${cl}:${n.site}:${n.rack}` : `${cl}:${n.site}`; };
       // VLANs already fixed (typed or kept) anchor their cluster's block, so a network planned later lands in the same block
       for (const n of here) { const v = P.nets[n.key]?.vlan ?? P.kept[n.key]?.vlan; if (!v) continue;
-        if (n.kind === "vmmgmt" || n.kind === "vcfmgmt" || n.kind === "witness" || n.kind === "dtgw") { next = Math.max(next, v + 1); continue; }
+        if (n.kind === "vmmgmt" || n.kind === "vcfmgmt" || n.kind === "witness" || n.kind === "dtgw" || n.kind === "hcxup") { next = Math.max(next, v + 1); continue; }
         const bk = bkOf(n); if (!blockOf.has(bk)) blockOf.set(bk, v - VOFF[n.kind]); next = Math.max(next, blockOf.get(bk)  + 10); }
       for (const n of here) {
         if (P.nets[n.key]?.vlan || P.kept[n.key]?.vlan) continue;
-        if (n.kind === "vmmgmt" || n.kind === "vcfmgmt" || n.kind === "witness" || n.kind === "dtgw") { const v = take(next); if (v) { (planned[n.key] = planned[n.key] || {}).vlan = v; next = v + 1; } continue; }
+        if (n.kind === "vmmgmt" || n.kind === "vcfmgmt" || n.kind === "witness" || n.kind === "dtgw" || n.kind === "hcxup") { const v = take(next); if (v) { (planned[n.key] = planned[n.key] || {}).vlan = v; next = v + 1; } continue; }
         const cl = edgeBlk.get(n.key.split(":")[0]) ?? n.key.split(":")[0], bk = bkOf(n);
         if (!blockOf.has(bk)) { const b = Math.ceil(next / 10) * 10; blockOf.set(bk, b); next = b + 10; }
         const want = blockOf.get(bk)  + VOFF[n.kind];
@@ -350,20 +385,24 @@ function planOf(d        , r        , L           )          {
     const c = parseCidr(n.cidr) ; let i = nextIp.get(key) ?? first; while (typedNums.has(c.net + i)) i++; nextIp.set(key, i + 1);
     return i < sizeOf(c.prefix) - 1 ? ipText(c.net + i) : "";
   };
+  // names typed for single components: a host name gets the DNS domain, a full name stays as typed
+  const typedHost = P.hosts || {}, hostOf = (key        , nm                  )                                 => {
+    const t = typedHost[key]; if (!t || skipped) return { fqdn: nm.fqdn }; return { fqdn: t.includes(".") || !P.domain ? t : `${t}.${P.domain}`, named: true }; };
   const ipOf = (net        , key        )                               => typedIp[key] && !skipped ? { ip: typedIp[key], typed: true } : { ip: ipFrom(net) };
   for (const x of recs) {
     if (x.range) { const a = ipFrom(x.net); for (let i = 1; i < x.range; i++) ipFrom(x.net); const n = netByKey.get(x.net), c = n?.cidr ? parseCidr(n.cidr) : null;
       addrs.push({ net: x.net, component: x.label, fqdn: "", ip: a && c ? `${a} to ${ipText(ipNum(a)  + x.range - 1)}` : "", pool: true, comp: x.comp, owner: x.owner }); continue; }
     for (let i = 0; i < Math.max(x.fqdn, x.ips); i++) {
       const nm = i < x.fqdn ? nameOf(x) : { fqdn: "", label: "" }, key = `${x.owner}|${x.comp}|${x.node ?? ""}|${i}`, a = i < x.ips ? ipOf(x.net, key) : { ip: "" };
-      addrs.push({ net: x.net, component: x.label, fqdn: skipped ? "" : nm.fqdn, ip: a.ip, key, ...(a.typed ? { typed: true          } : {}), comp: x.comp, owner: x.owner, ...(x.node !== undefined ? { node: x.node } : {}) });
+      const h = i < x.fqdn ? hostOf(key, nm) : { fqdn: "" };
+      addrs.push({ net: x.net, component: x.label, fqdn: skipped ? "" : h.fqdn, ip: a.ip, key, ...(a.typed ? { typed: true          } : {}), ...(h.named ? { named: true          } : {}), comp: x.comp, owner: x.owner, ...(x.node !== undefined ? { node: x.node } : {}) });
     }
   }
   // ESX hosts: a name and a management address each, on their domain's ESX management network (by site, and rack group with Layer 3)
   const rkTok = (rk        ) => { const m = /(\d+)$/.exec(rk); return m ? `r${m[1].padStart(2, "0")}` : ""; };
   const hostNo = new Map                ();
-  d.fleets.forEach(f => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => {
-    const dTok = domToken(f, ii, dm);
+  d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => {
+    const dTok = domToken(f, ii, dm, fi);
     for (const n of nets.filter(z => z.kind === "esx" && z.key.startsWith(`${dm.id}:`))) for (const p of n.parts || []) {
       const o = rOf.get(p.cluster); if (!o) continue;
       // without Layer 3 racks one network spans the cluster's racks: host h sits in the rack its count reaches (the {rack} token)
@@ -371,11 +410,12 @@ function planOf(d        , r        , L           )          {
       for (let h = 0; h < p.hosts; h++) { const node = hostNo.get(p.cluster) || 0; hostNo.set(p.cluster, node + 1);
         const nm = nameOf({ comp: "esx", env: dm.env || "", loc: code(n.site), dom: dTok, rack: rkTok(rkOf(h)) });
         const key = `${p.cluster}|esx|${node}`, a = ipOf(n.key, key);
-        addrs.push({ net: n.key, component: `ESX host (${o.name})`, fqdn: skipped ? "" : nm.fqdn, ip: a.ip, key, ...(a.typed ? { typed: true          } : {}), comp: "esx", owner: p.cluster, node }); }
+        const hn = hostOf(key, nm);
+        addrs.push({ net: n.key, component: `ESX host (${o.name})`, fqdn: skipped ? "" : hn.fqdn, ...(hn.named ? { named: true          } : {}), ip: a.ip, key, ...(a.typed ? { typed: true          } : {}), comp: "esx", owner: p.cluster, node }); }
     }
   })));
   // address pools VCF fills itself: vMotion, vSAN, host and Edge TEPs, IP storage
-  for (const n of nets.filter(z => ["vmotion", "vsan", "tep", "ipstor", "etep", "vr"].includes(z.kind))) {
+  for (const n of nets.filter(z => ["vmotion", "vsan", "tep", "ipstor", "etep", "vr", "rtep"].includes(z.kind))) {
     // the pool starts after any addresses already given out here (an IP storage system's data interfaces)
     const taken = (nextIp.get(n.key) ?? RESERVED + 1) - (RESERVED + 1), c = n.cidr ? parseCidr(n.cidr) : null, first = c ? c.net + RESERVED + 1 + taken : 0;
     addrs.push({ net: n.key, component: `${n.name} pool (${n.scope})`, fqdn: "", ip: c && !skipped ? `${ipText(first)} to ${ipText(Math.min(first + n.need - taken - 1, c.net + sizeOf(c.prefix) - 2))}` : "", pool: true, comp: "pool" });
@@ -400,6 +440,10 @@ function planOf(d        , r        , L           )          {
   // ---------- checks ----------
   const issues                         = {};
   const flag = (cell        , w         ) => { warnings.push(w); if (!issues[cell]) issues[cell] = w.t; };
+  // DNS names: each once (a typed name can repeat another)
+  if (!skipped) { const seen = new Map                  ();
+    for (const a of addrs) { if (!a.fqdn || a.pool || !a.key) continue; const o = seen.get(a.fqdn);
+      if (o) flag(`name:${a.key}`, { lvl: "crit", t: `${a.fqdn} is the name of both ${o.component} and ${a.component}. Each DNS name is used once.` }); else seen.set(a.fqdn, a); } }
   if (!skipped) {
     const label = (n         ) => `${n.name} (${n.scope}${n.rack ? `, ${n.rack}` : ""}${n.site !== nets[0]?.site || d.sites.length > 1 ? `, ${n.siteName}` : ""})`;
     const ok = nets.filter(n => n.cidr).map(n => ({ n, s: parseCidr(n.cidr)  }));
