@@ -32,7 +32,7 @@ export const sites: Card = {
         <div class="grid">${textIn("Name", s.id, "name", s.name, { max: 40 })}
           ${textIn("Address block", s.id, "block", s.block, { placeholder: "10.10.0.0/16", max: 20 })}
           ${s.witness ? "" : numIn("First VLAN", s.id, "vlanStart", s.vlanStart, { min: 1, max: 4094, step: 1, t: "int" }) + numIn("Last VLAN", s.id, "vlanEnd", s.vlanEnd, { min: 1, max: 4094, step: 1, t: "int" })}
-          ${loc ? textIn("DNS location code", s.id, "code", s.code, { placeholder: "nyc", max: 12 }) : ""}
+          ${loc ? textIn("Location in DNS names", s.id, "code", s.code, { placeholder: "nyc", max: 12, tip: "A short code for this site that the naming pattern puts where it has {location}: with {customer}{location}{component}{n}, nyc gives acmenycvcenter1." }) : ""}
           ${textIn("DNS servers", s.id, "dns", s.dns || "", { placeholder: P.dns ? `As the plan: ${P.dns}` : "As the IP and DNS plan", max: 120, aria: `${s.name} DNS servers`, tip: "This site's own DNS servers. Left empty, the IP and DNS plan's servers are used." })}
           ${textIn("NTP servers", s.id, "ntp", s.ntp || "", { placeholder: P.ntp ? `As the plan: ${P.ntp}` : "As the IP and DNS plan", max: 160, aria: `${s.name} NTP servers` })}
           ${s.witness ? "" : `<label class="f"><span>First ToR ASN${tip("The top-of-rack switches' AS number at this site, counting up per rack with one ToR ASN per rack. Empty: 65000, plus 100 for each site after the first.")}</span><input type="number" data-id="${esc(s.id)}" data-key="torAsn" data-t="str" value="${s.torAsn ?? ""}" placeholder="${asn}" min="1" step="1" aria-label="${esc(s.name)} first ToR ASN"></label>`}</div>

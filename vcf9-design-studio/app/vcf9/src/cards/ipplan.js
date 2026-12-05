@@ -4,7 +4,7 @@
 // always stay. It can be skipped: the outputs then list every row blank for the customer to fill in.
                                            
 import { frame, textIn, selectIn, checkIn, button, esc, nf, tip, fold, vbody } from "../ui.js";
-import { walk, domName, domLabel, newPlan } from "../design.js";
+import { walk, domName, domLabel, newPlan, hostSites } from "../design.js";
 import { layout } from "../network.js";
 import { plan, NAME_DEFAULTS, NAME_INFO, namingOf } from "../ipplan.js";
                                              
@@ -26,17 +26,23 @@ export const ipplan       = {
         <td>${inp("vlan", t.vlan ? String(t.vlan) : "", ph.vlan ? String(ph.vlan) : "", 76)}</td><td>${inp("cidr", t.cidr || "", ph.cidr || "a.b.c.d/nn", 130)}</td><td>${inp("gw", t.gw || "", ph.gw || "", 110)}</td><td>${inp("mtu", t.mtu ? String(t.mtu) : "", String(ph.mtu), 70)}</td></tr>`;
     };
     const edges = out.bgp;
+    // each site's own DNS and NTP servers (also on the Sites card), shown here when there's more than one site
+    const hs = hostSites(v.d), many = hs.length > 1, allOwn = (k               ) => hs.every(st => st[k]);
     return frame("ipplan", "IP and DNS plan", head, `
       <div class="grid">
         ${selectIn("Networks", "plan", "mode", P.mode, [["auto", "Plan it for me"], ["manual", "I'll enter it"]], { tip: "Plan it for me: every subnet, VLAN and gateway you don't type is carved from the site's address block. Values you type always stay." })}
-        ${textIn("DNS servers", "plan", "dns", P.dns, { placeholder: "10.0.0.10, 10.0.0.11", max: 120 })}
-        ${textIn("NTP servers", "plan", "ntp", P.ntp, { placeholder: "10.0.0.20 or ntp.acme.com", max: 160 })}
+        ${many ? textIn("Default DNS servers", "plan", "dns", P.dns, { placeholder: allOwn("dns") ? "Each site has its own" : "10.0.0.10, 10.0.0.11", max: 120, tip: "For sites without their own (below). VCF takes at most two; the first is the primary." })
+          : textIn("DNS servers", "plan", "dns", P.dns, { placeholder: "10.0.0.10, 10.0.0.11", max: 120, tip: "At most two; the first is the primary. Two are recommended." })}
+        ${many ? textIn("Default NTP servers", "plan", "ntp", P.ntp, { placeholder: allOwn("ntp") ? "Each site has its own" : "10.0.0.20 or ntp.acme.com", max: 160, tip: "For sites without their own (below). Two are recommended." })
+          : textIn("NTP servers", "plan", "ntp", P.ntp, { placeholder: "10.0.0.20 or ntp.acme.com", max: 160, tip: "Two are recommended." })}
         ${textIn("DNS domain", "plan", "domain", P.domain, { placeholder: "acme.com", max: 120 })}
         ${(() => { const SZ = { ...newPlan().sizes, ...(P.sizes || {}) }, sz = (lo        , hi        ) => Array.from({ length: hi - lo + 1 }, (_, i) => [lo + i, `/${lo + i} (${(2 ** (32 - lo - i) - 2).toLocaleString("en-US")} addresses)`]                    );
           return selectIn("Smallest subnet", "plan", "sizes.smallest", SZ.smallest, sz(SZ.largest, 29), { t: "int", tip: "No planned network gets less than this. Each subnet gets room for twice today's addresses, because VCF can't change an infrastructure subnet's mask later (VCF-NET-RCMD-IPA-001)." })
             + selectIn("Largest subnet", "plan", "sizes.largest", SZ.largest, sz(16, SZ.smallest), { t: "int", tip: "No planned network gets more than this, unless it needs more today. Host networks are one per domain at each site (per rack with Layer 3 at the leaf), so they're sized for every host in the domain. Uplinks stay /28 and the distributed transit gateway /24." }); })()}
         ${selectIn("VCF management network", "plan", "vcfNet", P.vcfNet, [["separate", "Its own network"], ["vm", "On VM management"]], { tip: "VCF Operations, the fleet and instance management services, Identity Broker and VCF Automation sit on the VCF management network. Its own network is what the Planning and Preparation Workbook lays out; sharing VM management saves a VLAN." })}
       </div>
+      ${many ? `<div class="grid">${hs.map(st => textIn(`${st.name}: DNS servers`, st.id, "dns", st.dns || "", { placeholder: P.dns ? `Default: ${P.dns}` : "10.0.0.10, 10.0.0.11", max: 120, aria: `${st.name} DNS servers` })
+        + textIn(`${st.name}: NTP servers`, st.id, "ntp", st.ntp || "", { placeholder: P.ntp ? `Default: ${P.ntp}` : "10.0.0.20 or ntp.acme.com", max: 160, aria: `${st.name} NTP servers` })).join("")}</div>` : ""}
       ${out.missing.length ? `<p class="hint" style="margin:0;color:var(--warn)">Still needed before deployment: ${esc(out.missing.join(", "))}.</p>` : ""}
       <h3 class="sub" style="margin:0">DNS names${tip("Tokens: {customer} {env} {component} {location} {domain} {rack} {n} {node}. The separator goes between tokens that sit next to each other. {env} comes from each domain, {location} from each site's DNS code (the fleet code for fleet-wide components), {domain} is m01 for a management domain and w01, w02 for workload domains, {rack} is r01, r02 for ESX hosts, and {node} is a, b, c for appliances with several nodes.")}</h3>
       <div class="grid">

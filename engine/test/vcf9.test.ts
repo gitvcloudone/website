@@ -1221,3 +1221,30 @@ test("Racks fill without gaps (David's five-site design, 4 Dec): own fault domai
   assert.equal(Lo.racks.length, 11); assert.ok(Lo.racks[0].segs[0].kind === "mgmt", "management at the top left");
   for (const c of run(d).clusters) assert.ok(!c.short, `${c.name} keeps its hosts`);
 });
+
+test("DNS and NTP servers: typed naturally, at most two DNS servers (VCF's limit), two of each recommended, each site's shown in the IP plan", async () => {
+  const { serverList } = await import("../../vcf9/src/ops.ts");
+  assert.deepEqual(serverList("10.10.0.10 and 10.10.0.11", "dns"), ["10.10.0.10", "10.10.0.11"]);
+  assert.deepEqual(serverList("10.10.0.12; ntp-and-time.acme.example & 10.10.0.13", "ntp"), ["10.10.0.12", "ntp-and-time.acme.example", "10.10.0.13"]);
+  assert.match(String(serverList("10.0.0.1, 10.0.0.2, 10.0.0.3", "dns")), /at most 2/);
+  assert.match(String(serverList("dns.acme.example", "dns")), /not an IP address/);
+  // two sites with hosts and no servers anywhere: the plan names both
+  const d0 = newDesign(), a = ok(d0, [{ op: "add", kind: "site", name: "Dallas" }]), s2 = a.added[0];
+  const d = ok(a.design, [{ op: "add", kind: "instance", to: d0.fleets[0].id }]).design, i2 = d.fleets[0].instances[1].id;
+  const two = ok(d, [{ op: "update", id: i2, values: { site: s2 } }, { op: "update", id: "plan", values: { dns: "", ntp: "" } }]).design;
+  assert.ok(planOf(two).missing.includes(`DNS servers for ${two.sites[0].name} and Dallas`), planOf(two).missing.join(" | "));
+  // each site's own: nothing missing; one DNS server at Dallas is flagged for review; three are refused
+  const own = ok(two, [{ op: "update", id: two.sites[0].id, values: { dns: "10.10.0.10 and 10.10.0.11", ntp: "10.10.0.12, 10.10.0.13" } }, { op: "update", id: s2, values: { dns: "10.20.0.10", ntp: "10.20.0.12 10.20.0.13" } }]).design;
+  const P = planOf(own); assert.ok(!P.missing.some(m => /servers/.test(m)), P.missing.join(" | "));
+  assert.ok(P.warnings.some(w => w.lvl === "warn" && w.t === "One DNS server at Dallas: two are recommended, so name resolution keeps working when one is down."));
+  assert.equal(P.warnings.filter(w => /One (DNS|NTP) server/.test(w.t)).length, 1);
+  assert.match(apply(own, [{ op: "update", id: s2, values: { dns: "10.20.0.10 10.20.0.11 10.20.0.12" } }]).errors.join(" "), /Dallas: DNS servers: VCF takes at most 2/);
+  // a design saved with three (before the limit) is told it must be fixed
+  const old = load({ ...JSON.parse(JSON.stringify(own)), plan: { ...own.plan, dns: "10.0.0.1, 10.0.0.2, 10.0.0.3" }, sites: own.sites.map(s => ({ ...s, dns: undefined })) }, newDesign).design;
+  assert.ok(planOf(old).warnings.some(w => w.lvl === "crit" && /3 DNS servers at .*VCF takes at most 2/.test(w.t)));
+  // the IP plan card shows each site's servers when there's more than one site, with the plan's as defaults
+  const card = CARDS.find(c => c.id === "ipplan")!, view = (x: Design) => ({ d: x, r: run(x), lib: { list: () => [], assign: () => null } as PolicyLib });
+  const html = card.render(view(own));
+  assert.ok(html.includes(`data-id="${s2}" data-key="dns"`) && html.includes(`data-id="${own.sites[0].id}" data-key="ntp"`)); assert.match(html, /Default DNS servers/); assert.match(html, /Each site has its own/);
+  const one = card.render(view(newDesign())); assert.doesNotMatch(one, /Default DNS servers/); assert.ok(!one.includes(`data-key="dns" data-t="str" value="" placeholder="Default`));
+});

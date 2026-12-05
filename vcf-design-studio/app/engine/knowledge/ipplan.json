@@ -262,6 +262,16 @@
         "smallest": 27,
         "largest": 22
       }
+    },
+    "servers": {
+      "source": "Broadcom VCF Installer API 9.1.1, DnsSpec: \"Nameservers to be configured for vCenter/ESXi's/NSX. The first is the primary nameserver. Maximum allowed is two entries.\" NTP servers are a list (SddcSpec ntpServers); the installer's validation needs at least one (KB 422243). Two of each is the studio's recommendation, so name resolution and time keep working when one server is down.",
+      "url": "https://developer.broadcom.com/xapis/vcf-installer-api/9.1.1/data-structures/DnsSpec/",
+      "urlAdditional": "https://knowledge.broadcom.com/external/article/422243/vcf-installer-validation-fails-with-prov.html",
+      "verified": "2026-12-05",
+      "data": {
+        "dnsMax": 2,
+        "recommended": 2
+      }
     }
   }
 }

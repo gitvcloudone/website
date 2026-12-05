@@ -14,7 +14,7 @@
 //   { op: "remove", id }                                         a fleet, instance, workload domain, cluster, unused host type or array
 //   { op: "update", id, values }                                 fields of the project, avgVm, policy, settings or anything by id
 import { fixHw } from "../../engine/src/hardware.ts";
-import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.ts";
+import { STORAGE_PROTOCOLS, IPPLAN } from "../../engine/src/knowledge.ts";
 import type { StorageProtocol } from "../../engine/src/knowledge.ts";
 import type { Design, PolicyAssign, HostTypeD, SiteD, ExtDs, ClusterD, ProtectionD, DrMethod } from "./design.ts";
 import { drOf } from "./design.ts";
@@ -301,9 +301,8 @@ function one(d: Design, o: Op, added: string[]): string | null {
     if ("code" in v) site.code = String(v.code ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 12);
     if ("witness" in v) site.witness = !!v.witness || undefined;
     for (const k of ["dns", "ntp"] as const) if (k in v) {
-      const list = String(v[k] ?? "").split(/[\s,;]+/).filter(Boolean);
-      const bad = list.filter(x => ipNum(x) === null && (k === "dns" || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(x))); if (bad.length) return `${bad.join(", ")}: not an IP address${k === "ntp" ? " or host name" : ""}.`;
-      if (list.length) site[k] = list.join(", "); else delete site[k];
+      const x = serverList(v[k], k); if (typeof x === "string") return `${site.name}: ${x}`;
+      if (x.length) site[k] = x.join(", "); else delete site[k];
     }
     if ("torAsn" in v) { if (v.torAsn === "" || v.torAsn === null || v.torAsn === undefined) delete site.torAsn; else { const x = asnOk(v.torAsn); if (x === null) return "ToR ASN: an AS number from 1 to 4294967294."; site.torAsn = x; } }
     const e = siteRacks(d, site, v); if (e) return e;
@@ -586,6 +585,16 @@ function place(d: Design, x: { site?: string; site2?: string }, k: "site" | "sit
   x[k] = id; return null;
 }
 
+/** DNS or NTP servers as typed: separated by commas, spaces, semicolons or "and". DNS servers are IP addresses, at most two (VCF's
+ *  limit); NTP servers are IP addresses or host names. A list, or what's wrong. */
+export function serverList(raw: unknown, k: "dns" | "ntp"): string[] | string {
+  const list = String(raw ?? "").replace(/\s+(and|&)\s+/gi, ",").split(/[\s,;]+/).filter(Boolean);
+  const bad = list.filter(x => ipNum(x) === null && (k === "dns" || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(x)));
+  if (bad.length) return k === "dns" ? `DNS servers: ${bad.join(", ")} is not an IP address (DNS servers are IP addresses).` : `NTP servers: ${bad.join(", ")} is not an IP address or host name.`;
+  if (k === "dns" && list.length > IPPLAN.servers.dnsMax) return `DNS servers: VCF takes at most ${IPPLAN.servers.dnsMax} (the first is the primary).`;
+  return [...new Set(list)];
+}
+
 /** Identity and access fields: mode, idp, provisioning, url, dir.{...}, breakGlass.{...}. Passwords are never taken. */
 function identityUpdate(d: Design, v: Record<string, unknown>): string | null {
   const I = d.identity = idOf(d);
@@ -625,12 +634,7 @@ function planUpdate(d: Design, v: Record<string, unknown>): string | null {
   const P = d.plan = { ...newPlan(), ...d.plan };
   if ("skip" in v) P.skip = !!v.skip;
   if ("mode" in v) { if (v.mode !== "auto" && v.mode !== "manual") return "mode: auto or manual."; P.mode = v.mode; }
-  for (const k of ["dns", "ntp"] as const) if (k in v) {
-    const list = String(v[k] ?? "").split(/[\s,;]+/).filter(Boolean);
-    const bad = list.filter(x => ipNum(x) === null && !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(x)); if (bad.length) return `${bad.join(", ")}: not an IP address${k === "ntp" ? " or host name" : ""}.`;
-    if (k === "dns" && list.some(x => ipNum(x) === null)) return "DNS servers: IP addresses.";
-    P[k] = list.join(", ");
-  }
+  for (const k of ["dns", "ntp"] as const) if (k in v) { const x = serverList(v[k], k); if (typeof x === "string") return x; P[k] = x.join(", "); }
   if ("domain" in v) { const t = String(v.domain ?? "").trim().toLowerCase().replace(/\.$/, ""); if (t && !/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(t)) return `"${t}" isn't a DNS domain.`; P.domain = t; }
   if ("pattern" in v) { const t = String(v.pattern ?? "").trim().slice(0, 120); if (!t.includes("{component}")) return "The naming pattern needs {component}."; if (!t.includes("{n}")) return "The naming pattern needs {n}, so names stay unique."; P.pattern = t; }
   if ("sep" in v) { if (!["", "-"].includes(String(v.sep))) return "Separator: none or a hyphen."; P.sep = String(v.sep); }
