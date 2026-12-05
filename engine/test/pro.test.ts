@@ -402,3 +402,30 @@ test("Logical: instances fill each site column from the top; each fleet's Operat
   const own = apply(d, [{ op: "update", id: c2, values: { policy: pol } }]);
   if (!own.errors.length) assert.match(lg.draw({ d: own.design, r: run(own.design), lib }, { on: () => true, view: null, print: false }), /Sizing: Dense \(own policy\)/);
 });
+
+test("Blank start (desktop app): no fleets, every card, diagram, panel and output works; Create fleet adds one management domain and cluster", async () => {
+  const { blankDesign } = await import("../../vcf9/src/design.ts");
+  const { load } = await import("../../vcf9/src/ops.ts");
+  const { plan } = await import("../../vcf9/src/ipplan.ts");
+  const { workbookSheets } = await import("../../vcf9/src/report.ts");
+  const { PANELS } = await import("../../vcf9/src/cards/index.ts");
+  let d = blankDesign(); const r = run(d), v = { d, r, lib };
+  assert.deepEqual([d.fleets.length, r.hosts, r.clusters.length], [0, 0, 0]); assert.ok(d.sites.length && d.hostTypes.length, "a site and the host types to start from");
+  plan(d, r, layout(d, r));
+  for (const c of CARDS) assert.equal(typeof c.render(v), "string", c.id);
+  for (const p of PANELS) assert.equal(typeof p.render(v), "string", p.id);
+  for (const t of TABS) for (const p of t.panels || []) p.render(v);
+  for (const dg of DIAGRAMS) assert.match(dg.draw(v, { on: () => true, view: null, print: false }), /^<svg/, dg.id);
+  for (const n of NAV) n.count(v); assert.doesNotMatch(strip(v), />OK</, "no OK before there's anything to check");
+  buildReport(d, r, layout(d, r), "2026-12-04"); workbookSheets(d, r, layout(d, r));
+  assert.match(CARDS.find(c => c.id === "fleet")!.render(v), /Start with your first fleet[\s\S]*data-add="fleet"/);
+  // a saved blank design opens blank in the desktop app (the one-page designer puts its starting fleet back)
+  assert.equal(load(JSON.parse(JSON.stringify(d)), blankDesign).design.fleets.length, 0);
+  assert.equal(load(JSON.parse(JSON.stringify(d)), newDesign).design.fleets.length, 1);
+  // Create fleet: one instance, its management domain, one management cluster
+  const a = apply(d, [{ op: "add", kind: "fleet" }]); assert.deepEqual(a.errors, []); d = a.design;
+  const f = d.fleets[0]; assert.deepEqual([d.fleets.length, f.instances.length, f.instances[0].domains.map(x => x.kind), f.instances[0].domains[0].clusters.length], [1, 1, ["mgmt"], 1]);
+  assert.ok(run(d).hosts > 0);
+  // the desktop app starts from the blank design and the draw-in respects reduced motion
+  const main = readFileSync(join(ROOT, "vcf9/src/pro/main.ts"), "utf8"); assert.match(main, /setFresh\(blankDesign\)/); assert.match(main, /prefers-reduced-motion/);
+});

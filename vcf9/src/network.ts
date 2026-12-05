@@ -207,7 +207,7 @@ function layoutOf(d: Design, r: Result): NetLayout {
   const TT = PHYS.topologies as Record<string, { label: string; short: string; tradeoff: string }>;
   for (const s of sites) { const S = d.sites.find(y => y.id === s.id); s.topology = (s.auto ? (s.racks.length <= 1 ? "single" : "l3") : S!.topology) as Site["topology"]; s.label = TT[s.topology].label; }
   const auto = sites.every(s => s.auto), kinds = [...new Set(sites.map(s => s.topology))];
-  const topology = (kinds.length === 1 ? kinds[0] : kinds.includes("l3") ? "l3" : kinds[0]) as NetLayout["topology"], T = TT[topology];
+  const topology = (kinds.length === 1 ? kinds[0] : kinds.includes("l3") ? "l3" : kinds[0] || "single") as NetLayout["topology"], T = TT[topology];   // no sites with hosts (a blank design): single
   const spans = cs.map(c => ({ cluster: c.name, racks: sites.flatMap(s => s.racks.filter(k => k.segs.some(g => g.cluster === c.name)).map(k => k.name)) }));
   // racks one cluster spans within a site (a stretched cluster's two sites are by design)
   // ToR ports: hosts in a rack × NICs per host ÷ two ToR switches (each host connects to both)

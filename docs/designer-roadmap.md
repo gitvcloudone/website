@@ -767,6 +767,11 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
 - **NSX Federation** has its own card and menu entry below NSX: shown with one instance (with how to add a second), a count in the
   menu (red with a Required problem); the Logical band opens it.
 - **HCX:** WAN Optimization removed (see part 25).
+- **Menu order:** NSX and NSX Federation right after Fleet design, then Identity and access, Disaster recovery, Migration (HCX).
+- **Blank start (desktop app):** a new design (and New) has a site and the host types but no fleets; each diagram shows one prompt,
+  "Start with your first fleet", and Create fleet adds a fleet with its management domain and cluster, whose diagram draws in once
+  (not with reduced motion). The Checks tile waits for the first fleet. Saved designs and files open as they are; the one-page
+  designer keeps its starting fleet.
 
 ## Proposed, not yet decided
 

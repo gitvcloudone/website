@@ -171,3 +171,13 @@ button { border-radius: 3px; letter-spacing: .2px; }
 .objtbl { table-layout: fixed; width: 100%; }
 .objtbl td.objname code { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; white-space: normal; background: none; padding: 0; }
 .objtbl td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+/* a blank design: one prompt in the diagram area and in Fleet design; the first fleet's diagram draws in once */
+.firstrun { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; }
+.firstrun > div { max-width: 420px; text-align: center; background: var(--pane); border: 1px solid var(--line); border-radius: 6px; padding: 28px 32px; box-shadow: var(--shadow); }
+.firstrun h2 { margin: 0 0 8px; font-size: 20px; font-weight: 600; color: var(--ink); text-transform: none; letter-spacing: 0; }
+.firstrun p { margin: 0 0 18px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+.firstrun button { font-size: 14px; padding: 9px 18px; }
+.firstfleet { border: 1px dashed var(--line); border-radius: 6px; padding: 16px; }
+.wow svg { animation: drawin .7s cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes drawin { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .wow svg { animation: none; } }

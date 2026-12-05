@@ -33,5 +33,6 @@ export function strip({ r }: View): string {
     + st("", "Hosts", nf(r.hosts), `${nf(r.clusters.length)} clusters · ${nf(wld)} for workloads`)
     + st("", "VCF cores", nf(r.lic.licCores), `${nf(r.cores)} physical · 16 per CPU minimum`)
     + st(r.lic.addOnTiB ? "bad" : "", "vSAN raw", `${nf(r.lic.rawVsan)} TiB`, r.lic.addOnTiB ? `${nf(r.lic.addOnTiB)} TiB more to license` : `${nf(r.lic.entitled)} TiB included`)
-    + st(crit ? "bad" : "ok", "Checks", crit ? nf(crit) : "OK", crit ? `must fix · ${warn} to review` : `${warn} to review`);
+    // nothing to check before the first fleet: no "OK" on an empty design
+    + (r.clusters.length ? st(crit ? "bad" : "ok", "Checks", crit ? nf(crit) : "OK", crit ? `must fix · ${warn} to review` : `${warn} to review`) : st("", "Checks", "–", "after your first fleet"));
 }

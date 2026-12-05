@@ -4,14 +4,14 @@
 // zoom and pan canvas (canvas.ts) for the diagrams (diagrams/). Themes are token files (themes.ts). The engine is reached through an
 // adapter (adapter.ts), so it can move to a server later. The design is the one saved in this browser, shared with the classic page.
                                            
-import { walk } from "../design.js";
+import { walk, blankDesign } from "../design.js";
 import { apply } from "../ops.js";
                                              
                                            
                                      
 import { esc, setFold, vwinOf, setVwin, VBUF } from "../ui.js";
 import { drawSections, resetFields } from "../patch.js";
-import { lib, store, start, opFor, output, fillWorkbook, openFile, formClick, tooltips, download, svgToPng, baseName, ask } from "../app.js";
+import { lib, store, start, setFresh, opFor, output, fillWorkbook, openFile, formClick, tooltips, download, svgToPng, baseName, ask } from "../app.js";
 import { fcQuestion } from "../fcswitch.js";
                                               
 import { local } from "./adapter.js";
@@ -156,8 +156,17 @@ function layersNote(t     , z        ) {
   layersEl.innerHTML = `${icon("layers")}${t.diagram.layers.map(l => `<span class="${on(l.id) ? "on" : ""}" title="${esc(l.hint)}${l.minZoom ? ` (from ${Math.round(l.minZoom * 100)}%)` : ""}">${esc(l.name)}</span>`).join(" · ")}${next ? `<span>Zoom to ${Math.round(next.minZoom * 100)}% for ${esc(/^[A-Z][a-z]/.test(next.name) ? next.name[0].toLowerCase() + next.name.slice(1) : next.name)}</span>` : ""}`;
 }
 let shownTab = "", drawnFor                = null;
+let hadFleets = true;
 function renderView(force = false) {
   const t = tabOf(), host = $("view"), v = view();
+  // a blank design: no diagram yet, one prompt to create the first fleet; that fleet's diagram then draws in (once)
+  if (t.diagram && !d.fleets.length) {
+    if (shownTab !== `empty:${t.id}`) { const e = document.createElement("div"); e.className = "firstrun";
+      e.innerHTML = `<div><h2>Start with your first fleet</h2><p>A VCF fleet with one instance: its management domain and management cluster. The ${esc(t.title.toLowerCase())} design draws itself as you build.</p><button type="button" class="primary" data-add="fleet">Create fleet</button></div>`;
+      host.replaceChildren(e); pageEl = null; }
+    shownTab = `empty:${t.id}`; drawnFor = r; hadFleets = false; return;
+  }
+  const wow = !hadFleets && d.fleets.length > 0; hadFleets = d.fleets.length > 0;
   if (t.diagram) {
     const c = canvasFor(t);
     if (shownTab !== t.id) {
@@ -167,6 +176,7 @@ function renderView(force = false) {
     }
     else if (force || drawnFor !== r) c.refresh();
     layersNote(t, c.zoom);
+    if (wow && !matchMedia("(prefers-reduced-motion: reduce)").matches) { c.el.classList.remove("wow"); void c.el.offsetWidth; c.el.classList.add("wow"); setTimeout(() => c.el.classList.remove("wow"), 900); }
   } else {
     if (shownTab !== t.id || !pageEl) { pageEl = document.createElement("div"); pageEl.className = "page"; pageEl.id = "results"; host.replaceChildren(pageEl); }
     drawSections(pageEl, t.panels .map(p => ({ id: `p-${p.id}`, html: p.render(v) })));
@@ -462,6 +472,7 @@ const windowsSoon = () => { if (!vtFrame) vtFrame = requestAnimationFrame(moveWi
 
 // ---- start ----
 setTheme(theme());
+setFresh(blankDesign);
 d = start(); evaluate();
 renderAll(); bind();
 (window                                  ).vcfpro = { run, get design() { return d; }, get result() { return r; }, canvases, ui };

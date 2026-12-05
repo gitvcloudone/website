@@ -230,6 +230,10 @@ export function newDesign()         {
   return d;
 }
 
+/** A blank design (the desktop app's start and New): a site and the host types, no fleets yet, so the diagrams start empty and the
+ *  first fleet (a management domain and its cluster) draws in on its own */
+export function blankDesign()         { const d = newDesign(); d.fleets = []; return d; }
+
 export const uid = (d        , p        ) => `${p}${d.nextId++}`;
 export const newCluster = (d        , hosts = 4, hostType         )           => ({ id: uid(d, "c"), hosts, ...(hostType ? { hostType } : {}) });
 /** a new domain; a management domain's first cluster runs NSX Edges (Edges in a workload domain are a design choice) */
