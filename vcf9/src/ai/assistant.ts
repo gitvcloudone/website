@@ -3,7 +3,7 @@
 // the architect knows; the architect applies the proposal. Stand-in names go out, real ones come back. No DOM: the connector is
 // passed in, so tests use a stand-in API.
 import type { Design } from "../design.ts";
-import { newPlan } from "../design.ts";
+import { newPlan, newIdentity } from "../design.ts";
 import type { Connector, AiMessage, ContentBlock, AiRequest } from "../../../studio/src/ai/connector.ts";
 import { dropThinking, boundElsewhere } from "../../../studio/src/ai/connector.ts";
 import { TOOLS, toolSpecs, outline } from "./tools.ts";
@@ -46,15 +46,37 @@ const MAX_ROUNDS = 16, KEEP = 40;
 const STEP: Record<string, string> = { get_design: "Read the design", get_reference: "Looked up the choices", get_ip_plan: "Read the IP plan", list_files: "Listed the files", read_file: "Read a file", hosts_for_workload: "Sized a workload with the engine",
   check_design: "Checked the design", propose_changes: "Proposed changes", discard_proposal: "Started the proposal again", ask_user: "Asked you" };
 
-/** Stand-in names: the customer and the DNS domain go out as neutral ones and come back real. */
+/** Stand-in names: what identifies the customer goes out as a neutral stand-in and comes back real. The customer, the DNS domain and
+ *  naming prefix, site, fleet and instance names and named domains, the HCX source environment, identity details (the identity provider's
+ *  address, directory servers and DNs, groups, who holds the break-glass accounts and where) and DNS, NTP and directory server
+ *  addresses (as documentation addresses, 192.0.2.x). Address blocks and subnets go as they are: the plan is worked out from them. */
 export interface Swap { on: boolean; out(s: string): string; back(s: string): string }
 const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const isIp = (s: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(s);
 export function swapFor(d: Design, on: boolean): Swap {
   const pairs: [string, string][] = [];
-  const add = (real: unknown, stand: string) => { const r = String(real ?? "").trim(); if (r.length >= 3 && !pairs.some(p => p[0].toLowerCase() === r.toLowerCase())) pairs.push([r, stand]); };
-  if (on) { add(d.project.customer, "Customer A"); add({ ...newPlan(), ...d.plan }.domain, "example.internal"); add({ ...newPlan(), ...d.plan }.customer, "custa"); }
+  const taken = (x: string) => pairs.some(p => p[0].toLowerCase() === x.toLowerCase() || p[1].toLowerCase() === x.toLowerCase());
+  const add = (real: unknown, stand: string) => { const r = String(real ?? "").trim(); if (r.length >= 3 && !taken(r) && r.toLowerCase() !== stand.toLowerCase()) pairs.push([r, stand]); };
+  const letter = (i: number) => String.fromCharCode(65 + (i % 26)) + (i >= 26 ? String(Math.floor(i / 26)) : "");
+  if (on) {
+    const P = { ...newPlan(), ...d.plan }, I = { ...newIdentity(), ...(d.identity || {}) };
+    add(d.project.customer, "Customer A"); add(P.domain, "example.internal"); add(P.customer, "custa");
+    d.sites.forEach((x, i) => add(x.name, `Site ${letter(i)}`));
+    d.fleets.forEach((f, i) => add(f.name, `Fleet ${letter(i)}`));
+    let ni = 0, nd = 0; for (const f of d.fleets) for (const inst of f.instances) { add(inst.name, `Instance ${letter(ni++)}`); for (const dm of inst.domains) if (dm.name) add(dm.name, `Domain ${letter(nd++)}`); }
+    (d.hcx || []).forEach((x, i) => add(x.sourceName, `Source ${letter(i)}`));
+    add(I.url, "https://idp.example.internal"); add(I.dir?.name, "directory.example.internal");
+    add(I.dir?.baseDn, "DC=example,DC=internal"); add(I.dir?.groupDn, "OU=Groups,DC=example,DC=internal"); add(I.dir?.userDn, "OU=Users,DC=example,DC=internal"); add(I.dir?.bindUser, "svc-bind");
+    (I.roles || []).forEach((x, i) => add(x.group, `group-${letter(i).toLowerCase()}`));
+    add(I.breakGlass?.holder, "Holder A"); add(I.breakGlass?.vault, "Vault A");
+    // server addresses: each DNS, NTP and directory server (host names under the DNS domain change with it)
+    const servers = [P.dns, P.ntp, ...d.sites.flatMap(x => [x.dns || "", x.ntp || ""]), I.dir?.dc1 || "", I.dir?.dc2 || ""].join(",").split(/[\s,;]+/).filter(Boolean);
+    let n = 0; for (const x of [...new Set(servers)]) { if (isIp(x)) add(x, `192.0.2.${++n}`); else if (!P.domain || !x.toLowerCase().endsWith(P.domain.toLowerCase())) add(x, `server${++n}.example.internal`); }
+  }
+  // an address matches only whole (10.0.0.1 isn't part of 10.0.0.10)
+  const re = (s: string, flags: string) => new RegExp(isIp(s) ? `(?<![\\d.])${escRe(s)}(?![\\d.])` : escRe(s), flags);
   const outs = [...pairs].sort((a, b) => b[0].length - a[0].length), backs = [...pairs].sort((a, b) => b[1].length - a[1].length);
-  const swap = (s: string, list: [string, string][], from: 0 | 1) => list.reduce((t, p) => t.replace(new RegExp(escRe(p[from]), from === 0 ? "gi" : "g"), p[1 - from]), s);
+  const swap = (s: string, list: [string, string][], from: 0 | 1) => list.reduce((t, p) => t.replace(re(p[from], from === 0 ? "gi" : "g"), p[1 - from]), s);
   return { on, out: s => (on ? swap(s, outs, 0) : s), back: s => (on ? swap(s, backs, 1) : s) };
 }
 const backDeep = <T>(v: T, w: Swap): T => typeof v === "string" ? w.back(v) as T : Array.isArray(v) ? v.map(x => backDeep(x, w)) as T

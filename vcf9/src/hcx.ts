@@ -4,13 +4,13 @@
 // vMotion dedicated; Configuration 3: a dedicated uplink); About Licensing.
 import type { Warning } from "../../engine/src/types.ts";
 import type { Design, HcxD, DomainD } from "./design.ts";
-import { find, walk, instName, domName } from "./design.ts";
+import { find, walk, instName, domName, instDomName } from "./design.ts";
 
 export const hcxOf = (d: Design): HcxD[] => d.hcx || [];
 /** a pair's name: its own, else "HCX 1" */
 export const pairName = (d: Design, x: HcxD) => x.name?.trim() || `HCX ${hcxOf(d).indexOf(x) + 1}`;
 /** domains to migrate into or out of: [id, label] */
-export const hcxDomains = (d: Design): [string, string][] => walk(d).filter(w => w.ci === 0).map(w => [w.dom.id, `${d.fleets.length > 1 ? `${(w.fleet.name || "").trim() || `Fleet ${w.fi + 1}`} · ` : ""}${w.fleet.instances.length > 1 ? `${instName(w.inst, w.ii)} · ` : ""}${domName(w.fleet, w.ii, w.dom)}`] as [string, string]);
+export const hcxDomains = (d: Design): [string, string][] => walk(d).filter(w => w.ci === 0).map(w => [w.dom.id, `${d.fleets.length > 1 ? `${(w.fleet.name || "").trim() || `Fleet ${w.fi + 1}`} · ` : ""}${instDomName(w.fleet, w.ii, w.dom)}`] as [string, string]);
 
 /** One side of a pair in the design: the domain, the management cluster that runs its HCX Manager, the cluster for its service mesh */
 export interface HcxSide { dom: DomainD; mgmtCl: string; meshCl: string }

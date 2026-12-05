@@ -55,6 +55,8 @@ export const haLabel = (x: string) => x === "as" ? "Active/standby" : "Active/ac
 /** The NSX checks, with the design's checks. */
 export function nsxChecks(d: Design): Warning[] {
   const w: Warning[] = [];
+  // repeated notes become one line each: the domains still needing an external IP block, and the domains on each shared NSX Manager
+  const noExt: string[] = [], shared = new Map<string, string[]>();
   d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => {
     const nm = domLabel(d, f, ii, dm), C = connOf(f, dm); void fi;
     if (C.bad) w.push({ lvl: "crit", t: `${nm}: the Edges it was set to use are no longer on its NSX Manager. Choose its connectivity again.` });
@@ -62,7 +64,7 @@ export function nsxChecks(d: Design): Warning[] {
     if (dm.kind === "wld" && !C.conn) w.push({ lvl: "warn", t: `${nm}: no north/south path: add an Edge cluster, share an NSX Manager with a domain that has one, or choose distributed connectivity in the NSX card.` });
     if (dm.kind === "wld") { const M = nsxMgrOf(f, dm);
       if (M.broken) w.push({ lvl: "warn", t: `${nm}: the NSX Manager it was set to join no longer has one of its own; it uses the management domain's.` });
-      if (M.mode !== "own") w.push({ lvl: "info", t: `${nm} shares ${domName(f, ii, M.root)}'s NSX Manager (and can share its Edge clusters): upgrades and patches of that NSX Manager affect every domain on it (${SRC_SHARE}).` }); }
+      if (M.mode !== "own") { const k = domLabel(d, f, ii, M.root), l = shared.get(k) || []; l.push(nm); shared.set(k, l); } }
     if (C.conn === "centralized" && f.automation && C.tgwHa === "aa") w.push({ lvl: "crit", t: `${nm}: VCF Automation All Apps organizations need the transit gateway in active/standby (${SRC}).` });
     dm.clusters.forEach((cl, ci) => {
       if (!cl.edge) return;
@@ -74,8 +76,11 @@ export function nsxChecks(d: Design): Warning[] {
     });
     if (!C.conn) return;
     if (C.ext) { const p = parseCidr(C.ext); if (p && p.prefix > CT.externalPrefix) w.push({ lvl: "warn", t: `${nm}: external IP block ${C.ext} is smaller than the /${CT.externalPrefix} Broadcom prefers (VCF-WLDCON-CTGW-REQD-CFG-004).` }); }
-    else w.push({ lvl: "info", t: `${nm}: the VPC external IP block (enterprise routable) is still needed.` });
+    else noExt.push(nm);
     if (C.priv) { const p = parseCidr(C.priv); if (p && p.prefix > NSX.distributed.privatePrefix) w.push({ lvl: "warn", t: `${nm}: private transit gateway block ${C.priv} is smaller than the /${NSX.distributed.privatePrefix} Broadcom prefers.` }); }
   })));
+  const list = (x: string[]) => x.join(", ").replace(/, ([^,]*)$/, " and $1");
+  for (const [root, doms] of shared) w.push({ lvl: "info", t: `${list(doms)} share${doms.length === 1 ? "s" : ""} ${root}'s NSX Manager (and can share its Edge clusters): upgrades and patches of that NSX Manager affect every domain on it (${SRC_SHARE}).` });
+  if (noExt.length) w.push({ lvl: "info", t: `The VPC external IP block (enterprise routable) is still needed for ${list(noExt)}. Set it in NSX.` });
   return w;
 }

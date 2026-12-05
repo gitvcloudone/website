@@ -11,6 +11,8 @@ import { STORAGE_PROTOCOLS } from "../../../engine/src/knowledge.js";
                                                                          
 import { policyAt } from "../engine.js";
 import { witnessPlaces } from "../witness.js";
+/** what limits a cluster, in words ("limited by memory") */
+const LIMIT_WORD                         = { CPU: "CPU", RAM: "memory", Storage: "storage", cpu: "CPU", ram: "memory", storage: "storage" };
 
 const PROFILES                     = [["Auto", "Auto"], ["Simple", "Simple"], ["HA Small", "HA Small"], ["HA Medium", "HA Medium"], ["HA Large", "HA Large"]];
 const FROM = { cluster: "this cluster", domain: "domain", fleet: "fleet", global: "global" };
@@ -37,7 +39,7 @@ function clusters(v      , f        , fi        , inst           , ii        , d
   return dom.clusters.map((cl, ci) => {
     const o = v.r.clusters.find(x => x.id === cl.id), h = hostTypeOf(d, cl), nm = clName(f, fi, ii, dom, ci);
     const inh = policyAt(d, f, dom, null);
-    const sum = o ? `${nf(o.hosts)} hosts · ${o.limiter === "Not enough hosts" ? `<span style="color:var(--crit)">needs ${nf(o.need)}</span>` : o.limiter === "Management" ? "management" : esc(o.limiter.toLowerCase())} · ${nf(o.vms)} VMs${o.protBelow ? ` <span class="pill warn" title="The policy asks for ${esc(o.protBelow)}">Below policy</span>` : ""}` : "";
+    const sum = o ? `${nf(o.hosts)} hosts · ${o.limiter === "Not enough hosts" ? `<span style="color:var(--crit)">needs ${nf(o.need)}</span>` : o.limiter === "Management" ? "limited by management" : `limited by ${esc(LIMIT_WORD[o.limiter] || o.limiter.toLowerCase())}`} · ${nf(o.vms)} VMs${o.protBelow ? ` <span class="pill warn" title="The policy asks for ${esc(o.protBelow)}">Below policy</span>` : ""}` : "";
     // a node of its own: the header bar (name and summary) folds it; a domain with three or more clusters starts with them folded
     return fold(`cl:${cl.id}`, `<b>${esc(nm)}</b> · <span class="hint">${sum}${cl.edge ? " · Edge cluster" : ""}</span>`, () => `
       <div class="advr" data-clrow="${esc(cl.id)}"><div class="cs">
@@ -173,7 +175,7 @@ function fleet(v      , f        , fi        ) {
 
 export const fleetCard       = {
   id: "fleet", title: "Fleet design",
-  render: (v) => frame("fleet", "VCF fleet design", `<span class="row" style="gap:10px;align-items:center;flex-wrap:wrap">${button("Fold all", { "data-act": "tree:fold", title: "Fold every instance, domain and cluster to its header" }, "link")}${button("Open all", { "data-act": "tree:open" }, "link")}<span class="hint">Fleets, instances, domains and clusters${tip("Each cluster is a host count on one host type. The first instance of a fleet runs the fleet's management appliances in its management domain; every workload domain's vCenter and NSX Manager run in its instance's management domain. Click a header to fold or open it.")}</span></span>`,
+  render: (v) => frame("fleet", "Fleet design", `<span class="row" style="gap:10px;align-items:center;flex-wrap:wrap">${button("Fold all", { "data-act": "tree:fold", title: "Fold every instance, domain and cluster to its header" }, "link")}${button("Open all", { "data-act": "tree:open" }, "link")}<span class="hint">Fleets, instances, domains and clusters${tip("Each cluster is a host count on one host type. The first instance of a fleet runs the fleet's management appliances in its management domain; every workload domain's vCenter and NSX Manager run in its instance's management domain. Click a header to fold or open it.")}</span></span>`,
     v.d.fleets.length ? `<div id="fleets">${v.d.fleets.map((f, fi) => fleet(v, f, fi)).join("")}</div>
     <div class="row" style="gap:10px;align-items:center">${button("+ Fleet", { "data-add": "fleet" })}<span class="hint">a new VCF fleet with its own management</span></div>`
     : `<div class="firstfleet"><b>Start with your first fleet</b><p class="hint" style="margin:4px 0 10px">A VCF fleet with one instance: its management domain and management cluster. Add workload domains, more instances and fleets from there.</p>${button("Create fleet", { "data-add": "fleet" }, "primary")}</div>`),

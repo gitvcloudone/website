@@ -29,7 +29,7 @@ export const storage: Card = {
           ${hs.length > 1 ? `<span style="margin-left:auto">${button("Copy to another site", { "data-add": "array", "data-from": a.id, title: "The same system at the next site, with the same settings" }, "link")}</span>` : ""}</div></div>`;
     }).join("");
     const wit = v.r.witnesses.length ? `<p class="hint" style="margin:0">vSAN witness appliances: ${v.r.witnesses.map(w => esc(witnessText(v.d, w))).join("; ")}.</p>` : "";
-    return frame("storage", "Storage", `<span class="hint">vSAN ESA, vSAN OSA or external storage, per cluster in VCF fleet design${tip("Each cluster picks its principal storage. vSAN clusters can be stretched across two sites (with a witness) or use fault domains, for example one per rack. A cluster can also have external datastores on a system at its site, sized in TiB and taken from that system's effective capacity.")}</span>`,
+    return frame("storage", "Storage", `<span class="hint">vSAN ESA, vSAN OSA or external storage, per cluster in Fleet design${tip("Each cluster picks its principal storage. vSAN clusters can be stretched across two sites (with a witness) or use fault domains, for example one per rack. A cluster can also have external datastores on a system at its site, sized in TiB and taken from that system's effective capacity.")}</span>`,
       `<h3 class="sub" style="margin:0">External storage systems</h3>${rows ? `<div class="hosts arrhosts">${rows}</div>` : `<p class="hint" style="margin:0">None yet. Hosts without local drives need one, and any cluster can use one.</p>`}
       <div class="row" style="gap:8px;align-items:center">${button("+ External storage", { "data-add": "array" })}<span class="hint">a storage system by name and protocol</span></div>${wit}`);
   },

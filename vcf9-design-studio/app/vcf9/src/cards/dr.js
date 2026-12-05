@@ -38,7 +38,7 @@ export const drCard       = {
     }).join("");
     const table = D.protections.length ? `<div class="hosts drprots">${rows}</div>`
       : `<p class="hint" style="margin:0">No protections yet. ${pick ? "" : "Add a second VCF instance in Fleet design, usually at another site, to recover to."}</p>`;
-    const stat = (t                            ) => t.status === "short" ? `<b style="color:var(--crit)">Not enough hosts: needs ${nf(t.need)}, has ${nf(t.hosts)}</b>`
+    const stat = (t                            ) => t.status === "short" ? `<b style="color:var(--crit)">Not enough hosts: needs ${nf(t.need)}, has ${nf(t.hosts)}</b> ${button(`Set to ${nf(t.need)} hosts`, { "data-op": JSON.stringify({ op: "update", id: t.id, values: { hosts: t.need } }) }, "link")}`
       : t.status === "grow" ? `Has room for the replicas; add ${plural(t.needAll - t.hosts, "host")} at failover to run them all` : "Has the hosts to run them";
     const tg = R.targets.length ? `<h3 class="sub" style="margin:0">Recovery clusters${tip("Everything that lands on each recovery cluster, from every protection (fan-in). Warm standby VMs count in full; pilot light ones as replica storage, with the hosts to run them added at failover.")}</h3>
       <ul class="drlist">${R.targets.map(t => `<li><b>${esc(t.name)}</b>: ${[t.warm ? `${plural(t.warm, "VM")} warm standby` : "", t.pilot ? `${plural(t.pilot, "VM")} pilot light` : ""].filter(Boolean).join(", ")} · ${plural(t.hosts, "host")}<br><span class="hint">${stat(t)}</span></li>`).join("")}</ul>` : "";

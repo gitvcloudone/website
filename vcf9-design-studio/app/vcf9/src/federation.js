@@ -5,7 +5,7 @@
 // Supported in NSX Federation; VCF 9.1 design, High Availability with Standby NSX Global Manager Model (VCF-NSX-GM-RCMD-CFG-001 to 008).
                                                          
                                                                                    
-import { find, instName, domName, siteAt } from "./design.js";
+import { find, instName, domName, siteAt, instDomName } from "./design.js";
 import { nsxMgrOf, nsxPeers } from "./nsx.js";
 
 export const GM_SIZES                                  = [["medium", "Medium"], ["large", "Large"], ["xlarge", "Extra large"]];
@@ -18,7 +18,7 @@ export function nsxManagers(d        )           {
   d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => inst.domains.forEach(dom => {
     if (nsxMgrOf(f, dom).root !== dom) return;
     const peers = nsxPeers(f, dom), i = instName(inst, ii), names = peers.map(x => domName(f, ii, x));
-    out.push({ domId: dom.id, label: `${d.fleets.length > 1 ? `${(f.name || "").trim() || `Fleet ${fi + 1}`} · ` : ""}${i} · ${names[0]}'s NSX Manager${names.length > 1 ? ` (also ${names.slice(1).join(", ")})` : ""}`, f, fi, inst, ii, dom, peers });
+    out.push({ domId: dom.id, label: `${d.fleets.length > 1 ? `${(f.name || "").trim() || `Fleet ${fi + 1}`} · ` : ""}${f.instances.length > 1 ? instDomName(f, ii, dom) : `${i} · ${names[0]}`}'s NSX Manager${names.length > 1 ? ` (also ${names.slice(1).join(", ")})` : ""}`, f, fi, inst, ii, dom, peers });
   })));
   return out;
 }

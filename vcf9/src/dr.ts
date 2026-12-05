@@ -4,10 +4,10 @@
 import { PNR } from "../../engine/src/knowledge.ts";
 import type { Design, ProtectionD, DrMethod, Where } from "./design.ts";
 import type { FleetD, DomainD } from "./design.ts";
-import { drOf, find, walk, clName, siteAt, domName, instName } from "./design.ts";
+import { drOf, find, walk, clName, siteAt, domName, instName, instDomName } from "./design.ts";
 
 // a domain with its instance when the fleet has several (as engine.ts instDom; kept here so this module needs nothing from the engine)
-function instDom(f: FleetD, ii: number, dom: DomainD) { const i = instName(f.instances[ii], ii), n = domName(f, ii, dom); return f.instances.length > 1 && !n.startsWith(i) ? `${i} · ${n}` : n; }
+const instDom = (f: FleetD, ii: number, dom: DomainD) => instDomName(f, ii, dom);
 
 export const METHODS: Record<DrMethod, { label: string; short: string; tip: string }> = {
   vr: { label: "vSphere Replication", short: "vSphere Replication", tip: "Host-based replication of each VM, on any storage, RPO from 5 minutes to 24 hours. Runs in the Protection and Recovery appliance." },

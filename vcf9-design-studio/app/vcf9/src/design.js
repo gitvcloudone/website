@@ -276,11 +276,16 @@ export const domToken = (f        , ii        , dom         , fi = 0) => `${fi >
 /** a cluster name's domain part: the instance, then mgmt or wld01 (fl1-i1-wld01-cl01) */
 export function domPrefix(f        , ii        , dom         ) { return `i${ii + 1}-${dom.kind === "mgmt" ? "mgmt" : `wld${nn(wldNo(f, dom))}`}`; }
 /** the name a domain has when it isn't renamed: Management (Instance 2 management), WLD-01, WLD-02 counted in each instance */
-export const domDefault = (f        , ii        , dom         ) => dom.kind === "mgmt" ? (ii === 0 ? "Management" : `Instance ${ii + 1} management`) : `WLD-${nn(wldNo(f, dom))}`;
+export const domDefault = (f        , ii        , dom         ) => dom.kind === "mgmt" ? (ii === 0 ? "Management" : `${f.instances[ii] ? instName(f.instances[ii], ii) : `Instance ${ii + 1}`} management`) : `WLD-${nn(wldNo(f, dom))}`;
 export const domName = (f        , ii        , dom         ) => (dom.name || "").trim() || domDefault(f, ii, dom);
+/** a domain with its instance when the fleet has several, unless its name already starts with the instance's ("Instance 2 management") */
+export function instDomName(f        , ii        , dom         )         {
+  const i = instName(f.instances[ii], ii), n = domName(f, ii, dom);
+  return f.instances.length > 1 && !n.toLowerCase().startsWith(i.toLowerCase()) ? `${i} · ${n}` : n;
+}
 /** a domain named in full wherever it could be mistaken: the fleet when the design has several, the instance when its fleet has several */
 export const domLabel = (d        , f        , ii        , dom         ) =>
-  `${d.fleets.length > 1 ? fleetName(f, d.fleets.indexOf(f)) + " · " : ""}${f.instances.length > 1 ? instName(f.instances[ii], ii) + " · " : ""}${domName(f, ii, dom)}`;
+  `${d.fleets.length > 1 ? fleetName(f, d.fleets.indexOf(f)) + " · " : ""}${instDomName(f, ii, dom)}`;
 /** a cluster's name: fleet, instance, domain and cluster numbers, each counted from 01 in its parent (fl1-i2-wld01-cl01) */
 export const clName = (f        , fi        , ii        , dom         , ci        ) => `fl${fi + 1}-${domPrefix(f, ii, dom)}-cl${nn(ci + 1)}`;
 

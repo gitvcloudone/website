@@ -409,3 +409,16 @@ test("Preserved thinking: a conversation Claude's API refuses as bound to a diff
   assert.equal(a.h["anthropic-beta"], "thinking-binding-controls-2026-08-01"); assert.deepEqual(a.body.thinking, { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } }); assert.ok(!("recover" in a.body));
   assert.equal(b.h["anthropic-beta"], undefined); assert.ok(!("thinking" in b.body), "nothing changes for a conversation that doesn't need it");
 });
+
+test("Stand-in names cover sites, instances, named domains, identity and DNS/NTP server addresses, and come back exactly", () => {
+  const { d, sB, i2, wldDom } = twoSites();
+  const named = apply(d, [{ op: "update", id: "project", values: { customer: "Acme Financial" } }, { op: "update", id: "plan", values: { domain: "acme.example", customer: "acme" } },
+    { op: "update", id: d.sites[0].id, values: { name: "Ashburn", dns: "10.10.0.10, 10.10.0.1", ntp: "ntp.corp-time.net" } }, { op: "update", id: sB, values: { name: "Dallas" } }, { op: "update", id: i2, values: { name: "Dallas DR" } },
+    { op: "update", id: wldDom, values: { name: "Payments" } }, { op: "update", id: "identity", values: { idp: "entra", url: "https://login.microsoftonline.com/acme-tenant", breakGlass: { holder: "Jane Doe", vault: "CyberArk" } } }]).design;
+  const w = swapFor(named, true), text = "Acme Financial: Ashburn and Dallas (Dallas DR), domain Payments, DNS 10.10.0.10 and 10.10.0.1, NTP ntp.corp-time.net, IdP https://login.microsoftonline.com/acme-tenant, held by Jane Doe in CyberArk, block 10.10.0.0/16, acme.example";
+  const out = w.out(text);
+  for (const real of ["Acme", "Ashburn", "Dallas", "Payments", "10.10.0.10", "10.10.0.1,", "corp-time", "microsoftonline", "Jane Doe", "CyberArk", "acme.example"]) assert.ok(!out.includes(real), `${real} went out: ${out}`);
+  assert.match(out, /192\.0\.2\.\d+ and 192\.0\.2\.\d+/); assert.match(out, /10\.10\.0\.0\/16/, "address blocks stay");
+  assert.equal(w.back(out), text, "and come back exactly");
+  assert.equal(swapFor(named, false).out(text), text, "off: nothing changes");
+});

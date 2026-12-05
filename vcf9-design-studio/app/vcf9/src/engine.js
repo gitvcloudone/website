@@ -11,7 +11,7 @@ import { sizeCluster, isVsan, maxFor } from "../../engine/src/cluster.js";
 export const POLICY_MIN_R6 = POL.esa.r6[2];
                                                                                                                                          
                                                                                    
-import { POLICY_DEFAULTS, VSAN_NET, fleetName, instName, domName, clName, hostTypeOf, diskless, storageOf, arrayName, find, siteAt, arraySite, extOf, extArrays, effectiveTiB as effectiveOf } from "./design.js";
+import { POLICY_DEFAULTS, instDomName, VSAN_NET, fleetName, instName, domName, clName, hostTypeOf, diskless, storageOf, arrayName, find, siteAt, arraySite, extOf, extArrays, effectiveTiB as effectiveOf } from "./design.js";
 const nf1 = (x        ) => (Math.round(x * 10) / 10).toLocaleString("en-US");
 import { osaCapacity } from "../../engine/src/cluster.js";
 import { identityChecks } from "./identity.js";
@@ -100,10 +100,7 @@ export const vcSizeFor = (hosts        , vms        ) => Object.entries(VCENTER)
 
 /** A domain's name with its instance's when the fleet has several, unless the domain's name already starts with it
  *  ("Instance 2 management", not "Instance 2 · Instance 2 management") */
-export function instDom(f        , ii        , dom         ) {
-  const i = instName(f.instances[ii], ii), n = domName(f, ii, dom);
-  return f.instances.length > 1 && !n.startsWith(i) ? `${i} · ${n}` : n;
-}
+export function instDom(f        , ii        , dom         ) { return instDomName(f, ii, dom); }
 const BIG = 1e7;
 /** The largest whole number of VMs (each `one`) that fits with the fixed load in exactly T hosts; Infinity when `one` asks nothing. */
 // fit is a pure function of its inputs and the slowest step of sizing (a search over VM counts); a change usually leaves most clusters'
@@ -143,7 +140,8 @@ function storageChecks(d        , c              , nm        , T        , cl    
       if (fd < min) w.push({ lvl: "crit", t: `${nm}: ${fd} fault domains can't hold ${POL[c.storage][k][1]}, which needs ${min}.` });
       else if (fd < min + FD.recommendedExtra) w.push({ lvl: "warn", t: `${nm}: ${fd} fault domains is the minimum for ${POL[c.storage][k][1]}. Use ${min + FD.recommendedExtra}, so vSAN can reprotect data after a fault domain fails.` });
       if (T % fd) w.push({ lvl: "warn", t: `${nm}: ${T} hosts don't split evenly over ${fd} fault domains. Keep the same number of hosts in each.` });
-      else if (T / fd < FD.hostsPerDomain) w.push({ lvl: "info", t: `${nm}: ${T / fd} host${T / fd === 1 ? "" : "s"} per fault domain. Broadcom suggests ${FD.hostsPerDomain} or more in each.` });
+      // one host in each is the same as no fault domains (each host is its own): nothing to suggest
+      else if (T / fd > 1 && T / fd < FD.hostsPerDomain) w.push({ lvl: "info", t: `${nm}: ${T / fd} host${T / fd === 1 ? "" : "s"} per fault domain. Broadcom suggests ${FD.hostsPerDomain} or more in each.` });
       if (c.storage === "esa" && c.policy === "auto") w.push({ lvl: "info", t: `${nm}: vSAN ESA's Auto policy isn't supported with fault domains; this design sizes it as ${POL.esa[k][1]} (set the policy to match).` });
       if (fd > T) w.push({ lvl: "crit", t: `${nm}: ${fd} fault domains need at least ${fd} hosts.` });
     }
@@ -195,7 +193,8 @@ export function evaluate(d        , prev       )         {
     const topo           = { instances: f.instances.map((inst, ii) => {
       const mkDom = (dom         )         => {
         const hosts = dom.clusters.reduce((a, c) => a + c.hosts, 0), vms = (prev && prev.vms[dom.id]) || 0;
-        return { id: dom.id, name: `${fname} · ${instDom(f, ii, dom)}`, kind: dom.kind, vcSize: vcSizeFor(hosts, vms),
+        // the fleet's name only when the design has several (as everywhere else)
+        return { id: dom.id, name: `${d.fleets.length > 1 ? `${fname} · ` : ""}${instDom(f, ii, dom)}`, kind: dom.kind, vcSize: vcSizeFor(hosts, vms),
           // NSX Manager: its own (sized for it and the domains that join it), joined to another's, or the management domain's
           nsx: (() => { const M = nsxMgrOf(f, dom); return dom.kind === "mgmt" || M.mode === "mgmt" ? "shared" : M.mode === "own" ? "dedicated" : `join:${M.root.id}`; })(),
           nsxSize: (dom.kind === "wld" && nsxMgrOf(f, dom).mode === "own" ? inst.domains.filter(x => x === dom || (x.kind === "wld" && nsxMgrOf(f, x).root === dom)).reduce((a, x) => a + x.clusters.reduce((b, c) => b + c.hosts, 0), 0) : hosts) > 128 ? "large" : "medium", nsxNodes: 3,
@@ -318,6 +317,8 @@ export function evaluate(d        , prev       )         {
     const pc = clusters.filter(c => c.principal === a.id), dc = clusters.filter(c => c.ext?.some(x => x.array === a.id));
     const principalTiB = pc.reduce((q, c) => q + c.extTiB + (dr.targets.find(t => t.id === c.id)?.replicaTiB || 0), 0), dsTiB = dc.reduce((q, c) => q + c.ext .filter(x => x.array === a.id).reduce((s, x) => s + x.tib, 0), 0);
     const usedTiB = principalTiB + dsTiB, effectiveTiB = effectiveOf(a), leftTiB = effectiveTiB - usedTiB, needTiB = usedTiB / Math.max(1, a.reduction);
+    // a storage system in use with no usable capacity entered: what its clusters take can't be checked against it
+    if (effectiveTiB <= 0 && (pc.length || dc.length)) warnings.push({ lvl: "warn", t: `${arrayName(a)}: its clusters take ${nf1(usedTiB)} TiB, but its usable capacity isn't entered, so it can't be checked. Enter its usable TiB in Storage.` });
     if (effectiveTiB > 0 && usedTiB > effectiveTiB + 1e-9) warnings.push({ lvl: "warn", t: `${arrayName(a)}: the clusters on it take ${nf1(usedTiB)} TiB, more than its ${nf1(effectiveTiB)} TiB effective capacity (${a.usableTiB} TiB usable at ${a.reduction}:1 data reduction).` });
     return { id: a.id, name: arrayName(a), protocol: STORAGE_PROTOCOLS[a.protocol].label, effectiveTiB, principalTiB, dsTiB, usedTiB, leftTiB, needTiB, usableTiB: a.usableTiB, reduction: a.reduction, clusters: [...new Set([...pc, ...dc].map(c => c.name))] };
   });
