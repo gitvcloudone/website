@@ -10,7 +10,7 @@
 import { IPPLAN, PROFILES } from "../../engine/src/knowledge.js";
 import designer from "../../engine/knowledge/designer.json" with { type: "json" };
                                                          
-                                                                                          
+                                                                                                 
 import { walk, siteAt, site2At, domName, fleetName, instName, newPlan, storageOf, wldNo, domToken, siteServers, siteTorAsn, arrayName, arrayPorts, extArrays } from "./design.js";
 import { STORAGE_PROTOCOLS } from "../../engine/src/knowledge.js";
                                           
@@ -59,7 +59,19 @@ export const NAME_INFO                                   = {
 const IPR = designer.tables.ipRecords.data                                                                                                                                       
                                                                                                                       ;
 export const MTU = designer.tables.mtu.data                          ;
-export const NAMING_PRESETS = designer.tables.namingPresets.data                                                                                                                                          ;
+                                                                                                                                                  
+/** naming conventions to switch between: Simple (what a new design starts with) and Broadcom's (the Planning and Preparation Workbook) */
+export const NAMING_PRESETS                               = {
+  simple: (() => { const p = newPlan(); return { pattern: p.pattern, sep: p.sep, digits: p.digits, fleetCode: p.fleetCode, objPattern: p.objPattern, names: {} }; })(),
+  ...(designer.tables.namingPresets.data                                ),
+};
+export const NAMING_LABEL                         = { simple: "Simple", broadcom: "Broadcom's (Planning and Preparation Workbook)" };
+/** which convention a plan follows: a preset's id when every setting matches it, else "custom" */
+export function namingOf(P                                                                                  )         {
+  const same = (a                        , b                        ) => { const k = new Set([...Object.keys(a), ...Object.keys(b)]); return [...k].every(x => (a[x] || "") === (b[x] || "")); };
+  for (const [id, B] of Object.entries(NAMING_PRESETS)) if (P.pattern === B.pattern && P.sep === B.sep && P.digits === B.digits && P.fleetCode === B.fleetCode && P.objPattern === B.objPattern && same(P.names || {}, B.names)) return id;
+  return "custom";
+}
 
                           
                                                                                                                                            

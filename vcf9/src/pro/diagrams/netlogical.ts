@@ -2,7 +2,7 @@
 // (which components sit on the VM management and the VCF management port groups); north/south connectivity per domain (centralized:
 // Edge cluster, Tier-0 and BGP to the top-of-rack pair, then the transit gateway; distributed: the transit gateway on its external
 // VLAN); host networking per cluster (its distributed switches, port groups and uplinks). Zoom in for VLANs and subnets, then for
-// gateways, ASNs, peer addresses, port group names and MTUs. Everything comes from the design and its IP plan; VPCs themselves are
+// gateways, ASNs, peer addresses, distributed port group names and MTUs. Everything comes from the design and its IP plan; VPCs themselves are
 // created later in VCF Automation, so only the blocks they draw from are shown.
 import type { Diagram, DrawCtx } from "./types.ts";
 import { visible } from "./types.ts";
@@ -21,7 +21,7 @@ import { objectNames } from "../../objects.ts";
 import { FAM_PRINT } from "./logical.ts";
 import type { Fam } from "./logical.ts";
 
-const W = 1400, PAD = 24, GAP = 18, CHW = 128, CHH = 40;
+const W = 1400, PAD = 24, GAP = 18, CHW = 128, CHH = 58;
 const FONT = `"Clarity City", "Segoe UI", Arial, sans-serif`;
 const cut = (s: string, n: number) => s.length > n ? s.slice(0, n - 1) + "…" : s;
 
@@ -30,7 +30,7 @@ const COMP: Record<string, [string, Fam]> = {
   vcenter: ["vCenter", "infra"], nsxNode: ["NSX Manager", "infra"], nsxVip: ["", "infra"], sddc: ["SDDC Manager", "infra"], cloudProxy: ["VCF Operations collector", "ops"],
   ops: ["VCF Operations", "ops"], fleetSvc: ["Fleet management services", "ops"], idb: ["VCF Identity Broker", "sec"], license: ["VCF License Server", "infra"],
   auto: ["VCF Automation", "auto"], autoRuntime: ["VCF Automation runtime", "auto"], instSvc: ["VCF management services", "infra"], runtime: ["VCF services runtime", "infra"],
-  edge: ["NSX Edge nodes", "edge"], witness: ["vSAN witness", "stor"], mgmtSvcRange: ["Management services range", "infra"], autoRange: ["VCF Automation range", "auto"],
+  edge: ["NSX Edge nodes", "edge"], witness: ["vSAN witness", "stor"], pnr: ["Protection and Recovery", "sec"], mgmtSvcRange: ["Management services range", "infra"], autoRange: ["VCF Automation range", "auto"],
 };
 
 export const netlogical: Diagram = {
@@ -38,7 +38,7 @@ export const netlogical: Diagram = {
   layers: [
     { id: "overview", name: "Networks", minZoom: 0, hint: "management networks, north/south connectivity and host networking" },
     { id: "vlans", name: "VLANs and subnets", minZoom: 1.1, hint: "each network's VLAN and subnet" },
-    { id: "details", name: "Gateways and BGP", minZoom: 1.7, hint: "gateways, ASNs, BGP peers, port group names and MTUs" },
+    { id: "details", name: "Gateways and BGP", minZoom: 1.7, hint: "DNS names of every component, gateways, ASNs, BGP peers, distributed port group names and MTUs" },
   ],
   draw: (v, c) => draw(v, c),
 };
@@ -67,16 +67,18 @@ function draw({ d, r }: View, c: DrawCtx): string {
   const section = (title: string, sub: string) => { out.push(T(PAD, y + 18, title, { size: 15, w: 600 }), T(PAD, y + 34, sub, { size: 10, fill: C.muted }), ln(PAD, y + 42, W - PAD, y + 42, C.line, 1)); y += 56; };
 
   // ---------- 1. management networks, per VCF instance ----------
-  section("Management networks", Pl.vcfNet === "separate" ? "VCF management on its own VLAN: management VMs on the VM management port group, VCF management components on the VCF management port group" : "VCF management shares the VM management VLAN: every management component on one port group");
+  section("Management networks", Pl.vcfNet === "separate" ? "VCF management on its own VLAN: management VMs on the VM management distributed port group, VCF management components on the VCF management distributed port group" : "VCF management shares the VM management VLAN: every management component on one distributed port group");
   const addrByNet = new Map<string, PlanAddr[]>(); for (const a of P.addrs) if (!a.pool || a.comp !== "pool") { const l = addrByNet.get(a.net) || []; l.push(a); addrByNet.set(a.net, l); }
   /** the boxes on a network: one per kind of component, with how many */
   const boxesOn = (key: string) => {
-    const m = new Map<string, { name: string; sub: string; fam: Fam; n: number; a: PlanAddr; keys: string[] }>();
+    const m = new Map<string, { name: string; sub: string; fam: Fam; n: number; a: PlanAddr; keys: string[]; all: PlanAddr[]; vip?: PlanAddr }>();
+    const vips = new Map((addrByNet.get(key) || []).filter(a => a.comp === "nsxVip").map(a => [a.owner || "", a]));
     for (const a of addrByNet.get(key) || []) {
       if (a.comp === "pool" || a.comp === "esx") continue;
       const k = a.comp || "", [nm0, fm] = COMP[k] || [a.component.replace(/ for .*$/, ""), "infra" as Fam]; if (!nm0) continue;
-      const sub = (k === "vcenter" || k === "nsxNode") && /for (.+)$/.test(a.component) ? a.component.match(/for (.+)$/)![1] : "", key = `${nm0}|${sub}`;
-      const g = m.get(key); if (g) { g.n++; if (a.key) g.keys.push(a.key); } else m.set(key, { name: nm0, sub, fam: fm, n: 1, a, keys: a.key ? [a.key] : [] });
+      const sub = (k === "vcenter" || k === "nsxNode" || k === "pnr") && /for (.+)$/.test(a.component) ? a.component.match(/for (.+)$/)![1] : "", key = `${nm0}|${sub}`;
+      const g = m.get(key); if (g) { g.n++; g.all.push(a); if (a.key) g.keys.push(a.key); }
+      else { const vip = k === "nsxNode" ? vips.get(a.owner || "") : undefined; m.set(key, { name: nm0, sub, fam: fm, n: 1, a, all: [a], keys: [...(vip?.key ? [vip.key] : []), ...(a.key ? [a.key] : [])], ...(vip ? { vip } : {}) }); }
     }
     return [...m.values()];
   };
@@ -85,9 +87,18 @@ function draw({ d, r }: View, c: DrawCtx): string {
     bs.forEach((b, i) => { const cx = x + (i % k) * (CHW + 8), cy = yy + Math.floor(i / k) * (CHH + 18), f = fam(b.fam);
       if (i < k) s.push(ln(cx + CHW / 2, lineY, cx + CHW / 2, cy, col, 1.1));
       else s.push(ln(cx + CHW / 2, cy - 18, cx + CHW / 2, cy, col, 1.1));
-      s.push(`<g${b.keys.length ? ` data-jump="ip" data-gt="addrs" data-addr="${esc(JSON.stringify(b.keys))}" data-label="${esc(`${b.name}${b.sub ? ` (${b.sub})` : ""}`)}"` : ""}><title>${esc(`${b.name}${b.n > 1 ? ` ×${b.n}` : ""}${b.sub ? ` · ${b.sub}` : ""}${b.keys.length ? " · Click for its names and addresses" : ""}`)}</title>`, R(cx, cy, CHW, CHH, { fill: f, fo: 0.08, stroke: f, rx: 3 }), T(cx + CHW / 2, cy + 14, cut(b.name + (b.n > 1 ? ` ×${b.n}` : ""), 25), { anchor: "middle", size: 8.8, w: 600 }));
+      // every DNS name and address on hover
+      const list = [...(b.vip ? [b.vip] : []), ...b.all].map(a => `${a.fqdn || a.component}${a.ip ? ` ${a.ip}` : ""}`);
+      s.push(`<g${b.keys.length ? ` data-jump="ip" data-gt="addrs" data-addr="${esc(JSON.stringify(b.keys))}" data-label="${esc(`${b.name}${b.sub ? ` (${b.sub})` : ""}`)}"` : ""}><title>${esc(`${b.name}${b.n > 1 ? ` ×${b.n}` : ""}${b.sub ? ` · ${b.sub}` : ""}\n${list.slice(0, 12).join("\n")}${list.length > 12 ? `\n+${list.length - 12} more` : ""}${b.keys.length ? "\nClick for its names and addresses" : ""}`)}</title>`, R(cx, cy, CHW, CHH, { fill: f, fo: 0.08, stroke: f, rx: 3 }), T(cx + CHW / 2, cy + 14, cut(b.name + (b.n > 1 ? ` ×${b.n}` : ""), 25), { anchor: "middle", size: 8.8, w: 600 }));
       if (b.sub) s.push(T(cx + CHW / 2, cy + 25, cut(b.sub, 28), { anchor: "middle", size: 8, fill: C.muted }));
-      if (dt && visible(c, cx, cy, CHW, CHH)) s.push(T(cx + CHW / 2, cy + 36, cut([(b.a.fqdn || "").split(".")[0], b.a.ip].filter(Boolean).join(" · ") + (b.n > 1 ? " …" : ""), 30), { anchor: "middle", size: 7, fill: C.muted }));
+      // DNS names, every node's (the cluster's own name first), up to four; addresses are on hover
+      const names = [...(b.vip ? [b.vip] : []), ...b.all].map(a => a.fqdn).filter(Boolean);
+      if (dt && visible(c, cx, cy, CHW, CHH)) {
+        if (names.length <= 1) s.push(T(cx + CHW / 2, cy + 42, cut(names[0] || "name to plan", 34), { anchor: "middle", size: 7, fill: C.muted }));
+        else { const shown = names.length > 4 ? names.slice(0, 3) : names;
+          shown.forEach((nm0, j) => s.push(T(cx + CHW / 2, cy + 33 + j * 6.2, cut(nm0, 44), { anchor: "middle", size: 5.2, fill: C.muted })));
+          if (names.length > 4) s.push(T(cx + CHW / 2, cy + 33 + 3 * 6.2, `+${names.length - 3} more`, { anchor: "middle", size: 5.2, fill: C.muted })); }
+      }
       s.push("</g>"); });
     return { s: s.join(""), h: bs.length ? Math.ceil(bs.length / k) * (CHH + 18) : 0 };
   };
@@ -104,13 +115,14 @@ function draw({ d, r }: View, c: DrawCtx): string {
     const ex = W / 2;
     out.push(R(ex - 70, y + 8, 140, 30, { stroke: C.ink, rx: 3 }), T(ex, y + 27, "External connectivity", { anchor: "middle", size: 10, w: 600 }));
     const rail = (x: number, w: number, n: PlanNet | undefined, title: string, col: string) => {
-      out.push(`<path d="M ${ex} ${y + 38} V ${y + 54} H ${x + w / 2} V ${y + 70}" fill="none" stroke="${col}" stroke-width="1.3"/>`,
-        link("nets", nk(n), title, `${ln(x, y + 70, x + w, y + 70, col, 2)}<rect x="${x}" y="${y + 54}" width="${w}" height="20" fill="transparent"/>${T(x, y + 64, title, { size: 9.5, w: 600, fill: col })}`));
-      if (vl && n) out.push(T(x + w, y + 64, vlanOf(n), { size: 8.5, fill: C.muted, anchor: "end" }));
-      if (dt && n) out.push(T(x + w, y + 82, `${OBJ.byCluster.get(inst.domains[0]?.clusters[0]?.id || "")?.pg[n.kind === "vcfmgmt" ? "vcf-mgmt" : "vm-mgmt"] || ""} · ${gwOf(n)}`, { size: 7.5, fill: C.muted, anchor: "end" }));
+      out.push(`<path d="M ${ex} ${y + 38} V ${y + 44} H ${x + w / 2} V ${y + 70}" fill="none" stroke="${col}" stroke-width="1.3"/>`,
+        link("nets", nk(n), title, `${ln(x, y + 70, x + w, y + 70, col, 2)}<rect x="${x}" y="${y + 46}" width="${w / 2 - 8}" height="26" fill="transparent"/>${T(x, y + 57, title, { size: 9.5, w: 600, fill: col })}`));
+      if (vl && n) out.push(T(x + w, y + 57, vlanOf(n), { size: 8.5, fill: C.muted, anchor: "end" }));
+      // the distributed port group's name and the gateway, above the rail on the left, where no line runs
+      if (dt && n) out.push(T(x, y + 67, cut(`${OBJ.byCluster.get(inst.domains[0]?.clusters[0]?.id || "")?.pg[n.kind === "vcfmgmt" ? "vcf-mgmt" : "vm-mgmt"] || ""} · ${gwOf(n)}`, Math.floor((w / 2 - 16) / 4.2)), { size: 7.5, fill: C.muted }));
     };
-    rail(PAD + 20, bw, vm, sep ? "VM management port group" : "VM and VCF management port group", fam("infra"));
-    if (sep) rail(PAD + 20 + bw + GAP, bw, vcf, "VCF management port group", fam("ops"));
+    rail(PAD + 20, bw, vm, sep ? "VM management distributed port group" : "VM and VCF management distributed port group", fam("infra"));
+    if (sep) rail(PAD + 20 + bw + GAP, bw, vcf, "VCF management distributed port group", fam("ops"));
     out.push(left.s, right.s);
     y += h + 14;
   }));
@@ -184,7 +196,7 @@ function draw({ d, r }: View, c: DrawCtx): string {
 
   // ---------- 3. host networking, per cluster ----------
   y += 10;
-  section("Host networking", "Each cluster's distributed switches and port groups: one switch with two NICs (or without vSAN or IP storage), storage on a second switch with four NICs");
+  section("Host networking", "Each cluster's distributed switches and distributed port groups: one switch with two NICs (or without vSAN or IP storage), storage on a second switch with four NICs");
   const hostCard = (f: FleetD, inst: InstanceD, ii: number, dm: DomainD, cl: ClusterD): Card | null => {
     const o = byCl.get(cl.id), ob = OBJ.byCluster.get(cl.id); if (!o || !ob) return null;
     const nets = netsOfCluster(P.nets, cl.id), ht = hostTypeOf(d, cl), nics = ht?.nics || 2, two = ob.vds.length > 1;
@@ -214,7 +226,7 @@ function draw({ d, r }: View, c: DrawCtx): string {
       const swW = two ? (w - 36) * 0.68 : w - 24, sw2W = w - 36 - swW, hy = y0 + 76;
       s.push(R(x + 8, hy - 8, w - 16, h - (hy - y0) - 2, { fill: "none", stroke: C.muted, dash: "4 3", rx: 3 }), T(x + w / 2, y0 + h - 14, "ESX host", { anchor: "middle", size: 8.5, fill: C.muted }));
       const vds = (vx: number, vw: number, name: string, pgs: typeof PG, extra: string[]) => {
-        s.push(R(vx, hy, vw, 24 + rows * 46, { fill: "none", stroke: fam("infra"), rx: 3 }), T(vx + 8, hy + 14, dt ? name : name.replace(/^.*-(vds\d+)$/, "$1"), { size: 9, w: 600, fill: fam("infra") }));
+        s.push(R(vx, hy, vw, 24 + rows * 46, { fill: "none", stroke: fam("infra"), rx: 3 }), T(vx + 8, hy + 14, `${dt ? name : name.replace(/^.*-(vds\d+)$/, "$1")}${cl.vds === "shared" ? " · shared in the domain" : ""}${cl.lag ? " · LAG (LACP)" : ""}`, { size: 9, w: 600, fill: fam("infra") }));
         const k = vw > 300 ? 3 : 1, pw = (vw - 16 - (k - 1) * 6) / k;
         [...pgs.map(([key, lab, fm, ns]) => ({ key, lab, fm, ns: ns() })), ...extra.map(e => ({ key: "", lab: e, fm: "infra" as Fam, ns: e.startsWith("Host overlay") ? tep : etep ? [etep] : [] }))].forEach((p, i) => {
           const px = vx + 8 + (i % k) * (pw + 6), py = hy + 22 + Math.floor(i / k) * 46, col = fam(p.fm);

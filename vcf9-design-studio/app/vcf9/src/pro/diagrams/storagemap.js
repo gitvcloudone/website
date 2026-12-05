@@ -8,7 +8,7 @@
 import { visible } from "./types.js";
                                         
 import { esc, nf } from "../../ui.js";
-import { siteAt, site2At, arraySite, arrayName, arrayPorts, walk } from "../../design.js";
+import { siteAt, site2At, arraySite, arrayName, arrayPorts, walk, CONTROLLERS } from "../../design.js";
                                                   
 import { PAGE, PRINT, layout } from "../../network.js";
                                                 
@@ -117,7 +117,7 @@ function draw({ d, r }      , c         )         {
       const ax = cx(i) + 12 + (j % 2) * (AW + 36), ay = arrY + Math.floor(j / 2) * (AH + 16), ro = arrOut.get(a.id), ip = !!STORAGE_PROTOCOLS[a.protocol].ip, fc = !ip;
       out.push(`<g data-jump="storage" data-el="arr:${esc(a.id)}">`, R(ax, ay, AW, AH, { fill: st, fo: 0.08, stroke: st, sw: 1.5, rx: 3 }),
         T(ax + 10, ay + 18, cut(arrayName(a), 30), { size: 11, w: 600, fill: st }), T(ax + AW - 10, ay + 18, STORAGE_PROTOCOLS[a.protocol].label, { size: 9, anchor: "end", fill: C.muted }),
-        T(ax + 10, ay + 34, `${fc ? "Fibre Channel SAN A and B" : ip ? "IP storage over the fabric (ToR A and B)" : ""} · ${arrayPorts(a)} ports`, { size: 8.5, fill: C.muted }));
+        T(ax + 10, ay + 34, `${fc ? "Fibre Channel SAN A and B" : ip ? "IP storage over the fabric (ToR A and B)" : ""} · ${arrayPorts(a)} ports${a.controllers ? ` · ${a.controllers === "aa" ? "active/active" : "ALUA"}` : ""}`, { size: 8.5, fill: C.muted }));
       if (cap && ro) out.push(T(ax + 10, ay + 52, `${n1(a.usableTiB)} TiB usable × ${a.reduction}:1 = ${n1(ro.effectiveTiB)} TiB effective`, { size: 9 }), T(ax + 10, ay + 67, `${n1(ro.usedTiB)} TiB taken · ${n1(ro.leftTiB)} TiB left`, { size: 9, w: 600, fill: ro.leftTiB < 0 ? "#c21d00" : C.ink }));
       // a bar of what's taken
       if (ro && ro.effectiveTiB > 0) { const f = Math.max(0, Math.min(1, ro.usedTiB / ro.effectiveTiB)); out.push(`<rect x="${ax + 10}" y="${ay + 76}" width="${AW - 20}" height="6" rx="3" fill="${C.line}"/><rect x="${ax + 10}" y="${ay + 76}" width="${(AW - 20) * f}" height="6" rx="3" fill="${ro.usedTiB > ro.effectiveTiB ? "#c21d00" : st}"/>`); }

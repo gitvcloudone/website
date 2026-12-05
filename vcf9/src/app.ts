@@ -1,7 +1,7 @@
 // What every VCF Design Studio page shares, whatever its layout (the classic page, main.ts; the Pro desktop app, pro/main.ts): the
 // sizing policy library, the design saved in this browser, turning a control into an operation, and the outputs (diagram downloads,
 // workbook, design document, PDF, installer spec, the filled Planning and Preparation Workbook). Nothing here draws a page.
-import { newDesign, POLICY_DEFAULTS, POLICY_KEYS, walk } from "./design.ts";
+import { newDesign, newPlan, POLICY_DEFAULTS, POLICY_KEYS, walk } from "./design.ts";
 import { design as evaluate } from "./engine.ts";
 import type { Design, PolicyAssign } from "./design.ts";
 import { load } from "./ops.ts";
@@ -12,7 +12,7 @@ import { esc, setFold } from "./ui.ts";
 import { layout, svg as netSvg, PRINT } from "./network.ts";
 import { buildReport, workbookSheets } from "./report.ts";
 import { reportPage } from "./print.ts";
-import { plan, NAMING_PRESETS } from "./ipplan.ts";
+import { plan, NAMING_PRESETS, NAMING_LABEL, namingOf } from "./ipplan.ts";
 
 declare global { interface Window { VC_POLICIES?: { builtins(tool: string, base: Record<string, unknown>, keys: string[]): PolicyOption[]; load(): PolicyOption[] } } }
 
@@ -192,7 +192,13 @@ export function formClick(b: HTMLElement, h: Host): boolean {
   const act = b.dataset.act; if (!act) return false;
   const d = h.d(), r = h.r();
   if (act === "plan:keep") { const P = plan(d, r, layout(d, r)); h.run([{ op: "update", id: "plan", values: { kept: P.planned } }]); h.status("Planned values kept: later design changes won't move them."); }
-  else if (act === "plan:preset") { const B = NAMING_PRESETS[b.dataset.preset || ""]; if (B) { h.run([{ op: "update", id: "plan", values: { ...B, namesReplace: true } }]); h.status("Naming set to Broadcom's convention."); } }
+  else if (act === "plan:preset" || act === "plan:naming") {
+    // a naming convention, either way; custom naming is replaced only after asking
+    const id = b.dataset.preset || "", B = NAMING_PRESETS[id]; if (!B) return true;
+    const go = () => { h.run([{ op: "update", id: "plan", values: { ...B, namesReplace: true } }]); h.status(`Naming set to ${NAMING_LABEL[id] || id}.`); };
+    if (namingOf({ ...newPlan(), ...d.plan }) === "custom") void ask("Replace your custom naming pattern and short names?", "Replace them", "Keep mine").then(y => { if (y) go(); });
+    else go();
+  }
   else if (act === "plan:release") { h.run([{ op: "update", id: "plan", values: { kept: null } }]); h.status("The planner updates the values again."); }
   else if (act === "project:save") { download(fileName(d), JSON.stringify(d, null, 2)); h.status("Saved the design file."); }
   else if (act === "project:open") h.openPicker();

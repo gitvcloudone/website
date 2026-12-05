@@ -19,7 +19,7 @@ import { INSTALLER_SOURCE } from "./installer.js";
 import { PHYS } from "./network.js";
 import { plan } from "./ipplan.js";
                                            
-import { newPlan, drOf } from "./design.js";
+import { newPlan, drOf, CONTROLLERS } from "./design.js";
 import { POLICY_FIELDS } from "./cards/policy.js";
 import { idOf, kindOf, IDENTITY, scopeLabel, accessLabel } from "./identity.js";
 
@@ -61,7 +61,7 @@ export function buildReport(d        , r        , L           , today        )  
   const capRows = cl.map(c => [c.name, c.hosts, c.cores, nf(c.ramGiB), nf(c.mgmt.vcpu), nf(c.mgmt.ram), c.vms, nf(c.by.cpu), nf(c.by.ram), c.vsan ? nf(c.by.stor) : "–", c.limiter]);
   const hw = d.hostTypes.filter(h => cl.some(c => c.hostTypeId === h.id)).map(h => [h.name, hwText(h), `${h.nics} × ${h.nicGbps} GbE`, cl.filter(c => c.hostTypeId === h.id).reduce((q, c) => q + c.hosts, 0)]);
   const arrs = r.arrays.map(x => { const a = d.arrays.find(y => y.id === x.id) , P = STORAGE_PROTOCOLS[a.protocol];
-    return [x.name, d.sites.find(s => s.id === arraySite(d, a))?.name || "", x.protocol, P.ip ? `Ethernet fabric, ${arrayPorts(a)} data interfaces in each IP storage network` : `FC SAN A and B, ${arrayPorts(a)} ports`, P.vcfCreates ? "VCF builds it" : "Build in vSphere, then converge or import", x.clusters.join(", ") || "–", nf(x.usedTiB, 1), x.usableTiB ? `${nf(x.effectiveTiB, 1)} (${nf(x.usableTiB)} usable × ${x.reduction}:1)` : "not entered"]; });
+    return [x.name, d.sites.find(s => s.id === arraySite(d, a))?.name || "", x.protocol, P.ip ? `Ethernet fabric, ${arrayPorts(a)} data interfaces in each IP storage network` : `FC SAN A and B, ${arrayPorts(a)} ports`, P.vcfCreates ? "VCF builds it" : "Build in vSphere, then converge or import", x.clusters.join(", ") || "–", nf(x.usedTiB, 1), x.usableTiB ? `${nf(x.effectiveTiB, 1)} (${nf(x.usableTiB)} usable × ${x.reduction}:1)` : "not entered", a.controllers ? CONTROLLERS[a.controllers] : "To be defined"]; });
   const supp = cl.flatMap(c => (c.ext || []).map(x => [c.name, arrayName(d.arrays.find(z => z.id === x.array) || { name: "" }), nf(x.tib, 1)]));
   const racks = L.sites.flatMap(s => s.racks.map(k => [s.name || "–", k.name, k.hosts, `${k.u} of ${k.free}U`, k.segs.map(g => `${g.cluster}${g.fd ? ` (FD ${g.fd})` : ""}: ${g.hosts}`).join("; ")]));
   // each site's fabric and racks
@@ -88,7 +88,8 @@ export function buildReport(d        , r        , L           , today        )  
       identitySection(d),
       sec("storage", "Storage design", [
         p("vSAN usable capacity is after the storage policy, the free-space reserve and one host's (or one fault domain's) rebuild reserve, with the policy's space efficiency."),
-        ...(arrs.length ? [table(["External storage", "Site", "Protocol", "Connection", "As principal storage", "Clusters", "TiB taken", "Effective TiB"], arrs, [6, 7]),
+        ...(arrs.length ? [table(["External storage", "Site", "Protocol", "Connection", "As principal storage", "Clusters", "TiB taken", "Effective TiB", "Controllers"], arrs, [6, 7]),
+          p(multipathing(d)),
           p("Each storage system is at one site and serves clusters there. IP storage (NFS, iSCSI, NVMe over TCP) runs over the Ethernet fabric on each domain's IP storage network, with jumbo frames end to end; Fibre Channel storage is on a SAN with two fabrics, A and B, and has no IP networks in this plan.")] : [p("No external storage systems.")]),
         ...(supp.length ? [table(["Cluster", "External datastore on", "TiB"], supp, [2])] : []),
         ...(r.witnesses.length ? [p(`vSAN witness appliances, each at a third site: ${r.witnesses.map(w => witnessText(d, w)).join("; ")}.`)] : []),
@@ -114,6 +115,21 @@ export function buildReport(d        , r        , L           , today        )  
       sec("sources", "Sources", [list(sources()), p(DISCLAIMER)]),
     ],
   };
+}
+
+/** How hosts use the paths to each storage system: by its controllers (active/active or ALUA) and protocol. Block storage on the
+ *  vSphere native multipathing plug-in (NVMe on the High Performance Plug-in); NFS v3 has one path per datastore. */
+function multipathing(d        )         {
+  const used = d.arrays.filter(a => walkUses(d, a.id) || d.fleets.some(f => f.instances.some(i => i.domains.some(m => m.clusters.some(c => (c.ext || []).some(x => x.array === a.id))))));
+  if (!used.length) return "";
+  const one = (a                           ) => {
+    const k = a.protocol, n = arrayName(a), how = a.controllers === "aa" ? "both controllers serve every volume, so every path carries I/O" : a.controllers === "alua" ? "one controller owns each volume (ALUA) and hosts prefer its paths, failing over to the other controller" : "controllers to be defined";
+    if (k === "nfs3") return `${n}: NFS v3 uses one path per datastore; spread datastores over the system's data interfaces (${how}).`;
+    if (k === "nfs41") return `${n}: NFS v4.1 can use several paths per datastore (session trunking) (${how}).`;
+    if (k === "nvmetcp" || k === "nvmefc") return `${n}: NVMe namespaces use the High Performance Plug-in with its default path selection; ${how}.`;
+    return `${n}: ${how}; set the path policy the array vendor's vSphere guide gives (most use Round Robin on the native multipathing plug-in).`;
+  };
+  return `Multipathing: ${used.map(one).join(" ")} Size each controller so the other can carry its load after a failure: with active/active controllers, keep each under half its capacity.`;
 }
 
 /** what the storage team prepares for each kind of storage system (vSphere 9 storage; VMFS volumes up to 64 TB, configuration maximums) */
@@ -200,7 +216,7 @@ function nsxSection(d        )          {
     p("Centralized connectivity reaches the physical network through an NSX Edge cluster's Tier-0 gateway (eBGP with BFD to both top-of-rack switches); distributed connectivity runs the transit gateway on the hosts over a routable VLAN, without Edges, and needs Edges only for stateful north/south services. VCF 9.1 workload connectivity design."),
     p("A workload domain can share the management domain's NSX Manager, or another workload domain's, and use the Edge clusters of any domain on that NSX Manager (VCF 9.1 domain models). Upgrades and patches of a shared NSX Manager affect every domain on it."),
     table(["Domain", "NSX Manager", "Connectivity", "Transit gateway", "External IP block", "Private transit gateway block"], T.doms),
-    ...(T.edges.length ? [table(["Edge cluster", "Domain", "Edge nodes", "Size", "Tier-0"], T.edges, [2]), p("Each Edge node runs on its own host; the Edge VMs are counted in their cluster's management load.")] : [p("No NSX Edge clusters.")]),
+    ...(T.edges.length ? [table(["Edge cluster", "Domain", "Edge nodes", "Size", "Tier-0"], T.edges, [2]), p("Each Edge node runs on its own host; the Edge VMs are counted in their cluster's management load. Configure Enhanced Datapath Standard on each Edge cluster's distributed switch where its NICs support it, for the best Edge throughput (VCF-VDS-COM-RCMD-CFG-003).")] : [p("No NSX Edge clusters.")]),
   ]);
 }
 
@@ -215,7 +231,7 @@ function planSection(d        , P         )          {
     table(["Domain", "Object", "Name", "What it's for"], T.objs),
     ...(T.bgp.length ? [table(["Tier-0", "NSX ASN", "Peer ASN", "ToR A", "ToR B", "Edge uplinks", "VLANs", "BGP password"], T.bgp)] : []),
     p("Host networks (ESX management, vMotion, vSAN, host TEP, IP storage) are one set per domain at each site, shared by its clusters, so every cluster's hosts are on one network; with Layer 3 at the leaf, one set per rack, and racks a cluster spans share one. A stretched cluster's are unique per site (VCF 9.1 stretched cluster model). Each subnet has room for twice today's addresses, within the plan's smallest and largest sizes, because VCF can't change an infrastructure subnet's mask later (VCF-NET-RCMD-IPA-001)."),
-    p("The gateway is each subnet's first address and the next two are kept for the top-of-rack pair. vMotion, vSAN and TEP addresses are pools VCF assigns from, as is the VCF management services range. Object names follow the Planning and Preparation Workbook's layout: domain, datacenter, cluster, datastore, distributed switch and port group. Every FQDN needs forward (A) and reverse (PTR) records before deployment."),
+    p("The gateway is each subnet's first address and the next two are kept for the top-of-rack pair. vMotion, vSAN and TEP addresses are pools VCF assigns from, as is the VCF management services range. Object names follow the Planning and Preparation Workbook's layout: domain, datacenter, cluster, datastore, distributed switch and distributed port group. Every FQDN needs forward (A) and reverse (PTR) records before deployment."),
   ]);
 }
 

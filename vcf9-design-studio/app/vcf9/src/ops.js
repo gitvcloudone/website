@@ -259,6 +259,7 @@ function one(d        , o    , added          )                {
     if ("usableTiB" in v) { const x = num(v.usableTiB, 0, 1e6); if (x !== null) ar.usableTiB = x; }
     if ("reduction" in v) { const x = num(v.reduction, 1, 10); if (x !== null) ar.reduction = x; }
     if ("site" in v) { if (!d.sites.some(s => s.id === v.site && !s.witness)) return `No site ${v.site} for storage.`; ar.site = String(v.site); }
+    if ("controllers" in v) { if (!v.controllers) delete ar.controllers; else if (v.controllers !== "aa" && v.controllers !== "alua") return "Controllers: aa or alua."; else ar.controllers = v.controllers; }
     if ("ports" in v) { if (v.ports === "" || v.ports === null) delete ar.ports; else { const x = int(v.ports, 1, 32); if (x === null || Number(v.ports) < 1 || Number(v.ports) > 32) return "Data interfaces or ports: 1 to 32."; ar.ports = x; } }
     return null;
   }
@@ -287,6 +288,8 @@ function one(d        , o    , added          )                {
     // FC switches in the racks of a cluster on Fibre Channel storage: yes (the default, unset) or no (declined; the checks flag it)
     if ("fcSw" in v) { if (v.fcSw === false) w.cl.fcSw = false; else delete w.cl.fcSw; }
     if ("netShare" in v) { if (v.netShare) w.cl.netShare = true; else delete w.cl.netShare; }
+    if ("vds" in v) { if (v.vds === "shared") w.cl.vds = "shared"; else if (!v.vds || v.vds === "own") delete w.cl.vds; else return "Distributed switch: own or shared."; }
+    if ("lag" in v) { if (v.lag === true || v.lag === "lag") w.cl.lag = true; else delete w.cl.lag; }
     for (const k of ["rack", "rack2"]         ) if (k in v) {
       const x = v[k];
       if (x === "" || x === null || x === undefined || x === "auto") delete w.cl[k];

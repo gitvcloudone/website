@@ -192,11 +192,11 @@ export function ppwFields(d: Design, r: Result, L: NetLayout): { fields: PpwFiel
       if (isMgmt) nicList.forEach((x, j) => put(`${s}_uplink${j + 1}`, x, `Distributed switch ${i + 1} uplink ${j + 1}`)); else put(`${s}_pnics`, nicList.join(","), `Distributed switch ${i + 1} physical NICs`);
     });
     const pg = C?.pg || {};
-    put(`input_${k}_cl01_az1_mgmt_pg`, pg["esx-mgmt"], "ESX management port group");
-    if (isMgmt) { put("input_mgmt_cl01_az1_mgmt_vm_pg", pg["vm-mgmt"], "VM management port group"); put("input_mgmt_cl01_az1_vcf_mgmt_pg", pg["vcf-mgmt"], "VCF management port group"); }
-    put(`input_${k}_cl01_az1_vmotion_pg`, pg.vmotion, "vMotion port group");
-    if (isMgmt) { put("input_mgmt_cl01_az1_vsan_pg", pg.vsan, "vSAN port group"); put("input_mgmt_cl01_az1_nfs_pg", pg.nfs, "NFS port group"); }
-    else put("input_wld_cl01_az1_principal_storage_pg", pg.vsan || pg.nfs || pg["ip-storage"], "Principal storage port group");
+    put(`input_${k}_cl01_az1_mgmt_pg`, pg["esx-mgmt"], "ESX management distributed port group");
+    if (isMgmt) { put("input_mgmt_cl01_az1_mgmt_vm_pg", pg["vm-mgmt"], "VM management distributed port group"); put("input_mgmt_cl01_az1_vcf_mgmt_pg", pg["vcf-mgmt"], "VCF management distributed port group"); }
+    put(`input_${k}_cl01_az1_vmotion_pg`, pg.vmotion, "vMotion distributed port group");
+    if (isMgmt) { put("input_mgmt_cl01_az1_vsan_pg", pg.vsan, "vSAN distributed port group"); put("input_mgmt_cl01_az1_nfs_pg", pg.nfs, "NFS distributed port group"); }
+    else put("input_wld_cl01_az1_principal_storage_pg", pg.vsan || pg.nfs || pg["ip-storage"], "Principal storage distributed port group");
   }
 
   /** A domain's NSX connectivity: the model, the transit gateway's external VLAN (distributed), the VPC IP blocks. */
@@ -236,7 +236,7 @@ export function ppwFields(d: Design, r: Result, L: NetLayout): { fields: PpwFiel
       put(`input_${k}_az1_uplink0${n}_gateway_ip`, u.gw, `Uplink ${n} gateway`); put(`input_${k}_az1_uplink0${n}_cidr`, u.cidr, `Uplink ${n} subnet`);
       put(`input_${k}_az1_tor${n}_peer_ip`, tor, `ToR ${n} BGP peer IP`); if (b) put(`input_${k}_az1_tor${n}_peer_asn`, b.peerAsn, `ToR ${n} BGP peer ASN`);
       [0, 1].forEach(e => { const x = (b?.edges[e] || "").split(", ")[n - 1]; put(`input_${k}_az1_en${e + 1}_uplink0${n}_interface_cidr`, x && p ? `${x}/${p}` : "", `Edge node ${e + 1} uplink ${n} IP`); });
-      put(`input_${k}_cl01_az1_uplink0${n}_pg`, C?.pg[`uplink0${n}`], `Uplink ${n} port group`);
+      put(`input_${k}_cl01_az1_uplink0${n}_pg`, C?.pg[`uplink0${n}`], `Uplink ${n} distributed port group`);
     });
   }
 }

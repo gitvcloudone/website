@@ -694,6 +694,13 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
 - Not changed: the classic VCF sizing pages' VMware Live Recovery add-on still sizes the 9.0 appliances (Site Recovery and vSphere
   Replication); moving it to the 9.1 combined appliance changes customers' numbers, so it waits for David.
 
+- **Fixes and additions (4 Dec, evening):** the Logical diagram's DR band covers only the sites its protections join; DR arrows run
+  straight when they can, and fan-in arrows spread down the recovery cluster. Component boxes on the Logical and Network diagrams list
+  every node's DNS name when zoomed in (no addresses; those are on hover), so they're a little taller. "Port group" reads "distributed
+  port group" everywhere (names keep the workbook's `-pg-`). External storage records its controllers (active/active or ALUA), with
+  multipathing in the HLD. Each cluster's distributed switch can be shared in its domain (VCF 9.1.1, greenfield; flagged as such, and
+  Required when the NICs differ) and use a LAG (Recommended against); the HLD notes Enhanced Datapath Standard for Edge clusters.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).
