@@ -81,8 +81,9 @@ export function namingOf(P                                                      
  
 /** The host networks a cluster's hosts are on (one per site; with Layer 3 racks, the rack group its racks are in). */
 export const netsOfCluster = (nets           , clId        ) => nets.filter(n => n.parts?.some(p => p.cluster === clId));
-/** One address row; `pool` marks a range VCF hands out itself (vMotion, vSAN, TEPs, the management services range): no DNS record. */
-                                                                                                  
+/** One address row; `pool` marks a range VCF hands out itself (vMotion, vSAN, TEPs, the management services range): no DNS record.
+ *  named: the DNS name was typed (plan.hosts), not made from the pattern */
+                                                                                                                
                                                                                     
                              
                                                                                                                                                  
@@ -144,7 +145,7 @@ function planOf(d        , r        , L           )          {
     const mg = inst.domains[0], mgCl = mg.clusters[0], mgSite = siteAt(d, f, inst, mg, mgCl), prof = PROFILES[profOf(f, fi, inst)], ha = prof.ha ? 1 : 0;
     const envOf = (dm         ) => dm.env || "", vmKey = `${inst.id}:vmmgmt`, vcfSep = P.vcfNet === "separate", vcfKey = vcfSep ? `${inst.id}:vcfmgmt` : vmKey;
     const tag = `${d.fleets.length > 1 ? fleetName(f, fi) + " · " : ""}${f.instances.length > 1 ? instName(inst, ii) + " · " : ""}`;
-    const domTok = (dm         ) => domToken(f, ii, dm), locOf = (dm         ) => code(siteAt(d, f, inst, dm, dm.clusters[0]));   // a domain's names carry its own site's code
+    const domTok = (dm         ) => domToken(f, ii, dm, fi), locOf = (dm         ) => code(siteAt(d, f, inst, dm, dm.clusters[0]));   // a domain's names carry its own site's code
     // the components with an FQDN and an address (Planning and Preparation Workbook): VM management or VCF management; the first
     // instance also holds the fleet's components, named with the fleet code for {location}
     const netOf = (k              ) => k === "vcf" ? vcfKey : vmKey;
@@ -350,20 +351,24 @@ function planOf(d        , r        , L           )          {
     const c = parseCidr(n.cidr) ; let i = nextIp.get(key) ?? first; while (typedNums.has(c.net + i)) i++; nextIp.set(key, i + 1);
     return i < sizeOf(c.prefix) - 1 ? ipText(c.net + i) : "";
   };
+  // names typed for single components: a host name gets the DNS domain, a full name stays as typed
+  const typedHost = P.hosts || {}, hostOf = (key        , nm                  )                                 => {
+    const t = typedHost[key]; if (!t || skipped) return { fqdn: nm.fqdn }; return { fqdn: t.includes(".") || !P.domain ? t : `${t}.${P.domain}`, named: true }; };
   const ipOf = (net        , key        )                               => typedIp[key] && !skipped ? { ip: typedIp[key], typed: true } : { ip: ipFrom(net) };
   for (const x of recs) {
     if (x.range) { const a = ipFrom(x.net); for (let i = 1; i < x.range; i++) ipFrom(x.net); const n = netByKey.get(x.net), c = n?.cidr ? parseCidr(n.cidr) : null;
       addrs.push({ net: x.net, component: x.label, fqdn: "", ip: a && c ? `${a} to ${ipText(ipNum(a)  + x.range - 1)}` : "", pool: true, comp: x.comp, owner: x.owner }); continue; }
     for (let i = 0; i < Math.max(x.fqdn, x.ips); i++) {
       const nm = i < x.fqdn ? nameOf(x) : { fqdn: "", label: "" }, key = `${x.owner}|${x.comp}|${x.node ?? ""}|${i}`, a = i < x.ips ? ipOf(x.net, key) : { ip: "" };
-      addrs.push({ net: x.net, component: x.label, fqdn: skipped ? "" : nm.fqdn, ip: a.ip, key, ...(a.typed ? { typed: true          } : {}), comp: x.comp, owner: x.owner, ...(x.node !== undefined ? { node: x.node } : {}) });
+      const h = i < x.fqdn ? hostOf(key, nm) : { fqdn: "" };
+      addrs.push({ net: x.net, component: x.label, fqdn: skipped ? "" : h.fqdn, ip: a.ip, key, ...(a.typed ? { typed: true          } : {}), ...(h.named ? { named: true          } : {}), comp: x.comp, owner: x.owner, ...(x.node !== undefined ? { node: x.node } : {}) });
     }
   }
   // ESX hosts: a name and a management address each, on their domain's ESX management network (by site, and rack group with Layer 3)
   const rkTok = (rk        ) => { const m = /(\d+)$/.exec(rk); return m ? `r${m[1].padStart(2, "0")}` : ""; };
   const hostNo = new Map                ();
-  d.fleets.forEach(f => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => {
-    const dTok = domToken(f, ii, dm);
+  d.fleets.forEach((f, fi) => f.instances.forEach((inst, ii) => inst.domains.forEach(dm => {
+    const dTok = domToken(f, ii, dm, fi);
     for (const n of nets.filter(z => z.kind === "esx" && z.key.startsWith(`${dm.id}:`))) for (const p of n.parts || []) {
       const o = rOf.get(p.cluster); if (!o) continue;
       // without Layer 3 racks one network spans the cluster's racks: host h sits in the rack its count reaches (the {rack} token)
@@ -371,7 +376,8 @@ function planOf(d        , r        , L           )          {
       for (let h = 0; h < p.hosts; h++) { const node = hostNo.get(p.cluster) || 0; hostNo.set(p.cluster, node + 1);
         const nm = nameOf({ comp: "esx", env: dm.env || "", loc: code(n.site), dom: dTok, rack: rkTok(rkOf(h)) });
         const key = `${p.cluster}|esx|${node}`, a = ipOf(n.key, key);
-        addrs.push({ net: n.key, component: `ESX host (${o.name})`, fqdn: skipped ? "" : nm.fqdn, ip: a.ip, key, ...(a.typed ? { typed: true          } : {}), comp: "esx", owner: p.cluster, node }); }
+        const hn = hostOf(key, nm);
+        addrs.push({ net: n.key, component: `ESX host (${o.name})`, fqdn: skipped ? "" : hn.fqdn, ...(hn.named ? { named: true          } : {}), ip: a.ip, key, ...(a.typed ? { typed: true          } : {}), comp: "esx", owner: p.cluster, node }); }
     }
   })));
   // address pools VCF fills itself: vMotion, vSAN, host and Edge TEPs, IP storage
@@ -400,6 +406,10 @@ function planOf(d        , r        , L           )          {
   // ---------- checks ----------
   const issues                         = {};
   const flag = (cell        , w         ) => { warnings.push(w); if (!issues[cell]) issues[cell] = w.t; };
+  // DNS names: each once (a typed name can repeat another)
+  if (!skipped) { const seen = new Map                  ();
+    for (const a of addrs) { if (!a.fqdn || a.pool || !a.key) continue; const o = seen.get(a.fqdn);
+      if (o) flag(`name:${a.key}`, { lvl: "crit", t: `${a.fqdn} is the name of both ${o.component} and ${a.component}. Each DNS name is used once.` }); else seen.set(a.fqdn, a); } }
   if (!skipped) {
     const label = (n         ) => `${n.name} (${n.scope}${n.rack ? `, ${n.rack}` : ""}${n.site !== nets[0]?.site || d.sites.length > 1 ? `, ${n.siteName}` : ""})`;
     const ok = nets.filter(n => n.cidr).map(n => ({ n, s: parseCidr(n.cidr)  }));

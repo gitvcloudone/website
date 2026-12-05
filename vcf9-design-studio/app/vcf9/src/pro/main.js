@@ -281,7 +281,8 @@ function pasteGrid(which                  , rowKey        , col        , text   
   lines.forEach((cells, i) => cells.forEach((raw, j) => {
     const ri = r0 + i, cj = c0 + j, v = raw.trim(); if (ri >= keys.length || cj >= cols.length) { if (v) over++; return; }
     const key = keys[ri]; if (!key) { if (v) skipped.push(`row ${i + 1}: an address VCF hands out itself`); return; }
-    const op     = which === "nets" ? { op: "update", id: "plan", values: { net: { key, [cols[cj]]: v } } } : { op: "update", id: "plan", values: { ip: { key, ip: v } } };
+    const op     = which === "nets" ? { op: "update", id: "plan", values: { net: { key, [cols[cj]]: v } } }
+      : cols[cj] === "name" ? { op: "update", id: "plan", values: { host: { key, name: v } } } : { op: "update", id: "plan", values: { ip: { key, ip: v } } };
     const a = apply(cur, [op]); if (a.errors.length) { skipped.push(`row ${i + 1}: ${a.errors[0]}`); return; }
     cur = a.design; good.push(op);
   }));

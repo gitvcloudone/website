@@ -117,7 +117,8 @@ function draw({ d, r }: View, c: DrawCtx): string {
       out.push(`<g data-jump="storage" data-el="arr:${esc(a.id)}">`, R(ax, ay, AW, AH, { fill: st, fo: 0.08, stroke: st, sw: 1.5, rx: 3 }),
         T(ax + 10, ay + 18, cut(arrayName(a), 30), { size: 11, w: 600, fill: st }), T(ax + AW - 10, ay + 18, STORAGE_PROTOCOLS[a.protocol].label, { size: 9, anchor: "end", fill: C.muted }),
         T(ax + 10, ay + 34, `${fc ? "Fibre Channel SAN A and B" : ip ? "IP storage over the fabric (ToR A and B)" : ""} · ${arrayPorts(a)} ports${a.controllers ? ` · ${a.controllers === "aa" ? "active/active" : "ALUA"}` : ""}`, { size: 8.5, fill: C.muted }));
-      if (cap && ro) out.push(T(ax + 10, ay + 52, `${n1(a.usableTiB)} TiB usable × ${a.reduction}:1 = ${n1(ro.effectiveTiB)} TiB effective`, { size: 9 }), T(ax + 10, ay + 67, `${n1(ro.usedTiB)} TiB taken · ${n1(ro.leftTiB)} TiB left`, { size: 9, w: 600, fill: ro.leftTiB < 0 ? "#c21d00" : C.ink }));
+      if (cap && ro && !(a.usableTiB > 0)) out.push(T(ax + 10, ay + 52, "Capacity not entered: type its usable TiB in Storage", { size: 9, fill: C.muted }), T(ax + 10, ay + 67, `${n1(ro.usedTiB)} TiB taken`, { size: 9, w: 600 }));
+      else if (cap && ro) out.push(T(ax + 10, ay + 52, `${n1(a.usableTiB)} TiB usable × ${a.reduction}:1 = ${n1(ro.effectiveTiB)} TiB effective`, { size: 9 }), T(ax + 10, ay + 67, `${n1(ro.usedTiB)} TiB taken · ${n1(ro.leftTiB)} TiB left`, { size: 9, w: 600, fill: ro.leftTiB < 0 ? "#c21d00" : C.ink }));
       // a bar of what's taken
       if (ro && ro.effectiveTiB > 0) { const f = Math.max(0, Math.min(1, ro.usedTiB / ro.effectiveTiB)); out.push(`<rect x="${ax + 10}" y="${ay + 76}" width="${AW - 20}" height="6" rx="3" fill="${C.line}"/><rect x="${ax + 10}" y="${ay + 76}" width="${(AW - 20) * f}" height="6" rx="3" fill="${ro.usedTiB > ro.effectiveTiB ? "#c21d00" : st}"/>`); }
       out.push("</g>");

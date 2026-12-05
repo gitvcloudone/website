@@ -47,7 +47,7 @@ export function sources()           {
 
 export function buildReport(d        , r        , L           , today        )      {
   const cl = r.clusters, a = r.avgVm, wl = cl.filter(c => c.kind === "wld");
-  const summary = `${nf(r.hosts)} hosts in ${r.fleets.length} fleet${r.fleets.length === 1 ? "" : "s"} and ${cl.length} clusters hold ${nf(r.vmsWld)} VMs of ${a.vcpu} vCPU, ${nf(a.ram)} GiB RAM and ${nf(a.stor)} GiB storage in workload domains, after VCF management, HA spares and the storage policy. ${r.limiter !== "–" ? `Most workload hosts are limited by ${r.limiter === "Storage" ? "storage" : r.limiter}.` : ""} The design needs ${nf(r.lic.licCores)} VCF cores.`;
+  const summary = `${nf(r.hosts)} hosts in ${r.fleets.length} fleet${r.fleets.length === 1 ? "" : "s"} and ${cl.length} clusters hold ${nf(r.vmsWld)} VMs of ${a.vcpu} vCPU, ${nf(a.ram)} GiB RAM and ${nf(a.stor)} GiB storage in workload domains, after VCF management, HA spares and the storage policy. ${r.limiter !== "–" ? `Most workload hosts are limited by ${r.limiter === "Storage" ? "storage" : r.limiter}.` : ""} ${r.vmsKept ? `Recovery clusters keep room for ${nf(r.vmsKept)} more VMs for disaster recovery. ` : ""}The design needs ${nf(r.lic.licCores)} VCF cores.`;
   const crit = r.warnings.filter(w => w.lvl === "crit"), warn = r.warnings.filter(w => w.lvl === "warn");
   const P = d.policy;
   const pol = POLICY_FIELDS.map(f => [f.label, String(P.values[f.k])]).concat([["vSAN storage policy", PROT[String(P.values.protection)] || String(P.values.protection)]]);
@@ -239,7 +239,7 @@ function planSection(d        , P         )          {
 export function workbookSheets(d        , r        , L           )          {
   const cl = r.clusters;
   return [
-    { name: "Summary", head: ["Item", "Value"], rows: [["Customer", d.project.customer], ["VCF version", "9.1"], ["Hosts", r.hosts], ["Clusters", cl.length], ["VMs in workload domains", r.vmsWld], ["Average VM", `${r.avgVm.vcpu} vCPU, ${r.avgVm.ram} GiB, ${r.avgVm.stor} GiB`],
+    { name: "Summary", head: ["Item", "Value"], rows: [["Customer", d.project.customer], ["VCF version", "9.1"], ["Hosts", r.hosts], ["Clusters", cl.length], ["VMs in workload domains", r.vmsWld], ["VMs kept for disaster recovery", r.vmsKept], ["Average VM", `${r.avgVm.vcpu} vCPU, ${r.avgVm.ram} GiB, ${r.avgVm.stor} GiB`],
       ["Physical cores", r.lic.physCores], ["VCF cores", r.lic.licCores], ["vSAN raw TiB", +r.lic.rawVsan.toFixed(1)], ["vSAN TiB included", r.lic.entitled], ["vSAN TiB to add", r.lic.addOnTiB], ["Network", L.label], ["Racks", L.racks], ["Sizing policy", d.policy.name]] },
     { name: "Clusters", head: ["Fleet", "Domain", "Cluster", "Host type", "Hosts", "Principal storage", "Protection", "vSAN raw TiB", "vSAN usable TiB", "Cores", "VCF cores", "Usable RAM GiB", "Mgmt vCPU", "Mgmt RAM GB", "VMs", "CPU allows", "RAM allows", "Storage allows", "Limited by", "Sizing policy"],
       rows: cl.map(c => [r.fleets[c.fleet].name, c.domain, c.name, c.hostType, c.hosts, c.storage, c.protection, +c.rawTiB.toFixed(1), +c.usableTiB.toFixed(1), c.cores, c.licCores, Math.round(c.ramGiB), Math.round(c.mgmt.vcpu), Math.round(c.mgmt.ram), c.vms,

@@ -49,7 +49,7 @@ export function objectNames(d        )          {
 
 function domainObjects(d        , P                            , f        , inst           , ii        , dm         , code                        ,
   rows          , byCluster                          , vr             ) {
-  const site = siteAt(d, f, inst, dm, dm.clusters[0]), tok = domToken(f, ii, dm);
+  const site = siteAt(d, f, inst, dm, dm.clusters[0]), tok = domToken(f, ii, dm, d.fleets.indexOf(f));
   const pre = nameFrom(P.objPattern || "{location}{domain}", "-", { customer: P.customer, env: dm.env || "", location: code(site), domain: tok }) || tok;
   const dn = domName(f, ii, dm), add = (kind        , name        , note = "", clusterId         ) => rows.push({ domain: dn, kind, name, note, ...(clusterId ? { clusterId } : {}) });
   add(dm.kind === "mgmt" ? "Management domain" : "Workload domain", pre, `${siteName(d, site)}`);

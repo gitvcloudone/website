@@ -155,7 +155,7 @@ function fleet(v      , f        , fi        ) {
   }).join("");
   const sw = v.d.fleets.length > 1 ? `<span class="fsw" style="background:${fleetColor(fi)}" title="${esc(nm)}'s colour in the network drawing"></span>` : "";
   return `<details class="fleetb" open data-fleet="${esc(f.id)}"><summary>${sw}<b>${esc(nm)}</b> · ${nf(r ? r.hosts : 0)} hosts · ${f.instances.length} instance${f.instances.length === 1 ? "" : "s"} · ${r ? r.domains : 0} domains</summary>
-    <div class="fhosts"><div class="cc big"><span>Hosts in ${esc(nm)}</span><b class="big">${nf(r ? r.hosts : 0)}</b></div><div class="fhres">${nf(r ? r.vms : 0)} average VMs fit in workload domains · deployment profile ${esc(r ? r.profile : f.profile)}</div></div>
+    <div class="fhosts"><div class="cc big"><span>Hosts in ${esc(nm)}</span><b class="big">${nf(r ? r.hosts : 0)}</b></div><div class="fhres">${nf(r ? r.vms - (r.kept || 0) : 0)} average VMs fit in workload domains${r?.kept ? ` (${nf(r.kept)} more kept for disaster recovery)` : ""} · deployment profile ${esc(r ? r.profile : f.profile)}</div></div>
     <div class="fleetctl grid">
       ${textIn("Fleet name", f.id, "name", f.name || "", { placeholder: `Fleet ${fi + 1}`, max: 40 })}
       ${selectIn("Deployment profile", f.id, "profile", f.profile, PROFILES.map(([a, b]) => [a, a === "Auto" && r ? `Auto (${r.profile.replace(/^Auto \((.*)\)$/, "$1")})` : b]), { tip: "Broadcom's VCF 9.1 fleet sizing models. Auto: HA Small up to 100 hosts and 1,000 VMs, HA Medium up to 128 hosts and 4,000 VMs, else HA Large." })}

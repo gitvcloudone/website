@@ -701,6 +701,19 @@ about 70 ms, typing a number from 302 to about 55 ms, an edit inside the open Ne
   multipathing in the HLD. Each cluster's distributed switch can be shared in its domain (VCF 9.1.1, greenfield; flagged as such, and
   Required when the NICs differ) and use a LAG (Recommended against); the HLD notes Enhanced Datapath Standard for Edge clusters.
 
+### Step 6, part 23: review fixes (built 4 Dec, on branch vcf-design-studio-pro)
+
+- Names across fleets: a fleet after the first adds its number to the domain token (`f2-m01`, `f2-i2-w01`), so object and DNS names
+  stay unique when two fleets share a site. Fleet 1's names don't change.
+- **Intended change:** Auto storage policy over fault domains (vSAN ESA) keeps a fault domain spare: RAID-6 only from 7 fault domains,
+  RAID-5 below, labelled "(Auto, a fault domain spare)". A 6-host cluster over 6 fault-domain racks moves from RAID-6 4+2 to RAID-5
+  4+1: more usable capacity, one failure tolerated instead of two, and no warning on a default design.
+- VMs that fit leaves out the room warm standby recovery clusters keep ("N more kept for recovery"); the fleet sizing model still
+  counts those VMs.
+- A storage system without capacity reads "capacity not entered" in the diagrams.
+- DNS names can be typed per component in Addresses and DNS names (a host name gets the DNS domain; a full name stays), pasted from
+  Excel with the addresses; repeated names are flagged. With no DNS domain the column says Host name, and Checks notes it.
+
 ## Proposed, not yet decided
 
 - Several saved designs in the browser and a side-by-side compare view (Option A next to Option B for one customer).

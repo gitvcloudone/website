@@ -11,7 +11,7 @@ export const summary: Panel = {
     const a = r.avgVm, wld = r.clusters.filter(c => c.kind === "wld"), crit = r.warnings.filter(w => w.lvl === "crit").length;
     return `<section class="card" id="p-summary"><header><h2>Results</h2><span class="hint">VCF 9.1 · design from hardware</span></header>
     <div class="headline">
-      <div class="tile main"><span class="k">VMs that fit</span><span class="big">${nf(r.vmsWld)}</span><span class="d">in workload domains, each ${a.vcpu} vCPU, ${nf(a.ram)} GiB RAM, ${nf(a.stor)} GiB disk${r.vmsMgmt ? `<br>+ ${nf(r.vmsMgmt)} of room in management domains` : ""}</span></div>
+      <div class="tile main"><span class="k">VMs that fit</span><span class="big">${nf(r.vmsWld)}</span><span class="d">in workload domains, each ${a.vcpu} vCPU, ${nf(a.ram)} GiB RAM, ${nf(a.stor)} GiB disk${r.vmsMgmt ? `<br>+ ${nf(r.vmsMgmt)} of room in management domains` : ""}${r.vmsKept ? `<br>${nf(r.vmsKept)} more kept for disaster recovery` : ""}</span></div>
       <div class="tile"><span class="k">Limited by</span><span class="big" style="font-size:22px">${esc(r.limiter)}</span><span class="d">across workload clusters</span></div>
       <div class="tile"><span class="k">Hosts</span><span class="big">${nf(r.hosts)}</span><span class="d">${r.fleets.length} fleet${r.fleets.length === 1 ? "" : "s"} · ${nf(r.clusters.length)} clusters · ${nf(wld.length)} for workloads</span></div>
       <div class="tile"><span class="k">Physical cores</span><span class="big">${nf(r.cores)}</span><span class="d">${nf(r.lic.licCores)} VCF licensed cores (16 per CPU minimum)</span></div>

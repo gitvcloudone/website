@@ -187,7 +187,7 @@ test("VCF 9 designer storage: a stretched cluster mirrors across sites with a wi
   const f = run(ok(d, [{ op: "update", id: wld(d), values: { hosts: 8, fd: 4 } }]).design), fc = f.clusters[1];
   assert.equal(fc.fd, 4); assert.equal(fc.storage, "vSAN ESA, 4 fault domains"); assert.ok(fc.usableTiB < base.usableTiB);
   assert.ok(Math.abs(fc.usableTiB - base.usableTiB * 6 / 7 * 1.25 / 1.5 * 1.5 / 1.25) < 1e-6 || fc.usableTiB < base.usableTiB);
-  assert.ok(f.warnings.some(w => /Auto policy isn't supported with fault domains/.test(w.t)));
+  assert.match(fc.protection, /RAID-5 .*\(Auto, a fault domain spare\)/, "Auto over fault domains keeps one spare (vSAN ESA's own Auto isn't used with fault domains)");
   const t = (fd: number, hosts = 8) => run(ok(d, [{ op: "update", id: wld(d), values: { hosts, fd } }]).design).warnings.map(w => `${w.lvl} ${w.t}`).join("\n");
   assert.match(t(3, 9), /warn .*3 fault domains is the minimum.*Use 4/);
   assert.match(t(3), /warn .*8 hosts don't split evenly over 3 fault domains/);
@@ -986,7 +986,7 @@ test("Racks as fault domains: a new design spreads every cluster over 4 racks, m
   assert.ok(S.racks.every((k, i) => k.fd === i + 1 && k.segs.map(g => `${g.cluster} ${g.hosts} ${g.fd}`).join(",") === `fl1-i1-mgmt-cl01 1 ${i + 1},fl1-i1-wld01-cl01 1 ${i + 1}`), "management first in every rack");
   assert.deepStrictEqual(r.clusters.map(c => [c.fd, c.storage]), [[4, "vSAN ESA, 4 fault domains"], [4, "vSAN ESA, 4 fault domains"]]);
   // the same protection and usable capacity as without them (4 hosts: one host's rebuild reserve either way)
-  const off = run(flat()); assert.deepStrictEqual(r.clusters.map(c => [c.protection.replace(/ \(Auto\)$/, ""), +c.usableTiB.toFixed(3)]), off.clusters.map(c => [c.protection.replace(/ \(Auto\)$/, ""), +c.usableTiB.toFixed(3)]));
+  const off = run(flat()), bare = (t: string) => t.replace(/ \(Auto[^)]*\)$/, ""); assert.deepStrictEqual(r.clusters.map(c => [bare(c.protection), +c.usableTiB.toFixed(3)]), off.clusters.map(c => [bare(c.protection), +c.usableTiB.toFixed(3)]));
   assert.equal(r.lic.licCores, off.lic.licCores);
   // 16 workload hosts: RAID-6 needs 6 fault domains, so Auto takes 7; the 4-host management cluster has one host in each of 4 of them
   const big = ok(d, [{ op: "update", id: walk(d)[1].cl.id, values: { hosts: 16 } }]).design, rb = run(big), Lb = layout(big, rb);

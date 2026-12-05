@@ -150,6 +150,8 @@ export interface PlanD {
   sizes: { smallest: number; largest: number };
   /** addresses typed for single components (vCenter, an ESX host…), by address key (PlanAddr.key); the rest are handed out round them */
   ips?: Record<string, string>;
+  /** names typed for single components, by the same key: a host name (the DNS domain is added) or a full name with its own domain */
+  hosts?: Record<string, string>;
 }
 export const newPlan = (): PlanD => ({ skip: false, mode: "auto", dns: "", ntp: "", domain: "", vcfNet: "separate", pattern: "{customer}{env}{component}{n}", sep: "", digits: 1, customer: "", names: {},
   fleetCode: "flt", objPattern: "{customer}{location}{domain}",
@@ -248,8 +250,9 @@ export const instName = (i: InstanceD, ii: number) => (i.name || "").trim() || `
 export function wldNo(f: FleetD, dom: DomainD) { for (const i of f.instances) { let n = 0; for (const x of i.domains) { if (x.kind === "wld") n++; if (x === dom) return n; } } return 0; }
 const nn = (n: number) => String(n).padStart(2, "0");
 /** The domain token in names ({domain}), as in the Planning and Preparation Workbook: m01 for the management domain, w01, w02 for
- *  workload domains; an instance after the first adds its number (i2-m01, i2-w01), so names stay apart across instances. */
-export const domToken = (f: FleetD, ii: number, dom: DomainD) => `${ii > 0 ? `i${ii + 1}-` : ""}${dom.kind === "mgmt" ? "m01" : `w${nn(wldNo(f, dom))}`}`;
+ *  workload domains; an instance after the first adds its number (i2-m01, i2-w01), and a fleet after the first its own (f2-m01,
+ *  f2-i2-w01), so names stay apart across instances and fleets. fi: the fleet's place in the design. */
+export const domToken = (f: FleetD, ii: number, dom: DomainD, fi = 0) => `${fi > 0 ? `f${fi + 1}-` : ""}${ii > 0 ? `i${ii + 1}-` : ""}${dom.kind === "mgmt" ? "m01" : `w${nn(wldNo(f, dom))}`}`;
 /** a cluster name's domain part: the instance, then mgmt or wld01 (fl1-i1-wld01-cl01) */
 export function domPrefix(f: FleetD, ii: number, dom: DomainD) { return `i${ii + 1}-${dom.kind === "mgmt" ? "mgmt" : `wld${nn(wldNo(f, dom))}`}`; }
 /** the name a domain has when it isn't renamed: Management (Instance 2 management), WLD-01, WLD-02 counted in each instance */

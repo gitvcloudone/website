@@ -597,6 +597,19 @@ function planUpdate(d        , v                         )                {
     if (!t) delete P.ips[key]; else { const x = ipNum(t); if (x === null) return `"${t}" isn't an IPv4 address (four numbers from 0 to 255).`; P.ips[key] = ipText(x); }
     if (!Object.keys(P.ips).length) delete P.ips;
   }
+  // a component's own DNS name: { key, name } ("" goes back to the naming pattern); a host name, or a full name with its own domain
+  if (v.host && typeof v.host === "object") {
+    const o = v.host                                    , key = String(o.key || ""); if (!key) return "host: which component?";
+    const t = String(o.name ?? "").trim().toLowerCase().replace(/\.$/, ""); P.hosts = { ...(P.hosts || {}) };
+    if (!t) delete P.hosts[key];
+    else {
+      const labels = t.split("."), bad = labels.find(l => !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(l));
+      if (bad !== undefined) return `"${t}" isn't a DNS name: letters, digits and hyphens, up to 63 characters between dots, not starting or ending with a hyphen.`;
+      if (t.length > 253) return "A DNS name is at most 253 characters.";
+      P.hosts[key] = t;
+    }
+    if (!Object.keys(P.hosts).length) delete P.hosts;
+  }
   if ("kept" in v) {
     if (v.kept === null) P.kept = {};
     else if (typeof v.kept === "object") { const k                                                                = {};

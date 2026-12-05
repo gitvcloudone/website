@@ -61,6 +61,7 @@ export function opFor(el       )            {
   const v = valueOf(el); if (v === undefined) return null;
   if (el.dataset.t === "nic") { const [n, g] = String(v).split("x").map(Number); return { op: "update", id, values: { nics: n, nicGbps: g } }; }
   if (el.dataset.t === "ip") return { op: "update", id: "plan", values: { ip: { key: el.dataset.ip, ip: el.value } } };
+  if (el.dataset.t === "host") return { op: "update", id: "plan", values: { host: { key: el.dataset.host, name: el.value } } };
   if (el.dataset.t === "net") return { op: "update", id: "plan", values: { net: { key: el.dataset.net, [el.dataset.f ]: el.value } } };
   if (el.dataset.t === "bgp") return { op: "update", id: "plan", values: { bgp: { cluster: el.dataset.cl, [el.dataset.f ]: el.value } } };
   if (el.dataset.t === "policy" && id === "policy") return v ? { op: "update", id, values: { policy: v } } : null;

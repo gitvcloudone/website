@@ -282,7 +282,7 @@ function draw({ d, r }      , c         )         {
     const arrs = d.arrays.filter(x => arraySite(d, x) === S.id);
     out.push(R(X.x, y, X.r - X.x, storH, { fill: C.panel, stroke: C.ink, sw: 1.3, rx: 3 }), T((X.x + X.r) / 2, y + 18, `Storage · ${S.name}`, { anchor: "middle", size: 12.5, w: 600 }),
       T((X.x + X.r) / 2, y + 33, cut(vs.length ? `vSAN: ${vs.map(o => `${label(o)}${o.stretched ? " (stretched)" : ""}`).join(", ")}` : "No vSAN", 70), { anchor: "middle", size: 9, fill: C.muted }),
-      T((X.x + X.r) / 2, y + 45, cut(arrs.map(x => `${arrayName(x)} (${STORAGE_PROTOCOLS[x.protocol].label}, ${nf(effectiveTiB(x))} TiB effective)`).join(" · ") || "", 76), { anchor: "middle", size: 9, fill: C.muted }));
+      T((X.x + X.r) / 2, y + 45, cut(arrs.map(x => `${arrayName(x)} (${STORAGE_PROTOCOLS[x.protocol].label}, ${effectiveTiB(x) > 0 ? `${nf(effectiveTiB(x))} TiB effective` : "capacity not entered"})`).join(" · ") || "", 76), { anchor: "middle", size: 9, fill: C.muted }));
   }
   for (let k = 0; k + 1 < hostCols.length; k++) { const i = hostCols[k][1], j = hostCols[k + 1][1];
     if (pairs.get(`${i}-${j}`)) { const x1 = xc(i, i, 0).r, x2 = xc(j, j, 0).x; out.push(arrow(x1, x2, y + storH / 2 + 4, C.ink), T((x1 + x2) / 2, y + storH / 2 - 10, "Synchronous", { anchor: "middle", size: 8.5 }), T((x1 + x2) / 2, y + storH / 2 + 18, "(stretched)", { anchor: "middle", size: 8, fill: C.muted })); } }
